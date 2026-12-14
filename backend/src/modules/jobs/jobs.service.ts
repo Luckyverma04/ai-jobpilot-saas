@@ -6,6 +6,7 @@ import { AppError } from '../../utils/AppError.js';
 import { db, lock } from '../auth/session.js';
 import { preferences } from '../job-preferences/preferences.service.js';
 import { slug } from '../job-sources/connectors.js';
+import { parseRoleQuery } from './relevance.js';
 
 type Filter = Prisma.JobWhereInput;
 export const catalog = (userId: string): Filter => ({
@@ -119,7 +120,40 @@ export async function search(userId: string, query: JobSearchQuery) {
   if (query.employmentType) AND.push({ employmentType: query.employmentType });
   if (query.experienceLevel) AND.push({ experienceLevel: query.experienceLevel });
   if (query.sourcePlatform) AND.push({ sourcePlatform: query.sourcePlatform });
-  if (q) AND.push({ OR: [keyword(q), company(q), location(q)] });
+  if (q) {
+    const plan = parseRoleQuery(q);
+    AND.push({
+      OR: [
+        keyword(q),
+        company(q),
+        location(q),
+        ...plan.titleTerms.map((t) => title(t)),
+        ...plan.compounds.map((c) => keyword(c)),
+        ...plan.specificTokens.map((t) => keyword(t)),
+      ],
+    });
+    if (plan.isTech) {
+      AND.push({
+        NOT: {
+          OR: [
+            title('sales'),
+            title('marketing'),
+            title('social media'),
+            title('communications'),
+            title('sap '),
+            title('maintenance'),
+            title('technicien'),
+            title('mitarbeiter'),
+            title('werkstudent'),
+            title('m&a'),
+            title('accountant'),
+            title('recruiter'),
+            title('human resources'),
+          ],
+        },
+      });
+    }
+  }
   if (query.useMyPreferences) AND.push(...filters(await preferences(userId)));
   const orderBy: Prisma.JobOrderByWithRelationInput[] = [];
   if (sort === 'TITLE_ASC') orderBy.push({ title: 'asc' });

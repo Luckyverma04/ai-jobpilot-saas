@@ -1,6 +1,8 @@
 import type { Job } from '@prisma/client';
 import { MatchEngineMode, MatchRecommendation } from '@jobpilot/shared';
 import type { Candidate } from './candidate.js';
+import { isOffDomainTitle, mentioned, roleAligned } from '../jobs/relevance.js';
+export { mentioned, roleAligned };
 
 export type Posting = Pick<
   Job,
@@ -14,14 +16,6 @@ export type Posting = Pick<
   | 'location'
 >;
 const normalize = (s: string) => s.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
-const escape = (s: string) => s.replace(/[.*+?^$()|[\]\\]/g, (c) => '\\' + c);
-export function mentioned(text: string, term: string) {
-  const needle = normalize(term);
-  if (!needle) return false;
-  return new RegExp('(?:^|[^\\p{L}\\p{N}+#])' + escape(needle) + '(?![\\p{L}\\p{N}+#])', 'u').test(
-    normalize(text),
-  );
-}
 function evidenceFor(lines: string[], skill: string) {
   return lines.some(
     (line) =>
@@ -164,54 +158,6 @@ function salary(candidate: Candidate, job: Posting): Alignment {
     return null;
   return true;
 }
-const roleStopWords = new Set([
-  'engineer',
-  'developer',
-  'programmer',
-  'specialist',
-  'analyst',
-  'consultant',
-  'lead',
-  'senior',
-  'sr',
-  'junior',
-  'jr',
-  'staff',
-  'principal',
-  'associate',
-  'intern',
-  'manager',
-  'director',
-  'architect',
-  'head',
-  'of',
-  'and',
-  'or',
-  'the',
-  'a',
-  'an',
-  'in',
-  'for',
-  'to',
-  'at',
-  'with',
-  'i',
-  'ii',
-  'iii',
-  'iv',
-]);
-export function roleAligned(jobTitle: string, candidateTitle: string) {
-  if (mentioned(jobTitle, candidateTitle) || mentioned(candidateTitle, jobTitle)) return true;
-  const tokens = (s: string) =>
-    normalize(s)
-      .split(/[^\p{L}\p{N}+#]+/u)
-      .filter((w) => w.length >= 2 && !roleStopWords.has(w));
-  const wanted = tokens(candidateTitle);
-  if (!wanted.length) return false;
-  const actual = new Set(tokens(jobTitle));
-  const hits = wanted.filter((w) => actual.has(w)).length;
-  return hits >= Math.min(2, wanted.length) && hits * 2 >= wanted.length;
-}
 export function evaluate(candidate: Candidate, job: Posting) {
   const named = new Set(candidate.skills.map(normalize));
   const lines = candidate.evidence.flatMap((s) => s.split(/\n|[.;]\s+/));
@@ -223,9 +169,12 @@ export function evaluate(candidate: Candidate, job: Posting) {
   }
   const total = matchedSkills.length + missingSkills.length;
   const skillMatchPct = total ? Math.round((100 * matchedSkills.length) / total) : 0;
-  const role = candidate.titles.length
-    ? candidate.titles.some((t) => roleAligned(job.title, t))
-    : null;
+  const offDomain = candidate.titles.some((t) => isOffDomainTitle(job.title, t));
+  const role = offDomain
+    ? false
+    : candidate.titles.length
+      ? candidate.titles.some((t) => roleAligned(job.title, t))
+      : null;
   const exp = experience(candidate, job),
     loc = location(candidate, job),
     pay = salary(candidate, job);
@@ -241,7 +190,8 @@ export function evaluate(candidate: Candidate, job: Posting) {
     if (value !== null || !total) weight += points;
     if (value) earned += points;
   }
-  const score = Math.round((100 * earned) / weight);
+  const rawScore = Math.round((100 * earned) / weight);
+  const score = offDomain ? Math.min(25, rawScore) : rawScore;
   const explanation = [
     total
       ? matchedSkills.length + ' of ' + total + ' listed skills or requirements evidenced.'
@@ -249,6 +199,7 @@ export function evaluate(candidate: Candidate, job: Posting) {
     ...dimensions.map(
       ([label, v]) => label + ': ' + (v === null ? 'unknown' : v ? 'aligned' : 'not aligned') + '.',
     ),
+    ...(offDomain ? ['Off-domain role compared to target profile.'] : []),
   ].join(' ');
   return {
     score,

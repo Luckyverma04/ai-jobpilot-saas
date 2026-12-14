@@ -14,6 +14,7 @@ import { AppError } from '../../utils/AppError.js';
 import { db, lock } from '../auth/session.js';
 import {
   catalog,
+  contains,
   remote,
   keyword,
   company,
@@ -21,6 +22,7 @@ import {
   include,
   present,
 } from '../jobs/jobs.service.js';
+import { evaluateRoleRelevance, roleSearchWhere } from '../jobs/relevance.js';
 import { preferences } from '../job-preferences/preferences.service.js';
 import { snapshot, hasEvidence } from './candidate.js';
 import { evaluate } from './engine.js';
@@ -138,43 +140,39 @@ export async function score(userId: string, q: MatchCandidateJobsRequest) {
     running.delete(userId);
   }
 }
-const roleStop = new Set(['a', 'an', 'the', 'and', 'or', 'of', 'in', 'for', 'to', 'at', 'with']);
-export function roleTerms(role: string) {
-  const clean = role.trim();
-  const tokens = clean
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}+#]+/u)
-    .filter((t) => t.length >= 2 && !roleStop.has(t));
-  return [...new Set([clean, ...tokens])];
-}
 async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchRunDto> {
   const candidate = await snapshot(userId, q.resumeId, q.roleQuery);
   const min = q.minScore ?? candidate.preference.minMatchScore;
   const take = q.limit ?? q.jobIds?.length ?? 10;
   let jobs = [];
+  const activeRole = q.roleQuery?.trim() || candidate.titles[0]?.trim() || '';
   if (q.roleQuery && !q.jobIds) {
-    const terms = roleTerms(q.roleQuery);
-    const matching = await db().job.findMany({
+    const candidates = await db().job.findMany({
       where: {
         ...activeJobs(userId),
-        OR: terms.map((term) => keyword(term)),
+        OR: roleSearchWhere(q.roleQuery, (t) => ({ title: contains(t) }), keyword),
       },
-      take,
+      take: 120,
       orderBy: [{ postedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }],
     });
-    if (matching.length < take) {
-      const rest = await db().job.findMany({
-        where: {
-          ...activeJobs(userId),
-          ...(matching.length ? { id: { notIn: matching.map((j) => j.id) } } : {}),
-        },
-        take: take - matching.length,
-        orderBy: [{ postedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }],
-      });
-      jobs = [...matching, ...rest];
-    } else {
-      jobs = matching;
-    }
+    jobs = candidates
+      .map((row) => ({ row, rel: evaluateRoleRelevance(row, q.roleQuery!) }))
+      .filter(({ rel }) => rel.relevant)
+      .sort((a, b) => b.rel.score - a.rel.score)
+      .slice(0, take)
+      .map(({ row }) => row);
+  } else if (!q.jobIds && activeRole) {
+    const pool = await db().job.findMany({
+      where: activeJobs(userId),
+      take: 120,
+      orderBy: [{ postedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }],
+    });
+    const ranked = pool
+      .map((row) => ({ row, rel: evaluateRoleRelevance(row, activeRole) }))
+      .filter(({ rel }) => !rel.offDomain)
+      .sort((a, b) => b.rel.score - a.rel.score);
+    const relevant = ranked.filter(({ rel }) => rel.relevant);
+    jobs = (relevant.length ? relevant : ranked).slice(0, take).map(({ row }) => row);
   } else {
     jobs = await db().job.findMany({
       where: { ...activeJobs(userId), ...(q.jobIds ? { id: { in: q.jobIds } } : {}) },
@@ -272,7 +270,9 @@ async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchR
     creditsUsed: paid ? reviews.size : 0,
     aiEvaluated: reviews.size,
     guidance: !jobs.length
-      ? 'No active jobs found. Sync a job source first.'
+      ? q.roleQuery
+        ? 'No active jobs matched "' + q.roleQuery + '". Try Quick Search or another keyword.'
+        : 'No active jobs found. Sync a job source first.'
       : !hasEvidence(candidate)
         ? 'Add skills or a resume for more accurate results.'
         : null,

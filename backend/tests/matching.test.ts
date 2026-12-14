@@ -43,7 +43,7 @@ const signup = (email: string) =>
     .expect(201);
 
 import { env } from '../src/config/env.js';
-import { recommendation, mentioned } from '../src/modules/matching/engine.js';
+import { recommendation, mentioned, evaluate } from '../src/modules/matching/engine.js';
 import { JobMatchSchema, MatchPageSchema, MatchSummarySchema, QuickSearchResultSchema } from '@jobpilot/shared';
 import { docx } from './resumeFixtures.js';
 const completion = vi.hoisted(() => vi.fn());
@@ -140,6 +140,158 @@ it('returns 200 summary with 0 jobs/preferences after resume upload and supports
   await api.delete('/api/v1/resumes/' + resumeId).set('Authorization', token).expect(200);
   await db.job.deleteMany({ where: { sourceId: seededSource.id } });
   await db.jobSource.delete({ where: { id: seededSource.id } });
+}, 60000);
+it('filters out off-domain and non-English postings when searching or matching Full Stack developer', async () => {
+  const user = await signup('fullstack-filter@example.org');
+  const token = 'Bearer ' + user.body.data.accessToken;
+  const source = await db.jobSource.create({
+    data: {
+      type: 'ARBEITNOW',
+      name: 'Mixed Board Fixture',
+      baseUrl: 'https://www.arbeitnow.com/api/job-board-api',
+      lastSyncedAt: new Date(),
+    },
+  });
+  const postings = [
+    {
+      title: 'Senior Full Stack Engineer',
+      description: 'Build web applications with TypeScript, React, and Node.js. Full-time remote.',
+      location: 'Remote',
+      skills: ['TypeScript', 'React', 'Node.js'],
+    },
+    {
+      title: 'Full-Stack Developer',
+      description: 'JavaScript, PostgreSQL, and React development for global users.',
+      location: 'Bengaluru, India · Remote',
+      skills: ['JavaScript', 'PostgreSQL', 'React'],
+    },
+    {
+      title: 'SAP Team Lead',
+      description: 'Full-time SAP ERP rollout with full benefits and vendor coordination.',
+      location: 'Munich',
+      skills: ['SAP'],
+    },
+    {
+      title: 'Communications Manager',
+      description: 'Full stack of internal communications initiatives.',
+      location: 'London',
+      skills: ['Communications'],
+    },
+    {
+      title: 'Technicien de maintenance (H/F)',
+      description: 'Nous recherchons un technicien pour la maintenance industrielle en CDI temps plein.',
+      location: 'Lyon',
+      skills: [],
+    },
+    {
+      title: 'Werkstudent Social Media (m/w/d)',
+      description: 'Wir suchen dich für unser Team und deine Aufgaben im Social Media Marketing.',
+      location: 'Berlin',
+      skills: [],
+    },
+    {
+      title: 'M&A Analyst',
+      description: 'Financial modeling and mergers support.',
+      location: 'Frankfurt',
+      skills: ['Excel'],
+    },
+  ];
+  await db.job.createMany({
+    data: postings.map((p, i) => ({
+      ...p,
+      sourceId: source.id,
+      sourcePlatform: 'ARBEITNOW',
+      externalId: 'mix-' + i,
+      fingerprint: 'mix-fp-' + i,
+      jobUrl: 'https://example.org/mix/' + i,
+      applyUrl: 'https://example.org/mix/' + i + '/apply',
+    })),
+  });
+  try {
+    const searched = QuickSearchResultSchema.parse(
+      (
+        await api
+          .post('/api/v1/jobs/quick-search')
+          .set('Authorization', token)
+          .send({ role: 'Full Stack developer', autoMatch: true })
+          .expect(200)
+      ).body.data,
+    );
+    expect(searched.topJobs.map((j) => j.title).sort()).toEqual([
+      'Full-Stack Developer',
+      'Senior Full Stack Engineer',
+    ]);
+    expect(searched.matchedJobsCount).toBe(2);
+
+    const jobsListing = (
+      await api
+        .get('/api/v1/jobs?q=' + encodeURIComponent('Full Stack developer'))
+        .set('Authorization', token)
+        .expect(200)
+    ).body.data;
+    expect(jobsListing.items.map((j: { title: string }) => j.title).sort()).toEqual([
+      'Full-Stack Developer',
+      'Senior Full Stack Engineer',
+    ]);
+
+    const unmatched = QuickSearchResultSchema.parse(
+      (
+        await api
+          .post('/api/v1/jobs/quick-search')
+          .set('Authorization', token)
+          .send({ role: 'Quantum Robotics Engineer', autoMatch: true })
+          .expect(200)
+      ).body.data,
+    );
+    expect(unmatched.matchedJobsCount).toBe(0);
+    expect(unmatched.syncWarnings[0]).toMatch(/No exact "Quantum Robotics Engineer" roles matched/);
+
+    const offDomainEval = evaluate(
+      {
+        skills: ['TypeScript', 'React'],
+        evidence: ['Full Stack developer'],
+        titles: ['Full Stack developer'],
+        years: 3,
+        resumeVersionId: null,
+        preference: {
+          jobTitles: ['Full Stack developer'],
+          locations: [],
+          preferredCountries: [],
+          remotePreference: 'ANY',
+          employmentTypes: [],
+          experienceLevels: [],
+          minMatchScore: 70,
+          salaryMin: null,
+          salaryMax: null,
+          salaryCurrency: null,
+          includedCompanies: [],
+          excludedCompanies: [],
+          includedKeywords: [],
+          excludedKeywords: [],
+          maxApplicationsPerDay: 10,
+          searchSchedule: 'MANUAL',
+          defaultResumeId: null,
+          submissionMode: 'SEARCH_ONLY',
+          automationState: 'STOPPED',
+        },
+      },
+      {
+        title: 'SAP Team Lead',
+        description: 'SAP ERP coordination',
+        location: 'Munich',
+        skills: [],
+        requirements: [],
+        salaryCurrency: null,
+        salaryMin: null,
+        salaryMax: null,
+      },
+    );
+    expect(offDomainEval.score).toBeLessThanOrEqual(25);
+    expect(offDomainEval.explanation).toContain('Off-domain role');
+  } finally {
+    await db.job.deleteMany({ where: { sourceId: source.id } });
+    await db.jobSource.delete({ where: { id: source.id } });
+  }
 }, 60000);
 it('isolates the feed, scores, saved state and verified model charges', async () => {
   const a = await signup('a@example.org');

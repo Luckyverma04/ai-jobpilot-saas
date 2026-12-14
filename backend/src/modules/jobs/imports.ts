@@ -11,9 +11,16 @@ import { serial } from '../applications/applications.service.js';
 import { registry, normalize } from '../job-sources/connectors.js';
 import { publicUrl } from '../job-sources/http.js';
 import { syncOne } from '../job-sources/sources.service.js';
-import { catalog, include, keyword, location as byLocation, present } from './jobs.service.js';
-import { roleTerms, score } from '../matching/matching.service.js';
-import { roleAligned } from '../matching/engine.js';
+import { catalog, contains, include, keyword, location as byLocation, present } from './jobs.service.js';
+import { score } from '../matching/matching.service.js';
+import {
+  evaluateRoleRelevance,
+  isNonEnglishPosting,
+  isOffDomainTitle,
+  isTechTitle,
+  parseRoleQuery,
+  roleSearchWhere,
+} from './relevance.js';
 import { owned } from '../resumes/resume.service.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { AppError } from '../../utils/AppError.js';
@@ -200,42 +207,64 @@ export async function quickSearch(userId: string, input: QuickSearchJobsDto) {
       }
     }
   }
-  const terms = roleTerms(input.role);
+  const plan = parseRoleQuery(input.role);
   const loc = input.location?.trim();
   const rows = await db().job.findMany({
     where: {
       ...activeFilter,
       ...(loc ? byLocation(loc) : {}),
-      OR: terms.map((t) => keyword(t)),
+      OR: roleSearchWhere(input.role, (t) => ({ title: contains(t) }), keyword),
     },
     include: include(userId),
     orderBy: [{ postedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }],
-    take: 60,
+    take: 120,
   });
-  const rank = (row: (typeof rows)[number]) => {
-    let points = 0;
-    if (row.title.toLowerCase().includes(input.role.trim().toLowerCase())) points += 50;
-    if (roleAligned(row.title, input.role)) points += 30;
-    const text = (row.title + ' ' + row.skills.join(' ') + ' ' + row.description).toLowerCase();
-    for (const t of terms) if (text.includes(t.toLowerCase())) points += 5;
-    return points;
-  };
-  const topRows = [...rows].sort((a, b) => rank(b) - rank(a)).slice(0, 15);
+  const scored = rows.map((row) => ({ row, rel: evaluateRoleRelevance(row, input.role) }));
+  const relevant = scored
+    .filter(({ rel }) => rel.relevant)
+    .sort((a, b) => b.rel.score - a.rel.score)
+    .slice(0, 15)
+    .map(({ row }) => row);
+
+  let topRows = relevant;
   let matchedIds: string[] = [];
-  if (input.autoMatch && topRows.length) {
+  if (input.autoMatch && relevant.length) {
     await score(userId, {
-      jobIds: topRows.map((r) => r.id),
+      jobIds: relevant.map((r) => r.id),
       resumeId: input.resumeId,
       roleQuery: input.role,
       minScore: 0,
       forceRecalculate: false,
     });
     const matched = await db().jobMatch.findMany({
-      where: { userId, jobId: { in: topRows.map((r) => r.id) } },
+      where: { userId, jobId: { in: relevant.map((r) => r.id) } },
       select: { userId: true, jobId: true },
     });
     for (const m of matched) assertOwnership(userId, m);
     matchedIds = matched.map((m) => m.jobId);
+  } else if (!relevant.length) {
+    // Only fall back when literally zero jobs match the role query, and never auto-match them as matches.
+    const broaderPool = rows.length
+      ? rows
+      : await db().job.findMany({
+          where: { ...activeFilter, ...(loc ? byLocation(loc) : {}) },
+          include: include(userId),
+          orderBy: [{ postedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }],
+          take: 25,
+        });
+    topRows = broaderPool
+      .filter(
+        (r) =>
+          !isOffDomainTitle(r.title, input.role) &&
+          (!plan.isEnglish || !isNonEnglishPosting(r.title, r.description)) &&
+          (!plan.isTech || isTechTitle(r.title)),
+      )
+      .slice(0, 5);
+    syncWarnings.push(
+      topRows.length
+        ? 'No exact "' + input.role + '" roles matched yet — showing broader openings (not auto-matched).'
+        : 'No matching "' + input.role + '" roles found yet. Sync more boards or import a job description.',
+    );
   }
   return QuickSearchResultSchema.parse({
     syncedSources,
