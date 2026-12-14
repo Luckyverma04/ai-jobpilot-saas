@@ -16,6 +16,7 @@ const DashboardPage = lazy(async () => ({
 }));
 const ResumePage = lazy(async () => ({ default: (await import('@/pages/ResumePage')).ResumePage }));
 const Applications = lazy(() => import('@/pages/ApplicationsPage'));
+const Billing = lazy(() => import('@/pages/BillingPage'));
 const Automation = lazy(() => import('@/pages/AutomationPage'));
 
 export function ProtectedRoute() {
@@ -99,6 +100,14 @@ export function AppRouter() {
           }
         />
         <Route path="/profile" element={<ProfilePage />} />
+        <Route
+          path="/billing"
+          element={
+            <Suspense fallback="Loading billing…">
+              <Billing />
+            </Suspense>
+          }
+        />
         <Route path="/settings" element={<SettingsPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

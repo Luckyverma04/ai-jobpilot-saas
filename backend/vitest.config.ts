@@ -3,10 +3,14 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     environment: 'node',
+    // Limit simultaneous PGlite instances and Chromium processes on developer and CI hosts.
+    maxWorkers: process.env.ROUTE_SMOKE === '1' ? 1 : 2,
     globals: true,
     env: {
       JWT_ACCESS_SECRET: 'a'.repeat(48),
       JWT_REFRESH_SECRET: 'b'.repeat(48),
+      ENABLE_BILLING_SANDBOX: 'true',
+      TRUST_PROXY_HOPS: '0',
       OPENAI_API_KEY: '',
       OLLAMA_BASE_URL: '',
       ENABLE_MATCH_AI: 'true',

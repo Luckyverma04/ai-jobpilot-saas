@@ -27,6 +27,7 @@ model User {
   automationTasks    AutomationTask[]
   automationLogs     AutomationLog[]
   notifications      Notification[]
+  billingEvents      BillingEvent[]
   subscription       Subscription?
   usageCredit        UsageCredit?
 
@@ -456,11 +457,11 @@ model SavedJob {
 }
 
 model Application {
-  coverLetter String? @db.Text
-  tailoredSummary String? @db.Text
-  engineMode MatchEngineMode @default(DETERMINISTIC_FALLBACK)
-  submissionMode SubmissionMode @default(SEARCH_ONLY)
-  screenshotKey String?
+  coverLetter      String?             @db.Text
+  tailoredSummary  String?             @db.Text
+  engineMode       MatchEngineMode     @default(DETERMINISTIC_FALLBACK)
+  submissionMode   SubmissionMode      @default(SEARCH_ONLY)
+  screenshotKey    String?
   id               String              @id @default(uuid()) @db.Uuid
   userId           String              @db.Uuid
   user             User                @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -567,10 +568,25 @@ model Subscription {
   currentPeriodEnd DateTime?
 }
 
+model BillingEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @db.Uuid
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+  kind        String
+  description String
+  delta       Int
+  balance     Int
+
+  @@index([userId, createdAt])
+}
+
 model UsageCredit {
-  id     String @id @default(uuid()) @db.Uuid
-  userId String @unique @db.Uuid
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  monthlyUsed    Int    @default(0)
+  bonusRemaining Int    @default(0)
+  id             String @id @default(uuid()) @db.Uuid
+  userId         String @unique @db.Uuid
+  user           User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt

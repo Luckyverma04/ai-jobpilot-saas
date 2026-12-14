@@ -1,5 +1,6 @@
 import { Prisma, type SubmissionMode } from '@prisma/client';
 import type { TriggerBrowserApply } from '@jobpilot/shared';
+import { tier, event } from '../billing/ledger.js';
 import { notify } from '../notifications/notifications.service.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { db } from '../auth/session.js';
@@ -22,12 +23,14 @@ async function quota(tx: Prisma.TransactionClient, userId: string) {
   const now = new Date(),
     next = new Date();
   next.setUTCHours(24, 0, 0, 0);
-  await tx.usageCredit.updateMany({
+  const reset = await tx.usageCredit.updateMany({
     where: { userId, dailyResetAt: { lte: now } },
     data: { dailyApplicationsUsed: 0, dailyResetAt: next },
   });
   const usage = await tx.usageCredit.findUnique({ where: { userId } });
   assertOwnership(userId, usage);
+  if (reset.count)
+    await event(tx, userId, 'DAILY_RESET', 'New UTC day', 0, usage.aiCreditsRemaining);
   return usage.dailyApplicationsUsed;
 }
 export async function logs(userId: string, q: { page: number; limit: number }) {
@@ -76,7 +79,11 @@ export async function verify(tx: Prisma.TransactionClient, userId: string, reque
     levels[mode === 'APPROVE_AND_SUBMIT' ? 'REVIEW_BEFORE_SUBMIT' : mode] > levels[p.submissionMode]
   )
     throw conflict('Mode exceeds your submission preference.');
-  if ((await quota(tx, userId)) >= p.maxApplicationsPerDay)
+  const plan = await tx.subscription.findUnique({ where: { userId } });
+  assertOwnership(userId, plan);
+  if (
+    (await quota(tx, userId)) >= Math.min(p.maxApplicationsPerDay, tier(plan).maxDailyApplications)
+  )
     throw conflict('Daily application limit reached.');
   return mode;
 }

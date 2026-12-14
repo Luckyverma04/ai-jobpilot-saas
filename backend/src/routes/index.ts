@@ -1,3 +1,4 @@
+import { billingRouter } from '../modules/billing/billing.routes.js';
 import { analyticsRouter } from '../modules/analytics/analytics.routes.js';
 import { notificationsRouter } from '../modules/notifications/notifications.routes.js';
 import {
@@ -22,6 +23,7 @@ export const apiV1Router = Router();
 apiV1Router.use('/health', healthRouter);
 apiV1Router.use(
   [
+    '/billing',
     '/analytics',
     '/notifications',
     '/applications',
@@ -51,5 +53,6 @@ apiV1Router.use('/job-sources', sourceRouter);
 apiV1Router.use('/matches', matchingRouter);
 apiV1Router.use('/applications', applicationsRouter);
 apiV1Router.use('/automation', automationRouter);
+apiV1Router.use('/billing', billingRouter);
 apiV1Router.use('/analytics', analyticsRouter);
 apiV1Router.use('/notifications', notificationsRouter);

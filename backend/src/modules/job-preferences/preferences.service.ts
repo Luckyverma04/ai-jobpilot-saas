@@ -1,3 +1,5 @@
+import { tier, refresh } from '../billing/ledger.js';
+import { AppError } from '../../utils/AppError.js';
 import type { JobPreference, Prisma } from '@prisma/client';
 import { JobPreferenceSchema, type UpdateJobPreferenceDto } from '@jobpilot/shared';
 import { assertOwnership } from '../../utils/assertOwnership.js';
@@ -9,7 +11,7 @@ function dto(userId: string, row: JobPreference) {
   return JobPreferenceSchema.parse(values);
 }
 
-async function initialize(tx: Prisma.TransactionClient, userId: string) {
+export async function initialize(tx: Prisma.TransactionClient, userId: string) {
   const where = { userId };
   const tomorrow = new Date();
   tomorrow.setUTCHours(24, 0, 0, 0);
@@ -21,8 +23,15 @@ async function initialize(tx: Prisma.TransactionClient, userId: string) {
   });
   assertOwnership(userId, plan);
   assertOwnership(userId, credits);
+  await refresh(tx, userId, plan, credits);
+  const cap = tier(plan).maxDailyApplications;
   const existing = await tx.jobPreference.findUnique({ where });
-  if (existing) return existing;
+  if (existing) {
+    assertOwnership(userId, existing);
+    return existing.maxApplicationsPerDay > cap
+      ? tx.jobPreference.update({ where, data: { maxApplicationsPerDay: cap } })
+      : existing;
+  }
   // Carry over explicit profile choices once. Subsequent edits are independent.
   const profile = await tx.userProfile.findUnique({ where });
   const resume = await tx.resume.findFirst({
@@ -34,6 +43,7 @@ async function initialize(tx: Prisma.TransactionClient, userId: string) {
   return tx.jobPreference.create({
     data: {
       userId,
+      maxApplicationsPerDay: cap,
       jobTitles: profile?.preferredJobTitles ?? [],
       preferredCountries: profile?.preferredCountries ?? [],
       employmentTypes: profile?.preferredEmploymentType ? [profile.preferredEmploymentType] : [],
@@ -54,6 +64,16 @@ export function preferences(userId: string, patch?: UpdateJobPreferenceDto) {
       if (!patch) return current;
       // Validate the entire prospective range even when just one bound changes.
       const next = JobPreferenceSchema.parse({ ...current, ...patch });
+      if (patch.maxApplicationsPerDay !== undefined) {
+        const plan = await tx.subscription.findUniqueOrThrow({ where: { userId } });
+        assertOwnership(userId, plan);
+        if (patch.maxApplicationsPerDay > tier(plan).maxDailyApplications)
+          throw new AppError(
+            400,
+            'PLAN_LIMIT',
+            'Daily limit exceeds your plan ceiling of ' + tier(plan).maxDailyApplications,
+          );
+      }
       if (next.defaultResumeId) {
         const resume = await tx.resume.findFirst({
           where: { userId, id: next.defaultResumeId, deletedAt: null },

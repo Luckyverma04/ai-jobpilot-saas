@@ -20,6 +20,29 @@ The 7, 30 or 90 day selector controls the daily series through today in UTC. Zer
 
 After a successful workflow, the API or worker attempts an in-app notification for newly strong matches (80 or higher), manual action, submission or terminal worker failure. Cached matches and intermediate retries produce no duplicate alerts. Delivery is best effort. A failed notification insert does not undo the workflow.
 
+## Phases 11 and 12 — Billing sandbox and deployment readiness
+
+Open **Billing & credits** at `/billing` for the plan comparison, available AI credits, today's usage and 20 most recent account events. Prices are illustrative. No card is collected, no payment is made, and this release has no checkout or payment webhook. Production always rejects test changes. Keep test databases separate from production.
+
+| Plan | Illustrative monthly USD | Monthly AI credits | Daily application ceiling |
+| --- | ---: | ---: | ---: |
+| FREE | 0 | 25 | 10 |
+| PRO | 19 | 250 | 30 |
+| SCALE | 49 | 1,000 | 75 |
+
+Set `ENABLE_BILLING_SANDBOX=true` only in a development API environment with a disposable or dedicated test database and restart it to enable the confirmation controls. It defaults to false. Test changes persist. All endpoints use the signed-in account. A plan change adjusts the remaining allowance by subtracting monthly usage from the new allocation with a floor of zero. A previous default daily cap follows the plan ceiling. Lower custom caps remain subject to the new ceiling. Downgrade does not erase past submissions.
+
+| Authenticated endpoint | Behavior |
+| --- | --- |
+| GET /api/v1/billing/overview | Subscription, effective quotas, plans, sandbox availability and recent credit history |
+| POST /api/v1/billing/change-plan | Sandbox only, send planCode FREE, PRO or SCALE |
+| POST /api/v1/billing/credits/topup | Sandbox only, send amount 1–1000 and optionally a short reason. Avoid personal or secret information in the reason |
+| POST /api/v1/billing/quota/reset-daily | Sandbox only, send an empty object. Reset usage through the next UTC midnight |
+
+The first ledger access carries forward existing balances. UTC monthly renewal replaces unused monthly credits on first use after the boundary. Bonus credits roll over and are spent after the monthly allowance. The service serializes plan changes, resets, grants and metered AI debits by account. The existing AI pricing rules for matching and draft generation still apply. Daily usage counts confirmed browser submissions.
+
+See [Deployment and verification](docs/deployment.md) for environment requirements, Node and Render service setup, migrations, health probes, production restrictions and release checks.
+
 ## Phase 9 — Optional Redis and BullMQ workers
 
 Direct sync, scoring, draft generation and browser routes work without Redis. Open **Automation** to see Redis health, worker availability, your queue counts and recent runs. Set automation to ACTIVE to queue work. The quick actions sync all active sources or match recent jobs. Scoring and draft generation use the same credit rules as direct calls.

@@ -1,0 +1,107 @@
+import { BillingOverviewSchema, type GrantCreditsDto, type PlanCode } from '@jobpilot/shared';
+import { env } from '../../config/env.js';
+import { AppError } from '../../utils/AppError.js';
+import { assertOwnership } from '../../utils/assertOwnership.js';
+import { serial } from '../applications/applications.service.js';
+import { initialize } from '../job-preferences/preferences.service.js';
+import { plans, tier, event, tomorrow } from './ledger.js';
+
+type Action =
+  | { kind: 'PLAN'; planCode: PlanCode }
+  | { kind: 'GRANT'; grant: GrantCreditsDto }
+  | { kind: 'QUOTA_RESET' };
+export async function billing(userId: string, action?: Action) {
+  const sandbox = env.NODE_ENV !== 'production' && env.ENABLE_BILLING_SANDBOX;
+  if (action && !sandbox)
+    throw new AppError(403, 'SANDBOX_DISABLED', 'Billing changes require the development sandbox.');
+  return serial(userId, async (tx) => {
+    const where = { userId };
+    let pref = await initialize(tx, userId);
+    let plan = await tx.subscription.findUniqueOrThrow({ where });
+    let usage = await tx.usageCredit.findUniqueOrThrow({ where });
+    assertOwnership(userId, plan);
+    assertOwnership(userId, pref);
+    assertOwnership(userId, usage);
+    const before = usage.aiCreditsRemaining;
+    if (action?.kind === 'PLAN' && plan.planCode !== action.planCode) {
+      const target = plans[action.planCode];
+      const limit =
+        pref.maxApplicationsPerDay === tier(plan).maxDailyApplications
+          ? target.maxDailyApplications
+          : Math.min(pref.maxApplicationsPerDay, target.maxDailyApplications);
+      const balance =
+        Math.max(0, target.monthlyAiCredits - usage.monthlyUsed) + usage.bonusRemaining;
+      const previous = plan.planCode;
+      plan = await tx.subscription.update({
+        where,
+        data: { planCode: action.planCode, status: 'ACTIVE' },
+      });
+      pref = await tx.jobPreference.update({ where, data: { maxApplicationsPerDay: limit } });
+      usage = await tx.usageCredit.update({ where, data: { aiCreditsRemaining: balance } });
+      await event(
+        tx,
+        userId,
+        action.kind,
+        'Sandbox plan change · ' + previous + ' → ' + action.planCode,
+        balance - before,
+        balance,
+      );
+    } else if (action?.kind === 'GRANT') {
+      const { amount, reason } = action.grant;
+      if (before + amount > 1000000)
+        throw new AppError(409, 'CREDIT_LIMIT', 'Sandbox balance limit reached.');
+      usage = await tx.usageCredit.update({
+        where,
+        data: { aiCreditsRemaining: { increment: amount }, bonusRemaining: { increment: amount } },
+      });
+      await event(
+        tx,
+        userId,
+        action.kind,
+        'Sandbox grant' + (reason ? ' · ' + reason : ''),
+        amount,
+        usage.aiCreditsRemaining,
+      );
+    } else if (action?.kind === 'QUOTA_RESET') {
+      if (await tx.application.count({ where: { userId, status: 'IN_PROGRESS' } }))
+        throw new AppError(409, 'RUN_ACTIVE', 'Wait for the browser run to finish.');
+      usage = await tx.usageCredit.update({
+        where,
+        data: { dailyApplicationsUsed: 0, dailyResetAt: tomorrow() },
+      });
+      await event(tx, userId, action.kind, 'Sandbox daily usage reset', 0, before);
+    }
+    const recent = await tx.billingEvent.findMany({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 20,
+    });
+    const { monthlyUsed, bonusRemaining, aiCreditsRemaining, dailyApplicationsUsed, dailyResetAt } =
+      usage;
+    return BillingOverviewSchema.parse({
+      sandbox,
+      subscription: {
+        planCode: plan.planCode,
+        status: plan.status,
+        currentPeriodEnd: plan.currentPeriodEnd?.toISOString(),
+      },
+      usage: {
+        monthlyUsed,
+        bonusRemaining,
+        aiCreditsRemaining,
+        dailyApplicationsUsed,
+        dailyResetAt: dailyResetAt.toISOString(),
+        maxApplicationsPerDay: Math.min(
+          pref.maxApplicationsPerDay,
+          tier(plan).maxDailyApplications,
+        ),
+      },
+      availablePlans: Object.values(plans),
+      recentCreditEvents: recent.map((row) => {
+        assertOwnership(userId, row);
+        const { userId: owner, createdAt, ...data } = row;
+        return { ...data, createdAt: createdAt.toISOString() };
+      }),
+    });
+  });
+}

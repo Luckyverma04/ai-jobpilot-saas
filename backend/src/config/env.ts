@@ -8,6 +8,7 @@ function validUrl(value: string, protocols: string[], originOnly = false): boole
     const url = new URL(value);
     return (
       Boolean(url.hostname) &&
+      !url.hostname.includes('*') &&
       protocols.includes(url.protocol) &&
       (!originOnly || value === url.origin)
     );
@@ -27,6 +28,11 @@ const optionalPostgresUrl = z
 
 const envSchema = z
   .object({
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
+    ENABLE_BILLING_SANDBOX: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     APP_NAME: z.string().trim().min(1).default('AI JobPilot API'),
@@ -126,6 +132,11 @@ const envSchema = z
     DIRECT_URL: optionalPostgresUrl,
   })
   .superRefine((data, ctx) => {
+    if (
+      data.NODE_ENV === 'production' &&
+      data.CORS_ORIGIN.some((origin) => !origin.startsWith('https://'))
+    )
+      ctx.addIssue({ code: 'custom', message: 'Production CORS origins must use HTTPS' });
     const s3 = [data.S3_BUCKET, data.S3_ACCESS_KEY_ID, data.S3_SECRET_ACCESS_KEY];
     if (
       (data.NODE_ENV === 'production' || data.S3_ENDPOINT || s3.some(Boolean)) &&

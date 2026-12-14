@@ -1,3 +1,4 @@
+import { debit } from '../billing/ledger.js';
 import { notify } from '../notifications/notifications.service.js';
 import { previewUrl } from '../automation/screenshots.js';
 import { Prisma, type Application } from '@prisma/client';
@@ -203,15 +204,7 @@ export async function generate(userId: string, q: GenerateApplicationPackage) {
     if (current) assertOwnership(userId, current);
     if (current?.updatedAt.getTime() !== prior?.updatedAt.getTime())
       throw conflict('Draft changed. Reload before generating.');
-    if (
-      draft.ai &&
-      !(
-        await tx.usageCredit.updateMany({
-          where: { userId, aiCreditsRemaining: { gt: 0 } },
-          data: { aiCreditsRemaining: { decrement: 1 } },
-        })
-      ).count
-    )
+    if (draft.ai && !(await debit(tx, userId, 1, 'Application package')))
       throw conflict('Credit balance changed. Please retry.');
     const data = {
       ...clear,

@@ -1,5 +1,5 @@
 import { NotificationBell } from './NotificationBell';
-import { Target } from 'lucide-react';
+import { Target, WalletCards } from 'lucide-react';
 import {
   Activity,
   SlidersHorizontal,
@@ -38,6 +38,7 @@ const navItems: NavItem[] = [
   { to: '/applications', label: 'Applications', icon: Send },
   { to: '/automation', label: 'Auto-Apply Agent', icon: Bot },
   { to: '/profile', label: 'Profile', icon: FileText },
+  { to: '/billing', label: 'Billing & credits', icon: WalletCards },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 

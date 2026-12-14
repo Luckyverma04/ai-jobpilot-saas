@@ -1,3 +1,4 @@
+import { debit } from '../billing/ledger.js';
 import { notify } from '../notifications/notifications.service.js';
 import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
@@ -194,11 +195,7 @@ async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchR
       async (tx) => {
         await lock(tx, userId);
         if (paid && reviews.size) {
-          const charged = await tx.usageCredit.updateMany({
-            where: { userId, aiCreditsRemaining: { gte: reviews.size } },
-            data: { aiCreditsRemaining: { decrement: reviews.size } },
-          });
-          if (!charged.count) reviews.clear();
+          if (!(await debit(tx, userId, reviews.size, 'Verified match reviews'))) reviews.clear();
         }
         for (const change of changes) {
           const { jobId, inputHash } = change;

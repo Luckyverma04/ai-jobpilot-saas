@@ -15,6 +15,7 @@ export const errorHandler: ErrorRequestHandler = (err: unknown, req, res, next) 
   ) {
     err = new AppError(err.status, 'INVALID_BODY', 'Invalid or unsupported request body');
   }
+  if (err instanceof URIError) err = new AppError(400, 'INVALID_PATH', 'Invalid request path');
   const requestId = req.requestId;
 
   if (err instanceof Error && 'code' in err && err.code === 'P2002') {
@@ -26,10 +27,13 @@ export const errorHandler: ErrorRequestHandler = (err: unknown, req, res, next) 
         {
           code: 'VALIDATION_ERROR',
           message: 'Request validation failed',
-          details: err.issues.map((issue) => ({
-            path: issue.path.join('.'),
-            message: issue.message,
-          })),
+          details:
+            env.NODE_ENV === 'production'
+              ? undefined
+              : err.issues.map((issue) => ({
+                  path: issue.path.join('.'),
+                  message: issue.message,
+                })),
         },
         requestId,
       ),

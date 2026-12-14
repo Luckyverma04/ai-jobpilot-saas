@@ -17,16 +17,8 @@ export async function dashboard(
 ): Promise<DashboardAnalyticsDto> {
   const client = db(),
     where = { userId };
-  let [pref, credit] = await Promise.all([
-    client.jobPreference.findUnique({ where }),
-    client.usageCredit.findUnique({ where }),
-  ]);
-  if (!pref || !credit) {
-    await preferences(userId);
-    pref = await client.jobPreference.findUniqueOrThrow({ where });
-    credit = await client.usageCredit.findUniqueOrThrow({ where });
-  }
-  assertOwnership(userId, pref);
+  const pref = await preferences(userId);
+  const credit = await client.usageCredit.findUniqueOrThrow({ where });
   assertOwnership(userId, credit);
   const now = Date.now(),
     start = new Date(Math.floor(now / day) * day - (rangeDays - 1) * day);

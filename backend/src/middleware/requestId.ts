@@ -10,8 +10,8 @@ declare global {
 }
 
 export function requestIdMiddleware(req: Request, res: Response, next: NextFunction): void {
-  const incomingId = req.header('x-request-id');
-  const requestId = incomingId && /^[A-Za-z0-9._:-]{1,128}$/.test(incomingId) ? incomingId : randomUUID();
+  // Client-supplied identifiers can contain sensitive data.
+  const requestId = randomUUID();
   req.requestId = requestId;
   res.setHeader('X-Request-Id', requestId);
   next();

@@ -1,0 +1,226 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { randomInt } from 'node:crypto';
+import { PGlite } from '@electric-sql/pglite';
+import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
+import { PrismaClient } from '@prisma/client';
+import request from 'supertest';
+import { it, expect, vi, beforeAll, afterAll } from 'vitest';
+import { createApp } from '../src/app.js';
+
+let db: PrismaClient;
+let pg: PGlite;
+let server: PGLiteSocketServer;
+vi.mock('../src/config/prisma.js', () => ({ getPrismaClient: () => db }));
+vi.mock('../src/modules/auth/mail.js', () => ({ deliver: vi.fn(async () => {}) }));
+beforeAll(async () => {
+  pg = await PGlite.create();
+  for (const name of readdirSync('prisma/migrations')
+    .filter((n) => /^\d/.test(n))
+    .sort()) {
+    await pg.exec(readFileSync('prisma/migrations/' + name + '/migration.sql', 'utf8'));
+  }
+  const port = randomInt(30000, 49000);
+  server = new PGLiteSocketServer({ db: pg, host: '127.0.0.1', port });
+  await server.start();
+  db = new PrismaClient({
+    datasourceUrl:
+      'postgresql://postgres@127.0.0.1:' + port + '/postgres?sslmode=disable&connection_limit=1',
+  });
+}, 60000);
+afterAll(async () => {
+  await db?.$disconnect();
+  await server?.stop();
+  await pg?.close();
+}, 20000);
+const api = request(createApp());
+const auth = '/api/v1/auth/';
+
+const password = 'test-only-password';
+const signup = (email: string) =>
+  api
+    .post(auth + 'signup')
+    .send({ email, fullName: 'Test User', password })
+    .expect(201);
+
+import { BillingOverviewSchema, DeploymentReadinessSchema } from '@jobpilot/shared';
+import { env } from '../src/config/env.js';
+import { debit } from '../src/modules/billing/ledger.js';
+import { serial } from '../src/modules/applications/applications.service.js';
+const path = '/api/v1/billing/';
+it('isolates grants, debits, daily resets and monthly allowances', async () => {
+  const first = (await signup('billing-a@example.org')).body.data;
+  const userId = first.user.id,
+    where = { userId },
+    a = 'Bearer ' + first.accessToken,
+    b = 'Bearer ' + (await signup('billing-b@example.org')).body.data.accessToken;
+  const overview = async (token = a) =>
+    BillingOverviewSchema.parse(
+      (
+        await api
+          .get(path + 'overview')
+          .set('Authorization', token)
+          .expect(200)
+      ).body.data,
+    );
+  const post = (target: string, body = {}, token = a) =>
+    api
+      .post(path + target)
+      .set('Authorization', token)
+      .send(body);
+  const plan = (planCode: string) => post('change-plan', { planCode });
+  const grant = (amount: number) => post('credits/topup', { amount });
+  await api.get(path + 'overview').expect(401);
+  expect((await overview()).usage).toMatchObject({
+    aiCreditsRemaining: 25,
+    maxApplicationsPerDay: 10,
+  });
+  const other = await overview(b);
+  await api
+    .get(path + 'overview?userId=' + userId)
+    .set('Authorization', b)
+    .expect(400);
+  await post('change-plan', { planCode: 'SCALE', userId }, b).expect(400);
+  await post('credits/topup', { userId, amount: 1 }, b).expect(400);
+  await post('quota/reset-daily', { userId }, b).expect(400);
+  for (const n of [0, -1, 1001, 1.2]) await grant(n).expect(400);
+  await plan('ADMIN').expect(400);
+  await api
+    .put('/api/v1/job-preferences')
+    .set('Authorization', a)
+    .send({ maxApplicationsPerDay: 11 })
+    .expect(400);
+  expect((await plan('PRO').expect(200)).body.data.usage).toMatchObject({
+    aiCreditsRemaining: 250,
+    maxApplicationsPerDay: 30,
+  });
+  await Promise.all([grant(5).expect(200), grant(6).expect(200)]);
+  expect(await serial(userId, (tx) => debit(tx, userId, 252, 'Test usage'))).toBe(true);
+  expect(await serial(userId, (tx) => debit(tx, userId, 10, 'Unavailable'))).toBe(false);
+  expect((await plan('FREE').expect(200)).body.data.usage.aiCreditsRemaining).toBe(9);
+  expect((await plan('PRO').expect(200)).body.data.usage.aiCreditsRemaining).toBe(9);
+  await db.usageCredit.update({ where, data: { dailyApplicationsUsed: 7 } });
+  expect((await post('quota/reset-daily').expect(200)).body.data.usage.dailyApplicationsUsed).toBe(
+    0,
+  );
+  await db.subscription.update({ where, data: { currentPeriodEnd: new Date(0) } });
+  const renewed = await overview();
+  expect(renewed.usage.aiCreditsRemaining).toBe(259);
+  expect(renewed.recentCreditEvents.some((e) => e.kind === 'AI_USAGE' && e.delta === -252)).toBe(
+    true,
+  );
+  expect(await overview(b)).toEqual(other);
+  const original = env.NODE_ENV;
+  try {
+    env.NODE_ENV = 'production';
+    await grant(5).expect(403);
+    await plan('SCALE').expect(403);
+    await post('quota/reset-daily').expect(403);
+    expect((await overview()).sandbox).toBe(false);
+  } finally {
+    env.NODE_ENV = original;
+  }
+}, 45000);
+it('reports readiness and rejects unsafe requests without reflecting secrets', async () => {
+  for (const alias of ['/health', '/api/health', '/api/v1/health'])
+    await api.get(alias).expect(200);
+  const res = await api.get('/ready').set('X-Request-Id', 'secret').expect(503);
+  const ready = DeploymentReadinessSchema.parse(res.body.data);
+  expect(ready.databaseConfigured).toBe(false);
+  expect(res.text).not.toContain('secret');
+  expect(res.text).not.toContain(env.JWT_ACCESS_SECRET);
+  expect(res.headers['x-frame-options']).toBe('DENY');
+  expect(res.headers['x-powered-by']).toBeUndefined();
+  await api
+    .post(path + 'change-plan')
+    .set('Origin', 'https://evil.example')
+    .send({})
+    .expect(403);
+  const oversized = await api
+    .post(path + 'change-plan')
+    .send({ secret: 'x'.repeat(1050000) })
+    .expect(413);
+  expect(oversized.text).not.toContain('secret');
+});
+import express from 'express';
+import { chromium } from 'playwright';
+import { resolve } from 'node:path';
+import { once } from 'node:events';
+if (process.env.ROUTE_SMOKE === '1')
+  it('renders the production SPA at desktop and mobile widths against a private fixture database', async () => {
+    const site = express();
+    const app = createApp();
+    const dist = resolve('../frontend/dist');
+    site.use((req, res, next) => (req.path.startsWith('/api/') ? app(req, res, next) : next()));
+    site.get('/favicon.ico', (_, res) => {
+      res.sendStatus(204);
+    });
+    site.use(express.static(dist));
+    site.use((_, res) => {
+      res.sendFile(resolve(dist, 'index.html'));
+    });
+    const http = site.listen(0, '127.0.0.1');
+    await once(http, 'listening');
+    const address = http.address();
+    if (!address || typeof address === 'string') throw new Error('Missing loopback server');
+    const origin = 'http://127.0.0.1:' + address.port;
+    env.corsOrigins.push(origin);
+    const browser = await chromium.launch({ chromiumSandbox: true });
+    try {
+      const page = await browser.newPage({ baseURL: origin });
+      await page.route('**/*', (route) =>
+        route
+          .request()
+          .url()
+          .startsWith(origin + '/')
+          ? route.continue()
+          : route.abort(),
+      );
+      const errors: string[] = [];
+      page.on('console', (m) => {
+        if (['error', 'warning'].includes(m.type()))
+          errors.push(m.type() + ': ' + m.text().slice(0, 120));
+      });
+      page.on('pageerror', (e) => errors.push(e.name));
+      page.on('response', (r) => {
+        if (r.status() >= 400) errors.push(new URL(r.url()).pathname + ' ' + r.status());
+      });
+      const signup = await page.request.post('/api/v1/auth/signup', {
+        data: { email: 'routes@example.org', fullName: 'Test User', password },
+      });
+      expect(signup.status()).toBe(201);
+      for (const width of [1366, 375]) {
+        await page.setViewportSize({ width, height: 820 });
+        for (const route of [
+          'dashboard',
+          'profile',
+          'resumes',
+          'preferences',
+          'jobs',
+          'matches',
+          'applications',
+          'automation',
+          'billing',
+          'settings',
+        ]) {
+          await page.goto('/' + route, { waitUntil: 'networkidle' });
+          expect(new URL(page.url()).pathname).toBe('/' + route);
+          expect(await page.locator('main').first().innerText()).not.toContain(
+            'This page could not load',
+          );
+          expect(await page.locator('main').first().innerText()).not.toMatch(
+            /Could not load|Unable to load|Billing is unavailable/,
+          );
+          const overflow = await page.evaluate(
+            () => document.documentElement.scrollWidth - window.innerWidth,
+          );
+          if (overflow > 1) errors.push(route + ' ' + width + 'px overflow ' + overflow);
+        }
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await browser.close();
+      http.closeAllConnections();
+      http.close();
+      env.corsOrigins.pop();
+    }
+  }, 100000);

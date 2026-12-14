@@ -163,7 +163,7 @@ function Overview({ data }: { data: DashboardAnalyticsDto }) {
     ['Needs manual action', k.needsManualActionCount, '/applications'],
     ['Interview rate', k.interviewRatePct + '%', '/applications'],
     ['Daily quota', k.dailyApplicationsUsed + ' / ' + k.maxApplicationsPerDay, '/automation'],
-    ['AI credits remaining', k.aiCreditsRemaining, '/automation'],
+    ['AI credits remaining', k.aiCreditsRemaining, '/billing'],
     ['Automation', k.automationState, '/automation'],
   ] as const;
   const steps = [
