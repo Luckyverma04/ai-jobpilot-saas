@@ -17,25 +17,25 @@ import { useHealthQuery } from '@/hooks/useHealthQuery';
 const plannedStats = [
   {
     label: 'Jobs Discovered',
-    value: '0',
+    value: '—',
     sublabel: 'Connectors unlock in Phase 5',
     icon: Briefcase,
   },
   {
     label: 'Matched Jobs',
-    value: '0',
+    value: '—',
     sublabel: 'Hybrid AI scorer unlocks in Phase 6',
     icon: Target,
   },
   {
     label: 'Applications Submitted',
-    value: '0',
+    value: '—',
     sublabel: 'Playwright agent unlocks in Phase 8',
     icon: Send,
   },
   {
     label: 'Automation Status',
-    value: 'Standby',
+    value: 'Planned',
     sublabel: 'BullMQ scheduler unlocks in Phase 9',
     icon: Bot,
   },

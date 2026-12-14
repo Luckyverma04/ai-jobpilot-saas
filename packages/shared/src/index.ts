@@ -3,3 +3,4 @@ export * from './types.js';
 export * from './health.js';
 export * from './phase2.js';
 export * from './resumes.js';
+export * from './jobPreferences.js';

@@ -78,8 +78,17 @@ export async function remove(userId: string) {
   return db().$transaction(
     async (tx) => {
       await lock(tx, userId);
-      await eraseFiles(tx, userId);
       const where = { userId };
+      await tx.jobPreference.deleteMany({ where });
+      await tx.application.deleteMany({ where });
+      await tx.jobMatch.deleteMany({ where });
+      await tx.savedJob.deleteMany({ where });
+      await tx.automationLog.deleteMany({ where });
+      await tx.automationTask.deleteMany({ where });
+      await tx.notification.deleteMany({ where });
+      await tx.subscription.deleteMany({ where });
+      await tx.usageCredit.deleteMany({ where });
+      await eraseFiles(tx, userId);
       await tx.refreshToken.deleteMany({ where });
       await tx.verificationToken.deleteMany({ where });
       await tx.userSkill.deleteMany({ where });

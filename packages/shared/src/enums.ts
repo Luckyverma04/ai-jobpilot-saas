@@ -37,6 +37,7 @@ export enum EmploymentType {
   PART_TIME = 'PART_TIME',
   CONTRACT = 'CONTRACT',
   INTERNSHIP = 'INTERNSHIP',
+  FREELANCE = 'FREELANCE',
 }
 
 export enum PlanTier {
@@ -56,4 +57,42 @@ export enum UserRole {
 export enum AccountStatus {
   ACTIVE = 'ACTIVE',
   SUSPENDED = 'SUSPENDED',
+}
+export enum RemotePreference {
+  REMOTE = 'REMOTE',
+  HYBRID = 'HYBRID',
+  ONSITE = 'ONSITE',
+  ANY = 'ANY',
+}
+export enum ExperienceLevel {
+  ENTRY = 'ENTRY',
+  MID = 'MID',
+  SENIOR = 'SENIOR',
+  LEAD = 'LEAD',
+  EXECUTIVE = 'EXECUTIVE',
+}
+export enum SubmissionMode {
+  SEARCH_ONLY = 'SEARCH_ONLY',
+  FILL_ONLY = 'FILL_ONLY',
+  REVIEW_BEFORE_SUBMIT = 'REVIEW_BEFORE_SUBMIT',
+  AUTO_SUBMIT = 'AUTO_SUBMIT',
+}
+export enum AutomationState {
+  ACTIVE = 'ACTIVE',
+  PAUSED = 'PAUSED',
+  STOPPED = 'STOPPED',
+}
+export enum JobSourceType {
+  GREENHOUSE = 'GREENHOUSE',
+  LEVER = 'LEVER',
+  ASHBY = 'ASHBY',
+  CAREER_PAGE = 'CAREER_PAGE',
+  PUBLIC_FEED = 'PUBLIC_FEED',
+  OTHER = 'OTHER',
+}
+export enum SearchSchedule {
+  EVERY_6_HOURS = 'EVERY_6_HOURS',
+  EVERY_12_HOURS = 'EVERY_12_HOURS',
+  DAILY = 'DAILY',
+  MANUAL = 'MANUAL',
 }

@@ -1,0 +1,68 @@
+import type { JobPreference, Prisma } from '@prisma/client';
+import { JobPreferenceSchema, type UpdateJobPreferenceDto } from '@jobpilot/shared';
+import { assertOwnership } from '../../utils/assertOwnership.js';
+import { db, lock } from '../auth/session.js';
+
+function dto(userId: string, row: JobPreference) {
+  assertOwnership(userId, row);
+  const { id, userId: owner, createdAt, updatedAt, ...values } = row;
+  return JobPreferenceSchema.parse(values);
+}
+
+async function initialize(tx: Prisma.TransactionClient, userId: string) {
+  const where = { userId };
+  const tomorrow = new Date();
+  tomorrow.setUTCHours(24, 0, 0, 0);
+  const plan = await tx.subscription.upsert({ where, create: where, update: {} });
+  const credits = await tx.usageCredit.upsert({
+    where,
+    create: { userId, dailyResetAt: tomorrow },
+    update: {},
+  });
+  assertOwnership(userId, plan);
+  assertOwnership(userId, credits);
+  const existing = await tx.jobPreference.findUnique({ where });
+  if (existing) return existing;
+  // Carry over explicit profile choices once. Subsequent edits are independent.
+  const profile = await tx.userProfile.findUnique({ where });
+  const resume = await tx.resume.findFirst({
+    where: { userId, isDefault: true, deletedAt: null },
+    select: { id: true, userId: true },
+  });
+  if (profile) assertOwnership(userId, profile);
+  if (resume) assertOwnership(userId, resume);
+  return tx.jobPreference.create({
+    data: {
+      userId,
+      jobTitles: profile?.preferredJobTitles ?? [],
+      preferredCountries: profile?.preferredCountries ?? [],
+      employmentTypes: profile?.preferredEmploymentType ? [profile.preferredEmploymentType] : [],
+      remotePreference: profile?.workMode ?? 'ANY',
+      salaryMin: profile?.salaryMin,
+      salaryMax: profile?.salaryMax,
+      salaryCurrency: profile?.currency,
+      defaultResumeId: resume?.id,
+    },
+  });
+}
+
+export function preferences(userId: string, patch?: UpdateJobPreferenceDto) {
+  return db().$transaction(
+    async (tx) => {
+      await lock(tx, userId);
+      const current = dto(userId, await initialize(tx, userId));
+      if (!patch) return current;
+      // Validate the entire prospective range even when just one bound changes.
+      const next = JobPreferenceSchema.parse({ ...current, ...patch });
+      if (next.defaultResumeId) {
+        const resume = await tx.resume.findFirst({
+          where: { userId, id: next.defaultResumeId, deletedAt: null },
+          select: { userId: true },
+        });
+        assertOwnership(userId, resume);
+      }
+      return dto(userId, await tx.jobPreference.update({ where: { userId }, data: next }));
+    },
+    { timeout: 20000 },
+  );
+}

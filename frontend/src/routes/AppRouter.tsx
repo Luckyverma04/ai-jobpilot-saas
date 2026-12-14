@@ -1,3 +1,4 @@
+import { PreferencesPage } from '@/pages/PreferencesPage';
 import { ResumePage } from '@/pages/ResumePage';
 import { useEffect, useState } from 'react';
 import { restore, useSession } from '@/api/client';
@@ -60,6 +61,17 @@ export function AppRouter() {
               title="Job Discovery & Matching"
               phase="Phases 5–6"
               description="Greenhouse, Lever, Ashby connectors, deduplication, and hybrid AI job matching will be implemented here."
+            />
+          }
+        />
+        <Route path="/preferences" element={<PreferencesPage />} />
+        <Route
+          path="/matching"
+          element={
+            <UpcomingModulePage
+              title="Job matching"
+              phase="Phase 6"
+              description="Matching will be available after job discovery is connected."
             />
           }
         />

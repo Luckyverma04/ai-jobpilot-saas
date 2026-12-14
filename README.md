@@ -4,6 +4,34 @@ Production-oriented AI job discovery, matching, screening answer generation, and
 
 ---
 
+## Phase 4 — Job preferences and core database schema
+
+Sign in and open `/preferences` from the sidebar. Enter comma-separated search lists. An empty list leaves that filter unrestricted. Use a three-letter currency code with whole-unit salary amounts. Save changes to persist the selected automation state. ACTIVE is a stored preference only. Phase 4 starts no searches, matching, applications, background tasks or billing operations.
+
+### Protected API
+
+| Method | Path | Behavior |
+| --- | --- | --- |
+| GET | /api/v1/job-preferences | Return the signed-in user's settings and create missing preference, subscription and usage rows. |
+| PUT | /api/v1/job-preferences | Save all or part of the strict shared preference contract. Omitted fields retain their values. Send null to clear a salary bound, currency or defaultResumeId. |
+| PATCH | /api/v1/job-preferences/automation-state | Set automationState, submissionMode or both. Other fields are rejected. |
+
+The first request copies explicit profile titles, countries, work arrangement, employment type and salary preferences, plus the user's current default resume when available. Subsequent preference edits are independent of profile and resume-library defaults. Deleting the selected resume clears its preference reference. Missing or foreign resume IDs return 404. Request bodies cannot set userId. The server locks the authenticated account while initializing or updating settings and validates the merged salary range.
+
+Defaults are a 70% threshold, a daily cap of 10, MANUAL scheduling, SEARCH_ONLY submission and STOPPED automation. Other schedule presets are EVERY_6_HOURS, EVERY_12_HOURS and DAILY. Missing account records start with FREE, 25 AI credits, zero daily usage and a reset timestamp at the next UTC midnight. Loading preferences preserves existing balances. No reset scheduler runs in this phase.
+
+### Table conventions
+
+| Scope | Tables | Constraints |
+| --- | --- | --- |
+| Shared catalog | Company, JobSource, Job | Unique normalized company names, source type and base URL pairs, source and external ID pairs, and global job fingerprints. Use expiry flags to retain historical references. |
+| Per account | JobPreference, Subscription, UsageCredit | One row each per user. |
+| Per user and job | JobMatch, SavedJob, Application | Unique userId and jobId pairs. Application resume versions must belong to the selected resume and account. |
+| Private child records | ApplicationAnswer, AutomationTask, AutomationLog, Notification | Answers reference an application with the same owner. When linking a log to a task, set taskUserId equal to userId. Deleting a task clears both task reference columns and keeps the log owner. |
+
+Every private table has a user foreign key with cascading deletion. Account anonymization explicitly removes private records. Composite foreign keys enforce owner consistency and SQL checks protect scores, credit counters, salary ranges and nullable references. Keep these checks in migration history. Catalog and workflow records are fixtures only in isolated integration tests. No sample listings are seeded in Neon.
+
+
 ## Phase 3 — Private resumes
 
 Run `npm run dev`, sign in and open `/resumes`. Upload a text-based PDF or DOCX. The newest version becomes active and older originals and corrections remain available from the version selector. Uploading a file can send its extracted text to OpenAI when configured. Only upload documents you are authorized to process.

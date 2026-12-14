@@ -1,5 +1,6 @@
 import {
   Activity,
+  SlidersHorizontal,
   Bot,
   Briefcase,
   FileText,
@@ -28,6 +29,7 @@ interface NavItem {
 
 const navItems: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard },
+  { to: '/preferences', label: 'Job preferences', icon: SlidersHorizontal },
   { to: '/jobs', label: 'Job Discovery', icon: Briefcase, phaseBadge: 'Phase 5' },
   { to: '/resumes', label: 'Resumes', icon: FileText },
   { to: '/applications', label: 'Applications', icon: Send, phaseBadge: 'Phase 10' },
@@ -68,7 +70,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </div>
 
-        <nav className="flex-1 space-y-1 p-4" aria-label="Main navigation">
+        <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto p-4" aria-label="Main navigation">
           {navItems.map((item) => {
             const Icon = item.icon;
             return (
@@ -103,7 +105,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="rounded-lg bg-muted/60 p-3">
             <div className="flex items-center gap-2 text-xs font-semibold">
               <Activity className="h-3.5 w-3.5 text-primary" />
-              Phase 2 · Your account
+              Your account
             </div>
             <p className="mt-1 break-all text-xs text-muted-foreground">{user?.email}</p>
           </div>
@@ -129,7 +131,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <X className="h-4 w-4" />
               </Button>
             </div>
-            <nav className="flex-1 space-y-1 p-4">
+            <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto p-4">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 return (
