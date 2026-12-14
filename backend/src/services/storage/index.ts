@@ -148,3 +148,12 @@ export async function eraseFiles(tx: Prisma.TransactionClient, userId: string, r
   for (const v of versions) await storage.remove(userId, v);
   await tx.resume.deleteMany({ where: { userId, id: resumeId } });
 }
+export async function readResume(userId: string, v: Stored) {
+  const dest = resolve(userId, v);
+  if (dest.client) {
+    const result = await dest.client.send(new GetObjectCommand(dest.params));
+    if (!result.Body) throw new AppError(409, 'RESUME_MISSING', 'Resume file unavailable');
+    return Buffer.from(await result.Body.transformToByteArray());
+  }
+  return readFile(dest.path);
+}

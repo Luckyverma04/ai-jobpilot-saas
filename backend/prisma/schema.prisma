@@ -456,6 +456,11 @@ model SavedJob {
 }
 
 model Application {
+  coverLetter String? @db.Text
+  tailoredSummary String? @db.Text
+  engineMode MatchEngineMode @default(DETERMINISTIC_FALLBACK)
+  submissionMode SubmissionMode @default(SEARCH_ONLY)
+  screenshotKey String?
   id               String              @id @default(uuid()) @db.Uuid
   userId           String              @db.Uuid
   user             User                @relation(fields: [userId], references: [id], onDelete: Cascade)

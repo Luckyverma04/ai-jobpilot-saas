@@ -1,0 +1,525 @@
+import { useEffect, useState } from 'react';
+import { useSearchParams, Link } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  ApplicationSchema,
+  ApplicationPageSchema,
+  ResumeSchema,
+  CoverLetterTone,
+  ManualStatusSchema,
+  type ApplicationDto,
+} from '@jobpilot/shared';
+import { authorized, useSession } from '@/api/client';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { display } from './SourcesPanel';
+import { Timeline, useActivity } from './AutomationPage';
+const base = '/applications';
+type Command = { path: string; method?: string; body?: unknown };
+function Preview({ url, onReady }: { url: string; onReady: () => void }) {
+  const [src, set] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    let local = '';
+    authorized(url, 'GET', undefined, controller.signal, true)
+      .then((blob) => {
+        if (!controller.signal.aborted && blob instanceof Blob) {
+          local = URL.createObjectURL(blob);
+          set(local);
+        }
+      })
+      .catch(() => set('error'));
+    return () => {
+      controller.abort();
+      if (local) URL.revokeObjectURL(local);
+    };
+  }, [url]);
+  return src === 'error' ? (
+    <p>Preview unavailable. Run review again.</p>
+  ) : src ? (
+    <img
+      onLoad={onReady}
+      alt="Private application preview"
+      className="w-full rounded border"
+      src={src}
+    />
+  ) : (
+    <p>Loading preview…</p>
+  );
+}
+function Studio({
+  row,
+  send,
+  busy,
+  resumes,
+}: {
+  row: ApplicationDto;
+  send: (v: Command) => void;
+  busy: boolean;
+  resumes: { id: string; title: string }[];
+}) {
+  const [cover, setCover] = useState(row.coverLetter ?? '');
+  const [summary, setSummary] = useState(row.tailoredSummary ?? '');
+  const [resume, setResume] = useState(row.resume?.id ?? '');
+  const [answers, setAnswers] = useState(row.answers);
+  const [question, setQuestion] = useState('');
+  const [mode, setMode] = useState('FILL_ONLY');
+  const activity = useActivity(1);
+  const settings = activity.data;
+  const path = base + '/' + row.id;
+  const draft = !row.appliedAt && row.status !== 'IN_PROGRESS';
+  const changes = answers
+    .filter((a, i) => a.answer !== row.answers[i]?.answer)
+    .map(({ id, question, answer }) => ({ id, question, answer }));
+  const dirty =
+    cover !== (row.coverLetter ?? '') ||
+    summary !== (row.tailoredSummary ?? '') ||
+    resume !== (row.resume?.id ?? '') ||
+    !!changes.length ||
+    !!question.trim();
+  const levels = ['SEARCH_ONLY', 'FILL_ONLY', 'REVIEW_BEFORE_SUBMIT', 'AUTO_SUBMIT'];
+  const allowed =
+    settings?.automationState === 'ACTIVE' ? levels.indexOf(settings.submissionMode) : 0;
+  const [loaded, setLoaded] = useState('');
+  const [seen, setSeen] = useState(false);
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge>{display(row.status)}</Badge>
+        <Badge variant="outline">
+          {row.engineMode === 'AI_STRUCTURED' ? 'AI assisted' : 'Template'}
+        </Badge>
+        {row.confirmationCode && <strong>Confirmation {row.confirmationCode}</strong>}
+      </div>
+      {row.errorMessage && (
+        <p className="rounded-lg bg-amber-50 p-3 text-amber-900">{row.errorMessage}</p>
+      )}
+      <fieldset disabled={busy || !draft} className="space-y-4">
+        <label className="block">
+          Resume
+          <select className="field" value={resume} onChange={(e) => setResume(e.target.value)}>
+            <option value="" disabled>
+              No resume selected
+            </option>
+            {resumes.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.title}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block">
+          Cover letter
+          <textarea
+            rows={8}
+            className="field min-h-44"
+            value={cover}
+            onChange={(e) => setCover(e.target.value)}
+          />
+        </label>
+        <label className="block">
+          Tailored summary
+          <textarea
+            className="field min-h-24"
+            value={summary}
+            onChange={(e) => setSummary(e.target.value)}
+          />
+        </label>
+        <h3 className="text-lg font-semibold">Screening answers</h3>
+        <p className="text-muted-foreground">
+          Blank answers need your input. Check each answer before running the browser.
+        </p>
+        {answers.map((a, i) => (
+          <label key={a.id} className="block">
+            {a.question} {a.editedByUser && <Badge variant="secondary">Edited by you</Badge>}
+            <textarea
+              className="field min-h-16"
+              value={a.answer}
+              onChange={(e) =>
+                setAnswers(answers.map((v, j) => (i === j ? { ...v, answer: e.target.value } : v)))
+              }
+            />
+          </label>
+        ))}
+        {draft && (
+          <>
+            <input
+              className="field"
+              maxLength={500}
+              placeholder="Add a screening question"
+              aria-label="New question"
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+            />
+            <div className="flex flex-wrap gap-2">
+              <Button
+                disabled={!dirty}
+                onClick={() =>
+                  send({
+                    path,
+                    method: 'PUT',
+                    body: {
+                      coverLetter: cover,
+                      tailoredSummary: summary,
+                      ...(resume ? { resumeId: resume } : {}),
+                      answers: [...changes, ...(question.trim() ? [{ question, answer: '' }] : [])],
+                    },
+                  })
+                }
+              >
+                Save draft
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  if (
+                    confirm(
+                      'Replace this draft and edited answers? AI generation can use one credit.',
+                    )
+                  )
+                    send({
+                      path: base + '/generate',
+                      body: {
+                        jobId: row.jobId,
+                        resumeId: resume || undefined,
+                        regenerate: true,
+                        customQuestions: answers.slice(7, 32).map((a) => a.question),
+                      },
+                    });
+                }}
+              >
+                Regenerate
+              </Button>
+            </div>
+          </>
+        )}
+      </fieldset>
+      {row.screenshotUrl && (
+        <Preview
+          onReady={() => setLoaded(row.screenshotUrl ?? '')}
+          key={row.screenshotUrl}
+          url={row.screenshotUrl}
+        />
+      )}
+      {draft && (
+        <fieldset disabled={busy || dirty} className="rounded-lg border bg-muted/30 p-4 space-y-3">
+          <h3 className="font-semibold">Browser autofill</h3>
+          <p>
+            Review the{' '}
+            <a
+              className="underline"
+              href={row.job.applyUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              employer form
+            </a>{' '}
+            first. Filling exposes your details to the employer page.{' '}
+            <Link to="/automation" className="underline">
+              Automation settings
+            </Link>
+          </p>
+          {dirty && <p>Save your changes first.</p>}
+          {!allowed && <p>Enable automation and choose a browser mode to run.</p>}
+          <select
+            aria-label="Run mode"
+            className="field"
+            value={mode}
+            onChange={(e) => setMode(e.target.value)}
+          >
+            {levels.slice(1).map((m, i) => (
+              <option value={m} key={m} disabled={i >= allowed}>
+                {display(m)}
+              </option>
+            ))}
+          </select>
+          <Button
+            disabled={levels.indexOf(mode) > allowed}
+            onClick={() => {
+              if (mode !== 'AUTO_SUBMIT' || confirm('Submit a real application now?'))
+                send({ path: path + '/automate', body: { modeOverride: mode } });
+            }}
+          >
+            {mode === 'AUTO_SUBMIT' ? 'Auto submit application' : 'Run browser autofill'}
+          </Button>
+          {row.awaitingApproval && (
+            <>
+              <label className="block">
+                <input
+                  type="checkbox"
+                  disabled={loaded !== row.screenshotUrl}
+                  checked={seen}
+                  onChange={(e) => setSeen(e.target.checked)}
+                />{' '}
+                I reviewed this preview and authorize submission.
+              </label>
+              <Button
+                disabled={!seen || allowed < 2 || loaded !== row.screenshotUrl}
+                onClick={() => send({ path: path + '/approve-submit' })}
+              >
+                Approve &amp; Submit
+              </Button>
+            </>
+          )}
+        </fieldset>
+      )}
+      <div className="flex flex-wrap gap-3">
+        <select
+          className="field max-w-xs"
+          aria-label="Update tracking status"
+          value=""
+          disabled={busy || dirty || row.status === 'IN_PROGRESS'}
+          onChange={(e) =>
+            send({ path: path + '/status', method: 'PATCH', body: { status: e.target.value } })
+          }
+        >
+          <option value="" disabled>
+            Update tracking status
+          </option>
+          {ManualStatusSchema.shape.status.options
+            .filter((s) => s !== 'SAVED' || draft)
+            .map((s) => (
+              <option key={s} value={s}>
+                {display(s)}
+              </option>
+            ))}
+        </select>
+        {draft && (
+          <Button
+            disabled={busy}
+            variant="outline"
+            onClick={() => {
+              if (confirm('Delete this draft and screenshot?')) send({ path, method: 'DELETE' });
+            }}
+          >
+            Delete draft
+          </Button>
+        )}
+      </div>
+      <h3 className="font-semibold">Execution timeline</h3>
+      <Timeline items={row.automationLogs} />
+    </div>
+  );
+}
+export default function ApplicationsPage() {
+  const user = useSession(),
+    client = useQueryClient();
+  const [params, setParams] = useSearchParams();
+  const job = params.get('job'),
+    id = params.get('id');
+  const [status, setStatus] = useState(''),
+    [search, setSearch] = useState(''),
+    [page, setPage] = useState(1);
+  const [tone, setTone] = useState('PROFESSIONAL'),
+    [questions, setQuestions] = useState(''),
+    [resume, setResume] = useState('');
+  const key = ['applications', user?.id];
+  const query = new URLSearchParams({ page: String(page), search, ...(status ? { status } : {}) });
+  const list = useQuery({
+    queryKey: [...key, query.toString()],
+    queryFn: async () => ApplicationPageSchema.parse(await authorized(base + '?' + query)),
+  });
+  const resumes = useQuery({
+    queryKey: ['resumes', user?.id],
+    queryFn: async () => ResumeSchema.array().parse(await authorized('/resumes')),
+  });
+  const detail = useQuery({
+    queryKey: [...key, id],
+    enabled: !!id,
+    queryFn: async () => ApplicationSchema.parse(await authorized(base + '/' + id)),
+  });
+  const action = useMutation({
+    mutationFn: async ({ path, method = 'POST', body }: Command) => {
+      const result = await authorized(path, method, body ?? {});
+      return method === 'DELETE' ? null : ApplicationSchema.parse(result);
+    },
+    onSuccess: async (row) => {
+      if (row) client.setQueryData([...key, row.id], row);
+      setParams(row ? { id: row.id } : {});
+      await Promise.all([
+        client.invalidateQueries({ queryKey: key }),
+        client.invalidateQueries({ queryKey: ['automation', user?.id] }),
+        client.invalidateQueries({ queryKey: ['matches', user?.id] }),
+      ]);
+    },
+  });
+  const data = list.data;
+  const error = action.error ?? detail.error ?? list.error ?? resumes.error;
+  return (
+    <main className="space-y-5">
+      <h1 className="text-3xl font-bold tracking-tight">Applications</h1>
+      <div className="flex gap-2 overflow-x-auto pb-2">
+        {[
+          '',
+          'PENDING',
+          'SAVED',
+          'IN_PROGRESS',
+          'NEEDS_MANUAL_ACTION',
+          'SUBMITTED',
+          'INTERVIEW',
+          'REJECTED',
+          'OFFER',
+          'FAILED',
+        ].map((s) => (
+          <Button
+            size="sm"
+            variant={s === status ? 'default' : 'outline'}
+            key={s}
+            onClick={() => {
+              setStatus(s);
+              setPage(1);
+            }}
+          >
+            {s ? display(s) : 'All'}{' '}
+            {s
+              ? (data?.counts[s] ?? 0)
+              : Object.values(data?.counts ?? {}).reduce((a, b) => a + b, 0)}
+          </Button>
+        ))}
+      </div>
+      {job && (
+        <section className="rounded-xl border bg-card p-5 space-y-3">
+          <h2 className="text-xl font-semibold">Prepare application</h2>
+          <p>
+            Existing drafts reopen unchanged. A new AI package costs one credit. Templates are free.
+          </p>
+          <select
+            className="field"
+            aria-label="Tone"
+            value={tone}
+            onChange={(e) => setTone(e.target.value)}
+          >
+            {Object.values(CoverLetterTone).map((t) => (
+              <option key={t} value={t}>
+                {display(t)}
+              </option>
+            ))}
+          </select>
+          <select
+            className="field"
+            aria-label="Select resume"
+            value={resume}
+            onChange={(e) => setResume(e.target.value)}
+          >
+            <option value="">Default resume</option>
+            {resumes.data?.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.title}
+              </option>
+            ))}
+          </select>
+          <textarea
+            className="field min-h-24"
+            aria-label="Custom questions"
+            placeholder="Optional questions, one per line"
+            value={questions}
+            onChange={(e) => setQuestions(e.target.value)}
+          />
+          <Button
+            disabled={action.isPending}
+            onClick={() =>
+              action.mutate({
+                path: base + '/generate',
+                body: {
+                  jobId: job,
+                  tone,
+                  resumeId: resume || undefined,
+                  customQuestions: questions
+                    .split('\n')
+                    .map((s) => s.trim())
+                    .filter(Boolean),
+                },
+              })
+            }
+          >
+            Prepare Application
+          </Button>
+        </section>
+      )}
+      {!id && error && <p role="alert">{error.message}</p>}
+      <input
+        type="search"
+        className="field"
+        placeholder="Search jobs or companies"
+        aria-label="Search applications"
+        value={search}
+        onChange={(e) => {
+          setSearch(e.target.value);
+          setPage(1);
+        }}
+      />
+      {list.isLoading && <p>Loading applications…</p>}
+      {data && !data.total && (
+        <p>
+          No applications found.{' '}
+          <Link className="underline" to="/jobs">
+            Find a job
+          </Link>
+        </p>
+      )}
+      {data?.items.map((r) => (
+        <button
+          key={r.id}
+          className="flex w-full flex-wrap justify-between gap-3 rounded-xl border bg-card p-5 text-left shadow-sm hover:border-primary"
+          onClick={() => {
+            action.reset();
+            setParams({ id: r.id });
+          }}
+        >
+          <span>
+            <strong className="block">{r.job.title}</strong>
+            {r.job.companyName}
+          </span>
+          <span>
+            <Badge variant="secondary">{display(r.status)}</Badge>
+            <small className="block mt-2">{new Date(r.updatedAt).toLocaleDateString()}</small>
+          </span>
+        </button>
+      ))}
+      {data && (page > 1 || data.total > 15) && (
+        <div className="flex gap-3">
+          <Button disabled={page === 1} onClick={() => setPage(page - 1)}>
+            Previous
+          </Button>
+          <Button disabled={page * 15 >= data.total} onClick={() => setPage(page + 1)}>
+            Next
+          </Button>
+        </div>
+      )}
+      {id && (
+        <div className="fixed inset-0 z-50 bg-black/40">
+          <aside
+            role="dialog"
+            aria-label="Draft studio"
+            className="ml-auto h-full max-w-2xl space-y-5 overflow-y-auto bg-background p-6 text-sm shadow-xl"
+          >
+            <div className="flex justify-between items-center">
+              <h2 className="text-xl font-semibold">{detail.data?.job.title ?? 'Draft studio'}</h2>
+              <Button
+                variant="outline"
+                disabled={action.isPending}
+                onClick={() => {
+                  action.reset();
+                  setParams({});
+                }}
+              >
+                Close
+              </Button>
+            </div>
+            {error && <p role="alert">{error.message}</p>}
+            {action.isPending && <p role="status">Working…</p>}
+            {detail.data && (
+              <Studio
+                key={detail.data.updatedAt + id}
+                row={detail.data}
+                busy={action.isPending}
+                send={action.mutate}
+                resumes={resumes.data ?? []}
+              />
+            )}
+          </aside>
+        </div>
+      )}
+    </main>
+  );
+}

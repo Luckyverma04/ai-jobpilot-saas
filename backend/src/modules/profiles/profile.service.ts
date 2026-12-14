@@ -1,3 +1,4 @@
+import { discardAll } from '../automation/screenshots.js';
 import { eraseFiles } from '../../services/storage/index.js';
 import bcrypt from 'bcrypt';
 import { randomUUID } from 'node:crypto';
@@ -75,7 +76,7 @@ export async function change(userId: string, data: ChangePasswordDto) {
   );
 }
 export async function remove(userId: string) {
-  return db().$transaction(
+  await db().$transaction(
     async (tx) => {
       await lock(tx, userId);
       const where = { userId };
@@ -110,4 +111,5 @@ export async function remove(userId: string) {
     },
     { timeout: 20000 },
   );
+  await discardAll(userId);
 }

@@ -285,7 +285,7 @@ function PreferencesForm({
               Automation settings
             </CardTitle>
             <p className="text-sm text-muted-foreground">
-              These settings are saved for future use. No searches or applications run yet.
+              These controls apply to browser runs you start in Applications.
             </p>
           </CardHeader>
           <CardContent className="space-y-5">
@@ -350,7 +350,7 @@ function PreferencesForm({
             </div>
             {mode === SubmissionMode.AUTO_SUBMIT && (
               <p className="text-sm text-amber-800">
-                Auto submit is a saved preference only. No application will be sent.
+                Auto submit can send a real application when you start a run.
               </p>
             )}
             <fieldset>

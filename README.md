@@ -4,6 +4,38 @@ Production-oriented AI job discovery, matching, screening answer generation, and
 
 ---
 
+## Phases 7 and 8 — Application drafts and browser runs
+
+From Job Discovery or Job Matches choose **Prepare Application**. Pick a tone and resume, add custom questions one per line and prepare the package. The tracker at `/applications` opens an existing package for the same user and job. Regenerating replaces edited text and answers. Changing the attached resume alone preserves the text for manual revision. Save changes before starting a browser run.
+
+The generator prioritizes profile experience, parsed resume projects and skills relevant to the posting. It uses the selected active resume version, preference default or account default. OpenAI (`OPENAI_API_KEY`, `OPENAI_MODEL`) or local Ollama (`OLLAMA_BASE_URL`, `OLLAMA_MODEL`) can select verified evidence indices and a template opening. The model receives job text and candidate highlights, which may include personal information. Do not configure a remote provider unless this is appropriate. The server assembles text from the selected facts. Each accepted generated package uses one AI credit, including Ollama. Unavailable models, invalid output, missing keys or exhausted credits use free templates. Unknown screening answers remain blank for the applicant. Verify all content and files before use.
+
+### Browser setup
+
+From the backend directory after installing dependencies run `npx playwright install chromium`. Provide sandbox support and a persistent private writable directory at `backend/storage/private/screenshots`. Use an isolated runtime with restricted outbound networking. Chromium runs headless with a new context per application. Hosted Greenhouse, Lever and Ashby forms use specific mappings. For generic employer sites configure `ATS_ALLOWED_HOSTS` in the API environment as comma-separated exact trusted hostnames, without schemes or paths. Restart the API after changes. Check the employer and URL before running. Only use sites where automation is permitted. Filling exposes data to the page. External scripts, multi-step forms, custom controls, separate upload services or redirects may require manual completion.
+
+In `/automation` select ACTIVE and the permitted mode. STOPPED, PAUSED and SEARCH_ONLY block runs. A run may use a less permissive mode. FILL_ONLY fills, captures a private preview and closes the browser. REVIEW_BEFORE_SUBMIT pauses for approval, then reloads and checks the form fingerprint before a single submit attempt. AUTO_SUBMIT permits real submission on a user-triggered run. A challenge, login, ambiguous required field, missing browser or failed verification stops execution. Screenshots are best effort when the browser is available. Review the employer site directly after uncertain results to avoid duplicates. Confirmed browser submissions count toward the daily limit, reset on first use after UTC midnight. Manually tracking a status does not submit a form.
+
+Runs execute in-process during the request. No scheduler, Redis or BullMQ is required. Allow time for the browser request at your reverse proxy. If the process exits during a run, verify the employer result before reconciling an in-progress record. The local fixture tests intercept the browser network and require no employer account.
+
+### Authenticated API
+
+Paths below are relative to `/api/v1`. All private records use the authenticated account.
+
+| Method and path | Behavior |
+| --- | --- |
+| GET /applications | Filter by status or search, page, limit, sort (UPDATED, NEWEST, OLDEST), with status counts |
+| POST /applications/generate | jobId, optional resumeId, tone, customQuestions, regenerate |
+| GET /applications/:id | Draft, answers, resume, confirmation and execution timeline |
+| PUT /applications/:id | Edit coverLetter, tailoredSummary, resumeId and answers. Edits invalidate review. |
+| PATCH /applications/:id/status | Manually track SAVED, SUBMITTED, INTERVIEW, REJECTED or OFFER |
+| DELETE /applications/:id | Remove a non-submitted draft and its preview |
+| POST /applications/:id/automate | Start one run with optional modeOverride |
+| POST /applications/:id/approve-submit | Approve the pending review. Send an empty object. |
+| GET /applications/:id/screenshot | Use the signed screenshotUrl from detail with bearer authentication within 60 seconds. Refresh detail for a new URL. |
+| GET /automation/logs | Paginated tasks with logs, mode, state and daily usage |
+| PATCH /job-preferences/automation-state | Change automationState or submissionMode |
+
 ## Phase 6 — Job matching
 
 Sync public jobs in `/jobs`, add your skills in `/profile`, then open **Job Matches** at `/matches` (also `/matching`). Choose a resume or use your preference default, falling back to the account default. Only the active version is considered. Edited parsed content supersedes raw text. Refresh compares the ten most recent active listings and reuses unchanged results. Force recalculation retries model review. Scores reflect the last run for each job. Refresh after changing your profile, preferences or resume.
@@ -63,7 +95,7 @@ Snapshot writes are transactional. The source and external ID preserve identity 
 
 ## Phase 4 — Job preferences and core database schema
 
-Sign in and open `/preferences` from the sidebar. Enter comma-separated search lists. An empty list leaves that filter unrestricted. Use a three-letter currency code with whole-unit salary amounts. Save changes to persist the selected automation state. ACTIVE is a stored preference only. Phase 4 starts no searches, matching, applications, background tasks or billing operations.
+Sign in and open `/preferences` from the sidebar. Enter comma-separated search lists. An empty list leaves that filter unrestricted. Use a three-letter currency code with whole-unit salary amounts. Save changes to persist the selected automation state. ACTIVE enables user-triggered Phase 8 browser runs subject to submission mode and quota.
 
 ### Protected API
 

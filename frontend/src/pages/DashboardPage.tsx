@@ -35,13 +35,13 @@ const plannedStats = [
   {
     label: 'Applications Submitted',
     value: '—',
-    sublabel: 'Playwright agent unlocks in Phase 8',
+    sublabel: 'Track progress in Applications',
     icon: Send,
   },
   {
     label: 'Automation Status',
-    value: 'Planned',
-    sublabel: 'BullMQ scheduler unlocks in Phase 9',
+    value: <Link to="/automation">Controls</Link>,
+    sublabel: 'Review mode and daily usage',
     icon: Bot,
   },
 ];

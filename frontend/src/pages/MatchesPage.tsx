@@ -354,6 +354,9 @@ export function MatchesPage() {
                   <Bookmark size={14} />
                   {m.isSaved ? 'Unsave' : 'Save'}
                 </Button>
+                <Button asChild variant="outline" size="sm">
+                  <a href={'/applications?job=' + m.jobId}>Prepare Application</a>
+                </Button>
                 <Apply job={m.job} />
                 <Button
                   size="sm"

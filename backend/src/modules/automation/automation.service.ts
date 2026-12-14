@@ -1,0 +1,250 @@
+import { Prisma, type SubmissionMode } from '@prisma/client';
+import type { TriggerBrowserApply } from '@jobpilot/shared';
+import { assertOwnership } from '../../utils/assertOwnership.js';
+import { db } from '../auth/session.js';
+import { preferences } from '../job-preferences/preferences.service.js';
+import {
+  find,
+  detail,
+  conflict,
+  editable,
+  serial,
+  logDto,
+} from '../applications/applications.service.js';
+import { readResume } from '../../services/storage/index.js';
+import { discard, saveShot } from './screenshots.js';
+import { execute, type Mode, type Outcome } from './browser.js';
+import { Pause, type FormDataSet } from './adapters.js';
+import { publicUrl } from '../job-sources/http.js';
+
+async function quota(tx: Prisma.TransactionClient, userId: string) {
+  const now = new Date(),
+    next = new Date();
+  next.setUTCHours(24, 0, 0, 0);
+  await tx.usageCredit.updateMany({
+    where: { userId, dailyResetAt: { lte: now } },
+    data: { dailyApplicationsUsed: 0, dailyResetAt: next },
+  });
+  const usage = await tx.usageCredit.findUnique({ where: { userId } });
+  assertOwnership(userId, usage);
+  return usage.dailyApplicationsUsed;
+}
+export async function logs(userId: string, q: { page: number; limit: number }) {
+  const p = await preferences(userId);
+  const dailyApplicationsUsed = await serial(userId, (tx) => quota(tx, userId));
+  const items = await db().automationTask.findMany({
+    where: { userId },
+    orderBy: { createdAt: 'desc' },
+    skip: (q.page - 1) * q.limit,
+    take: q.limit,
+    include: { logs: { where: { userId, taskUserId: userId }, orderBy: { createdAt: 'asc' } } },
+  });
+  return {
+    dailyApplicationsUsed,
+    maxApplicationsPerDay: p.maxApplicationsPerDay,
+    automationState: p.automationState,
+    submissionMode: p.submissionMode,
+    total: await db().automationTask.count({ where: { userId } }),
+    items: items.map((row) => {
+      assertOwnership(userId, row);
+      const { id, taskType, status, createdAt, errorMessage } = row;
+      return {
+        id,
+        taskType,
+        status,
+        createdAt,
+        errorMessage,
+        logs: row.logs.map((l) => logDto(userId, l)),
+      };
+    }),
+  };
+}
+async function verify(tx: Prisma.TransactionClient, userId: string, requested?: Mode) {
+  const p = await tx.jobPreference.findUnique({ where: { userId } });
+  assertOwnership(userId, p);
+  if (p.submissionMode === 'SEARCH_ONLY') throw conflict('SEARCH_ONLY blocks browser execution.');
+  if (p.automationState !== 'ACTIVE') throw conflict('Automation is ' + p.automationState + '.');
+  const mode = requested ?? p.submissionMode;
+  const levels: Record<SubmissionMode, number> = {
+    SEARCH_ONLY: 0,
+    FILL_ONLY: 1,
+    REVIEW_BEFORE_SUBMIT: 2,
+    AUTO_SUBMIT: 3,
+  };
+  if (
+    levels[mode === 'APPROVE_AND_SUBMIT' ? 'REVIEW_BEFORE_SUBMIT' : mode] > levels[p.submissionMode]
+  )
+    throw conflict('Mode exceeds your submission preference.');
+  if ((await quota(tx, userId)) >= p.maxApplicationsPerDay)
+    throw conflict('Daily application limit reached.');
+  return mode;
+}
+async function inputs(userId: string, row: Awaited<ReturnType<typeof find>>): Promise<FormDataSet> {
+  const u = await db().user.findUniqueOrThrow({
+    where: { id: userId },
+    include: { profile: true, experience: { where: { userId, current: true } } },
+  });
+  const p = u.profile;
+  if (p) assertOwnership(userId, p);
+  for (const e of u.experience) assertOwnership(userId, e);
+  const name = p?.fullName ?? u.fullName ?? '';
+  const parts = name.trim().split(/\s+/);
+  const fields = {
+    name,
+    first: parts.length === 2 ? parts[0]! : '',
+    last: parts.length === 2 ? parts[1]! : '',
+    email: u.email,
+    phone: p?.phone ?? '',
+    linkedin: p?.linkedinUrl ?? '',
+    github: p?.githubUrl ?? '',
+    portfolio: p?.portfolioUrl ?? '',
+    company: u.experience.length === 1 ? u.experience[0]!.company : '',
+    cover: row.coverLetter ?? '',
+    summary: row.tailoredSummary ?? '',
+  };
+  const data: FormDataSet = { fields, answers: row.answers };
+  if (row.resumeVersionId && row.resumeId) {
+    const v = await db().resumeVersion.findFirst({
+      where: { userId, id: row.resumeVersionId, resumeId: row.resumeId },
+    });
+    assertOwnership(userId, v);
+    const buffer = await readResume(userId, v).catch(() => {
+      throw new Pause('Selected resume file unavailable.');
+    });
+    if (buffer.length !== v.fileSizeBytes) throw new Pause('Resume size mismatch.');
+    data.resume = { name: 'resume.' + v.fileType.toLowerCase(), mimeType: v.mimeType, buffer };
+  }
+  return data;
+}
+export async function run(userId: string, q: TriggerBrowserApply, approve = false) {
+  const id = q.applicationId;
+  await preferences(userId);
+  const { row, mode, task, review } = await serial(userId, async (tx) => {
+    const row = await find(userId, id, tx);
+    editable(row);
+    const mode = await verify(tx, userId, approve ? 'APPROVE_AND_SUBMIT' : q.modeOverride);
+    const result = row.submissionResult as { review?: string; uncertain?: boolean } | null;
+    if (result?.uncertain)
+      throw conflict('Verify the previous submission directly before editing or retrying.');
+    if (
+      approve &&
+      (!result?.review ||
+        row.status !== 'NEEDS_MANUAL_ACTION' ||
+        row.submissionMode !== 'REVIEW_BEFORE_SUBMIT' ||
+        !row.screenshotKey)
+    )
+      throw conflict('A fresh review is required.');
+    if (row.job.isExpired || row.applyUrl !== row.job.applyUrl)
+      throw conflict('Job expired or destination changed.');
+    publicUrl(row.applyUrl);
+    if (await tx.automationTask.count({ where: { userId, status: 'RUNNING' } }))
+      throw conflict('Another application is running.');
+    const task = await tx.automationTask.create({
+      data: {
+        userId,
+        taskType: mode,
+        status: 'RUNNING',
+        startedAt: new Date(),
+        payload: { applicationId: id },
+      },
+    });
+    assertOwnership(userId, task);
+    await tx.application.update({
+      where: { id, userId },
+      data: {
+        status: 'IN_PROGRESS',
+        submissionMode: approve ? 'REVIEW_BEFORE_SUBMIT' : (mode as SubmissionMode),
+        submissionResult: Prisma.DbNull,
+        errorMessage: null,
+      },
+    });
+    return { row, mode, task, review: result?.review };
+  });
+  const steps = ['Preflight checks passed.'];
+  const beforeClick = async () => {
+    await serial(userId, async (tx) => {
+      await verify(tx, userId, mode);
+      const current = await find(userId, id, tx);
+      if (
+        current.status !== 'IN_PROGRESS' ||
+        current.job.isExpired ||
+        current.job.applyUrl !== row.applyUrl ||
+        current.resumeVersionId !== row.resumeVersionId
+      )
+        throw conflict('Application changed.');
+    });
+  };
+  let outcome: Outcome;
+  try {
+    outcome = await execute({
+      url: row.applyUrl,
+      data: await inputs(userId, row),
+      mode,
+      steps,
+      review,
+      beforeClick,
+    });
+  } catch (error) {
+    outcome = {
+      reason:
+        error instanceof Pause ? error.message : 'Unable to verify destination or browser inputs.',
+    };
+  }
+  let screenshotKey: string | null = null;
+  if (outcome.shot)
+    try {
+      screenshotKey = await saveShot(userId, outcome.shot);
+    } catch {
+      steps.push('Screenshot storage unavailable.');
+      if (outcome.review) {
+        outcome.review = undefined;
+        outcome.reason = 'Screenshot unavailable. Run review again.';
+      }
+    }
+  const status = outcome.submitted ? 'SUBMITTED' : 'NEEDS_MANUAL_ACTION';
+  await serial(userId, async (tx) => {
+    const current = await find(userId, id, tx);
+    if (current.status !== 'IN_PROGRESS') throw conflict('Run state changed.');
+    if (outcome.submitted) {
+      await quota(tx, userId);
+      await tx.usageCredit.update({
+        where: { userId },
+        data: { dailyApplicationsUsed: { increment: 1 } },
+      });
+    }
+    const now = new Date();
+    await tx.application.update({
+      where: { userId, id },
+      data: {
+        status,
+        screenshotKey,
+        confirmationCode: outcome.code ?? null,
+        errorMessage: outcome.reason,
+        appliedAt: outcome.submitted ? now : null,
+        submissionResult:
+          outcome.review && screenshotKey
+            ? { review: outcome.review }
+            : outcome.uncertain
+              ? { uncertain: true }
+              : Prisma.DbNull,
+      },
+    });
+    await tx.automationTask.update({
+      where: { userId, id: task.id },
+      data: { status, errorMessage: outcome.reason, completedAt: now },
+    });
+    steps.push(outcome.reason ?? 'Submission confirmed.');
+    await tx.automationLog.createMany({
+      data: steps.map((message, i) => ({
+        userId,
+        taskId: task.id,
+        taskUserId: userId,
+        message,
+        level: outcome.reason && i === steps.length - 1 ? 'WARN' : 'INFO',
+        createdAt: new Date(task.createdAt.getTime() + i),
+      })),
+    });
+  });
+  await discard(userId, row.screenshotKey);
+  return detail(userId, id);
+}

@@ -1,0 +1,18 @@
+import { Router } from 'express';
+import { requireAuth } from '../auth/session.js';
+import { limit } from '../../utils/endpoint.js';
+import * as c from './applications.controller.js';
+export const applicationsRouter = Router();
+applicationsRouter.use(requireAuth);
+applicationsRouter.get('/', c.list);
+applicationsRouter.post('/generate', limit(30), c.generate);
+applicationsRouter.get('/:applicationId', c.detail);
+applicationsRouter.put('/:applicationId', c.update);
+applicationsRouter.patch('/:applicationId/status', c.status);
+applicationsRouter.delete('/:applicationId', c.remove);
+const throttle = limit(30);
+applicationsRouter.post('/:applicationId/automate', throttle, c.automate);
+applicationsRouter.post('/:applicationId/approve-submit', throttle, c.approve);
+applicationsRouter.get('/:applicationId/screenshot', c.screenshot);
+export const automationRouter = Router();
+automationRouter.get('/logs', requireAuth, c.activity);

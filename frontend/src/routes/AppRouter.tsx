@@ -1,7 +1,7 @@
 import { MatchesPage } from '@/pages/MatchesPage';
 import { JobsPage } from '@/pages/JobsPage';
 import { PreferencesPage } from '@/pages/PreferencesPage';
-import { ResumePage } from '@/pages/ResumePage';
+
 import { useEffect, useState } from 'react';
 import { restore, useSession } from '@/api/client';
 import { ProfilePage, SettingsPage } from '@/pages/ProfilePage';
@@ -10,7 +10,10 @@ import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell';
 import { Button } from '@/components/ui/button';
 import { DashboardPage } from '@/pages/DashboardPage';
-import { UpcomingModulePage } from '@/pages/UpcomingModulePage';
+import { lazy, Suspense } from 'react';
+const ResumePage = lazy(async () => ({ default: (await import('@/pages/ResumePage')).ResumePage }));
+const Applications = lazy(() => import('@/pages/ApplicationsPage'));
+const Automation = lazy(() => import('@/pages/AutomationPage'));
 
 export function ProtectedRoute() {
   return useSession() ? (
@@ -60,25 +63,28 @@ export function AppRouter() {
         <Route path="/preferences" element={<PreferencesPage />} />
         <Route path="/matching" element={<Navigate to="/matches" replace />} />
         <Route path="/matches" element={<MatchesPage />} />
-        <Route path="/resumes" element={<ResumePage />} />
+        <Route
+          path="/resumes"
+          element={
+            <Suspense fallback="Loading resumes…">
+              <ResumePage />
+            </Suspense>
+          }
+        />
         <Route
           path="/applications"
           element={
-            <UpcomingModulePage
-              title="Application Tracker"
-              phase="Phases 7 & 10"
-              description="Full application status pipeline, AI screening answer review, confirmation records, and failure logs will be implemented here."
-            />
+            <Suspense fallback="Loading applications…">
+              <Applications />
+            </Suspense>
           }
         />
         <Route
           path="/automation"
           element={
-            <UpcomingModulePage
-              title="Playwright Auto-Apply & Scheduler"
-              phase="Phases 8–9"
-              description="Redis/BullMQ automation controls, daily limits, pause/resume controls, and Playwright execution logs will be implemented here."
-            />
+            <Suspense fallback="Loading automation…">
+              <Automation />
+            </Suspense>
           }
         />
         <Route path="/profile" element={<ProfilePage />} />

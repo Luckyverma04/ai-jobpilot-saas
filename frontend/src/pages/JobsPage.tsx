@@ -392,6 +392,11 @@ export function JobsPage() {
                 {job.isSaved ? 'Saved' : 'Save'}
               </Button>
               <div className="sm:ml-auto">
+                {!job.isExpired && (
+                  <Button asChild variant="outline" size="sm">
+                    <a href={'/applications?job=' + job.id}>Prepare Application</a>
+                  </Button>
+                )}{' '}
                 <Apply job={job} />
               </div>
             </div>

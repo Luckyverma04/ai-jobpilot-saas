@@ -122,7 +122,7 @@ it('saves a selected resume and discards unsaved changes', async () => {
   fireEvent.click(screen.getByText('Discard'));
   expect(screen.getByLabelText('Daily application cap')).toHaveValue(10);
 });
-it('patches only automation controls and keeps execution disabled', async () => {
+it('patches only automation controls without starting a browser run', async () => {
   const mock = mount();
   fireEvent.click(await screen.findByText('Active'));
   fireEvent.change(screen.getByLabelText('Submission mode'), { target: { value: 'FILL_ONLY' } });
@@ -134,7 +134,8 @@ it('patches only automation controls and keeps execution disabled', async () => 
     submissionMode: 'FILL_ONLY',
     automationState: 'ACTIVE',
   });
-  expect(screen.getByText(/No searches or applications run yet/)).toBeVisible();
+  expect(screen.getByText(/browser runs you start in Applications/)).toBeVisible();
+  expect(mock.mock.calls.some(([url]) => String(url).endsWith('/automate'))).toBe(false);
 });
 it('retains edits on failed saves and accepts a retry', async () => {
   const mock = mount();

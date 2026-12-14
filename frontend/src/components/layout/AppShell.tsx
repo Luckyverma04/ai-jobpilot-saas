@@ -34,8 +34,8 @@ const navItems: NavItem[] = [
   { to: '/jobs', label: 'Job Discovery', icon: Briefcase },
   { to: '/matches', label: 'Job Matches', icon: Target },
   { to: '/resumes', label: 'Resumes', icon: FileText },
-  { to: '/applications', label: 'Applications', icon: Send, phaseBadge: 'Phase 10' },
-  { to: '/automation', label: 'Auto-Apply Agent', icon: Bot, phaseBadge: 'Phase 8' },
+  { to: '/applications', label: 'Applications', icon: Send },
+  { to: '/automation', label: 'Auto-Apply Agent', icon: Bot },
   { to: '/profile', label: 'Profile', icon: FileText },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];

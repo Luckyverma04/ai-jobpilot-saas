@@ -1,3 +1,7 @@
+import {
+  applicationsRouter,
+  automationRouter,
+} from '../modules/applications/applications.routes.js';
 import { matchingRouter } from '../modules/matching/matching.routes.js';
 import { jobsRouter } from '../modules/jobs/jobs.routes.js';
 import { sourceRouter } from '../modules/job-sources/sources.routes.js';
@@ -15,7 +19,17 @@ export const apiV1Router = Router();
 
 apiV1Router.use('/health', healthRouter);
 apiV1Router.use(
-  ['/matches', '/auth', '/profile', '/resumes', '/job-preferences', '/jobs', '/job-sources'],
+  [
+    '/applications',
+    '/automation',
+    '/matches',
+    '/auth',
+    '/profile',
+    '/resumes',
+    '/job-preferences',
+    '/jobs',
+    '/job-sources',
+  ],
   (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     const origin = req.get('origin');
@@ -31,3 +45,5 @@ apiV1Router.use('/job-preferences', preferenceRouter);
 apiV1Router.use('/jobs', jobsRouter);
 apiV1Router.use('/job-sources', sourceRouter);
 apiV1Router.use('/matches', matchingRouter);
+apiV1Router.use('/applications', applicationsRouter);
+apiV1Router.use('/automation', automationRouter);
