@@ -1,0 +1,150 @@
+import { randomUUID, createHash } from 'node:crypto';
+import jwt from 'jsonwebtoken';
+import { z } from 'zod';
+import { AuthUserSchema, type AuthUserDto } from '@jobpilot/shared';
+import type { Prisma, User } from '@prisma/client';
+import type { Request, Response } from 'express';
+import { env } from '../../config/env.js';
+import { getPrismaClient } from '../../config/prisma.js';
+import { AppError } from '../../utils/AppError.js';
+import { assertOwnership } from '../../utils/assertOwnership.js';
+import { asyncHandler } from '../../utils/asyncHandler.js';
+
+declare global {
+  namespace Express {
+    interface Request {
+      user?: AuthUserDto;
+    }
+  }
+}
+export function db() {
+  const client = getPrismaClient();
+  if (!client) throw new AppError(503, 'NO_DB', 'Service unavailable');
+  return client;
+}
+export const denied = () =>
+  new AppError(401, 'UNAUTHORIZED', 'Invalid credentials or expired session');
+export const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+export const active = { accountStatus: 'ACTIVE', deletedAt: null } as const;
+export const cookie = 'jobpilot_refresh';
+export const options = {
+  path: '/api/v1/auth',
+  httpOnly: true,
+  sameSite: 'strict',
+  secure: env.NODE_ENV === 'production' || env.APP_BASE_URL.startsWith('https:'),
+} as const;
+const seconds = (s: string) =>
+  Number(s.slice(0, -1)) * ({ s: 1, m: 60, h: 3600, d: 86400 }[s.slice(-1)] ?? 1);
+const keys = { access: env.JWT_ACCESS_SECRET, refresh: env.JWT_REFRESH_SECRET };
+const claims = z.object({
+  sub: z.string().uuid(),
+  family: z.string().uuid(),
+  jti: z.string().uuid(),
+  exp: z.number(),
+});
+function verify(raw: unknown, kind: keyof typeof keys) {
+  if (typeof raw !== 'string') throw denied();
+  try {
+    return claims.parse(
+      jwt.verify(raw, keys[kind], { algorithms: ['HS256'], audience: kind, issuer: 'jobpilot' }),
+    );
+  } catch {
+    throw denied();
+  }
+}
+export function actor(req: Request) {
+  if (!req.user) throw denied();
+  return req.user;
+}
+export const requireAuth = asyncHandler(async (req, _res, next) => {
+  const header = req.get('authorization');
+  const { sub, family } = verify(header?.startsWith('Bearer ') ? header.slice(7) : null, 'access');
+  const user = await db().user.findFirst({
+    where: {
+      id: sub,
+      ...active,
+      sessions: {
+        some: { userId: sub, familyId: family, revokedAt: null, expiresAt: { gt: new Date() } },
+      },
+    },
+  });
+  if (!user) throw denied();
+  req.user = AuthUserSchema.parse(user);
+  next();
+});
+export async function lock(tx: Prisma.TransactionClient, id: string) {
+  await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${id}::uuid FOR UPDATE`;
+  const user = await tx.user.findFirst({ where: { id, ...active } });
+  if (!user) throw denied();
+  return user;
+}
+export async function issue(
+  tx: Prisma.TransactionClient,
+  user: User,
+  req: Request,
+  family: string = randomUUID(),
+) {
+  const sign = (kind: keyof typeof keys, expiresIn: number) =>
+    jwt.sign({ family }, keys[kind], {
+      subject: user.id,
+      issuer: 'jobpilot',
+      audience: kind,
+      jwtid: randomUUID(),
+      expiresIn,
+    });
+  const ttl = seconds(env.JWT_REFRESH_EXPIRES_IN);
+  const refresh = sign('refresh', ttl);
+  const expiresAt = new Date(Date.now() + ttl * 1000);
+  await tx.refreshToken.create({
+    data: {
+      userId: user.id,
+      familyId: family,
+      tokenHash: hash(refresh),
+      expiresAt,
+      ipAddress: req.ip,
+      userAgent: req.get('user-agent')?.slice(0, 256),
+    },
+  });
+  return {
+    refresh,
+    expiresAt,
+    session: {
+      user: AuthUserSchema.parse(user),
+      accessToken: sign('access', seconds(env.JWT_ACCESS_EXPIRES_IN)),
+    },
+  };
+}
+export function sendSession(res: Response, result: Awaited<ReturnType<typeof issue>>) {
+  res.cookie(cookie, result.refresh, { ...options, expires: result.expiresAt });
+  return result.session;
+}
+export async function rotate(req: Request, logout = false) {
+  const raw: unknown = req.cookies?.[cookie];
+  const { sub, family } = verify(raw, 'refresh');
+  const result = await db().$transaction(
+    async (tx) => {
+      const user = await lock(tx, sub);
+      const where = { userId: sub, familyId: family };
+      const row = await tx.refreshToken.findFirst({
+        where: { ...where, tokenHash: hash(String(raw)) },
+      });
+      if (!row) throw denied();
+      assertOwnership(sub, row);
+      if (logout || row.revokedAt || row.expiresAt <= new Date()) {
+        await tx.refreshToken.updateMany({
+          where: { ...where, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        return null;
+      }
+      await tx.refreshToken.update({
+        where: { id: row.id, userId: sub },
+        data: { revokedAt: new Date() },
+      });
+      return issue(tx, user, req, family);
+    },
+    { timeout: 15000 },
+  );
+  if (!result && !logout) throw denied();
+  return result;
+}

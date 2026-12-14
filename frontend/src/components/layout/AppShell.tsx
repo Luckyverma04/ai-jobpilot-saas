@@ -10,6 +10,8 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { logout, useSession } from '@/api/client';
+import { useMutation } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
@@ -30,10 +32,13 @@ const navItems: NavItem[] = [
   { to: '/resumes', label: 'Resumes', icon: FileText, phaseBadge: 'Phase 3' },
   { to: '/applications', label: 'Applications', icon: Send, phaseBadge: 'Phase 10' },
   { to: '/automation', label: 'Auto-Apply Agent', icon: Bot, phaseBadge: 'Phase 8' },
-  { to: '/settings', label: 'Settings', icon: Settings, phaseBadge: 'Phase 2' },
+  { to: '/profile', label: 'Profile', icon: FileText },
+  { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const user = useSession();
+  const signout = useMutation({ mutationFn: logout });
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const { data: health, isLoading, isError } = useHealthQuery();
 
@@ -76,7 +81,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     'flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
                     isActive
                       ? 'bg-primary/10 text-primary'
-                      : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                      : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                   )
                 }
               >
@@ -98,11 +103,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="rounded-lg bg-muted/60 p-3">
             <div className="flex items-center gap-2 text-xs font-semibold">
               <Activity className="h-3.5 w-3.5 text-primary" />
-              Phase 1: Foundation
+              Phase 2 · Your account
             </div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Monorepo, Express API, Prisma + Neon schema, and SaaS shell ready.
-            </p>
+            <p className="mt-1 break-all text-xs text-muted-foreground">{user?.email}</p>
           </div>
         </div>
       </aside>
@@ -140,7 +143,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                         'flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium',
                         isActive
                           ? 'bg-primary/10 text-primary'
-                          : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                          : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                       )
                     }
                   >
@@ -175,15 +178,22 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Menu className="h-4 w-4" />
             </Button>
             <div>
-              <h1 className="text-sm font-semibold sm:text-base">Workspace Overview</h1>
+              <h1 className="max-w-[30vw] truncate text-sm font-semibold sm:text-base">
+                {user?.fullName || user?.email}
+              </h1>
             </div>
           </div>
 
           <div className="flex items-center gap-3">
-            {statusBadge}
-            <Badge variant="outline" className="hidden sm:inline-flex">
-              v0.1.0
-            </Badge>
+            <span className="hidden sm:block">{statusBadge}</span>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={signout.isPending}
+              onClick={() => signout.mutate()}
+            >
+              {signout.isError ? 'Retry logout' : 'Logout'}
+            </Button>
           </div>
         </header>
 

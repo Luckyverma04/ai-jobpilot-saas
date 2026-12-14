@@ -7,12 +7,19 @@ import { buildErrorResponse } from '../utils/apiResponse.js';
 
 export const errorHandler: ErrorRequestHandler = (err: unknown, req, res, next) => {
   if (res.headersSent) return next(err);
-  if (err instanceof Error && 'type' in err && 'status' in err &&
-      (err.status === 400 || err.status === 413 || err.status === 415)) {
+  if (
+    err instanceof Error &&
+    'type' in err &&
+    'status' in err &&
+    (err.status === 400 || err.status === 413 || err.status === 415)
+  ) {
     err = new AppError(err.status, 'INVALID_BODY', 'Invalid or unsupported request body');
   }
   const requestId = req.requestId;
 
+  if (err instanceof Error && 'code' in err && err.code === 'P2002') {
+    err = new AppError(409, 'CONFLICT', 'An entry with these details already exists');
+  }
   if (err instanceof ZodError) {
     res.status(400).json(
       buildErrorResponse(
@@ -24,19 +31,24 @@ export const errorHandler: ErrorRequestHandler = (err: unknown, req, res, next) 
             message: issue.message,
           })),
         },
-        requestId
-      )
+        requestId,
+      ),
     );
     return;
   }
 
   if (err instanceof AppError) {
     if (err.statusCode < 500 && err.isOperational) {
-      res.status(err.statusCode).json(buildErrorResponse({
-        code: err.code,
-        message: err.message,
-        details: env.NODE_ENV === 'production' ? undefined : err.details,
-      }, requestId));
+      res.status(err.statusCode).json(
+        buildErrorResponse(
+          {
+            code: err.code,
+            message: err.message,
+            details: env.NODE_ENV === 'production' ? undefined : err.details,
+          },
+          requestId,
+        ),
+      );
       return;
     }
   }
@@ -49,7 +61,7 @@ export const errorHandler: ErrorRequestHandler = (err: unknown, req, res, next) 
         code: 'INTERNAL_SERVER_ERROR',
         message: 'An unexpected error occurred',
       },
-      requestId
-    )
+      requestId,
+    ),
   );
 };

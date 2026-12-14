@@ -2,7 +2,6 @@ import {
   AlertTriangle,
   Bot,
   Briefcase,
-  CheckCircle2,
   Database,
   RefreshCw,
   Send,
@@ -52,7 +51,7 @@ export function DashboardPage() {
         <div>
           <h2 className="text-2xl font-bold tracking-tight">AI JobPilot Dashboard</h2>
           <p className="text-sm text-muted-foreground">
-            Phase 1 Foundation — Live backend health, Neon PostgreSQL readiness, and workspace shell.
+            Manage your professional profile and check service availability.
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => void refetch()} disabled={isFetching}>
@@ -68,7 +67,8 @@ export function DashboardPage() {
             <div>
               <CardTitle>System &amp; Database Connectivity</CardTitle>
               <CardDescription>
-                Real-time probe against Express API (<code className="text-xs">/api/v1/health</code>)
+                Real-time probe against Express API (<code className="text-xs">/api/v1/health</code>
+                )
               </CardDescription>
             </div>
             {health && !isError ? (
@@ -93,12 +93,17 @@ export function DashboardPage() {
               <Skeleton className="h-24 w-full" />
             </div>
           ) : isError ? (
-            <div role="alert" className="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+            <div
+              role="alert"
+              className="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800"
+            >
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
               <div>
                 <p className="font-semibold">Unable to check API health</p>
                 <p className="mt-1 text-xs">
-                  {error instanceof Error ? error.message : 'Ensure the Express server is running on port 4000.'}
+                  {error instanceof Error
+                    ? error.message
+                    : 'Ensure the Express server is running on port 4000.'}
                 </p>
               </div>
             </div>
@@ -114,8 +119,10 @@ export function DashboardPage() {
                 </div>
                 <p className="mt-2 text-xs text-muted-foreground">{health.checks.api.message}</p>
                 <p className="mt-2 text-xs text-muted-foreground">
-                  Environment: <span className="font-medium text-foreground">{health.environment}</span>{' '}
-                  · Uptime: <span className="font-medium text-foreground">{health.uptimeSeconds}s</span>
+                  Environment:{' '}
+                  <span className="font-medium text-foreground">{health.environment}</span> ·
+                  Uptime:{' '}
+                  <span className="font-medium text-foreground">{health.uptimeSeconds}s</span>
                 </p>
               </div>
 
@@ -172,33 +179,6 @@ export function DashboardPage() {
           );
         })}
       </div>
-
-      {/* Phase 1 Completion & Next Step */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Phase 1 Readiness Checklist</CardTitle>
-          <CardDescription>
-            Core architecture components verified in this foundation phase
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ul className="grid gap-2.5 text-sm sm:grid-cols-2">
-            {[
-              'Monorepo workspaces (frontend, backend, packages/shared)',
-              'Strict TypeScript + Zod environment configuration',
-              'Express security middleware (Helmet, CORS, Request ID)',
-              'Prisma ORM schema configured for Neon PostgreSQL',
-              'React + Vite + Tailwind CSS + shadcn/ui foundation',
-              'TanStack Query live API health telemetry',
-            ].map((item) => (
-              <li key={item} className="flex items-center gap-2 text-muted-foreground">
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-                <span>{item}</span>
-              </li>
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
     </div>
   );
 }

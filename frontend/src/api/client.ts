@@ -1,3 +1,6 @@
+import { AuthSessionSchema, type AuthSessionResponse, type AuthUserDto } from '@jobpilot/shared';
+import { useSyncExternalStore } from 'react';
+import { QueryClient } from '@tanstack/react-query';
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.trim() || '/api/v1';
 
 export class ApiClientError extends Error {
@@ -15,7 +18,7 @@ export class ApiClientError extends Error {
 export async function apiFetch<T>(
   path: string,
   decode: (data: unknown, status: number) => T | undefined,
-  init?: RequestInit
+  init?: RequestInit,
 ): Promise<T> {
   const response = await fetch(API_BASE_URL.replace(/\/$/, '') + path, {
     credentials: 'include',
@@ -29,11 +32,109 @@ export async function apiFetch<T>(
     }
     if (payload.success === false && 'error' in payload) {
       const error = payload.error;
-      if (error && typeof error === 'object' && 'code' in error && 'message' in error &&
-          typeof error.code === 'string' && typeof error.message === 'string') {
+      if (
+        error &&
+        typeof error === 'object' &&
+        'code' in error &&
+        'message' in error &&
+        typeof error.code === 'string' &&
+        typeof error.message === 'string'
+      ) {
         throw new ApiClientError(response.status, error.code, error.message);
       }
     }
   }
   throw new ApiClientError(response.status, 'INVALID_RESPONSE', 'Unexpected API response');
+}
+
+export const queryClient = new QueryClient({
+  defaultOptions: { queries: { staleTime: 10000, refetchOnWindowFocus: false, retry: false } },
+});
+let session: AuthSessionResponse | null | undefined;
+const listeners = new Set<() => void>();
+export function useSession() {
+  return useSyncExternalStore(
+    (cb) => {
+      listeners.add(cb);
+      return () => {
+        listeners.delete(cb);
+      };
+    },
+    () => session?.user ?? (session === undefined ? undefined : null),
+  );
+}
+export function setSession(value: AuthSessionResponse | null) {
+  if (session?.user.id !== value?.user.id) queryClient.clear();
+  session = value;
+  listeners.forEach((fn) => fn());
+}
+export function updateUser(user: Partial<AuthUserDto>) {
+  if (session) setSession({ ...session, user: { ...session.user, ...user } });
+}
+export function publicPost(path: string, body?: unknown) {
+  return apiFetch<unknown>(
+    '/auth/' + path,
+    (data, status) => (status >= 200 && status < 300 ? data : undefined),
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body ?? {}),
+    },
+  );
+}
+let pending: Promise<void> | undefined;
+function refresh() {
+  if (!pending) {
+    const before = session;
+    const run = async () => {
+      if (before !== session) return;
+      try {
+        const next = AuthSessionSchema.parse(await publicPost('refresh'));
+        if (before === session) setSession(before && before.user.id !== next.user.id ? null : next);
+      } catch (error) {
+        if (before === session) setSession(null);
+        if (!(error instanceof ApiClientError && error.status === 401)) throw error;
+      }
+    };
+    pending = (navigator.locks ? navigator.locks.request('jobpilot-session', run) : run())
+      .then(() => undefined)
+      .finally(() => {
+        pending = undefined;
+      });
+  }
+  return pending;
+}
+export async function restore() {
+  if (session === undefined) await refresh();
+}
+export async function logout() {
+  await publicPost('logout');
+  setSession(null);
+}
+export async function authorized(
+  path: string,
+  method = 'GET',
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  const current = session;
+  if (!current) throw new Error('Please sign in');
+  const run = (token: string) =>
+    apiFetch<unknown>(path, (data, status) => (status >= 200 && status < 300 ? data : undefined), {
+      method,
+      signal,
+      headers: {
+        Authorization: 'Bearer ' + token,
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  try {
+    return await run(current.accessToken);
+  } catch (error) {
+    if (!(error instanceof ApiClientError) || error.status !== 401) throw error;
+    if (current === session) await refresh();
+    if (!session || session.user.id !== current.user.id) throw error;
+    return run(session.accessToken);
+  }
 }

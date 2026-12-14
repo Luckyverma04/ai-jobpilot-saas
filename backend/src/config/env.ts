@@ -6,8 +6,11 @@ if (process.env.NODE_ENV !== 'test') dotenv.config();
 function validUrl(value: string, protocols: string[], originOnly = false): boolean {
   try {
     const url = new URL(value);
-    return Boolean(url.hostname) && protocols.includes(url.protocol)
-      && (!originOnly || value === url.origin);
+    return (
+      Boolean(url.hostname) &&
+      protocols.includes(url.protocol) &&
+      (!originOnly || value === url.origin)
+    );
   } catch {
     return false;
   }
@@ -18,10 +21,9 @@ const optionalPostgresUrl = z
   .trim()
   .optional()
   .transform((val) => (val === '' ? undefined : val))
-  .refine(
-    (val) => val === undefined || validUrl(val, ['postgres:', 'postgresql:']),
-    { message: 'Must be a valid PostgreSQL connection string (postgresql:// or postgres://)' }
-  );
+  .refine((val) => val === undefined || validUrl(val, ['postgres:', 'postgresql:']), {
+    message: 'Must be a valid PostgreSQL connection string (postgresql:// or postgres://)',
+  });
 
 const envSchema = z
   .object({
@@ -29,17 +31,55 @@ const envSchema = z
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     APP_NAME: z.string().trim().min(1).default('AI JobPilot API'),
     APP_VERSION: z.string().trim().min(1).default('0.1.0'),
-    CORS_ORIGIN: z.string().trim().min(1).default('http://localhost:5173')
-      .transform(value => value.split(',').map(origin => origin.trim().replace(/\/$/, '')))
-      .refine(origins => origins.every(origin => validUrl(origin, ['http:', 'https:'], true)),
-        'Expected comma-separated HTTP(S) origins'),
+    CORS_ORIGIN: z
+      .string()
+      .trim()
+      .min(1)
+      .default('http://localhost:5173')
+      .transform((value) => value.split(',').map((origin) => origin.trim().replace(/\/$/, '')))
+      .refine(
+        (origins) => origins.every((origin) => validUrl(origin, ['http:', 'https:'], true)),
+        'Expected comma-separated HTTP(S) origins',
+      ),
     LOG_LEVEL: z
       .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
       .default('info'),
+    JWT_ACCESS_SECRET: z.string().min(32),
+    JWT_REFRESH_SECRET: z.string().min(32),
+    JWT_ACCESS_EXPIRES_IN: z
+      .string()
+      .regex(/^[1-9]\d{0,3}[smhd]$/)
+      .default('15m'),
+    JWT_REFRESH_EXPIRES_IN: z
+      .string()
+      .regex(/^[1-9]\d{0,3}[smhd]$/)
+      .default('7d'),
+    APP_BASE_URL: z
+      .string()
+      .refine((v) => validUrl(v, ['http:', 'https:'], true))
+      .default('http://localhost:5173'),
+    SMTP_HOST: z.string().min(1).optional(),
+    SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+    SMTP_USER: z.string().min(1).optional(),
+    SMTP_PASS: z.string().min(1).optional(),
+    SMTP_FROM: z.string().email().optional(),
     DATABASE_URL: optionalPostgresUrl,
     DIRECT_URL: optionalPostgresUrl,
   })
   .superRefine((data, ctx) => {
+    if (
+      data.JWT_ACCESS_SECRET === data.JWT_REFRESH_SECRET ||
+      Boolean(data.SMTP_USER) !== Boolean(data.SMTP_PASS) ||
+      Boolean(data.SMTP_HOST) !== Boolean(data.SMTP_FROM) ||
+      (data.NODE_ENV === 'production' &&
+        (!data.SMTP_HOST || !data.APP_BASE_URL.startsWith('https://')))
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        message:
+          'Use distinct signing keys, paired SMTP settings and HTTPS with SMTP in production',
+      });
+    }
     if (data.NODE_ENV === 'production' && !data.DATABASE_URL) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

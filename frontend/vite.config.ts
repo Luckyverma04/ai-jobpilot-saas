@@ -9,6 +9,20 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  build: {
+    rollupOptions: {
+      onwarn(warning, warn) {
+        if (
+          warning.code === 'INVALID_ANNOTATION' &&
+          typeof warning.id === 'string' &&
+          /[\\/]node_modules[\\/]zod[\\/]/.test(warning.id)
+        ) {
+          return;
+        }
+        warn(warning);
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {

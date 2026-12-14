@@ -1,0 +1,14 @@
+import { Router } from 'express';
+import { requireAuth } from '../auth/session.js';
+import { limit } from '../../utils/endpoint.js';
+import * as controller from './auth.controller.js';
+export const authRouter = Router();
+authRouter.use(limit(180));
+authRouter.post('/signup', limit(10), controller.postSignup);
+authRouter.post('/login', limit(20), controller.postLogin);
+authRouter.get('/me', requireAuth, controller.getMe);
+authRouter.post('/refresh', controller.postRefresh);
+authRouter.post('/logout', controller.postLogout);
+authRouter.post('/forgot-password', limit(10), controller.postForgotPassword);
+authRouter.post('/reset-password', limit(10), controller.postResetPassword);
+authRouter.post('/verify-email', limit(20), controller.postVerifyEmail);

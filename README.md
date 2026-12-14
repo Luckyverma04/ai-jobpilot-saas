@@ -4,7 +4,39 @@ Production-oriented AI job discovery, matching, screening answer generation, and
 
 ---
 
-## Current Status: Phase 1 — Project Foundation
+## Phase 2 — Authentication and professional profiles
+
+Use Node 24 and npm 11.21.3. Older npm releases may ignore workspace overrides. After setup, open /signup to create an account or /login to sign in. The dashboard, /profile and /settings require a session. The public /verify-email and /reset-password pages accept a private token in the link fragment. /forgot-password always displays the same confirmation for valid email addresses.
+
+### API under /api/v1
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | /auth/signup | Send fullName, email and password. Creates a profile and sends verification mail. |
+| POST | /auth/login | Send email and password. Returns an access token and user. |
+| POST | /auth/refresh | Rotate the HttpOnly refresh cookie. Replaying a used token revokes its session family. |
+| POST | /auth/logout | Revoke the current family and clear the cookie. |
+| GET | /auth/me | Get the authenticated account. |
+| POST | /auth/verify-email | Submit a single-use token within 24 hours. |
+| POST | /auth/forgot-password | Request a reset link by email. |
+| POST | /auth/reset-password | Send token and password within 30 minutes. Revokes all sessions. |
+| GET, PUT | /profile | Read the complete profile or update personal details and preferences. Account email is read-only. |
+| GET, POST | /profile/{collection} | List or create entries for skills, education or experience. |
+| GET, PUT, DELETE | /profile/{collection}/{id} | Read, edit or remove an owned entry. Use YYYY-MM-DD dates. |
+| PATCH | /profile/password | Send currentPassword and newPassword. Signs out all sessions. |
+| DELETE | /profile/account | Remove profile records and tokens, anonymize and disable the account. |
+
+Use Authorization Bearer with the access token for /auth/me and all /profile routes. The browser keeps the access token in memory. Refresh cookies are SameSite Strict and Secure on HTTPS. Serve the API under /api/v1 on the same site. Never include userId in form data. See packages/shared/src/phase2.ts for exact fields.
+
+### Authentication configuration
+
+Set JWT_ACCESS_SECRET and JWT_REFRESH_SECRET to distinct random values of at least 32 characters in backend/.env. Use a secret manager for deployment. JWT_ACCESS_EXPIRES_IN defaults to 15m and JWT_REFRESH_EXPIRES_IN defaults to 7d. Use integer durations with s, m, h or d. Set APP_BASE_URL to the frontend origin without a trailing slash and include that origin in CORS_ORIGIN.
+
+Set SMTP_HOST, SMTP_PORT (default 587), SMTP_FROM and optional paired SMTP_USER and SMTP_PASS. Production requires SMTP, HTTPS and DATABASE_URL. For local development without SMTP the server prints a single-use loopback preview address valid for five minutes. Open it directly on the development machine and copy the displayed private link into the browser. Use this mode only on a trusted single-user machine. Never share the preview address. No email is sent in this mode.
+
+Backend integration tests apply both migrations to a temporary in-memory PGlite instance on loopback. They do not use Neon. The root dependency overrides pin patched deepmerge-ts and effect for Prisma 6 configuration. Review those pins on Prisma updates.
+
+## Phase 1 — Project Foundation
 
 Phase 1 establishes the monorepo, shared contracts, Express REST API, Prisma + Neon PostgreSQL configuration, health endpoint, and React + Tailwind + shadcn/ui dashboard shell.
 
@@ -25,8 +57,8 @@ Phase 1 establishes the monorepo, shared contracts, Express REST API, Prisma + N
 ---
 
 ## Prerequisites
-- **Node.js** >= 20.0.0 (verified on v24.12.0)
-- **npm** >= 10.0.0 (verified on 11.6.2)
+- **Node.js** 20.19+ or 22.12+ (verified on v24.12.0)
+- **npm** 11.21.3 for dependency installation
 - **Neon PostgreSQL** account (https://neon.tech) — or local PostgreSQL via `docker-compose.yml`
 
 ---
@@ -35,14 +67,16 @@ Phase 1 establishes the monorepo, shared contracts, Express REST API, Prisma + N
 
 ### 1. Install Dependencies
 ```powershell
-npm ci
+npx --yes npm@11.21.3 ci
 ```
 
 ### 2. Configure Environment Variables
-Copy the example environment files:
+Only for a fresh checkout without existing .env files, run the following commands.
 ```powershell
 Copy-Item backend\.env.example backend\.env
 Copy-Item frontend\.env.example frontend\.env
+# Generate independent signing keys once for a new local environment.
+node -e "const fs=require('fs'),p='backend/.env';fs.writeFileSync(p,fs.readFileSync(p,'utf8').replace(/^JWT_(ACCESS|REFRESH)_SECRET=$/gm, key=>key+require('crypto').randomBytes(48).toString('hex')))"
 ```
 
 Edit `backend\.env` and add your Neon PostgreSQL connection strings when ready:
@@ -56,7 +90,7 @@ DIRECT_URL=postgresql://USER:PASSWORD@ep-xxxx.REGION.aws.neon.tech/neondb?sslmod
 ### 3. Generate Prisma Client & Run Migrations (Once `DATABASE_URL` is set)
 ```powershell
 npm run prisma:generate
-npm run prisma:migrate --workspace=@jobpilot/backend -- --name init
+npm exec --workspace=@jobpilot/backend -- prisma migrate deploy
 ```
 
 ### 4. Start Backend & Frontend

@@ -1,12 +1,56 @@
-import { Route, Routes } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { restore, useSession } from '@/api/client';
+import { ProfilePage, SettingsPage } from '@/pages/ProfilePage';
+import { AuthPage } from '@/pages/AuthPage';
+import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell';
+import { Button } from '@/components/ui/button';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { UpcomingModulePage } from '@/pages/UpcomingModulePage';
 
-export function AppRouter() {
-  return (
+export function ProtectedRoute() {
+  return useSession() ? (
     <AppShell>
-      <Routes>
+      <Outlet />
+    </AppShell>
+  ) : (
+    <Navigate to="/login" replace />
+  );
+}
+export function GuestRoute() {
+  return useSession() ? <Navigate to="/" replace /> : <Outlet />;
+}
+export function AppRouter() {
+  const user = useSession();
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    void restore().catch(() => setError(true));
+  }, []);
+  if (error)
+    return (
+      <div className="flex items-center gap-3 p-8 text-sm" role="alert">
+        <span>Session check failed.</span>
+        <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
+          Try again
+        </Button>
+      </div>
+    );
+  if (user === undefined)
+    return (
+      <p className="p-8" role="status">
+        Checking session…
+      </p>
+    );
+  return (
+    <Routes>
+      <Route element={<GuestRoute />}>
+        <Route path="/login" element={<AuthPage mode="login" />} />
+        <Route path="/signup" element={<AuthPage mode="signup" />} />
+        <Route path="/forgot-password" element={<AuthPage mode="forgot-password" />} />
+      </Route>
+      <Route path="/reset-password" element={<AuthPage mode="reset-password" />} />
+      <Route path="/verify-email" element={<AuthPage mode="verify-email" />} />
+      <Route element={<ProtectedRoute />}>
         <Route path="/" element={<DashboardPage />} />
         <Route
           path="/jobs"
@@ -48,17 +92,10 @@ export function AppRouter() {
             />
           }
         />
-        <Route
-          path="/settings"
-          element={
-            <UpcomingModulePage
-              title="Account, Profile & Job Preferences"
-              phase="Phases 2 & 4"
-              description="Authentication, professional profile editor, and job search preference rules will be implemented here."
-            />
-          }
-        />
-      </Routes>
-    </AppShell>
+        <Route path="/profile" element={<ProfilePage />} />
+        <Route path="/settings" element={<SettingsPage />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   );
 }
