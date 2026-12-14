@@ -1,19 +1,17 @@
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
+import { restore, useSession } from '@/api/client';
+import { AppShell } from '@/components/layout/AppShell';
+import { Button } from '@/components/ui/button';
+import { AuthPage } from '@/pages/AuthPage';
+import { PreferencesPage } from '@/pages/PreferencesPage';
+import { ProfilePage, SettingsPage } from '@/pages/ProfilePage';
+
 const AdminPage = lazy(() => import('@/pages/AdminPage'));
 const MatchesPage = lazy(async () => ({
   default: (await import('@/pages/MatchesPage')).MatchesPage,
 }));
 const JobsPage = lazy(async () => ({ default: (await import('@/pages/JobsPage')).JobsPage }));
-import { PreferencesPage } from '@/pages/PreferencesPage';
-
-import { useEffect, useState } from 'react';
-import { restore, useSession } from '@/api/client';
-import { ProfilePage, SettingsPage } from '@/pages/ProfilePage';
-import { AuthPage } from '@/pages/AuthPage';
-import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
-import { AppShell } from '@/components/layout/AppShell';
-import { Button } from '@/components/ui/button';
-
-import { lazy, Suspense } from 'react';
 const DashboardPage = lazy(async () => ({
   default: (await import('@/pages/DashboardPage')).DashboardPage,
 }));
