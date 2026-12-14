@@ -38,7 +38,10 @@ export const errorHandler: ErrorRequestHandler = (err: unknown, req, res, next) 
   }
 
   if (err instanceof AppError) {
-    if (err.statusCode < 500 && err.isOperational) {
+    if (
+      (err.statusCode < 500 || (err.statusCode === 503 && err.code === 'QUEUE_OFFLINE')) &&
+      err.isOperational
+    ) {
       res.status(err.statusCode).json(
         buildErrorResponse(
           {

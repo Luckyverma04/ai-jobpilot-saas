@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  QueueStatusSchema,
+  QueueReceiptSchema,
   AutomationFeedSchema,
   SubmissionMode,
   AutomationState,
@@ -34,6 +36,105 @@ export function useActivity(page: number) {
       ),
     refetchInterval: 15000,
   });
+}
+function QueuePanel({ active }: { active: boolean }) {
+  const user = useSession();
+  const client = useQueryClient();
+  const key = ['automation', user?.id, 'queues'];
+  const { data, isError, isLoading } = useQuery({
+    queryKey: key,
+    queryFn: async ({ signal }) =>
+      QueueStatusSchema.parse(
+        await authorized('/automation/queue-status', 'GET', undefined, signal),
+      ),
+    retry: false,
+    refetchInterval: 6000,
+  });
+  const push = useMutation({
+    mutationFn: async (path: 'job-sync' | 'matching') =>
+      QueueReceiptSchema.parse(await authorized('/automation/enqueue/' + path, 'POST', {})),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ['automation', user?.id] });
+    },
+  });
+  const connected = !isError && data?.redisConnected;
+  const enabled = connected && data?.workersEnabled;
+  const disabled = !enabled || !active || push.isPending;
+  return (
+    <section className="space-y-4 rounded-xl border bg-card p-5 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-xl font-semibold">Background queues</h2>
+        <div className="flex flex-wrap gap-2">
+          <Badge variant={connected ? 'success' : 'secondary'}>
+            Redis · {isLoading ? 'Checking' : connected ? 'Connected' : 'Offline / Fallback'}
+          </Badge>
+          <Badge variant={enabled ? 'success' : 'outline'}>
+            Workers · {enabled ? 'Connected' : 'Offline'}
+          </Badge>
+        </div>
+      </div>
+      {!isLoading && !enabled && (
+        <p className="text-sm text-muted-foreground">
+          Background runs are unavailable. Direct actions in Jobs, Matches and Applications still
+          work with your current settings.
+        </p>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {data?.queues.map(({ name, counts: c }) => (
+          <div className="rounded-lg bg-muted/50 p-3" key={name}>
+            <strong className="text-sm">{display(name)}</strong>
+            <p className="text-xs mt-2">
+              {c.WAITING} queued · {c.ACTIVE} running · {c.DELAYED} delayed
+            </p>
+            <p className="text-xs mt-1">
+              {c.COMPLETED} completed · {c.FAILED} failed · {c.PAUSED} manual
+            </p>
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-3">
+        <Button disabled={disabled} onClick={() => push.mutate('job-sync')}>
+          Queue Job Sync
+        </Button>
+        <Button variant="outline" disabled={disabled} onClick={() => push.mutate('matching')}>
+          Queue Job Matching
+        </Button>
+      </div>
+      <p className="text-sm text-muted-foreground">
+        {active
+          ? 'Sync checks all active sources. Matching checks recent jobs and may use AI credits.'
+          : 'Set automation to Active to queue a run.'}
+      </p>
+      {push.error && <p role="alert">{push.error.message}</p>}
+      {push.data && (
+        <p role="status">
+          {display(push.data.queue)} {push.data.deduplicated ? 'already queued' : 'accepted'}.
+        </p>
+      )}
+      {data?.tasks.map((t) => (
+        <div
+          key={t.id}
+          className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm"
+        >
+          <span>
+            {display(t.taskType)} · {new Date(t.createdAt).toLocaleString()}
+          </span>
+          <Badge
+            variant={
+              t.status === 'FAILED'
+                ? 'destructive'
+                : t.status === 'COMPLETED'
+                  ? 'success'
+                  : 'secondary'
+            }
+          >
+            {display(t.status)}
+          </Badge>
+          {t.errorMessage && <p className="w-full text-muted-foreground">{t.errorMessage}</p>}
+        </div>
+      ))}
+    </section>
+  );
 }
 export default function AutomationPage() {
   const [page, setPage] = useState(1);
@@ -91,8 +192,8 @@ export default function AutomationPage() {
                 </select>
               </label>
               <p className="text-sm text-muted-foreground">
-                Runs start in Applications. Auto submit permits real submissions. Pause or stop
-                blocks new runs and pending submit checks.
+                Browser runs start in Applications. Auto submit permits real submissions. Pause or
+                stop blocks new runs and pending submit checks.
               </p>
             </div>
             <div className="space-y-3 rounded-lg bg-muted/50 p-5">
@@ -114,8 +215,9 @@ export default function AutomationPage() {
               </p>
             </div>
           </section>
+          <QueuePanel active={data.automationState === 'ACTIVE'} />
           <h2 className="text-xl font-semibold">Recent runs</h2>
-          {!data.total && <p>No browser runs yet.</p>}
+          {!data.total && <p>No runs yet.</p>}
           {data.items.map((t) => (
             <section className="space-y-4 rounded-xl border bg-card p-5" key={t.id}>
               <div className="flex flex-wrap justify-between gap-2">

@@ -12,7 +12,9 @@
     "test:watch": "vitest",
     "prisma:generate": "prisma generate --schema=prisma/schema.prisma",
     "prisma:migrate": "prisma migrate dev --schema=prisma/schema.prisma",
-    "prisma:studio": "prisma studio --schema=prisma/schema.prisma"
+    "prisma:studio": "prisma studio --schema=prisma/schema.prisma",
+    "worker:dev": "tsx src/queues/runner.ts",
+    "worker:start": "node dist/queues/runner.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1189.0",
@@ -20,6 +22,7 @@
     "@jobpilot/shared": "*",
     "@prisma/client": "^6.16.2",
     "bcrypt": "^6.0.0",
+    "bullmq": "^6.7.14",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
@@ -27,6 +30,7 @@
     "express-rate-limit": "^8.7.6",
     "helmet": "^8.1.0",
     "html-to-text": "^10.0.1",
+    "ioredis": "^6.1.1",
     "ipaddr.js": "^1.9.1",
     "jsonwebtoken": "^9.0.3",
     "mammoth": "^1.13.1",

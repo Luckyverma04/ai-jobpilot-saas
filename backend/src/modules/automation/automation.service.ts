@@ -59,7 +59,7 @@ export async function logs(userId: string, q: { page: number; limit: number }) {
     }),
   };
 }
-async function verify(tx: Prisma.TransactionClient, userId: string, requested?: Mode) {
+export async function verify(tx: Prisma.TransactionClient, userId: string, requested?: Mode) {
   const p = await tx.jobPreference.findUnique({ where: { userId } });
   assertOwnership(userId, p);
   if (p.submissionMode === 'SEARCH_ONLY') throw conflict('SEARCH_ONLY blocks browser execution.');
@@ -116,12 +116,19 @@ async function inputs(userId: string, row: Awaited<ReturnType<typeof find>>): Pr
   }
   return data;
 }
-export async function run(userId: string, q: TriggerBrowserApply, approve = false) {
+export async function run(
+  userId: string,
+  q: TriggerBrowserApply,
+  approve = false,
+  expectedRevision?: string,
+) {
   const id = q.applicationId;
   await preferences(userId);
   const { row, mode, task, review } = await serial(userId, async (tx) => {
     const row = await find(userId, id, tx);
     editable(row);
+    if (expectedRevision && row.updatedAt.toISOString() !== expectedRevision)
+      throw conflict('Draft changed after scheduling. Review before running again.');
     const mode = await verify(tx, userId, approve ? 'APPROVE_AND_SUBMIT' : q.modeOverride);
     const result = row.submissionResult as { review?: string; uncertain?: boolean } | null;
     if (result?.uncertain)
@@ -137,7 +144,17 @@ export async function run(userId: string, q: TriggerBrowserApply, approve = fals
     if (row.job.isExpired || row.applyUrl !== row.job.applyUrl)
       throw conflict('Job expired or destination changed.');
     publicUrl(row.applyUrl);
-    if (await tx.automationTask.count({ where: { userId, status: 'RUNNING' } }))
+    if (
+      await tx.automationTask.count({
+        where: {
+          userId,
+          status: 'RUNNING',
+          taskType: {
+            in: ['FILL_ONLY', 'REVIEW_BEFORE_SUBMIT', 'APPROVE_AND_SUBMIT', 'AUTO_SUBMIT'],
+          },
+        },
+      })
+    )
       throw conflict('Another application is running.');
     const task = await tx.automationTask.create({
       data: {

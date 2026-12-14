@@ -7,3 +7,4 @@ export * from './jobPreferences.js';
 export * from './discovery.js';
 export * from './matching.js';
 export * from './applications.js';
+export * from './queues.js';

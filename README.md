@@ -4,6 +4,31 @@ Production-oriented AI job discovery, matching, screening answer generation, and
 
 ---
 
+## Phase 9 — Optional Redis and BullMQ workers
+
+Direct sync, scoring, draft generation and browser routes work without Redis. Open **Automation** to see Redis health, worker availability, your queue counts and recent runs. Set automation to ACTIVE to queue work. The quick actions sync all active sources or match recent jobs. Scoring and draft generation use the same credit rules as direct calls.
+
+### Setup
+
+1. Use a dedicated Redis 7 instance with persistence and a noeviction policy. For a local container with Docker installed run `docker run --name jobpilot-redis -p 127.0.0.1:6379:6379 -v jobpilot-redis:/data -d redis:7-alpine redis-server --appendonly yes --maxmemory-policy noeviction`.
+2. Configure the backend environment. `REDIS_URL` accepts redis:// or rediss:// and takes precedence over `REDIS_HOST` (127.0.0.1), `REDIS_PORT` (6379) and `REDIS_PASSWORD` (empty by default). `REDIS_TLS=true` forces TLS. Use private credentials and TLS for remote Redis. The API and workers must share the same Redis database, NODE_ENV, PostgreSQL database, app secrets and private file storage. Install Chromium on each browser worker host.
+3. For combined development set `ENABLE_BULLMQ_WORKERS=true` in backend/.env and run `npm run dev` from the root. To separate consumers leave this false on the API and set it true only in the worker environment. From the root build shared contracts with `npm run build -w packages/shared`, then run `npm run worker:dev -w backend`. For compiled workers run `npm run build` then `npm run worker:start -w backend`. Inside backend the commands are `npm run worker:dev` and `npm run worker:start`.
+4. Check /automation. The API stays available if Redis is down. Enqueue returns 503 QUEUE_OFFLINE when unreachable. With Redis online the API can accept work before consumers start. The UI waits for a worker heartbeat. Offline workers retry connection every six seconds. Heartbeats expire after 18 seconds. SIGINT and SIGTERM drain consumers before disconnecting the database.
+
+### Authenticated endpoints under /api/v1/automation
+
+| Method and path | Input or result |
+| --- | --- |
+| GET /queue-status | Redis and worker health, personal counts from PostgreSQL by queue, active and recent tasks with logs |
+| POST /enqueue/job-sync | Optional sourceId. Omit to sync the active shared catalog |
+| POST /enqueue/matching | Optional jobIds, resumeId, minScore, limit, forceRecalculate |
+| POST /enqueue/application-prep | jobId and optional resumeId, tone, customQuestions, regenerate |
+| POST /enqueue/browser-run | applicationId and optional modeOverride. Approval remains an explicit action in Applications |
+
+Successful enqueue returns 202 with queue, taskId, jobId and deduplicated. Redis carries only the task and account identifiers. Parameters remain on the owner-scoped database task. A user lock and request hash reuse an outstanding task for equivalent input. The task ID is the BullMQ job ID. A new request after completion can start a new run. Counts reflect stored task history, with manual intervention counted under PAUSED. Queue names are job-sync, job-matching, application-prep and browser-automation. Each worker process handles one sync, two matches, two drafts and one browser run concurrently.
+
+Workers check account ownership and automation state on delivery. Paused or stopped tasks require a new request. Browser runs preserve the scheduled mode and draft revision, recheck policy and daily quota, and stop on manual intervention. Browser execution is never automatically repeated after a potentially irreversible action. Transient sync, matching and preparation failures get up to three attempts with 6 and 12 second delays. Interrupted running tasks require verification. For Redis integration tests use a disposable, empty loopback instance with `QUEUE_TEST_PORT` set to its port and run `npm run test -w backend -- queues.test.ts`. Ordinary tests need no Redis server.
+
 ## Phases 7 and 8 — Application drafts and browser runs
 
 From Job Discovery or Job Matches choose **Prepare Application**. Pick a tone and resume, add custom questions one per line and prepare the package. The tracker at `/applications` opens an existing package for the same user and job. Regenerating replaces edited text and answers. Changing the attached resume alone preserves the text for manual revision. Save changes before starting a browser run.
@@ -16,7 +41,7 @@ From the backend directory after installing dependencies run `npx playwright ins
 
 In `/automation` select ACTIVE and the permitted mode. STOPPED, PAUSED and SEARCH_ONLY block runs. A run may use a less permissive mode. FILL_ONLY fills, captures a private preview and closes the browser. REVIEW_BEFORE_SUBMIT pauses for approval, then reloads and checks the form fingerprint before a single submit attempt. AUTO_SUBMIT permits real submission on a user-triggered run. A challenge, login, ambiguous required field, missing browser or failed verification stops execution. Screenshots are best effort when the browser is available. Review the employer site directly after uncertain results to avoid duplicates. Confirmed browser submissions count toward the daily limit, reset on first use after UTC midnight. Manually tracking a status does not submit a form.
 
-Runs execute in-process during the request. No scheduler, Redis or BullMQ is required. Allow time for the browser request at your reverse proxy. If the process exits during a run, verify the employer result before reconciling an in-progress record. The local fixture tests intercept the browser network and require no employer account.
+Direct browser runs execute in-process during the request. No scheduler, Redis or BullMQ is required. Allow time for the browser request at your reverse proxy. If the process exits during a run, verify the employer result before reconciling an in-progress record. The local fixture tests intercept the browser network and require no employer account.
 
 ### Authenticated API
 

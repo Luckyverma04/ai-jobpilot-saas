@@ -1,3 +1,7 @@
+import { QueueName } from '@jobpilot/shared';
+import { actor } from '../auth/session.js';
+import { endpoint } from '../../utils/endpoint.js';
+import { enqueue, status } from '../../queues/tasks.js';
 import { Router } from 'express';
 import { requireAuth } from '../auth/session.js';
 import { limit } from '../../utils/endpoint.js';
@@ -16,3 +20,22 @@ applicationsRouter.post('/:applicationId/approve-submit', throttle, c.approve);
 applicationsRouter.get('/:applicationId/screenshot', c.screenshot);
 export const automationRouter = Router();
 automationRouter.get('/logs', requireAuth, c.activity);
+automationRouter.get(
+  '/queue-status',
+  requireAuth,
+  endpoint(async (req) => status(actor(req).id)),
+);
+const queueLimit = limit(30);
+for (const [path, name] of Object.entries({
+  'job-sync': QueueName.JOB_SYNC,
+  matching: QueueName.JOB_MATCHING,
+  'application-prep': QueueName.APPLICATION_PREP,
+  'browser-run': QueueName.BROWSER_AUTOMATION,
+})) {
+  automationRouter.post(
+    '/enqueue/' + path,
+    requireAuth,
+    queueLimit,
+    endpoint(async (req) => enqueue(actor(req).id, name, req.body ?? {}), 202),
+  );
+}

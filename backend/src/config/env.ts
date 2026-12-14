@@ -69,6 +69,22 @@ const envSchema = z
       .trim()
       .optional()
       .refine((v) => !v || validUrl(v, ['https:'])),
+    REDIS_URL: z
+      .string()
+      .trim()
+      .optional()
+      .refine((v) => !v || validUrl(v, ['redis:', 'rediss:'])),
+    REDIS_HOST: z.string().trim().min(1).default('127.0.0.1'),
+    REDIS_PORT: z.coerce.number().int().positive().max(65535).default(6379),
+    REDIS_PASSWORD: z.string().optional(),
+    REDIS_TLS: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
+    ENABLE_BULLMQ_WORKERS: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
     ENABLE_JOB_SYNC_SCHEDULER: z
       .enum(['true', 'false'])
       .default('false')

@@ -1,3 +1,4 @@
+import { startWorkers } from './queues/workers.js';
 import { startScheduler } from './modules/job-sources/sources.service.js';
 import { env } from './config/env.js';
 import { logger } from './config/logger.js';
@@ -17,18 +18,21 @@ const server = app.listen(env.PORT, () => {
   );
 });
 
+const stopWorkers = startWorkers();
 const stopScheduler = startScheduler();
 let closing = false;
 function shutdown(signal: string): void {
   if (closing) return;
   closing = true;
   stopScheduler();
+  const draining = stopWorkers();
   logger.info({ signal }, 'Draining requests');
-  const deadline = setTimeout(() => process.exit(1), 15_000);
+  const deadline = setTimeout(() => process.exit(1), 150_000);
   deadline.unref();
   server.close((error) => {
     if (error) process.exitCode = 1;
-    void disconnectPrisma()
+    void draining
+      .then(() => disconnectPrisma())
       .catch(() => {
         logger.error('Database disconnect failed');
         process.exitCode = 1;
