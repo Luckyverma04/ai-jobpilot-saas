@@ -1,3 +1,4 @@
+import { notify } from '../notifications/notifications.service.js';
 import { previewUrl } from '../automation/screenshots.js';
 import { Prisma, type Application } from '@prisma/client';
 import type {
@@ -276,7 +277,7 @@ export async function status(
   id: string,
   status: 'SAVED' | 'SUBMITTED' | 'INTERVIEW' | 'OFFER' | 'REJECTED',
 ) {
-  await serial(userId, async (tx) => {
+  const submitted = await serial(userId, async (tx) => {
     const row = await find(userId, id, tx);
     if (row.status === 'IN_PROGRESS' || (status === 'SAVED' && row.appliedAt))
       throw conflict('Cannot change this status.');
@@ -289,7 +290,9 @@ export async function status(
         appliedAt: status === 'SAVED' ? null : (row.appliedAt ?? new Date()),
       },
     });
+    return status === 'SUBMITTED' && row.status !== 'SUBMITTED' ? row.job.title : null;
   });
+  if (submitted) notify(userId, 'Application submitted', submitted + ' was marked as submitted.');
   return detail(userId, id);
 }
 export async function remove(userId: string, id: string) {

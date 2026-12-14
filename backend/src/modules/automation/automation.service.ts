@@ -1,5 +1,6 @@
 import { Prisma, type SubmissionMode } from '@prisma/client';
 import type { TriggerBrowserApply } from '@jobpilot/shared';
+import { notify } from '../notifications/notifications.service.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { db } from '../auth/session.js';
 import { preferences } from '../job-preferences/preferences.service.js';
@@ -262,6 +263,14 @@ export async function run(
       })),
     });
   });
+  if (outcome.submitted)
+    notify(userId, 'Application submitted', row.job.title + ' was submitted successfully.');
+  else
+    notify(
+      userId,
+      'Application needs manual action',
+      row.job.title + ' — ' + (outcome.reason ?? 'Review the application.'),
+    );
   await discard(userId, row.screenshotKey);
   return detail(userId, id);
 }

@@ -1,3 +1,5 @@
+import { analyticsRouter } from '../modules/analytics/analytics.routes.js';
+import { notificationsRouter } from '../modules/notifications/notifications.routes.js';
 import {
   applicationsRouter,
   automationRouter,
@@ -20,6 +22,8 @@ export const apiV1Router = Router();
 apiV1Router.use('/health', healthRouter);
 apiV1Router.use(
   [
+    '/analytics',
+    '/notifications',
     '/applications',
     '/automation',
     '/matches',
@@ -47,3 +51,5 @@ apiV1Router.use('/job-sources', sourceRouter);
 apiV1Router.use('/matches', matchingRouter);
 apiV1Router.use('/applications', applicationsRouter);
 apiV1Router.use('/automation', automationRouter);
+apiV1Router.use('/analytics', analyticsRouter);
+apiV1Router.use('/notifications', notificationsRouter);

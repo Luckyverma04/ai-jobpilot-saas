@@ -163,6 +163,12 @@ it('deduplicates tasks and checks ownership and controls again on delivery', asy
       'Retry limit',
     );
     sync.mockRestore();
+    await vi.waitFor(async () =>
+      expect(
+        await db.notification.count({ where: { userId, title: 'Background task failed' } }),
+      ).toBe(1),
+    );
+    expect(await db.notification.count({ where: { userId: other } })).toBe(0);
     expect(await db.automationLog.count({ where: { userId: other } })).toBe(0);
   } finally {
     health.mockRestore();

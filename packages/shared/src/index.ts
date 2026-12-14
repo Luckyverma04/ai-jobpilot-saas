@@ -8,3 +8,4 @@ export * from './discovery.js';
 export * from './matching.js';
 export * from './applications.js';
 export * from './queues.js';
+export * from './analytics.js';

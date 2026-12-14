@@ -1,3 +1,4 @@
+import { notify } from '../notifications/notifications.service.js';
 import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import type {
@@ -210,6 +211,17 @@ async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchR
         }
       },
       { timeout: 60000 },
+    );
+  const strong = changes.filter(
+    (c) => c.result.score >= 80 && (existing.find((r) => r.jobId === c.jobId)?.score ?? 0) < 80,
+  );
+  if (strong.length)
+    notify(
+      userId,
+      'Strong matches found',
+      strong.length === 1
+        ? strong[0]!.title + ' scored ' + strong[0]!.result.score + '%.'
+        : strong.length + ' jobs scored at least 80%.',
     );
   return {
     evaluated: jobs.length,

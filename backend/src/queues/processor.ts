@@ -1,3 +1,4 @@
+import { notify } from '../modules/notifications/notifications.service.js';
 import { UnrecoverableError } from 'bullmq';
 import { QueueName } from '@jobpilot/shared';
 import { AppError } from '../utils/AppError.js';
@@ -43,14 +44,17 @@ async function transition(
   message: string,
   attempt: number,
 ) {
-  await db().$transaction(async (tx) => {
+  const changed = await db().$transaction(async (tx) => {
     const row = await tx.automationTask.findFirst({
       where: { id: ref.taskId, userId: ref.userId, taskType: name, status: 'RUNNING' },
     });
     if (!row) return;
     assertOwnership(ref.userId, row);
     await record(tx, ref, status, message, attempt);
+    return true;
   });
+  if (changed && status === 'FAILED')
+    notify(ref.userId, 'Background task failed', name.replaceAll('_', ' ') + ' — ' + message);
 }
 export async function processTask(
   name: QueueName,
@@ -153,7 +157,7 @@ export async function exhausted(
   const ref = envelope.safeParse(data);
   if (!ref.success || ref.data.taskId !== id) return;
   const { userId, taskId } = ref.data;
-  await serial(userId, async (tx) => {
+  const failed = await serial(userId, async (tx) => {
     const row = await tx.automationTask.findFirst({
       where: {
         userId,
@@ -171,5 +175,8 @@ export async function exhausted(
       'Worker stopped after retries. Verify the last result.',
       attempt,
     );
+    return row.status !== 'RUNNING';
   });
+  if (failed)
+    notify(userId, 'Background task failed', name.replaceAll('_', ' ') + ' stopped after retries.');
 }

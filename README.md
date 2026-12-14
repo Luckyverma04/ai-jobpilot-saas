@@ -4,6 +4,22 @@ Production-oriented AI job discovery, matching, screening answer generation, and
 
 ---
 
+## Phase 10 — Dashboard and notifications
+
+Open `/dashboard` (also the signed-in home page). The dashboard refreshes every 30 seconds while visible. The header bell checks for notifications every 20 seconds and refreshes when opened. All endpoints require a bearer session. The server uses the authenticated account for every personal query.
+
+| Method and path | Behavior |
+| --- | --- |
+| GET /api/v1/analytics/dashboard?rangeDays=30 | Account KPIs, current status breakdown, UTC activity, eight most frequent missing skills, five latest updated applications and eight latest automation logs |
+| GET /api/v1/notifications | Newest first. Optional page (default 1), limit (default 10, maximum 50), unreadOnly (true or false). unreadCount always covers the account |
+| PATCH /api/v1/notifications/:notificationId/read | Mark an owned notification read |
+| POST /api/v1/notifications/read-all | Mark all your unread items read |
+| DELETE /api/v1/notifications/:notificationId | Remove one owned notification |
+
+The 7, 30 or 90 day selector controls the daily series through today in UTC. Zero days represent no recorded events. A match counts on its original creation date. Submission uses appliedAt, including manually tracked submissions. Current pipeline stages are mutually exclusive. Interview rate is the share of submitted applications currently in INTERVIEW. Past stages are not inferred. Totals and gaps use all retained personal records. Each missing skill counts once per job, ignoring case and surrounding spaces. The active catalog count is shared across accounts. Onboarding uses catalog availability because job sources are shared.
+
+After a successful workflow, the API or worker attempts an in-app notification for newly strong matches (80 or higher), manual action, submission or terminal worker failure. Cached matches and intermediate retries produce no duplicate alerts. Delivery is best effort. A failed notification insert does not undo the workflow.
+
 ## Phase 9 — Optional Redis and BullMQ workers
 
 Direct sync, scoring, draft generation and browser routes work without Redis. Open **Automation** to see Redis health, worker availability, your queue counts and recent runs. Set automation to ACTIVE to queue work. The quick actions sync all active sources or match recent jobs. Scoring and draft generation use the same credit rules as direct calls.

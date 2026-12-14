@@ -9,8 +9,11 @@ import { AuthPage } from '@/pages/AuthPage';
 import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell';
 import { Button } from '@/components/ui/button';
-import { DashboardPage } from '@/pages/DashboardPage';
+
 import { lazy, Suspense } from 'react';
+const DashboardPage = lazy(async () => ({
+  default: (await import('@/pages/DashboardPage')).DashboardPage,
+}));
 const ResumePage = lazy(async () => ({ default: (await import('@/pages/ResumePage')).ResumePage }));
 const Applications = lazy(() => import('@/pages/ApplicationsPage'));
 const Automation = lazy(() => import('@/pages/AutomationPage'));
@@ -58,7 +61,15 @@ export function AppRouter() {
       <Route path="/reset-password" element={<AuthPage mode="reset-password" />} />
       <Route path="/verify-email" element={<AuthPage mode="verify-email" />} />
       <Route element={<ProtectedRoute />}>
-        <Route path="/" element={<DashboardPage />} />
+        <Route path="/" element={<Navigate to="/dashboard" replace />} />
+        <Route
+          path="/dashboard"
+          element={
+            <Suspense fallback="Loading dashboard…">
+              <DashboardPage />
+            </Suspense>
+          }
+        />
         <Route path="/jobs" element={<JobsPage />} />
         <Route path="/preferences" element={<PreferencesPage />} />
         <Route path="/matching" element={<Navigate to="/matches" replace />} />

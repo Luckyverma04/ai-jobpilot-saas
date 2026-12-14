@@ -1,0 +1,89 @@
+import { z } from 'zod';
+import { ApplicationStatus, AutomationState, SubmissionMode } from './enums.js';
+const count = z.number().int().nonnegative();
+const pct = z.number().min(0).max(100);
+const id = z.string().uuid(),
+  time = z.string().datetime(),
+  status = z.enum(ApplicationStatus);
+export const AnalyticsQuerySchema = z.strictObject({
+  rangeDays: z
+    .union([
+      z.literal(7),
+      z.literal(30),
+      z.literal(90),
+      z.enum(['7', '30', '90']).transform((v) => Number(v) as 7 | 30 | 90),
+    ])
+    .default(30),
+});
+export const DashboardAnalyticsSchema = z.strictObject({
+  kpis: z.strictObject({
+    totalDiscoveredJobs: count,
+    matchedJobsCount: count,
+    strongMatchesCount: count,
+    savedJobsCount: count,
+    totalApplications: count,
+    submittedApplications: count,
+    needsManualActionCount: count,
+    interviewCount: count,
+    offerCount: count,
+    rejectedCount: count,
+    interviewRatePct: pct,
+    averageMatchScore: pct,
+    dailyApplicationsUsed: count,
+    maxApplicationsPerDay: count,
+    aiCreditsRemaining: count,
+    automationState: z.enum(AutomationState),
+    submissionMode: z.enum(SubmissionMode),
+  }),
+  hasResume: z.boolean(),
+  statusBreakdown: z.array(z.strictObject({ status, count })),
+  dailyActivity: z.array(
+    z.strictObject({
+      date: z.iso.date(),
+      matchedCount: count,
+      applicationsCreated: count,
+      applicationsSubmitted: count,
+    }),
+  ),
+  topMissingSkills: z.array(z.strictObject({ skill: z.string(), demandCount: count })),
+  recentApplications: z
+    .array(
+      z.strictObject({
+        id,
+        title: z.string(),
+        companyName: z.string().nullable(),
+        status,
+        updatedAt: time,
+      }),
+    )
+    .max(5),
+  recentAutomationEvents: z
+    .array(z.strictObject({ id, level: z.string(), message: z.string(), createdAt: time }))
+    .max(8),
+});
+export const NotificationSchema = z.strictObject({
+  id,
+  title: z.string(),
+  body: z.string(),
+  isRead: z.boolean(),
+  createdAt: time,
+});
+export const NotificationListQuerySchema = z.strictObject({
+  page: z.coerce.number().int().min(1).max(100000).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(10),
+  unreadOnly: z
+    .union([z.boolean(), z.enum(['true', 'false']).transform((s) => s === 'true')])
+    .default(false),
+});
+export const NotificationListResponseSchema = z.strictObject({
+  items: z.array(NotificationSchema),
+  total: count,
+  unreadCount: count,
+  page: count,
+  limit: count,
+});
+export type AnalyticsQuery = z.infer<typeof AnalyticsQuerySchema>;
+export type DashboardAnalyticsDto = z.infer<typeof DashboardAnalyticsSchema>;
+export type NotificationDto = z.infer<typeof NotificationSchema>;
+export type NotificationListQuery = z.infer<typeof NotificationListQuerySchema>;
+export type NotificationListResponseDto = z.infer<typeof NotificationListResponseSchema>;

@@ -1,3 +1,4 @@
+import { NotificationBell } from './NotificationBell';
 import { Target } from 'lucide-react';
 import {
   Activity,
@@ -29,7 +30,7 @@ interface NavItem {
 }
 
 const navItems: NavItem[] = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard },
+  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/preferences', label: 'Job preferences', icon: SlidersHorizontal },
   { to: '/jobs', label: 'Job Discovery', icon: Briefcase },
   { to: '/matches', label: 'Job Matches', icon: Target },
@@ -190,6 +191,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
           <div className="flex items-center gap-3">
             <span className="hidden sm:block">{statusBadge}</span>
+            <NotificationBell />
             <Button
               size="sm"
               variant="outline"
