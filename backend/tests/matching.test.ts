@@ -44,7 +44,8 @@ const signup = (email: string) =>
 
 import { env } from '../src/config/env.js';
 import { recommendation, mentioned } from '../src/modules/matching/engine.js';
-import { JobMatchSchema, MatchPageSchema, MatchSummarySchema } from '@jobpilot/shared';
+import { JobMatchSchema, MatchPageSchema, MatchSummarySchema, QuickSearchResultSchema } from '@jobpilot/shared';
+import { docx } from './resumeFixtures.js';
 const completion = vi.hoisted(() => vi.fn());
 vi.mock('openai', () => ({
   default: class {
@@ -61,6 +62,85 @@ it('uses inclusive bands and distinguishes related tokens', () => {
   expect(mentioned('JavaScript', 'Java')).toBe(false);
   expect(mentioned('C++', 'C')).toBe(false);
 });
+it('returns 200 summary with 0 jobs/preferences after resume upload and supports quick-search role matching', async () => {
+  const fresh = await signup('fresh-summary@example.org');
+  const other = await signup('other-summary@example.org');
+  const token = 'Bearer ' + fresh.body.data.accessToken;
+  const otherToken = 'Bearer ' + other.body.data.accessToken;
+  const uploaded = await api
+    .post('/api/v1/resumes')
+    .set('Authorization', token)
+    .field('title', 'Full Stack developer')
+    .field('isDefault', 'false')
+    .attach('file', await docx(), {
+      filename: 'full-stack-developer.docx',
+      contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    })
+    .expect(201);
+  const resumeId = uploaded.body.data.id;
+  const emptySummary = MatchSummarySchema.parse(
+    (await api.get('/api/v1/matches/summary').set('Authorization', token).expect(200)).body.data,
+  );
+  expect(emptySummary).toMatchObject({
+    totalMatched: 0,
+    strongMatchCount: 0,
+    goodMatchCount: 0,
+    averageScore: 0,
+    availableJobs: 0,
+    hasCandidateEvidence: true,
+  });
+  const emptyFeed = MatchPageSchema.parse(
+    (await api.get('/api/v1/matches').set('Authorization', token).expect(200)).body.data,
+  );
+  expect(emptyFeed.items).toEqual([]);
+  await api.post('/api/v1/jobs/quick-search').send({ role: 'Full Stack developer' }).expect(401);
+  await api
+    .post('/api/v1/jobs/quick-search')
+    .set('Authorization', otherToken)
+    .send({ role: 'Full Stack developer', resumeId })
+    .expect(404);
+  const seededSource = await db.jobSource.create({
+    data: {
+      type: 'GREENHOUSE',
+      name: 'Curated Quick Fixture',
+      baseUrl: 'https://boards-api.greenhouse.io/v1/boards/fixture/jobs?content=true',
+      lastSyncedAt: new Date(),
+    },
+  });
+  await db.job.createMany({
+    data: Array.from({ length: 5 }, (_, i) => ({
+      sourceId: seededSource.id,
+      sourcePlatform: 'GREENHOUSE',
+      title: i === 0 ? 'Senior Full Stack Engineer' : 'Operations Coordinator ' + i,
+      description: i === 0 ? 'Required skills: TypeScript, React, Node.js' : 'Operations support',
+      location: 'Remote',
+      skills: i === 0 ? ['TypeScript'] : ['Excel'],
+      externalId: 'quick-' + i,
+      fingerprint: 'quick-fp-' + i,
+      jobUrl: 'https://example.org/quick/' + i,
+      applyUrl: 'https://example.org/quick/' + i + '/apply',
+    })),
+  });
+  const searched = QuickSearchResultSchema.parse(
+    (
+      await api
+        .post('/api/v1/jobs/quick-search')
+        .set('Authorization', token)
+        .send({ role: 'Full Stack developer', autoMatch: true })
+        .expect(200)
+    ).body.data,
+  );
+  expect(searched.discoveredCount).toBeGreaterThanOrEqual(1);
+  expect(searched.topJobs[0]?.title).toBe('Senior Full Stack Engineer');
+  expect(searched.matchedJobsCount).toBeGreaterThanOrEqual(1);
+  const afterSummary = MatchSummarySchema.parse(
+    (await api.get('/api/v1/matches/summary').set('Authorization', token).expect(200)).body.data,
+  );
+  expect(afterSummary.totalMatched).toBeGreaterThanOrEqual(1);
+  await api.delete('/api/v1/resumes/' + resumeId).set('Authorization', token).expect(200);
+  await db.job.deleteMany({ where: { sourceId: seededSource.id } });
+  await db.jobSource.delete({ where: { id: seededSource.id } });
+}, 60000);
 it('isolates the feed, scores, saved state and verified model charges', async () => {
   const a = await signup('a@example.org');
   const userId = a.body.data.user.id;

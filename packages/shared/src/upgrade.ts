@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { PlanCode } from './billing.js';
+import { JobListingSchema } from './discovery.js';
 import { AccountStatus } from './enums.js';
 const id = z.string().uuid(),
   count = z.number().int().nonnegative(),
@@ -75,7 +76,23 @@ export const ImportResultSchema = z.strictObject({
 export const CuratedResultSchema = z.strictObject({
   boards: z.array(z.strictObject({ id, name: z.string(), active: z.boolean() })),
 });
+export const QuickSearchJobsSchema = z.strictObject({
+  role: z.string().trim().min(1).max(160),
+  location: z.string().trim().max(160).optional(),
+  autoMatch: z.boolean().default(true),
+  resumeId: id.optional(),
+});
+export const QuickSearchResultSchema = z.strictObject({
+  syncedSources: count,
+  discoveredCount: count,
+  matchedJobsCount: count,
+  topJobs: z.array(JobListingSchema),
+  matchedIds: z.array(id),
+  syncWarnings: z.array(z.string()),
+});
 export type AdminQuery = z.infer<typeof AdminQuerySchema>;
 export type AccessDto = z.infer<typeof AccessSchema>;
 export type AdminUserDto = z.infer<typeof AdminUserSchema>;
 export type ImportJobDto = z.infer<typeof ImportJobSchema>;
+export type QuickSearchJobsDto = z.infer<typeof QuickSearchJobsSchema>;
+export type QuickSearchResultDto = z.infer<typeof QuickSearchResultSchema>;

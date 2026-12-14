@@ -1,13 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bookmark, RefreshCw } from 'lucide-react';
+import { Bookmark, RefreshCw, Sparkles } from 'lucide-react';
 import {
   MatchPageSchema,
   JobMatchSchema,
   MatchSummarySchema,
   MatchRunSchema,
   MatchRecommendation,
+  QuickSearchResultSchema,
   ResumeSchema,
   type JobMatchDto,
 } from '@jobpilot/shared';
@@ -115,6 +116,8 @@ export function MatchesPage() {
   const [filters, setFilters] = useState(initial);
   const [threshold, setThreshold] = useState<number>();
   const [resume, setResume] = useState('');
+  const [role, setRole] = useState('');
+  const [roleTouched, setRoleTouched] = useState(false);
   const [open, setOpen] = useState('');
   function update(p: Partial<typeof initial>) {
     setFilters({ ...filters, ...p });
@@ -130,6 +133,17 @@ export function MatchesPage() {
     queryFn: async ({ signal }) =>
       ResumeSchema.array().parse(await authorized('/resumes', 'GET', undefined, signal)),
   });
+  const activeResume =
+    resumes.data?.find((r) => r.id === resume) ??
+    resumes.data?.find((r) => r.isDefault) ??
+    resumes.data?.[0];
+  const defaultRole =
+    (activeResume?.targetRole || activeResume?.title || '')
+      .replace(/\.(pdf|docx)$/i, '')
+      .trim();
+  useEffect(() => {
+    if (!roleTouched && defaultRole && role !== defaultRole) setRole(defaultRole);
+  }, [defaultRole, role, roleTouched]);
   const s = summary.data;
   const min = threshold ?? s?.preferredMinimum ?? 0;
   const params = new URLSearchParams({ page: String(page), minScore: String(min) });
@@ -141,16 +155,58 @@ export function MatchesPage() {
     queryFn: async ({ signal }) =>
       MatchPageSchema.parse(await authorized('/matches?' + params, 'GET', undefined, signal)),
   });
-  const refresh = () => client.invalidateQueries({ queryKey: key });
+  const refresh = async () => {
+    await Promise.all([
+      client.invalidateQueries({ queryKey: key }),
+      client.invalidateQueries({ queryKey: ['jobs', user?.id] }),
+      client.invalidateQueries({ queryKey: ['job-sources', user?.id] }),
+      client.invalidateQueries({ queryKey: ['workflow'] }),
+    ]);
+  };
+  const quick = useMutation({
+    mutationFn: async () =>
+      QuickSearchResultSchema.parse(
+        await authorized('/jobs/quick-search', 'POST', {
+          role: role.trim() || defaultRole || 'Software Engineer',
+          autoMatch: true,
+          ...(resume ? { resumeId: resume } : {}),
+        }),
+      ),
+    onSuccess: async () => {
+      setPage(1);
+      setOpen('');
+      await refresh();
+    },
+  });
   const run = useMutation({
-    mutationFn: async (force: boolean) =>
-      MatchRunSchema.parse(
+    mutationFn: async (force: boolean) => {
+      if ((s?.availableJobs ?? 0) === 0 && !force) {
+        const res = QuickSearchResultSchema.parse(
+          await authorized('/jobs/quick-search', 'POST', {
+            role: role.trim() || defaultRole || 'Software Engineer',
+            autoMatch: true,
+            ...(resume ? { resumeId: resume } : {}),
+          }),
+        );
+        return {
+          evaluated: res.discoveredCount,
+          computed: res.matchedJobsCount,
+          reused: 0,
+          aboveMinimum: res.matchedJobsCount,
+          creditsUsed: 0,
+          aiEvaluated: 0,
+          guidance: res.syncWarnings[0] ?? null,
+        };
+      }
+      return MatchRunSchema.parse(
         await authorized('/matches/score', 'POST', {
           minScore: min,
           forceRecalculate: force,
           ...(resume ? { resumeId: resume } : {}),
+          ...(role.trim() ? { roleQuery: role.trim() } : {}),
         }),
-      ),
+      );
+    },
     onSuccess: async () => {
       setPage(1);
       setOpen('');
@@ -189,7 +245,10 @@ export function MatchesPage() {
             aria-label="Resume"
             className="field max-w-xs"
             value={resume}
-            onChange={(e) => setResume(e.target.value)}
+            onChange={(e) => {
+              setResume(e.target.value);
+              setRoleTouched(false);
+            }}
           >
             <option value="">Profile + default resume</option>
             {resumes.data?.map((r) => (
@@ -198,12 +257,39 @@ export function MatchesPage() {
               </option>
             ))}
           </select>
-          <Button disabled={!s?.availableJobs || run.isPending} onClick={() => run.mutate(false)}>
+          <input
+            aria-label="Target role or keyword"
+            className="field max-w-xs"
+            type="text"
+            placeholder="Target role (e.g., Full Stack developer)"
+            maxLength={160}
+            value={role}
+            onChange={(e) => {
+              setRoleTouched(true);
+              setRole(e.target.value);
+            }}
+          />
+          <Button
+            disabled={summary.isLoading || run.isPending || quick.isPending}
+            onClick={() => quick.mutate()}
+          >
+            <Sparkles size={16} />
+            {quick.isPending ? 'Finding & matching…' : 'Find & Match Jobs'}
+          </Button>
+          <Button
+            variant="outline"
+            disabled={summary.isLoading || run.isPending || quick.isPending}
+            onClick={() => run.mutate(false)}
+          >
             <RefreshCw size={16} className={run.isPending ? 'animate-spin' : ''} />
             {run.isPending ? 'Scoring jobs…' : s?.totalMatched ? 'Refresh matches' : 'Run matches'}
           </Button>
           {!!s?.totalMatched && (
-            <Button variant="outline" disabled={run.isPending} onClick={() => run.mutate(true)}>
+            <Button
+              variant="outline"
+              disabled={summary.isLoading || run.isPending || quick.isPending}
+              onClick={() => run.mutate(true)}
+            >
               Force recalculation
             </Button>
           )}
@@ -216,6 +302,15 @@ export function MatchesPage() {
               ' credits left.'
             : 'Rule-based scoring uses no credits.'}
         </p>
+        {quick.data && (
+          <p role="status">
+            {quick.data.discoveredCount} matching jobs found · {quick.data.matchedJobsCount} matched
+            {quick.data.syncedSources > 0
+              ? ' · ' + quick.data.syncedSources + ' boards synced'
+              : ''}
+            . {quick.data.syncWarnings[0] ?? ''}
+          </p>
+        )}
         {run.data && (
           <p role="status">
             {run.data.computed} calculated · {run.data.reused} reused · {run.data.aboveMinimum} at
@@ -223,9 +318,12 @@ export function MatchesPage() {
           </p>
         )}
       </header>
-      {(summary.isError || feed.isError || action.isError || run.isError || resumes.isError) && (
-        <p role="alert">Could not complete the request. Please try again.</p>
-      )}
+      {(summary.isError ||
+        feed.isError ||
+        action.isError ||
+        run.isError ||
+        quick.isError ||
+        resumes.isError) && <p role="alert">Could not complete the request. Please try again.</p>}
       {s && !s.hasCandidateEvidence && (
         <p className="rounded-xl bg-amber-50 p-4 text-amber-900">
           Improve accuracy by adding skills to your{' '}
@@ -241,7 +339,7 @@ export function MatchesPage() {
       )}
       {s?.availableJobs === 0 ? (
         <p>
-          No active jobs yet.{' '}
+          No active jobs yet. Click <strong>Find &amp; Match Jobs</strong> above or{' '}
           <Link className="underline" to="/jobs">
             Sync a source in Job Discovery
           </Link>

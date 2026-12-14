@@ -6,9 +6,29 @@ import {
   ImportJobSchema,
   ImportResultSchema,
   JobSyncSummarySchema,
+  QuickSearchJobsSchema,
+  QuickSearchResultSchema,
 } from '@jobpilot/shared';
 export function ImportJobs() {
   const client = useQueryClient();
+  const quick = useMutation({
+    mutationFn: async (form: FormData) => {
+      const parsed = QuickSearchJobsSchema.safeParse({
+        role: form.get('role'),
+        location: String(form.get('location') || '').trim() || undefined,
+        autoMatch: true,
+      });
+      if (!parsed.success) throw Error('Enter a target role to search and match.');
+      return QuickSearchResultSchema.parse(await authorized('/jobs/quick-search', 'POST', parsed.data));
+    },
+    onSettled: async () => {
+      await Promise.all(
+        ['job-sources', 'jobs', 'matches', 'workflow'].map((key) =>
+          client.invalidateQueries({ queryKey: [key] }),
+        ),
+      );
+    },
+  });
   const run = useMutation({
     mutationFn: async (form: FormData | null) => {
       if (form) {
@@ -66,18 +86,66 @@ export function ImportJobs() {
     },
   });
   return (
-    <section className="space-y-3 rounded-xl border bg-white p-4 shadow-sm">
+    <section className="space-y-4 rounded-xl border bg-white p-4 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-semibold">Find roles in India and worldwide</h2>
           <p className="text-sm text-muted-foreground">
-            Sync GitLab, JumpCloud, Linear and Freshworks.
+            One-click sync for GitLab, JumpCloud, Linear, Freshworks, and remote tech feeds.
           </p>
         </div>
-        <Button disabled={run.isPending} onClick={() => run.mutate(null)}>
+        <Button disabled={run.isPending || quick.isPending} onClick={() => run.mutate(null)}>
           Add Popular Tech Boards
         </Button>
       </div>
+      <form
+        aria-label="Quick search by role"
+        className="grid items-end gap-3 border-t pt-3 sm:grid-cols-[2fr_1fr_auto]"
+        onSubmit={(e) => {
+          e.preventDefault();
+          quick.mutate(new FormData(e.currentTarget));
+        }}
+      >
+        <label className="text-sm font-medium">
+          Quick role search
+          <input
+            aria-label="Quick role search"
+            className="field"
+            name="role"
+            required
+            maxLength={160}
+            placeholder="e.g., Full Stack developer"
+          />
+        </label>
+        <label className="text-sm font-medium">
+          Preferred location (optional)
+          <input
+            aria-label="Preferred location (optional)"
+            className="field"
+            name="location"
+            maxLength={160}
+            placeholder="Remote, Bengaluru, London…"
+          />
+        </label>
+        <Button type="submit" disabled={quick.isPending || run.isPending}>
+          {quick.isPending ? 'Searching & matching…' : 'Find & Match Jobs'}
+        </Button>
+      </form>
+      {quick.isError && (
+        <p role="alert" className="text-sm text-red-800">
+          {quick.error.message}
+        </p>
+      )}
+      {quick.data && (
+        <p role="status" className="text-sm font-medium">
+          {quick.data.discoveredCount} matching jobs found · {quick.data.matchedJobsCount} matched
+          {quick.data.syncedSources > 0 ? ' · ' + quick.data.syncedSources + ' boards synced' : ''}.{' '}
+          <a className="text-primary underline" href="/matches">
+            View matches
+          </a>
+          {quick.data.syncWarnings[0] ? ' · ' + quick.data.syncWarnings[0] : ''}
+        </p>
+      )}
       <details className="border-t pt-3">
         <summary className="cursor-pointer text-sm font-semibold text-primary">
           Import a private job description

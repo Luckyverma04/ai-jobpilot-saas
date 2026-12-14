@@ -143,3 +143,78 @@ it('disables repeated scoring while running', async () => {
   finish();
   await screen.findByText(/1 calculated/);
 });
+it('keeps matching enabled at 0 jobs and pre-fills target role from resume title', async () => {
+  setSession({
+    user: {
+      id,
+      fullName: 'User',
+      email: 'user@example.org',
+      role: UserRole.USER,
+      accountStatus: AccountStatus.ACTIVE,
+      emailVerified: false,
+    },
+    accessToken: 'test',
+  });
+  const now = new Date().toISOString();
+  const mock = vi.fn(async (url: string, init?: RequestInit) => {
+    let data: unknown;
+    if (url.endsWith('/summary'))
+      data = {
+        totalMatched: 0,
+        strongMatchCount: 0,
+        goodMatchCount: 0,
+        averageScore: 0,
+        lastComputedAt: null,
+        preferredMinimum: 65,
+        availableJobs: 0,
+        hasCandidateEvidence: true,
+        aiEnabled: false,
+        creditsRemaining: 25,
+      };
+    else if (url.endsWith('/resumes'))
+      data = [
+        {
+          id,
+          title: 'Full Stack developer',
+          targetRole: null,
+          isDefault: true,
+          activeVersionId: null,
+          createdAt: now,
+          updatedAt: now,
+          versionCount: 1,
+          activeVersion: null,
+        },
+      ];
+    else if (url.endsWith('/quick-search')) {
+      expect(JSON.parse(String(init?.body))).toMatchObject({
+        role: 'Full Stack developer',
+        autoMatch: true,
+      });
+      data = {
+        syncedSources: 1,
+        discoveredCount: 2,
+        matchedJobsCount: 2,
+        topJobs: [listing],
+        matchedIds: [id],
+        syncWarnings: [],
+      };
+    } else
+      data = { page: 1, limit: 12, total: 0, minScore: 65, items: [] };
+    return { status: 200, json: async () => ({ success: true, data }) };
+  });
+  vi.stubGlobal('fetch', mock);
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <MatchesPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const roleInput = await screen.findByLabelText('Target role or keyword');
+  await waitFor(() => expect(roleInput).toHaveValue('Full Stack developer'));
+  await waitFor(() => expect(screen.getByText('Run matches')).toBeEnabled());
+  const quickBtn = screen.getByRole('button', { name: 'Find & Match Jobs' });
+  expect(quickBtn).toBeEnabled();
+  fireEvent.click(quickBtn);
+  expect(await screen.findByText(/2 matching jobs found · 2 matched/)).toBeInTheDocument();
+});

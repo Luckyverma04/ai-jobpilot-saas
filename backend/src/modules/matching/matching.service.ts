@@ -1,6 +1,7 @@
 import { debit } from '../billing/ledger.js';
 import { notify } from '../notifications/notifications.service.js';
 import { createHash } from 'node:crypto';
+import { MatchSummarySchema } from '@jobpilot/shared';
 import type { Prisma } from '@prisma/client';
 import type {
   MatchCandidateJobsRequest,
@@ -88,12 +89,14 @@ export async function remove(userId: string, jobId: string) {
 }
 async function balance(userId: string) {
   const row = await db().usageCredit.findUnique({ where: { userId } });
+  if (!row) return 0;
   assertOwnership(userId, row);
-  return row.aiCreditsRemaining;
+  return Math.max(0, row.aiCreditsRemaining);
 }
 export async function summary(userId: string): Promise<MatchSummaryDto> {
   const candidate = await snapshot(userId);
-  const where = { userId, job: activeJobs(userId) };
+  const activeJobFilter = activeJobs(userId);
+  const where: Prisma.JobMatchWhereInput = { userId, job: activeJobFilter };
   const [stats, strongMatchCount, goodMatchCount, availableJobs, creditsRemaining] =
     await Promise.all([
       db().jobMatch.aggregate({
@@ -104,21 +107,26 @@ export async function summary(userId: string): Promise<MatchSummaryDto> {
       }),
       db().jobMatch.count({ where: { ...where, recommendation: 'STRONG_MATCH' } }),
       db().jobMatch.count({ where: { ...where, recommendation: 'GOOD_MATCH' } }),
-      db().job.count({ where: activeJobs(userId) }),
+      db().job.count({ where: activeJobFilter }),
       balance(userId),
     ]);
-  return {
-    totalMatched: stats._count,
+  const totalMatched = typeof stats._count === 'number' ? stats._count : 0;
+  const rawAvg =
+    typeof stats._avg?.score === 'number' && Number.isFinite(stats._avg.score)
+      ? Math.round(stats._avg.score)
+      : 0;
+  return MatchSummarySchema.parse({
+    totalMatched,
     strongMatchCount,
     goodMatchCount,
-    averageScore: Math.round(stats._avg.score ?? 0),
-    lastComputedAt: stats._max.updatedAt?.toISOString() ?? null,
+    averageScore: Math.max(0, Math.min(100, rawAvg)),
+    lastComputedAt: stats._max?.updatedAt?.toISOString() ?? null,
     availableJobs,
     preferredMinimum: candidate.preference.minMatchScore,
     hasCandidateEvidence: hasEvidence(candidate),
     aiEnabled: !!provider(),
     creditsRemaining,
-  };
+  });
 }
 const running = new Set<string>();
 export async function score(userId: string, q: MatchCandidateJobsRequest) {
@@ -130,14 +138,50 @@ export async function score(userId: string, q: MatchCandidateJobsRequest) {
     running.delete(userId);
   }
 }
+const roleStop = new Set(['a', 'an', 'the', 'and', 'or', 'of', 'in', 'for', 'to', 'at', 'with']);
+export function roleTerms(role: string) {
+  const clean = role.trim();
+  const tokens = clean
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}+#]+/u)
+    .filter((t) => t.length >= 2 && !roleStop.has(t));
+  return [...new Set([clean, ...tokens])];
+}
 async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchRunDto> {
-  const candidate = await snapshot(userId, q.resumeId);
+  const candidate = await snapshot(userId, q.resumeId, q.roleQuery);
   const min = q.minScore ?? candidate.preference.minMatchScore;
-  const jobs = await db().job.findMany({
-    where: { ...activeJobs(userId), ...(q.jobIds ? { id: { in: q.jobIds } } : {}) },
-    take: q.limit ?? q.jobIds?.length ?? 10,
-    orderBy: [{ postedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }],
-  });
+  const take = q.limit ?? q.jobIds?.length ?? 10;
+  let jobs = [];
+  if (q.roleQuery && !q.jobIds) {
+    const terms = roleTerms(q.roleQuery);
+    const matching = await db().job.findMany({
+      where: {
+        ...activeJobs(userId),
+        OR: terms.map((term) => keyword(term)),
+      },
+      take,
+      orderBy: [{ postedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }],
+    });
+    if (matching.length < take) {
+      const rest = await db().job.findMany({
+        where: {
+          ...activeJobs(userId),
+          ...(matching.length ? { id: { notIn: matching.map((j) => j.id) } } : {}),
+        },
+        take: take - matching.length,
+        orderBy: [{ postedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }],
+      });
+      jobs = [...matching, ...rest];
+    } else {
+      jobs = matching;
+    }
+  } else {
+    jobs = await db().job.findMany({
+      where: { ...activeJobs(userId), ...(q.jobIds ? { id: { in: q.jobIds } } : {}) },
+      take,
+      orderBy: [{ postedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }],
+    });
+  }
   const model = provider();
   const paid = !!model?.startsWith('openai:');
   const quota = paid ? await balance(userId) : jobs.length;

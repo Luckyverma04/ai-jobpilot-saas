@@ -27,6 +27,7 @@ export const MatchCandidateJobsRequestSchema = z
   .object({
     jobIds: z.array(id).min(1).max(25).optional(),
     resumeId: id.optional(),
+    roleQuery: z.string().trim().min(1).max(160).optional(),
     minScore: percent.optional(),
     limit: z.number().int().min(1).max(25).optional(),
     forceRecalculate: z.boolean().default(false),

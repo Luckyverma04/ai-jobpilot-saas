@@ -1,14 +1,20 @@
 import {
   type ImportJobDto,
+  type QuickSearchJobsDto,
   ImportResultSchema,
   CuratedResultSchema,
+  QuickSearchResultSchema,
   GuideSchema,
 } from '@jobpilot/shared';
 import { db, hash } from '../auth/session.js';
 import { serial } from '../applications/applications.service.js';
 import { registry, normalize } from '../job-sources/connectors.js';
 import { publicUrl } from '../job-sources/http.js';
-import { score } from '../matching/matching.service.js';
+import { syncOne } from '../job-sources/sources.service.js';
+import { catalog, include, keyword, location as byLocation, present } from './jobs.service.js';
+import { roleTerms, score } from '../matching/matching.service.js';
+import { roleAligned } from '../matching/engine.js';
+import { owned } from '../resumes/resume.service.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { AppError } from '../../utils/AppError.js';
 const boards = [
@@ -148,5 +154,95 @@ export async function workflow(userId: string) {
     matched: !!matched,
     draft: !!draft,
     review: !!review,
+  });
+}
+const globalFeeds = [
+  ['Remotive Software Dev', 'REMOTIVE'],
+  ['Arbeitnow Job Board', 'ARBEITNOW'],
+] as const;
+export async function quickSearch(userId: string, input: QuickSearchJobsDto) {
+  if (input.resumeId) await owned(db(), userId, input.resumeId);
+  const activeFilter = { ...catalog(userId), isExpired: false };
+  const activeCount = await db().job.count({ where: activeFilter });
+  let syncedSources = 0;
+  const syncWarnings: string[] = [];
+  const hasSyncedSource = await db().jobSource.count({
+    where: { isActive: true, lastSyncedAt: { not: null } },
+  });
+  if (activeCount < 5 || !hasSyncedSource) {
+    await seed(userId);
+    for (const [name, type] of globalFeeds) {
+      const baseUrl = registry[type].url('');
+      await db().jobSource.upsert({
+        where: { type_baseUrl: { type, baseUrl } },
+        create: { type, baseUrl, name },
+        update: {},
+      });
+    }
+    const candidates = await db().jobSource.findMany({
+      where: {
+        isActive: true,
+        type: { in: ['GREENHOUSE', 'LEVER', 'ASHBY', 'SMARTRECRUITERS', 'ARBEITNOW', 'REMOTIVE'] },
+        ...(activeCount === 0 ? {} : { lastSyncedAt: null }),
+      },
+      orderBy: [{ lastSyncedAt: { sort: 'asc', nulls: 'first' } }, { createdAt: 'asc' }],
+      take: 6,
+    });
+    for (const src of candidates) {
+      try {
+        const res = await syncOne(src.id);
+        if (res.errors.length) syncWarnings.push(src.name + ': ' + res.errors[0]);
+        else syncedSources++;
+      } catch (err) {
+        syncWarnings.push(
+          src.name + ': ' + (err instanceof AppError ? err.message : 'Source unavailable'),
+        );
+      }
+    }
+  }
+  const terms = roleTerms(input.role);
+  const loc = input.location?.trim();
+  const rows = await db().job.findMany({
+    where: {
+      ...activeFilter,
+      ...(loc ? byLocation(loc) : {}),
+      OR: terms.map((t) => keyword(t)),
+    },
+    include: include(userId),
+    orderBy: [{ postedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }],
+    take: 60,
+  });
+  const rank = (row: (typeof rows)[number]) => {
+    let points = 0;
+    if (row.title.toLowerCase().includes(input.role.trim().toLowerCase())) points += 50;
+    if (roleAligned(row.title, input.role)) points += 30;
+    const text = (row.title + ' ' + row.skills.join(' ') + ' ' + row.description).toLowerCase();
+    for (const t of terms) if (text.includes(t.toLowerCase())) points += 5;
+    return points;
+  };
+  const topRows = [...rows].sort((a, b) => rank(b) - rank(a)).slice(0, 15);
+  let matchedIds: string[] = [];
+  if (input.autoMatch && topRows.length) {
+    await score(userId, {
+      jobIds: topRows.map((r) => r.id),
+      resumeId: input.resumeId,
+      roleQuery: input.role,
+      minScore: 0,
+      forceRecalculate: false,
+    });
+    const matched = await db().jobMatch.findMany({
+      where: { userId, jobId: { in: topRows.map((r) => r.id) } },
+      select: { userId: true, jobId: true },
+    });
+    for (const m of matched) assertOwnership(userId, m);
+    matchedIds = matched.map((m) => m.jobId);
+  }
+  return QuickSearchResultSchema.parse({
+    syncedSources,
+    discoveredCount: topRows.length,
+    matchedJobsCount: matchedIds.length,
+    topJobs: topRows.map((r) => present(userId, r)),
+    matchedIds,
+    syncWarnings,
   });
 }

@@ -15,10 +15,17 @@ export function hasEvidence(candidate: Candidate) {
   return (
     candidate.skills.length > 0 ||
     candidate.evidence.some((s) => s.trim().length > 0) ||
+    candidate.titles.some((t) => t.trim().length > 0) ||
     candidate.years != null
   );
 }
-export async function snapshot(userId: string, resumeId?: string): Promise<Candidate> {
+const cleanTitle = (value: string | null | undefined) =>
+  value?.replace(/\.(pdf|docx)$/i, '').trim() || '';
+export async function snapshot(
+  userId: string,
+  resumeId?: string,
+  roleQuery?: string,
+): Promise<Candidate> {
   const preference = await preferences(userId);
   const where = { userId };
   const client = db();
@@ -35,31 +42,52 @@ export async function snapshot(userId: string, resumeId?: string): Promise<Candi
   const { profile, skills, education, experience } = person;
   if (profile) assertOwnership(userId, profile);
   for (const row of [...skills, ...education, ...experience]) assertOwnership(userId, row);
-  const selected = resumeId ?? preference.defaultResumeId;
-  const resume = await client.resume.findFirst({
-    where: { userId, deletedAt: null, ...(selected ? { id: selected } : { isDefault: true }) },
-    select: {
-      userId: true,
-      activeVersion: {
-        select: {
-          id: true,
-          userId: true,
-          extractedText: true,
-          parsedData: { select: { userId: true, structuredData: true, userEdited: true } },
-        },
+  const resumeSelect = {
+    userId: true,
+    title: true,
+    targetRole: true,
+    activeVersion: {
+      select: {
+        id: true,
+        userId: true,
+        extractedText: true,
+        parsedData: { select: { userId: true, structuredData: true, userEdited: true } },
       },
     },
-  });
-  if (selected || resume) assertOwnership(userId, resume);
+  } as const;
+  let resume = resumeId
+    ? await client.resume.findFirst({
+        where: { userId, id: resumeId, deletedAt: null },
+        select: resumeSelect,
+      })
+    : preference.defaultResumeId
+      ? await client.resume.findFirst({
+          where: { userId, id: preference.defaultResumeId, deletedAt: null },
+          select: resumeSelect,
+        })
+      : null;
+  if (resumeId) assertOwnership(userId, resume);
+  if (!resumeId && !resume) {
+    resume = await client.resume.findFirst({
+      where: { userId, deletedAt: null },
+      orderBy: [{ isDefault: 'desc' }, { updatedAt: 'desc' }],
+      select: resumeSelect,
+    });
+  }
+  if (resume) assertOwnership(userId, resume);
   const version = resume?.activeVersion;
   if (version) assertOwnership(userId, version);
   const record = version?.parsedData;
   if (record) assertOwnership(userId, record);
   const parsed = ParsedResumeContentSchema.safeParse(record?.structuredData).data;
+  const resumeTitles = [cleanTitle(resume?.targetRole), cleanTitle(resume?.title)].filter(Boolean);
   const priorTitles = [
     ...experience.map((e) => e.title),
     ...(parsed?.experience.map((e) => e.title) ?? []),
+    ...resumeTitles,
   ];
+  const baseTitles = preference.jobTitles.length ? preference.jobTitles : priorTitles;
+  const titles = [...new Set([...(roleQuery?.trim() ? [roleQuery.trim()] : []), ...baseTitles])];
   const evidence = [
     profile?.summary,
     ...experience.flatMap((e) => [e.title, e.description]),
@@ -76,7 +104,7 @@ export async function snapshot(userId: string, resumeId?: string): Promise<Candi
     preference,
     skills: [...skills.map((s) => s.name), ...(parsed?.skills.map((s) => s.name) ?? [])],
     evidence,
-    titles: preference.jobTitles.length ? preference.jobTitles : priorTitles,
+    titles,
     years: profile?.yearsOfExperience ?? parsed?.totalYearsExperience ?? null,
     resumeVersionId: version?.id ?? null,
   };
