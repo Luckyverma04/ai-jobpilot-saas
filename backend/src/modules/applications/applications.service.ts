@@ -16,6 +16,7 @@ import { owned } from '../resumes/resume.service.js';
 import { compose } from './generator.js';
 import { discard } from '../automation/screenshots.js';
 import { ParsedResumeContentSchema } from '@jobpilot/shared';
+import { freeDraft } from '../ai/provider.js';
 export const conflict = (message: string) => new AppError(409, 'APPLICATION_CONFLICT', message);
 export const serial = <T>(userId: string, fn: (tx: Prisma.TransactionClient) => Promise<T>) =>
   db().$transaction(
@@ -96,7 +97,11 @@ function dto(userId: string, row: Row) {
       'review' in submissionResult,
     screenshotUrl: screenshotKey ? previewUrl(userId, id, screenshotKey) : null,
     resume: resume ? { id: resume.id, title: resume.title } : null,
-    job: { title: job.title, companyName: job.company?.name ?? null, applyUrl: row.applyUrl },
+    job: {
+      title: job.title,
+      companyName: job.importedCompany ?? job.company?.name ?? null,
+      applyUrl: row.applyUrl,
+    },
     answers: answers.map((item) => {
       assertOwnership(userId, item);
       const { id, question, answer, editedByUser } = item;
@@ -159,7 +164,9 @@ export async function generate(userId: string, q: GenerateApplicationPackage) {
     if (!q.regenerate) return detail(userId, prior.id);
     editable(prior);
   }
-  const job = await db().job.findFirst({ where: { ...catalog, id: jobId, isExpired: false } });
+  const job = await db().job.findFirst({
+    where: { ...catalog(userId), id: jobId, isExpired: false },
+  });
   if (!job) throw new AppError(404, 'JOB_UNAVAILABLE', 'Active job unavailable');
   const candidate = await snapshot(userId, q.resumeId);
   const version = candidate.resumeVersionId
@@ -198,13 +205,20 @@ export async function generate(userId: string, q: GenerateApplicationPackage) {
   }
   const credit = await db().usageCredit.findUnique({ where: { userId } });
   assertOwnership(userId, credit);
-  const draft = await compose(job, candidate, profile, facts, q, credit.aiCreditsRemaining > 0);
+  const draft = await compose(
+    job,
+    candidate,
+    profile,
+    facts,
+    q,
+    freeDraft() || credit.aiCreditsRemaining > 0,
+  );
   const id = await serial(userId, async (tx) => {
     const current = await tx.application.findFirst({ where: { userId, jobId } });
     if (current) assertOwnership(userId, current);
     if (current?.updatedAt.getTime() !== prior?.updatedAt.getTime())
       throw conflict('Draft changed. Reload before generating.');
-    if (draft.ai && !(await debit(tx, userId, 1, 'Application package')))
+    if (draft.ai && !freeDraft() && !(await debit(tx, userId, 1, 'Application package')))
       throw conflict('Credit balance changed. Please retry.');
     const data = {
       ...clear,

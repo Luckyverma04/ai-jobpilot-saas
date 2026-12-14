@@ -34,7 +34,12 @@ export async function billing(userId: string, action?: Action) {
       const previous = plan.planCode;
       plan = await tx.subscription.update({
         where,
-        data: { planCode: action.planCode, status: 'ACTIVE' },
+        data: {
+          planCode: action.planCode,
+          status: 'ACTIVE',
+          complimentary: false,
+          dailyOverride: null,
+        },
       });
       pref = await tx.jobPreference.update({ where, data: { maxApplicationsPerDay: limit } });
       usage = await tx.usageCredit.update({ where, data: { aiCreditsRemaining: balance } });
@@ -82,6 +87,7 @@ export async function billing(userId: string, action?: Action) {
       sandbox,
       subscription: {
         planCode: plan.planCode,
+        complimentary: plan.complimentary,
         status: plan.status,
         currentPeriodEnd: plan.currentPeriodEnd?.toISOString(),
       },
@@ -100,7 +106,14 @@ export async function billing(userId: string, action?: Action) {
       recentCreditEvents: recent.map((row) => {
         assertOwnership(userId, row);
         const { userId: owner, createdAt, ...data } = row;
-        return { ...data, createdAt: createdAt.toISOString() };
+        return {
+          ...data,
+          description:
+            data.kind === 'ADMIN_ACCESS'
+              ? 'Account access updated by an administrator'
+              : data.description,
+          createdAt: createdAt.toISOString(),
+        };
       }),
     });
   });

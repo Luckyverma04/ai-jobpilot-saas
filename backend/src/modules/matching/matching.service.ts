@@ -25,7 +25,7 @@ import { snapshot, hasEvidence } from './candidate.js';
 import { evaluate } from './engine.js';
 import { provider, reviewBatch } from './review.js';
 
-const activeJobs = { ...catalog, isExpired: false };
+const activeJobs = (userId: string) => ({ ...catalog(userId), isExpired: false });
 const join = (userId: string) => ({ job: { include: include(userId) } });
 function dto(userId: string, row: Prisma.JobMatchGetPayload<{ include: ReturnType<typeof join> }>) {
   assertOwnership(userId, row);
@@ -35,7 +35,7 @@ function dto(userId: string, row: Prisma.JobMatchGetPayload<{ include: ReturnTyp
 }
 export async function feed(userId: string, q: MatchFeedQuery) {
   const minScore = q.minScore ?? (await preferences(userId)).minMatchScore;
-  const filters: Prisma.JobWhereInput[] = [activeJobs];
+  const filters: Prisma.JobWhereInput[] = [activeJobs(userId)];
   if (q.remoteOnly) filters.push(remote);
   if (q.savedOnly) filters.push({ saves: { some: { userId } } });
   if (q.search) filters.push({ OR: [keyword(q.search), company(q.search), location(q.search)] });
@@ -71,7 +71,7 @@ export async function feed(userId: string, q: MatchFeedQuery) {
 }
 export async function detail(userId: string, jobId: string) {
   const row = await db().jobMatch.findFirst({
-    where: { userId, jobId, job: activeJobs },
+    where: { userId, jobId, job: activeJobs(userId) },
     include: join(userId),
   });
   assertOwnership(userId, row);
@@ -93,7 +93,7 @@ async function balance(userId: string) {
 }
 export async function summary(userId: string): Promise<MatchSummaryDto> {
   const candidate = await snapshot(userId);
-  const where = { userId, job: activeJobs };
+  const where = { userId, job: activeJobs(userId) };
   const [stats, strongMatchCount, goodMatchCount, availableJobs, creditsRemaining] =
     await Promise.all([
       db().jobMatch.aggregate({
@@ -104,7 +104,7 @@ export async function summary(userId: string): Promise<MatchSummaryDto> {
       }),
       db().jobMatch.count({ where: { ...where, recommendation: 'STRONG_MATCH' } }),
       db().jobMatch.count({ where: { ...where, recommendation: 'GOOD_MATCH' } }),
-      db().job.count({ where: activeJobs }),
+      db().job.count({ where: activeJobs(userId) }),
       balance(userId),
     ]);
   return {
@@ -134,7 +134,7 @@ async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchR
   const candidate = await snapshot(userId, q.resumeId);
   const min = q.minScore ?? candidate.preference.minMatchScore;
   const jobs = await db().job.findMany({
-    where: { ...activeJobs, ...(q.jobIds ? { id: { in: q.jobIds } } : {}) },
+    where: { ...activeJobs(userId), ...(q.jobIds ? { id: { in: q.jobIds } } : {}) },
     take: q.limit ?? q.jobIds?.length ?? 10,
     orderBy: [{ postedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }],
   });

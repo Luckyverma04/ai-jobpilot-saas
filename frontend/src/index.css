@@ -34,6 +34,13 @@
   }
 }
 @layer components {
+ main {overflow-wrap:anywhere}
+ main :is(article,section,fieldset,form,label) { min-width:0 }
+ main :is(input,select,textarea) {max-width:100%}
+ main :is(input,select,textarea,button,a,summary):focus-visible {outline:2px solid #2563eb;outline-offset:3px}
+ main :is(article,section).border { @apply rounded-xl shadow-sm }
+ main .text-muted-foreground {color:#475569}
+ @media(max-width:480px){main .field {font-size:16px} main h1 {font-size:1.5rem}}
  .field {
  @apply mt-1.5 block w-full min-w-0 rounded-lg border border-input bg-white px-3 py-2 text-sm font-normal text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/20;
  }

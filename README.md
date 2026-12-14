@@ -72,7 +72,17 @@ Workers check account ownership and automation state on delivery. Paused or stop
 
 From Job Discovery or Job Matches choose **Prepare Application**. Pick a tone and resume, add custom questions one per line and prepare the package. The tracker at `/applications` opens an existing package for the same user and job. Regenerating replaces edited text and answers. Changing the attached resume alone preserves the text for manual revision. Save changes before starting a browser run.
 
-The generator prioritizes profile experience, parsed resume projects and skills relevant to the posting. It uses the selected active resume version, preference default or account default. OpenAI (`OPENAI_API_KEY`, `OPENAI_MODEL`) or local Ollama (`OLLAMA_BASE_URL`, `OLLAMA_MODEL`) can select verified evidence indices and a template opening. The model receives job text and candidate highlights, which may include personal information. Do not configure a remote provider unless this is appropriate. The server assembles text from the selected facts. Each accepted generated package uses one AI credit, including Ollama. Unavailable models, invalid output, missing keys or exhausted credits use free templates. Unknown screening answers remain blank for the applicant. Verify all content and files before use.
+### Upgrade Pack 1
+
+On Jobs, use **Add Popular Tech Boards** to register and sync GitLab, JumpCloud, Linear and Freshworks. Public boards and their postings are shared. The starter selection belongs to your account. SmartRecruiters supplies summary fields, so read the original posting for full requirements. Workable takes a company slug. Remotive and Arbeitnow need only a display name. Adzuna India needs both `ADZUNA_APP_ID` and `ADZUNA_APP_KEY`. Arbeitnow and Adzuna retain listings for seven days after they leave the first page. Confirm availability before applying.
+
+For private listings, paste the description and a public HTTPS application link under **Import a private job description**. The server does not fetch the page. Identical imports reuse the same job within your account. Review the text before requesting a match.
+
+Set backend `AI_PROVIDER` to `auto`, `openai`, `gemini`, `groq`, `ollama` or `deterministic`. Auto selects the first configured provider in that order. Errors and unsupported claims fall back locally. A failed request never forwards personal data to another vendor. Set `GEMINI_API_KEY` and override the legacy default with `GEMINI_MODEL=gemini-3.6-flash` per [Google’s lifecycle table](https://ai.google.dev/gemini-api/docs/deprecations). Groq uses `GROQ_API_KEY` and defaults to `GROQ_MODEL=llama-3.3-70b-versatile`. Provider pricing and availability depend on your account. Restart the API and workers after configuration changes.
+
+Set backend `ADMIN_EMAILS` to comma-separated addresses. Verify the account email and sign in again to open **Admin**. Plan grants reset daily overrides and retain spent allowance and bonus credits. Setting a balance replaces the available monthly amount and treats any excess as bonus. Suspension ends active sessions. Access changes append a protected audit event and an in-app notification in the same transaction.
+
+The generator prioritizes profile experience, parsed resume projects and skills relevant to the posting. It uses the selected active resume version, preference default or account default. OpenAI, Gemini, Groq or local Ollama (`OLLAMA_BASE_URL`, `OLLAMA_MODEL`) can select verified evidence indices and a template opening. The model receives job text and candidate highlights, which may include personal information. Do not configure a remote provider unless this is appropriate. The server assembles text from the selected facts. Accepted OpenAI and Ollama drafts cost one JobPilot credit. Gemini and Groq drafts use no JobPilot credits. Unavailable models, invalid output, missing keys or exhausted credits use free templates. Unknown screening answers remain blank for the applicant. Verify all content and files before use.
 
 ### Browser setup
 
@@ -116,7 +126,7 @@ All endpoints require authentication under `/api/v1/matches`. The session determ
 
 Skills account for 55 points, title 20, stated experience 10, location and work mode 10, and comparable salary 5. Skill coverage uses the percentage of distinct posting skills and recognized requirements found in the profile or resume. A gap means evidence was absent. Text matching can miss synonyms or context. When skill targets exist, unknown alignment factors drop out of the denominator. Without skill targets the maximum is 45. False alignment flags include unknowns, which the explanation identifies. Strong starts at 80, good at 65, partial at 45, and lower scores are low.
 
-No key is required. Set `ENABLE_MATCH_AI=false` in the backend environment to disable review. Otherwise `OPENAI_API_KEY` with `OPENAI_MODEL` (default gpt-4o-mini) takes priority over optional local `OLLAMA_BASE_URL=http://localhost:11434` and `OLLAMA_MODEL` (default llama3.2, install locally first). Restart the API after changes.
+No key is required. Set `ENABLE_MATCH_AI=false` in the backend environment to disable review. Auto mode checks Gemini and Groq after OpenAI and before Ollama. Otherwise `OPENAI_API_KEY` with `OPENAI_MODEL` (default gpt-4o-mini) takes priority over optional local `OLLAMA_BASE_URL=http://localhost:11434` and `OLLAMA_MODEL` (default llama3.2, install locally first). Restart the API after changes.
 
 Only job titles, batch indices and posting-derived matched and missing labels are submitted for review. The model prioritizes a strength and gap. Exact membership checks reject invented labels. Scores and bands always follow the rules above. Each accepted OpenAI review uses one account credit. Local reviews, cache hits and deterministic results are free. No available credit, unavailable providers or invalid responses leave the rule-based result in place.
 
@@ -187,7 +197,7 @@ Every private table has a user foreign key with cascading deletion. Account anon
 
 ## Phase 3 — Private resumes
 
-Run `npm run dev`, sign in and open `/resumes`. Upload a text-based PDF or DOCX. The newest version becomes active and older originals and corrections remain available from the version selector. Uploading a file can send its extracted text to OpenAI when configured. Only upload documents you are authorized to process.
+Run `npm run dev`, sign in and open `/resumes`. Upload a text-based PDF or DOCX. The newest version becomes active and older originals and corrections remain available from the version selector. Uploading a file can send its extracted text to the selected AI provider when configured. Only upload documents you are authorized to process.
 
 ### Storage and parsing configuration
 
@@ -196,7 +206,7 @@ Set these server-only values in `backend/.env`. Both example files list the resu
 - `MAX_RESUME_SIZE_MB` defaults to 5 (1–25). Extraction rejects empty or scanned files and text longer than 100,000 characters. There is no OCR.
 - In development, leave all bucket credentials and endpoint blank to use `backend/storage/private/`. Keep this directory outside public web roots. Back it up alongside the database. Local links expire in 60 seconds and require the owner's access token.
 - Production requires a private bucket with public access blocked. Set `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. Use the bucket region for AWS. For compatible providers, set `S3_ENDPOINT` to an HTTPS endpoint and `S3_FORCE_PATH_STYLE` to true if required. Limit access to get, put and delete objects. Treat signed URLs as secrets until they expire after 60 seconds. If bucket versioning is enabled, configure retention for noncurrent objects. Changing providers does not migrate existing files.
-- Set `OPENAI_API_KEY` and optionally `OPENAI_MODEL` (default `gpt-4o-mini`). Restart the backend after changing configuration. Without a key, uploads remain available with FAILED status. Enter corrections manually or re-parse after configuration. No sample data is substituted.
+- Set `OPENAI_API_KEY` and optionally `OPENAI_MODEL` (default `gpt-4o-mini`). Restart the backend after changing configuration. Without a provider, local extraction reads explicitly labeled skills. Enter corrections manually or re-parse after configuration. No sample data is substituted.
 - The parser requests strict structured JSON and checks values against source text. Review associations and dates before syncing. A successful re-parse replaces the selected version's corrections. Failure retains previously saved data.
 
 ### Authenticated endpoints under /api/v1/resumes

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import type { ParsedResumeContent } from '@jobpilot/shared';
-import { env } from '../../config/env.js';
+
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { AppError } from '../../utils/AppError.js';
 import { storage, storageKey, eraseFiles } from '../../services/storage/index.js';
@@ -165,7 +165,7 @@ export async function reparse(key: VersionKey) {
       data: {
         parseStatus: 'PROCESSING',
         parseError: null,
-        aiModel: env.OPENAI_API_KEY ? env.OPENAI_MODEL : null,
+        aiModel: null,
       },
     });
   });
@@ -173,8 +173,19 @@ export async function reparse(key: VersionKey) {
   await serialized(key.userId, async (tx) => {
     const changed = await tx.resumeVersion.updateMany({
       where: { ...key, updatedAt: row.updatedAt, parseStatus: 'PROCESSING' },
-      data: { parseStatus: result.data ? 'COMPLETED' : 'FAILED', parseError: result.error },
+      data: {
+        parseStatus: result.data ? 'COMPLETED' : 'FAILED',
+        aiModel: result.model,
+        parseError: result.error,
+      },
     });
+    if (
+      result.model === 'DETERMINISTIC_FALLBACK' &&
+      (await tx.resumeParsedData.findFirst({
+        where: { resumeVersionId: key.id, userId: key.userId },
+      }))
+    )
+      return;
     if (changed.count && result.data) await save(tx, key, result.data, false);
   });
   return detail(key.userId, key.resumeId);

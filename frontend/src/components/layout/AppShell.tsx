@@ -29,7 +29,8 @@ interface NavItem {
   phaseBadge?: string;
 }
 
-const navItems: NavItem[] = [
+import { Workflow } from './Workflow';
+const commonItems: NavItem[] = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/preferences', label: 'Job preferences', icon: SlidersHorizontal },
   { to: '/jobs', label: 'Job Discovery', icon: Briefcase },
@@ -44,6 +45,10 @@ const navItems: NavItem[] = [
 
 export function AppShell({ children }: { children: ReactNode }) {
   const user = useSession();
+  const navItems =
+    user?.isAdmin === true
+      ? [...commonItems, { to: '/admin', label: 'Admin', icon: Settings } as NavItem]
+      : commonItems;
   const signout = useMutation({ mutationFn: logout });
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const { data: health, isLoading, isError } = useHealthQuery();
@@ -70,7 +75,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
           <div>
             <p className="text-sm font-bold tracking-tight">AI JobPilot</p>
-            <p className="text-xs text-muted-foreground">Auto-Apply SaaS</p>
+            <p className="text-xs text-muted-foreground">Job search workspace</p>
           </div>
         </div>
 
@@ -204,7 +209,10 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6">{children}</main>
+        <main className="flex-1 p-4 sm:p-6">
+          {user && <Workflow id={user.id} />}
+          {children}
+        </main>
       </div>
     </div>
   );

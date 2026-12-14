@@ -34,7 +34,8 @@ export const plans: Record<PlanCode, PlanTierDto> = {
 };
 export function tier(plan: Subscription) {
   if (!['ACTIVE', 'TRIALING'].includes(plan.status)) return plans.FREE;
-  return Object.values(plans).find((p) => p.planCode === plan.planCode) ?? plans.FREE;
+  const base = Object.values(plans).find((p) => p.planCode === plan.planCode) ?? plans.FREE;
+  return { ...base, maxDailyApplications: plan.dailyOverride ?? base.maxDailyApplications };
 }
 export function tomorrow() {
   const d = new Date();

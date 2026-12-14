@@ -126,6 +126,28 @@ const envSchema = z
         }
       }, 'Use a loopback origin without a path'),
     OLLAMA_MODEL: z.string().trim().min(1).default('llama3.2'),
+    ADMIN_EMAILS: z
+      .string()
+      .default('')
+      .transform((s) =>
+        s
+          .split(',')
+          .map((v) => v.trim().toLowerCase())
+          .filter(Boolean),
+      )
+      .pipe(z.array(z.email())),
+    ADZUNA_APP_ID: z.string().trim().optional(),
+    ADZUNA_APP_KEY: z.string().trim().optional(),
+    AI_PROVIDER: z
+      .enum(['auto', 'openai', 'gemini', 'groq', 'ollama', 'deterministic'])
+      .default('auto'),
+    GEMINI_API_KEY: z.string().trim().optional(),
+    GEMINI_MODEL: z
+      .string()
+      .regex(/^[\w.-]+$/)
+      .default('gemini-2.0-flash'),
+    GROQ_API_KEY: z.string().trim().optional(),
+    GROQ_MODEL: z.string().trim().min(1).default('llama-3.3-70b-versatile'),
     OPENAI_API_KEY: z.string().trim().optional(),
     OPENAI_MODEL: z.string().trim().min(1).default('gpt-4o-mini'),
     DATABASE_URL: optionalPostgresUrl,

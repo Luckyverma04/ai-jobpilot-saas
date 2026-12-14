@@ -124,6 +124,7 @@ export default function BillingPage() {
           <h3 className="text-sm">Current subscription</h3>
           <strong className="block text-2xl">
             {s.planCode} · {s.status}
+            {s.complimentary ? ' · Complimentary' : ''}
           </strong>
           <p className="text-xs">Allowance renews {date(s.currentPeriodEnd)}</p>
         </div>
@@ -227,7 +228,14 @@ export default function BillingPage() {
       </section>
       <section className="rounded-xl border bg-card p-5">
         <h2 className="text-lg font-semibold">Recent account activity</h2>
-        {!data.recentCreditEvents.length && <p>No account changes yet.</p>}
+        {!data.recentCreditEvents.length && (
+          <p>
+            No account changes yet.{' '}
+            <a className="text-primary underline" href="/matches">
+              Explore matches
+            </a>
+          </p>
+        )}
         <ul className="mt-3 divide-y">
           {data.recentCreditEvents.map((e) => (
             <li key={e.id} className="flex flex-wrap justify-between gap-3 py-3 text-sm">

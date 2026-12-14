@@ -122,8 +122,8 @@ function UploadDialog({
           </>
         )}
         <p className="text-xs text-muted-foreground">
-          Your original stays private. When AI parsing is configured, extracted text is sent to
-          OpenAI. Review the results before syncing.
+          Your original stays private. When AI parsing is configured, extracted text is sent to the
+          configured AI provider. Review the results before syncing.
         </p>
         {(warning || error) && (
           <p role="alert" className="text-sm text-red-700">
@@ -545,7 +545,7 @@ export function ResumePage() {
                       if (
                         discard() &&
                         window.confirm(
-                          'Re-parse with OpenAI? A successful result replaces saved corrections.',
+                          'Extract resume details again? A successful result replaces saved corrections.',
                         )
                       )
                         action.mutate(async () => {
@@ -562,6 +562,12 @@ export function ResumePage() {
                     Re-parse
                   </Button>
                 </div>
+                {version.aiModel === 'DETERMINISTIC_FALLBACK' && (
+                  <p className="rounded-lg bg-blue-50 p-3 text-sm">
+                    Local extraction only reads labeled skills. Check your details and add missing
+                    experience before syncing.
+                  </p>
+                )}
                 {version.parseError && (
                   <p
                     role="alert"

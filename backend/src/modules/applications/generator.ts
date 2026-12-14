@@ -1,8 +1,8 @@
-import OpenAI from 'openai';
+import { selected, structured } from '../ai/provider.js';
 import { z } from 'zod';
 import type { Job, UserProfile } from '@prisma/client';
 import type { GenerateApplicationPackage } from '@jobpilot/shared';
-import { env } from '../../config/env.js';
+
 import { evaluate, mentioned } from '../matching/engine.js';
 import type { Candidate } from '../matching/candidate.js';
 
@@ -11,7 +11,7 @@ const structure = z.strictObject({
   opening: z.enum(['role', 'interest']),
 });
 async function select(job: Job, facts: string[], tone: string) {
-  if (!facts.length || (!env.OPENAI_API_KEY && !env.OLLAMA_BASE_URL)) return;
+  if (!facts.length || !selected()) return;
   const schema = z.toJSONSchema(structure);
   const messages = [
     {
@@ -30,33 +30,7 @@ async function select(job: Job, facts: string[], tone: string) {
     },
   ];
   try {
-    let content;
-    if (env.OPENAI_API_KEY) {
-      const client = new OpenAI({ apiKey: env.OPENAI_API_KEY, timeout: 18000, maxRetries: 0 });
-      const response = await client.chat.completions.create({
-        model: env.OPENAI_MODEL,
-        store: false,
-        messages,
-        response_format: {
-          type: 'json_schema',
-          json_schema: { name: 'application', strict: true, schema },
-        },
-      });
-      const choice = response.choices[0];
-      if (choice?.finish_reason !== 'stop' || choice.message.refusal) return;
-      content = choice.message.content;
-    } else {
-      const r = await fetch(env.OLLAMA_BASE_URL + '/api/chat', {
-        method: 'POST',
-        redirect: 'error',
-        signal: AbortSignal.timeout(18000),
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: env.OLLAMA_MODEL, messages, stream: false, format: schema }),
-      });
-      if (!r.ok) return;
-      content = z.object({ message: z.object({ content: z.string() }) }).parse(await r.json())
-        .message.content;
-    }
+    const content = await structured('application', schema, messages, 18000);
     if (!content) return;
     const result = structure.parse(JSON.parse(content));
     const ids = result.highlights;

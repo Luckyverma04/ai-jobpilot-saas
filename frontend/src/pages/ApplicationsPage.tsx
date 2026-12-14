@@ -348,6 +348,9 @@ export default function ApplicationsPage() {
   return (
     <main className="space-y-5">
       <h1 className="text-3xl font-bold tracking-tight">Applications</h1>
+      <p className="text-sm text-slate-600">
+        Check your resume, answers and cover letter before applying.
+      </p>
       <div className="flex gap-2 overflow-x-auto pb-2">
         {[
           '',

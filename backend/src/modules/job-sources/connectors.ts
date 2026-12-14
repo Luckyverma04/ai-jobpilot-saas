@@ -94,7 +94,7 @@ type Posting = Partial<NormalizedJobInput> &
   Pick<NormalizedJobInput, 'externalId' | 'title' | 'jobUrl' | 'description'> & {
     workplace?: string | null;
   };
-function normalize(s: Source, row: Posting) {
+export function normalize(s: Source, row: Posting) {
   const companyName = row.companyName || s.name;
   const mode = row.workplace?.toLowerCase().replace('-', '');
   const label =
@@ -122,7 +122,9 @@ function normalize(s: Source, row: Posting) {
     jobUrl: publicUrl(row.jobUrl).href,
     applyUrl: publicUrl(row.applyUrl || row.jobUrl).href,
     sourcePlatform: s.type,
-    atsIdentifier: s.type === 'PUBLIC_FEED' ? null : boardOf(s),
+    atsIdentifier: ['PUBLIC_FEED', 'REMOTIVE', 'ARBEITNOW', 'ADZUNA_IN'].includes(s.type)
+      ? null
+      : boardOf(s),
   });
 }
 abstract class Connector implements JobSourceConnector {
@@ -352,7 +354,225 @@ export class PublicJsonFeedConnector extends Connector {
     );
   }
 }
+import { env } from '../../config/env.js';
+const place = z.object({ city: str, region: str, country: str, remote: z.boolean().nullish() });
+const address = (v: z.infer<typeof place> | null | undefined) =>
+  [v?.city, v?.region, v?.country].filter(Boolean).join(', ');
+const smart = z.object({
+  totalFound: z.number().int().optional(),
+  content: z.array(
+    z.object({
+      id: identifier,
+      name: z.string(),
+      releasedDate: str,
+      company: z.object({ name: str }).optional(),
+      location: place.nullish(),
+      typeOfEmployment: z.object({ label: str }).nullish(),
+    }),
+  ),
+});
+export class SmartRecruitersConnector extends Connector {
+  url(b: string) {
+    return 'https://api.smartrecruiters.com/v1/companies/' + b + '/postings';
+  }
+  normalize(p: unknown, s: Source) {
+    return smart
+      .parse(p)
+      .content.map((j) =>
+        normalize(s, {
+          externalId: j.id,
+          title: j.name,
+          companyName: j.company?.name || s.name,
+          description: '',
+          location: address(j.location),
+          workplace: j.location?.remote ? 'remote' : null,
+          employmentType: work(j.typeOfEmployment?.label),
+          postedAt: date(j.releasedDate),
+          jobUrl: 'https://jobs.smartrecruiters.com/' + boardOf(s) + '/' + encodeURIComponent(j.id),
+        }),
+      );
+  }
+  override async fetch(s: Source) {
+    const out: NormalizedJobInput[] = [],
+      signal = AbortSignal.timeout(20000),
+      budget = { remaining: 12 * 1024 * 1024 };
+    while (out.length < 5000) {
+      const page = smart.parse(
+        await readJson(s.baseUrl + '?limit=100&offset=' + out.length, signal, budget),
+      );
+      out.push(...this.normalize(page, s));
+      if (page.totalFound === undefined || out.length >= page.totalFound) return out;
+      if (!page.content.length) break;
+    }
+    throw new FeedError('Incomplete SmartRecruiters feed');
+  }
+}
+export class WorkableConnector extends Connector {
+  url(b: string) {
+    return 'https://apply.workable.com/api/v1/widget/accounts/' + b;
+  }
+  normalize(p: unknown, s: Source) {
+    return z
+      .object({
+        jobs: z.array(
+          z.object({
+            shortcode: identifier,
+            title: z.string(),
+            url: str,
+            shortlink: str,
+            application_url: str,
+            description: str,
+            published_on: str,
+            location: z.union([place, z.string()]).nullish(),
+            employment_type: str,
+          }),
+        ),
+      })
+      .parse(p)
+      .jobs.map((j) =>
+        normalize(s, {
+          externalId: j.shortcode,
+          title: j.title,
+          jobUrl:
+            j.url ||
+            j.shortlink ||
+            j.application_url ||
+            'https://apply.workable.com/' +
+              boardOf(s) +
+              '/j/' +
+              encodeURIComponent(j.shortcode) +
+              '/',
+          applyUrl: j.application_url || undefined,
+          description: plain(j.description),
+          postedAt: date(j.published_on),
+          location: typeof j.location === 'string' ? j.location : address(j.location),
+          employmentType: work(j.employment_type),
+        }),
+      );
+  }
+}
+const listing = z.object({
+  title: z.string(),
+  description: z.string(),
+  company_name: z.string(),
+  url: z.string(),
+  tags,
+});
+export class RemotiveConnector extends Connector {
+  url() {
+    return 'https://remotive.com/api/remote-jobs?category=software-dev';
+  }
+  normalize(p: unknown, s: Source) {
+    return z
+      .object({
+        jobs: z.array(
+          listing.extend({
+            id: identifier,
+            publication_date: str,
+            candidate_required_location: str,
+            job_type: str,
+          }),
+        ),
+      })
+      .parse(p)
+      .jobs.map((j) =>
+        normalize(s, {
+          externalId: j.id,
+          title: j.title,
+          companyName: j.company_name,
+          description: plain(j.description),
+          jobUrl: j.url,
+          location: j.candidate_required_location,
+          workplace: 'remote',
+          employmentType: work(j.job_type),
+          postedAt: date(j.publication_date),
+        }),
+      );
+  }
+}
+export class ArbeitnowConnector extends Connector {
+  url() {
+    return 'https://www.arbeitnow.com/api/job-board-api';
+  }
+  normalize(p: unknown, s: Source) {
+    return z
+      .object({
+        data: z.array(
+          listing.extend({
+            slug: identifier,
+            created_at: number,
+            location: str,
+            remote: z.boolean(),
+          }),
+        ),
+      })
+      .parse(p)
+      .data.map((j) =>
+        normalize(s, {
+          externalId: j.slug,
+          title: j.title,
+          companyName: j.company_name,
+          description: plain(j.description),
+          jobUrl: j.url,
+          location: j.location,
+          workplace: j.remote ? 'remote' : null,
+          postedAt: date(j.created_at ? j.created_at * 1000 : null),
+        }),
+      );
+  }
+}
+export const adzunaMissing = 'Adzuna India needs ADZUNA_APP_ID and ADZUNA_APP_KEY.';
+export class AdzunaIndiaConnector extends Connector {
+  url() {
+    return 'https://api.adzuna.com/v1/api/jobs/in/search/1';
+  }
+  override async fetch(s: Source) {
+    if (!env.ADZUNA_APP_ID || !env.ADZUNA_APP_KEY) throw new FeedError(adzunaMissing);
+    const url = new URL(this.url());
+    url.search = new URLSearchParams({
+      app_id: env.ADZUNA_APP_ID,
+      app_key: env.ADZUNA_APP_KEY,
+      what: 'software',
+      results_per_page: '50',
+    }).toString();
+    return this.normalize(await readJson(url.href, AbortSignal.timeout(15000)), s);
+  }
+  normalize(p: unknown, s: Source) {
+    const label = z.object({ display_name: z.string() });
+    return z
+      .object({
+        results: z.array(
+          z.object({
+            id: identifier,
+            title: z.string(),
+            description: z.string(),
+            company: label,
+            location: label,
+            redirect_url: z.string(),
+            created: str,
+          }),
+        ),
+      })
+      .parse(p)
+      .results.map((j) =>
+        normalize(s, {
+          externalId: j.id,
+          title: plain(j.title),
+          companyName: j.company.display_name,
+          description: plain(j.description),
+          jobUrl: j.redirect_url,
+          location: j.location.display_name,
+          postedAt: date(j.created),
+        }),
+      );
+  }
+}
 export const registry: Record<DiscoveryPlatform, JobSourceConnector> = {
+  SMARTRECRUITERS: new SmartRecruitersConnector(),
+  WORKABLE: new WorkableConnector(),
+  REMOTIVE: new RemotiveConnector(),
+  ARBEITNOW: new ArbeitnowConnector(),
+  ADZUNA_IN: new AdzunaIndiaConnector(),
   GREENHOUSE: new GreenhouseConnector(),
   LEVER: new LeverConnector(),
   ASHBY: new AshbyConnector(),
@@ -360,5 +580,5 @@ export const registry: Record<DiscoveryPlatform, JobSourceConnector> = {
 };
 export function boardOf(s: Source) {
   const parts = new URL(s.baseUrl).pathname.split('/').filter(Boolean);
-  return parts.at(s.type === 'GREENHOUSE' ? -2 : -1) ?? '';
+  return parts.at(['GREENHOUSE', 'SMARTRECRUITERS'].includes(s.type) ? -2 : -1) ?? '';
 }

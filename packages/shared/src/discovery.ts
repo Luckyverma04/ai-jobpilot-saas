@@ -11,7 +11,19 @@ export enum JobSortOption {
   SALARY_HIGH = 'SALARY_HIGH',
   TITLE_ASC = 'TITLE_ASC',
 }
-export const DiscoveryPlatform = z.enum(['GREENHOUSE', 'LEVER', 'ASHBY', 'PUBLIC_FEED']);
+export const DiscoveryPlatform = z.enum([
+  'GREENHOUSE',
+  'LEVER',
+  'ASHBY',
+  'PUBLIC_FEED',
+  'SMARTRECRUITERS',
+  'WORKABLE',
+  'REMOTIVE',
+  'ARBEITNOW',
+  'ADZUNA_IN',
+]);
+export const JobPlatform = DiscoveryPlatform.or(z.literal('MANUAL_IMPORT'));
+export const fixedFeeds = ['REMOTIVE', 'ARBEITNOW', 'ADZUNA_IN'];
 export type DiscoveryPlatform = z.infer<typeof DiscoveryPlatform>;
 const text = z.string().trim().min(1).max(512);
 const id = z.string().uuid();
@@ -47,9 +59,11 @@ export const CreateJobSourceSchema = fields
   .strict()
   .refine(
     (v) =>
-      v.type === 'PUBLIC_FEED'
-        ? !!v.baseUrl && !v.boardIdentifier
-        : !!v.boardIdentifier !== !!v.baseUrl,
+      fixedFeeds.includes(v.type)
+        ? !v.boardIdentifier && !v.baseUrl
+        : v.type === 'PUBLIC_FEED'
+          ? !!v.baseUrl && !v.boardIdentifier
+          : !!v.boardIdentifier !== !!v.baseUrl,
     'Provide one board identifier or feed URL',
   );
 export const UpdateJobSourceSchema = fields
@@ -107,7 +121,7 @@ const listing = z
     postedAt: timestamp.nullable(),
     jobUrl: https,
     applyUrl: https,
-    sourcePlatform: DiscoveryPlatform,
+    sourcePlatform: JobPlatform,
     atsIdentifier: text.nullable(),
   })
   .strict();
@@ -160,7 +174,7 @@ export const JobSearchQuerySchema = z
     location: term,
     employmentType: z.enum(EmploymentType).optional(),
     experienceLevel: z.enum(ExperienceLevel).optional(),
-    sourcePlatform: DiscoveryPlatform.optional(),
+    sourcePlatform: JobPlatform.optional(),
     remoteOnly: flag,
     includeExpired: flag,
     savedOnly: flag,

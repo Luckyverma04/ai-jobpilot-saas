@@ -1,6 +1,7 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import { z } from 'zod';
 import {
+  fixedFeeds,
   DiscoveryPlatform,
   JobSourceHealth,
   type CreateJobSourceDto,
@@ -11,7 +12,7 @@ import { AppError } from '../../utils/AppError.js';
 import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
 import { db } from '../auth/session.js';
-import { registry, boardOf } from './connectors.js';
+import { registry, boardOf, adzunaMissing } from './connectors.js';
 import { destination, FeedError, publicUrl } from './http.js';
 import { ingest } from './ingest.js';
 
@@ -23,6 +24,7 @@ const invalid = () =>
 const running = new Set<string>();
 let batchRunning = false;
 function canonical(type: DiscoveryPlatform, input: { baseUrl?: string; boardIdentifier?: string }) {
+  if (fixedFeeds.includes(type)) return registry[type].url('');
   if (type === 'PUBLIC_FEED') {
     if (!input.baseUrl || input.boardIdentifier) throw invalid();
     const url = publicUrl(input.baseUrl);
@@ -62,7 +64,10 @@ function dto(row: {
     baseUrl,
     isActive,
     lastSyncedAt,
-    lastError,
+    lastError:
+      type === 'ADZUNA_IN' && (!env.ADZUNA_APP_ID || !env.ADZUNA_APP_KEY)
+        ? adzunaMissing
+        : lastError,
     healthStatus:
       z.enum(JobSourceHealth).safeParse(row.healthStatus).data ?? JobSourceHealth.UNCHECKED,
     activeJobCount: _count.jobs,
@@ -134,6 +139,8 @@ export async function syncOne(id: string): Promise<JobSyncSummaryDto> {
   const row = await db().jobSource.findFirst({ where: { id, ...supported } });
   if (!row) throw missing();
   if (!row.isActive) throw new AppError(409, 'INACTIVE_SOURCE', 'Enable the source before syncing');
+  if (row.type === 'REMOTIVE' && row.lastSyncedAt && start - row.lastSyncedAt.getTime() < 21600000)
+    throw new AppError(429, 'SYNC_BUSY', 'Remotive refreshes every six hours.');
   if (running.has(id) || (row.lastSyncedAt && start - row.lastSyncedAt.getTime() < 5000))
     throw new AppError(
       429,

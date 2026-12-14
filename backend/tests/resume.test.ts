@@ -49,7 +49,7 @@ it('extracts actual PDF and DOCX text and rejects blank documents', async () => 
 });
 it('requires a key and checks the model response against the source', async () => {
   const source = 'Example Applicant London TypeScript';
-  expect((await parseResume(source)).error).toContain('OPENAI_API_KEY');
+  expect((await parseResume(source)).model).toBe('DETERMINISTIC_FALLBACK');
   env.OPENAI_API_KEY = 'test-only';
   try {
     create.mockResolvedValue({

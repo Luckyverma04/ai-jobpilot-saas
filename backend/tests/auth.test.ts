@@ -227,7 +227,8 @@ it('isolates private resumes, versions, edits, defaults, sync and signed downloa
   const first = (await upload()).body.data;
   const root = base + '/' + first.id;
   const path = root + '/versions/' + first.activeVersionId;
-  expect(first.versions[0].parseStatus).toBe('FAILED');
+  expect(first.versions[0].parseStatus).toBe('COMPLETED');
+  expect(first.versions[0].aiModel).toBe('DETERMINISTIC_FALLBACK');
   expect(first.versions[0].storageKey).toBeUndefined();
   ResumeDetailSchema.parse(first);
   await api.get(root).set('Authorization', b).expect(404);

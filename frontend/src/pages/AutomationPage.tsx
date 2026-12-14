@@ -217,7 +217,14 @@ export default function AutomationPage() {
           </section>
           <QueuePanel active={data.automationState === 'ACTIVE'} />
           <h2 className="text-xl font-semibold">Recent runs</h2>
-          {!data.total && <p>No runs yet.</p>}
+          {!data.total && (
+            <div>
+              <p>No runs yet.</p>
+              <a className="text-primary underline" href="/applications">
+                Review an application to get started
+              </a>
+            </div>
+          )}
           {data.items.map((t) => (
             <section className="space-y-4 rounded-xl border bg-card p-5" key={t.id}>
               <div className="flex flex-wrap justify-between gap-2">

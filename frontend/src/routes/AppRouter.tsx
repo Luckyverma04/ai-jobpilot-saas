@@ -1,5 +1,8 @@
-import { MatchesPage } from '@/pages/MatchesPage';
-import { JobsPage } from '@/pages/JobsPage';
+const AdminPage = lazy(() => import('@/pages/AdminPage'));
+const MatchesPage = lazy(async () => ({
+  default: (await import('@/pages/MatchesPage')).MatchesPage,
+}));
+const JobsPage = lazy(async () => ({ default: (await import('@/pages/JobsPage')).JobsPage }));
 import { PreferencesPage } from '@/pages/PreferencesPage';
 
 import { useEffect, useState } from 'react';
@@ -71,10 +74,24 @@ export function AppRouter() {
             </Suspense>
           }
         />
-        <Route path="/jobs" element={<JobsPage />} />
+        <Route
+          path="/jobs"
+          element={
+            <Suspense fallback="Loading jobs…">
+              <JobsPage />
+            </Suspense>
+          }
+        />
         <Route path="/preferences" element={<PreferencesPage />} />
         <Route path="/matching" element={<Navigate to="/matches" replace />} />
-        <Route path="/matches" element={<MatchesPage />} />
+        <Route
+          path="/matches"
+          element={
+            <Suspense fallback="Loading matches…">
+              <MatchesPage />
+            </Suspense>
+          }
+        />
         <Route
           path="/resumes"
           element={
@@ -99,6 +116,16 @@ export function AppRouter() {
             </Suspense>
           }
         />
+        {user?.isAdmin === true && (
+          <Route
+            path="/admin"
+            element={
+              <Suspense fallback="Loading accounts…">
+                <AdminPage />
+              </Suspense>
+            }
+          />
+        )}
         <Route path="/profile" element={<ProfilePage />} />
         <Route
           path="/billing"

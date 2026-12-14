@@ -179,7 +179,7 @@ function PreferencesForm({
       <header>
         <h1 className="text-2xl font-bold tracking-tight">Job preferences</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Choose the roles you want and how future searches should work.
+          Choose roles and locations, then set your daily application limit.
         </p>
       </header>
       <fieldset disabled={save.isPending} className="min-w-0 space-y-5">

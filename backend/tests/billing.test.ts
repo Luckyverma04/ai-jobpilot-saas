@@ -188,6 +188,11 @@ if (process.env.ROUTE_SMOKE === '1')
         data: { email: 'routes@example.org', fullName: 'Test User', password },
       });
       expect(signup.status()).toBe(201);
+      env.ADMIN_EMAILS = ['routes@example.org'];
+      await db.user.update({
+        where: { email: 'routes@example.org' },
+        data: { emailVerified: true },
+      });
       for (const width of [1366, 375]) {
         await page.setViewportSize({ width, height: 820 });
         for (const route of [
@@ -200,6 +205,7 @@ if (process.env.ROUTE_SMOKE === '1')
           'applications',
           'automation',
           'billing',
+          'admin',
           'settings',
         ]) {
           await page.goto('/' + route, { waitUntil: 'networkidle' });

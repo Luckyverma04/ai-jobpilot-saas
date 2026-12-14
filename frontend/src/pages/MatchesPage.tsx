@@ -211,7 +211,7 @@ export function MatchesPage() {
         <p className="text-sm text-muted-foreground">
           Checks up to 10 recent jobs. Refresh reuses unchanged scores.{' '}
           {s?.aiEnabled
-            ? 'OpenAI costs one credit per verified review. Local reviews are free. ' +
+            ? 'OpenAI costs one credit per verified review. Other providers use no JobPilot credits. ' +
               s.creditsRemaining +
               ' credits left.'
             : 'Rule-based scoring uses no credits.'}

@@ -35,7 +35,7 @@ export async function dashboard(
     topMissingSkills,
     buckets,
   ] = await Promise.all([
-    client.job.count({ where: { ...catalog, isExpired: false } }),
+    client.job.count({ where: { ...catalog(userId), isExpired: false } }),
     client.jobMatch.aggregate({ where, _count: true, _avg: { score: true } }),
     client.jobMatch.count({ where: { userId, score: { gte: 80 } } }),
     client.savedJob.count({ where }),

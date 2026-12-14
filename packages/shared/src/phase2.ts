@@ -25,6 +25,7 @@ export const AuthUserSchema = z.object({
   role: z.nativeEnum(UserRole),
   accountStatus: z.nativeEnum(AccountStatus),
   emailVerified: z.boolean(),
+  isAdmin: z.boolean().optional(),
 });
 export const AuthSessionSchema = z.object({ user: AuthUserSchema, accessToken: z.string().min(1) });
 export type AuthUserDto = z.infer<typeof AuthUserSchema>;

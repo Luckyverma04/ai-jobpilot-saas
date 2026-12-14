@@ -108,7 +108,15 @@ export async function ingest(source: JobSource, jobs: NormalizedJobInput[]) {
  "fingerprint"=EXCLUDED."fingerprint","isExpired"=false,"expiresAt"=NULL,"updatedAt"=EXCLUDED."updatedAt"`;
       }
       const expired = await tx.job.updateMany({
-        where: { sourceId, isExpired: false, id: { notIn: [...keep] } },
+        // Aggregators show a moving first page, not a complete company snapshot.
+        where: {
+          sourceId,
+          isExpired: false,
+          id: { notIn: [...keep] },
+          ...(['ADZUNA_IN', 'ARBEITNOW'].includes(source.type)
+            ? { updatedAt: { lt: new Date(now.getTime() - 7 * 86400000) } }
+            : {}),
+        },
         data: { isExpired: true, expiresAt: now },
       });
       return {

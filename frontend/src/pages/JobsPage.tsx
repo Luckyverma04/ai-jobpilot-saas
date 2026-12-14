@@ -23,6 +23,7 @@ import { authorized, useSession } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ImportJobs } from './ImportJobs';
 import { SourcesPanel, display } from './SourcesPanel';
 
 function compensation(job: JobListingDto) {
@@ -52,7 +53,15 @@ export function JobInfo({ job }: { job: JobListingDto }) {
   return (
     <div className="min-w-0 space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="secondary">{display(job.sourcePlatform)}</Badge>
+        <Badge variant="secondary">
+          {job.sourcePlatform === 'REMOTIVE' ? (
+            <a href={job.jobUrl} target="_blank" rel="noopener noreferrer" className="underline">
+              Via Remotive
+            </a>
+          ) : (
+            display(job.sourcePlatform)
+          )}
+        </Badge>
         {job.postedAt && (
           <time className="text-xs text-muted-foreground" dateTime={job.postedAt}>
             {new Date(job.postedAt).toLocaleDateString()}
@@ -164,7 +173,7 @@ function Details({ id, close }: { id: string; close: () => void }) {
 const choices = {
   employmentType: ['Employment type', Object.values(EmploymentType)],
   experienceLevel: ['Experience level', Object.values(ExperienceLevel)],
-  sourcePlatform: ['Source platform', DiscoveryPlatform.options],
+  sourcePlatform: ['Source platform', [...DiscoveryPlatform.options, 'MANUAL_IMPORT']],
   sort: ['Sort by', Object.values(JobSortOption)],
 } as const;
 const flags = {
@@ -225,6 +234,7 @@ export function JobsPage() {
           Browse public postings and keep a private shortlist.
         </p>
       </header>
+      <ImportJobs />
       <nav aria-label="Discovery views" className="flex flex-wrap gap-2 border-b pb-3">
         <Button
           variant={!sourcesTab ? 'default' : 'outline'}

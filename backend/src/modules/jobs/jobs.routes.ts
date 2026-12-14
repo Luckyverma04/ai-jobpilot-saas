@@ -2,10 +2,26 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { JobSearchQuerySchema } from '@jobpilot/shared';
 import { actor, requireAuth } from '../auth/session.js';
-import { endpoint } from '../../utils/endpoint.js';
+import { endpoint, limit } from '../../utils/endpoint.js';
 import { search, detail, bookmark } from './jobs.service.js';
 export const jobsRouter = Router();
 jobsRouter.use(requireAuth);
+import { ImportJobSchema } from '@jobpilot/shared';
+import { manual, seed, workflow } from './imports.js';
+jobsRouter.post(
+  '/sources/seed-curated',
+  limit(10),
+  endpoint(async (req) => seed(actor(req).id)),
+);
+jobsRouter.post(
+  '/import',
+  limit(40),
+  endpoint(async (req) => manual(actor(req).id, ImportJobSchema.parse(req.body))),
+);
+jobsRouter.get(
+  '/workflow',
+  endpoint(async (req) => workflow(actor(req).id)),
+);
 const id = z.string().uuid();
 jobsRouter.get(
   '/',

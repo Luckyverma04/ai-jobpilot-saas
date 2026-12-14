@@ -8,12 +8,19 @@ import { preferences } from '../job-preferences/preferences.service.js';
 import { slug } from '../job-sources/connectors.js';
 
 type Filter = Prisma.JobWhereInput;
-export const catalog: Filter = { sourcePlatform: { in: DiscoveryPlatform.options } };
+export const catalog = (userId: string): Filter => ({
+  OR: [
+    { importedById: null, sourcePlatform: { in: DiscoveryPlatform.options } },
+    { importedById: userId, sourcePlatform: 'MANUAL_IMPORT' },
+  ],
+});
 export const contains = (term: string) => ({
   contains: term.replace(/[\\%_]/g, (c) => '\\' + c),
   mode: 'insensitive' as const,
 });
-export const company = (term: string): Filter => ({ company: { name: contains(term) } });
+export const company = (term: string): Filter => ({
+  OR: [{ company: { name: contains(term) } }, { importedCompany: contains(term) }],
+});
 export const location = (term: string): Filter => ({ location: contains(term) });
 const title = (term: string): Filter => ({ title: contains(term) });
 export const keyword = (term: string): Filter => ({
@@ -85,15 +92,18 @@ export function present(
     sourceId,
     companyId,
     fingerprint,
+    importedById,
+    importedCompany,
     createdAt,
     updatedAt,
     expiresAt,
     ...item
   } = row;
+  if (importedById) assertOwnership(userId, { userId: importedById });
   for (const save of saves) assertOwnership(userId, save);
   return {
     ...item,
-    companyName: company?.name ?? null,
+    companyName: importedCompany ?? company?.name ?? null,
     companySlug: company ? slug(company.name) : null,
     companyWebsite: company?.website ?? null,
     isSaved: saves.length > 0,
@@ -101,7 +111,7 @@ export function present(
 }
 export async function search(userId: string, query: JobSearchQuery) {
   const { page, limit, q, sort } = query;
-  const AND: Filter[] = [catalog];
+  const AND: Filter[] = [catalog(userId)];
   if (!query.includeExpired) AND.push({ isExpired: false });
   if (query.savedOnly) AND.push({ saves: { some: { userId } } });
   if (query.remoteOnly) AND.push(remote);
@@ -138,7 +148,10 @@ export async function search(userId: string, query: JobSearchQuery) {
 }
 const missing = () => new AppError(404, 'JOB_NOT_FOUND', 'Job not found');
 export async function detail(userId: string, id: string) {
-  const row = await db().job.findFirst({ where: { id, ...catalog }, include: include(userId) });
+  const row = await db().job.findFirst({
+    where: { id, ...catalog(userId) },
+    include: include(userId),
+  });
   if (!row) throw missing();
   return present(userId, row);
 }
@@ -146,7 +159,12 @@ export async function bookmark(userId: string, jobId: string, save: boolean) {
   return db().$transaction(
     async (tx) => {
       await lock(tx, userId);
-      if (!(await tx.job.findFirst({ where: { id: jobId, ...catalog }, select: { id: true } })))
+      if (
+        !(await tx.job.findFirst({
+          where: { id: jobId, ...catalog(userId) },
+          select: { id: true },
+        }))
+      )
         throw missing();
       const key = { userId, jobId };
       const where = { userId_jobId: key };

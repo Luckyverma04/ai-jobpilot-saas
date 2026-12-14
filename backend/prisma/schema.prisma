@@ -19,6 +19,8 @@ enum AccountStatus {
 }
 
 model User {
+  imports            Job[]
+  curatedBoards      CuratedBoard[]
   jobPreference      JobPreference?
   jobMatches         JobMatch[]
   savedJobs          SavedJob[]
@@ -282,6 +284,12 @@ enum AutomationState {
 }
 
 enum JobSourceType {
+  SMARTRECRUITERS
+  WORKABLE
+  REMOTIVE
+  ARBEITNOW
+  ADZUNA_IN
+  MANUAL_IMPORT
   GREENHOUSE
   LEVER
   ASHBY
@@ -354,8 +362,18 @@ model Company {
   jobs           Job[]
 }
 
+model CuratedBoard {
+  userId   String    @db.Uuid
+  sourceId String    @db.Uuid
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  source   JobSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@id([userId, sourceId])
+}
+
 model JobSource {
-  id String @id @default(uuid()) @db.Uuid
+  curatedBy CuratedBoard[]
+  id        String         @id @default(uuid()) @db.Uuid
 
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
@@ -373,7 +391,10 @@ model JobSource {
 }
 
 model Job {
-  id String @id @default(uuid()) @db.Uuid
+  importedById    String? @db.Uuid
+  importedBy      User?   @relation(fields: [importedById], references: [id], onDelete: Cascade)
+  importedCompany String?
+  id              String  @id @default(uuid()) @db.Uuid
 
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
@@ -405,6 +426,7 @@ model Job {
   applications    Application[]
 
   @@unique([sourceId, externalId])
+  @@index([importedById])
   @@index([companyId, postedAt])
   @@index([isExpired, postedAt])
   @@index([expiresAt])
@@ -557,9 +579,11 @@ model Notification {
 }
 
 model Subscription {
-  id     String @id @default(uuid()) @db.Uuid
-  userId String @unique @db.Uuid
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  complimentary Boolean @default(false)
+  dailyOverride Int?
+  id            String  @id @default(uuid()) @db.Uuid
+  userId        String  @unique @db.Uuid
+  user          User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt

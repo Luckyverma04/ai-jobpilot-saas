@@ -23,6 +23,7 @@ export const apiV1Router = Router();
 apiV1Router.use('/health', healthRouter);
 apiV1Router.use(
   [
+    '/admin',
     '/billing',
     '/analytics',
     '/notifications',
@@ -44,6 +45,8 @@ apiV1Router.use(
     next();
   },
 );
+import { adminRouter } from '../modules/admin/admin.routes.js';
+apiV1Router.use('/admin', adminRouter);
 apiV1Router.use('/auth', authRouter);
 apiV1Router.use('/profile', profileRouter);
 apiV1Router.use('/resumes', resumeRouter);

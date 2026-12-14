@@ -334,6 +334,9 @@ export function ProfilePage() {
   return (
     <div className="mx-auto max-w-4xl space-y-5">
       <h1 className="text-2xl font-bold tracking-tight">Professional profile</h1>
+      <p className="text-sm text-slate-600">
+        Add your skills and recent work so matches reflect your experience.
+      </p>
       <p className="break-all text-sm text-muted-foreground">{profile.email}</p>
       <Card>
         <CardHeader>

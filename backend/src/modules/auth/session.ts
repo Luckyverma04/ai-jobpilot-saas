@@ -69,12 +69,19 @@ export const requireAuth = asyncHandler(async (req, _res, next) => {
     },
   });
   if (!user) throw denied();
-  req.user = AuthUserSchema.parse(user);
+  req.user = sessionUser(user);
   next();
 });
-export async function lock(tx: Prisma.TransactionClient, id: string) {
+export const isAdmin = (user: User) =>
+  user.emailVerified && env.ADMIN_EMAILS.includes(user.email.toLowerCase());
+function sessionUser(user: User) {
+  return AuthUserSchema.parse({ ...user, isAdmin: isAdmin(user) });
+}
+export async function lock(tx: Prisma.TransactionClient, id: string, allowSuspended = false) {
   await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${id}::uuid FOR UPDATE`;
-  const user = await tx.user.findFirst({ where: { id, ...active } });
+  const user = await tx.user.findFirst({
+    where: allowSuspended ? { id, deletedAt: null } : { id, ...active },
+  });
   if (!user) throw denied();
   return user;
 }
@@ -109,7 +116,7 @@ export async function issue(
     refresh,
     expiresAt,
     session: {
-      user: AuthUserSchema.parse(user),
+      user: sessionUser(user),
       accessToken: sign('access', seconds(env.JWT_ACCESS_EXPIRES_IN)),
     },
   };

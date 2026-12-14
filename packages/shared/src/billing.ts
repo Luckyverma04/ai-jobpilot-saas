@@ -39,6 +39,7 @@ export const BillingEventSchema = z.strictObject({
 export const BillingOverviewSchema = z.strictObject({
   sandbox: z.boolean(),
   subscription: z.strictObject({
+    complimentary: z.boolean().optional(),
     planCode,
     status: z.enum(SubscriptionStatus),
     currentPeriodEnd: date,

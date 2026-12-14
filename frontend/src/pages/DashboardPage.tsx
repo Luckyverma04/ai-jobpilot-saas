@@ -285,7 +285,12 @@ function Overview({ data }: { data: DashboardAnalyticsDto }) {
         </Panel>
         <Panel title="Recent automation" to="/automation">
           {!data.recentAutomationEvents.length && (
-            <p className="text-sm text-muted-foreground">No automation events yet.</p>
+            <p className="text-sm text-muted-foreground">
+              No automation events yet.{' '}
+              <a href="/applications" className="text-primary underline">
+                Review drafts
+              </a>
+            </p>
           )}
           {data.recentAutomationEvents.map((e) => (
             <div key={e.id} className="border-l-2 border-blue-200 pl-3 text-sm">

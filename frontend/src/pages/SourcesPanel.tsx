@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, RefreshCw } from 'lucide-react';
 import {
+  fixedFeeds,
   CreateJobSourceSchema,
   DiscoveryPlatform,
   JobSyncSummarySchema,
@@ -13,7 +14,11 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 
 export const display = (value: string) =>
-  value[0] + value.slice(1).replace(/_/g, ' ').toLowerCase();
+  value === 'ADZUNA_IN'
+    ? 'Adzuna India'
+    : value === 'SMARTRECRUITERS'
+      ? 'SmartRecruiters'
+      : value[0] + value.slice(1).replace(/_/g, ' ').toLowerCase();
 export function SourcesPanel({ sources }: { sources: JobSourceDto[] }) {
   const client = useQueryClient();
   const [type, setType] = useState<DiscoveryPlatform>('GREENHOUSE');
@@ -21,6 +26,7 @@ export function SourcesPanel({ sources }: { sources: JobSourceDto[] }) {
   const [board, setBoard] = useState('');
   const [validation, setValidation] = useState('');
   const [results, setResults] = useState<JobSyncSummaryDto[]>([]);
+  const fixed = fixedFeeds.includes(type);
   const feed = type === 'PUBLIC_FEED';
   const action = useMutation({
     mutationFn: async (fn: () => Promise<string>) => fn(),
@@ -51,7 +57,7 @@ export function SourcesPanel({ sources }: { sources: JobSourceDto[] }) {
           const parsed = CreateJobSourceSchema.safeParse({
             name,
             type,
-            ...(feed ? { baseUrl: board } : { boardIdentifier: board }),
+            ...(fixed ? {} : feed ? { baseUrl: board } : { boardIdentifier: board }),
           });
           if (!parsed.success) {
             setValidation(
@@ -95,7 +101,7 @@ export function SourcesPanel({ sources }: { sources: JobSourceDto[] }) {
             </select>
           </label>
           <label className="text-sm font-medium">
-            {feed ? 'Feed name' : 'Company name'}
+            {fixed || feed ? 'Feed name' : 'Company name'}
             <input
               className="field"
               maxLength={160}
@@ -104,22 +110,24 @@ export function SourcesPanel({ sources }: { sources: JobSourceDto[] }) {
               onChange={(e) => setName(e.target.value)}
             />
           </label>
-          <label className="text-sm font-medium">
-            {feed
-              ? 'Public JSON URL'
-              : type === 'GREENHOUSE'
-                ? 'Board token'
-                : type === 'LEVER'
-                  ? 'Company slug'
-                  : 'Board name'}
-            <input
-              className="field"
-              required
-              value={board}
-              onChange={(e) => setBoard(e.target.value)}
-              placeholder={feed ? 'https://…' : 'Identifier only'}
-            />
-          </label>
+          {!fixed && (
+            <label className="text-sm font-medium">
+              {feed
+                ? 'Public JSON URL'
+                : type === 'GREENHOUSE'
+                  ? 'Board token'
+                  : type === 'LEVER'
+                    ? 'Company slug'
+                    : 'Board name'}
+              <input
+                className="field"
+                required
+                value={board}
+                onChange={(e) => setBoard(e.target.value)}
+                placeholder={feed ? 'https://…' : 'Identifier only'}
+              />
+            </label>
+          )}
           <Button disabled={action.isPending}>
             <Plus size={16} />
             Add source
