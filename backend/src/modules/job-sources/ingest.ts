@@ -1,0 +1,123 @@
+import { createHash, randomUUID } from 'node:crypto';
+import type { JobSource } from '@prisma/client';
+import type { NormalizedJobInput } from '@jobpilot/shared';
+import { db } from '../auth/session.js';
+import { normalizeKey } from './connectors.js';
+import { FeedError } from './http.js';
+
+export function fingerprint(job: NormalizedJobInput) {
+  const url = new URL(job.applyUrl);
+  url.hash = '';
+  for (const key of [...url.searchParams.keys()])
+    if (/^(utm_|gh_src$|ref$|source$|lever-source$)/i.test(key)) url.searchParams.delete(key);
+  url.searchParams.sort();
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        normalizeKey(job.companyName ?? ''),
+        normalizeKey(job.title),
+        normalizeKey(job.location ?? ''),
+        url.href.replace(/\/$/, ''),
+      ]),
+    )
+    .digest('hex');
+}
+export async function ingest(source: JobSource, jobs: NormalizedJobInput[]) {
+  const sourceId = source.id;
+  const unique = new Map<string, NormalizedJobInput>();
+  const external = new Map<string, string>();
+  for (const job of jobs) {
+    const key = fingerprint(job);
+    const previous = external.get(job.externalId);
+    if (previous && previous !== key) throw new FeedError('Conflicting external IDs in source');
+    external.set(job.externalId, key);
+    if (!unique.has(key)) unique.set(key, job);
+  }
+  return db().$transaction(
+    async (tx) => {
+      const now = new Date();
+      // Abort instead of committing results from an outdated source configuration.
+      const claim = await tx.jobSource.updateMany({
+        where: { id: sourceId, isActive: true, updatedAt: source.updatedAt },
+        data: { healthStatus: 'HEALTHY', lastSyncedAt: now, lastError: null },
+      });
+      if (!claim.count) throw new FeedError('Source changed during sync');
+      const names = new Map<string, string>();
+      for (const job of unique.values())
+        if (job.companyName) names.set(normalizeKey(job.companyName), job.companyName);
+      if (names.size)
+        await tx.company.createMany({
+          data: [...names].map(([normalizedName, name]) => ({ normalizedName, name })),
+          skipDuplicates: true,
+        });
+      const companies = await tx.company.findMany({
+        where: { normalizedName: { in: [...names.keys()] } },
+        select: { id: true, normalizedName: true },
+      });
+      const ids = new Map(companies.map((c) => [c.normalizedName, c.id]));
+      const existing = await tx.job.findMany({
+        where: { OR: [{ sourceId }, { fingerprint: { in: [...unique.keys()] } }] },
+        select: { id: true, externalId: true, sourceId: true, fingerprint: true, isExpired: true },
+      });
+      const byKey = new Map(existing.map((row) => [row.fingerprint, row]));
+      const byId = new Map(
+        existing.filter((r) => r.sourceId === sourceId).map((row) => [row.externalId, row]),
+      );
+      const keep = new Set<string>();
+      const rows = [];
+      let createdCount = 0,
+        updatedCount = 0;
+      for (const [hash, job] of unique) {
+        const match = byKey.get(hash);
+        const prior = byId.get(job.externalId);
+        if (match && match.sourceId !== sourceId && !match.isExpired) continue;
+        if (prior && match && prior.id !== match.id)
+          throw new FeedError('Conflicting catalog identities. Existing jobs preserved.');
+        const row = prior ?? match;
+        const id = row?.id ?? randomUUID();
+        if (keep.has(id)) throw new FeedError('Duplicate posting identity');
+        keep.add(id);
+        if (row) updatedCount++;
+        else createdCount++;
+        const { companyName, companySlug, ...fields } = job;
+        rows.push({
+          ...fields,
+          id,
+          sourceId,
+          companyId: companyName ? ids.get(normalizeKey(companyName)) : null,
+          fingerprint: hash,
+          isExpired: false,
+          expiresAt: null,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+      // Parameterized, set-based writes keep network round trips bounded on Neon.
+      for (let i = 0; i < rows.length; i += 200) {
+        const batch = JSON.stringify(rows.slice(i, i + 200));
+        await tx.$executeRaw`INSERT INTO "Job"
+ SELECT * FROM jsonb_populate_recordset(NULL::"Job",${batch}::jsonb)
+ ON CONFLICT ("id") DO UPDATE SET
+ "sourceId"=EXCLUDED."sourceId","externalId"=EXCLUDED."externalId","companyId"=EXCLUDED."companyId",
+ "title"=EXCLUDED."title","location"=EXCLUDED."location","salaryMin"=EXCLUDED."salaryMin",
+ "salaryMax"=EXCLUDED."salaryMax","salaryCurrency"=EXCLUDED."salaryCurrency",
+ "employmentType"=EXCLUDED."employmentType","experienceLevel"=EXCLUDED."experienceLevel",
+ "description"=EXCLUDED."description","skills"=EXCLUDED."skills","requirements"=EXCLUDED."requirements",
+ "postedAt"=EXCLUDED."postedAt","jobUrl"=EXCLUDED."jobUrl","applyUrl"=EXCLUDED."applyUrl",
+ "sourcePlatform"=EXCLUDED."sourcePlatform","atsIdentifier"=EXCLUDED."atsIdentifier",
+ "fingerprint"=EXCLUDED."fingerprint","isExpired"=false,"expiresAt"=NULL,"updatedAt"=EXCLUDED."updatedAt"`;
+      }
+      const expired = await tx.job.updateMany({
+        where: { sourceId, isExpired: false, id: { notIn: [...keep] } },
+        data: { isExpired: true, expiresAt: now },
+      });
+      return {
+        createdCount,
+        updatedCount,
+        deduplicatedCount: jobs.length - createdCount - updatedCount,
+        expiredCount: expired.count,
+      };
+    },
+    { timeout: 60000 },
+  );
+}

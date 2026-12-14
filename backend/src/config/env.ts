@@ -69,6 +69,11 @@ const envSchema = z
       .trim()
       .optional()
       .refine((v) => !v || validUrl(v, ['https:'])),
+    ENABLE_JOB_SYNC_SCHEDULER: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
+    JOB_SYNC_INTERVAL_MINUTES: z.coerce.number().int().min(1).max(10080).default(60),
     S3_REGION: z.string().trim().min(1).default('auto'),
     S3_BUCKET: z.string().trim().optional(),
     S3_ACCESS_KEY_ID: z.string().trim().optional(),

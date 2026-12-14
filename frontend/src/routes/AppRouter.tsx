@@ -1,3 +1,4 @@
+import { JobsPage } from '@/pages/JobsPage';
 import { PreferencesPage } from '@/pages/PreferencesPage';
 import { ResumePage } from '@/pages/ResumePage';
 import { useEffect, useState } from 'react';
@@ -54,16 +55,7 @@ export function AppRouter() {
       <Route path="/verify-email" element={<AuthPage mode="verify-email" />} />
       <Route element={<ProtectedRoute />}>
         <Route path="/" element={<DashboardPage />} />
-        <Route
-          path="/jobs"
-          element={
-            <UpcomingModulePage
-              title="Job Discovery & Matching"
-              phase="Phases 5–6"
-              description="Greenhouse, Lever, Ashby connectors, deduplication, and hybrid AI job matching will be implemented here."
-            />
-          }
-        />
+        <Route path="/jobs" element={<JobsPage />} />
         <Route path="/preferences" element={<PreferencesPage />} />
         <Route
           path="/matching"
@@ -71,7 +63,7 @@ export function AppRouter() {
             <UpcomingModulePage
               title="Job matching"
               phase="Phase 6"
-              description="Matching will be available after job discovery is connected."
+              description="AI matching is planned for Phase 6. Use the job feed to filter listings by your preferences."
             />
           }
         />

@@ -1,0 +1,217 @@
+import { setTimeout as wait } from 'node:timers/promises';
+import { z } from 'zod';
+import {
+  DiscoveryPlatform,
+  JobSourceHealth,
+  type CreateJobSourceDto,
+  type UpdateJobSourceDto,
+  type JobSyncSummaryDto,
+} from '@jobpilot/shared';
+import { AppError } from '../../utils/AppError.js';
+import { env } from '../../config/env.js';
+import { logger } from '../../config/logger.js';
+import { db } from '../auth/session.js';
+import { registry, boardOf } from './connectors.js';
+import { destination, FeedError, publicUrl } from './http.js';
+import { ingest } from './ingest.js';
+
+const supported = { type: { in: DiscoveryPlatform.options } };
+const counts = { _count: { select: { jobs: { where: { isExpired: false } } } } };
+const missing = () => new AppError(404, 'SOURCE_NOT_FOUND', 'Source not found');
+const invalid = () =>
+  new AppError(400, 'INVALID_BOARD', 'Use a board identifier or the official board API URL');
+const running = new Set<string>();
+let batchRunning = false;
+function canonical(type: DiscoveryPlatform, input: { baseUrl?: string; boardIdentifier?: string }) {
+  if (type === 'PUBLIC_FEED') {
+    if (!input.baseUrl || input.boardIdentifier) throw invalid();
+    const url = publicUrl(input.baseUrl);
+    if (
+      [...url.searchParams.keys()].some((k) => /key|token|secret|password|signature|auth/i.test(k))
+    )
+      throw invalid();
+    url.searchParams.sort();
+    return url.href;
+  }
+  if (input.boardIdentifier && !input.baseUrl) return registry[type].url(input.boardIdentifier);
+  if (!input.baseUrl || input.boardIdentifier) throw invalid();
+  const url = publicUrl(input.baseUrl);
+  const token = boardOf({ type, name: '', baseUrl: url.href });
+  if (!/^[a-zA-Z0-9][\w.-]{0,119}$/.test(token)) throw invalid();
+  const expected = new URL(registry[type].url(token));
+  if (url.origin !== expected.origin || url.pathname.replace(/\/$/, '') !== expected.pathname)
+    throw invalid();
+  return expected.href;
+}
+function dto(row: {
+  id: string;
+  name: string;
+  type: string;
+  baseUrl: string;
+  isActive: boolean;
+  healthStatus: string;
+  lastSyncedAt: Date | null;
+  lastError: string | null;
+  _count: { jobs: number };
+}) {
+  const { _count, id, name, type, baseUrl, isActive, lastSyncedAt, lastError } = row;
+  return {
+    id,
+    name,
+    type,
+    baseUrl,
+    isActive,
+    lastSyncedAt,
+    lastError,
+    healthStatus:
+      z.enum(JobSourceHealth).safeParse(row.healthStatus).data ?? JobSourceHealth.UNCHECKED,
+    activeJobCount: _count.jobs,
+  };
+}
+export async function sources() {
+  return (
+    await db().jobSource.findMany({ where: supported, include: counts, orderBy: { name: 'asc' } })
+  ).map(dto);
+}
+export async function register(input: CreateJobSourceDto) {
+  const baseUrl = canonical(input.type, input);
+  await destination(baseUrl);
+  return dto(
+    await db().jobSource.create({
+      data: {
+        name: input.name,
+        type: input.type,
+        isActive: input.isActive,
+        baseUrl,
+        healthStatus: 'UNCHECKED',
+      },
+      include: counts,
+    }),
+  );
+}
+export async function change(id: string, input: UpdateJobSourceDto) {
+  const row = await db().jobSource.findFirst({ where: { id, ...supported } });
+  if (!row) throw missing();
+  const type = input.type ?? DiscoveryPlatform.parse(row.type);
+  const baseUrl =
+    input.baseUrl || input.boardIdentifier
+      ? canonical(type, input)
+      : canonical(type, { baseUrl: row.baseUrl });
+  const changed = baseUrl !== row.baseUrl || type !== row.type;
+  if (changed || input.isActive) await destination(baseUrl);
+  if (changed && (await db().job.count({ where: { sourceId: id } })))
+    throw new AppError(
+      409,
+      'BOARD_IN_USE',
+      'Disable this source and register the new board separately',
+    );
+  return dto(
+    await db().jobSource.update({
+      where: { id, updatedAt: row.updatedAt },
+      data: {
+        type,
+        baseUrl,
+        name: input.name,
+        isActive: input.isActive,
+        ...(changed ? { healthStatus: 'UNCHECKED', lastSyncedAt: null, lastError: null } : {}),
+      },
+      include: counts,
+    }),
+  );
+}
+export async function syncOne(id: string): Promise<JobSyncSummaryDto> {
+  const start = Date.now();
+  const summary = {
+    sourceId: id,
+    fetchedCount: 0,
+    createdCount: 0,
+    updatedCount: 0,
+    deduplicatedCount: 0,
+    expiredCount: 0,
+    durationMs: 0,
+    errors: [] as string[],
+  };
+  const row = await db().jobSource.findFirst({ where: { id, ...supported } });
+  if (!row) throw missing();
+  if (!row.isActive) throw new AppError(409, 'INACTIVE_SOURCE', 'Enable the source before syncing');
+  if (running.has(id) || (row.lastSyncedAt && start - row.lastSyncedAt.getTime() < 5000))
+    throw new AppError(
+      429,
+      'SYNC_BUSY',
+      'Sync already running or recently completed. Retry in five seconds.',
+    );
+  running.add(id);
+  try {
+    const type = DiscoveryPlatform.parse(row.type);
+    const baseUrl = canonical(type, { baseUrl: row.baseUrl });
+    const jobs = await registry[type].fetch({ ...row, type, baseUrl });
+    if (jobs.length > 10000) throw new FeedError('Source exceeds 10,000 job snapshot limit');
+    summary.fetchedCount = jobs.length;
+    Object.assign(summary, await ingest(row, jobs));
+  } catch (error) {
+    const message =
+      error instanceof FeedError || error instanceof AppError
+        ? error.message
+        : error instanceof z.ZodError
+          ? 'Unsupported job payload. Existing jobs preserved.'
+          : 'Sync failed. Existing jobs preserved.';
+    summary.errors.push(message);
+    await db().jobSource.updateMany({
+      where: { id, updatedAt: row.updatedAt },
+      data: {
+        healthStatus: row.healthStatus === 'HEALTHY' ? 'DEGRADED' : 'FAILING',
+        lastError: message,
+        lastSyncedAt: new Date(),
+      },
+    });
+  } finally {
+    running.delete(id);
+  }
+  summary.durationMs = Date.now() - start;
+  return summary;
+}
+export async function syncAll(dueOnly = false) {
+  if (batchRunning) throw new AppError(409, 'SYNC_BUSY', 'A batch is already running');
+  batchRunning = true;
+  try {
+    const cutoff = new Date(Date.now() - env.JOB_SYNC_INTERVAL_MINUTES * 60000);
+    const rows = await db().jobSource.findMany({
+      where: {
+        ...supported,
+        isActive: true,
+        ...(dueOnly ? { OR: [{ lastSyncedAt: null }, { lastSyncedAt: { lte: cutoff } }] } : {}),
+      },
+      select: { id: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    const results: JobSyncSummaryDto[] = [];
+    for (const { id } of rows) {
+      if (results.length) await wait(750);
+      try {
+        results.push(await syncOne(id));
+      } catch (e) {
+        results.push({
+          sourceId: id,
+          fetchedCount: 0,
+          createdCount: 0,
+          updatedCount: 0,
+          deduplicatedCount: 0,
+          expiredCount: 0,
+          durationMs: 0,
+          errors: [e instanceof AppError ? e.message : 'Source unavailable'],
+        });
+      }
+    }
+    return results;
+  } finally {
+    batchRunning = false;
+  }
+}
+export function startScheduler() {
+  if (!env.ENABLE_JOB_SYNC_SCHEDULER || env.NODE_ENV === 'test') return () => {};
+  const timer = setInterval(() => {
+    if (!batchRunning) void syncAll(true).catch(() => logger.warn('Scheduled source sync failed'));
+  }, 60000);
+  timer.unref();
+  return () => clearInterval(timer);
+}

@@ -1,0 +1,317 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { randomInt } from 'node:crypto';
+import { PGlite } from '@electric-sql/pglite';
+import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
+import { PrismaClient } from '@prisma/client';
+import request from 'supertest';
+import { it, expect, vi, beforeAll, afterAll } from 'vitest';
+import { createApp } from '../src/app.js';
+
+let db: PrismaClient;
+let pg: PGlite;
+let server: PGLiteSocketServer;
+vi.mock('../src/config/prisma.js', () => ({ getPrismaClient: () => db }));
+vi.mock('../src/modules/auth/mail.js', () => ({ deliver: vi.fn(async () => {}) }));
+beforeAll(async () => {
+  pg = await PGlite.create();
+  for (const name of readdirSync('prisma/migrations')
+    .filter((n) => /^\d/.test(n))
+    .sort()) {
+    await pg.exec(readFileSync('prisma/migrations/' + name + '/migration.sql', 'utf8'));
+  }
+  const port = randomInt(30000, 49000);
+  server = new PGLiteSocketServer({ db: pg, host: '127.0.0.1', port });
+  await server.start();
+  db = new PrismaClient({
+    datasourceUrl:
+      'postgresql://postgres@127.0.0.1:' + port + '/postgres?sslmode=disable&connection_limit=1',
+  });
+}, 60000);
+afterAll(async () => {
+  await db?.$disconnect();
+  await server?.stop();
+  await pg?.close();
+}, 20000);
+const api = request(createApp());
+const auth = '/api/v1/auth/';
+
+const password = 'test-only-password';
+const signup = (email: string) =>
+  api
+    .post(auth + 'signup')
+    .send({ email, fullName: 'Test User', password })
+    .expect(201);
+
+import { registry } from '../src/modules/job-sources/connectors.js';
+import { destination, publicUrl } from '../src/modules/job-sources/http.js';
+import { JobPageSchema, JobSourceSchema, JobSyncSummarySchema } from '@jobpilot/shared';
+const lookup = vi.hoisted(() => vi.fn(async () => [{ address: '1.1.1.1', family: 4 }]));
+vi.mock('node:dns/promises', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('node:dns/promises')>()),
+  lookup,
+}));
+const sourcePath = '/api/v1/job-sources';
+const path = '/api/v1/jobs';
+const url = 'https://careers.example.org/job/1';
+const gh = {
+  name: 'Test Board',
+  type: 'GREENHOUSE' as const,
+  baseUrl: registry.GREENHOUSE.url('example'),
+};
+const post = {
+  id: 1,
+  title: 'Senior Engineer',
+  absolute_url: url,
+  content: '&lt;p&gt;Skills: Go, SQL&lt;/p&gt;',
+  location: { name: 'Remote' },
+  departments: [{ name: 'Platform' }],
+};
+it('rejects private and mixed DNS results before HTTP', async () => {
+  for (const input of [
+    'http://example.org',
+    'https://localhost',
+    'https://127.1',
+    'https://[::1]',
+    'https://[::ffff:192.168.1.1]',
+    'https://169.254.169.254',
+    'https://10.1.1.1',
+    'https://172.20.1.1',
+    'https://192.168.0.1',
+    'https://[fd00::1]',
+    'https://user@example.org',
+    'https://0x7f000001',
+    'https://[fe80::1]',
+  ])
+    expect(() => publicUrl(input)).toThrow();
+  lookup.mockResolvedValueOnce([
+    { address: '1.1.1.1', family: 4 },
+    { address: '10.1.2.3', family: 4 },
+  ]);
+  await expect(destination(url)).rejects.toThrow();
+  lookup.mockResolvedValueOnce([
+    { address: '1.1.1.1', family: 4 },
+    { address: '64:ff9b::101:101', family: 6 },
+  ]);
+  expect((await destination(url)).pinned.address).toBe('1.1.1.1');
+  lookup.mockResolvedValueOnce([
+    { address: '1.1.1.1', family: 4 },
+    { address: '64:ff9b::a00:1', family: 6 },
+  ]);
+  await expect(destination(url)).rejects.toThrow();
+});
+it('normalizes official ATS and JSON formats without unlisted Ashby jobs', () => {
+  const g = registry.GREENHOUSE.normalize({ jobs: [post] }, gh)[0]!;
+  expect(g).toMatchObject({
+    externalId: '1',
+    title: post.title,
+    skills: ['Go', 'SQL'],
+    applyUrl: url,
+    experienceLevel: 'SENIOR',
+  });
+  expect(g.description).toContain('Department: Platform');
+  const lever = registry.LEVER.normalize(
+    [
+      {
+        id: 'a',
+        text: 'Design',
+        hostedUrl: url,
+        applyUrl: url + '/apply',
+        categories: { commitment: 'Full-time', location: 'Pune' },
+        workplaceType: 'hybrid',
+        salaryRange: { min: 40, max: 90, currency: 'USD' },
+        lists: [{ text: 'Requirements', content: '<ul><li>UX</li></ul>' }],
+      },
+    ],
+    { ...gh, type: 'LEVER', baseUrl: registry.LEVER.url('test') },
+  );
+  expect(lever[0]).toMatchObject({
+    employmentType: 'FULL_TIME',
+    salaryMax: 90,
+    location: 'Pune · Hybrid',
+    requirements: ['UX'],
+    applyUrl: url + '/apply',
+  });
+  const ash = {
+    id: 'a1',
+    title: 'Design',
+    jobUrl: url,
+    applyUrl: url + '/apply',
+    isRemote: true,
+    employmentType: 'FullTime',
+    compensation: {
+      summaryComponents: [
+        { compensationType: 'Salary', currencyCode: 'USD', minValue: 40, maxValue: 80 },
+      ],
+    },
+  };
+  const jobs = registry.ASHBY.normalize(
+    { jobs: [ash, { ...ash, isListed: false }] },
+    { ...gh, type: 'ASHBY', baseUrl: registry.ASHBY.url('test') },
+  );
+  expect(jobs).toHaveLength(1);
+  expect(jobs[0]).toMatchObject({ location: 'Remote', salaryMin: 40, salaryMax: 80 });
+  expect(
+    registry.PUBLIC_FEED.normalize(
+      {
+        jobs: [
+          {
+            externalId: 'one',
+            companyName: 'Example',
+            title: 'Title',
+            jobUrl: url,
+            applyUrl: url,
+            description: '<p>Text</p>',
+          },
+        ],
+      },
+      { ...gh, type: 'PUBLIC_FEED' },
+    )[0]?.description,
+  ).toBe('Text');
+  expect(() => registry.GREENHOUSE.normalize({ jobs: [], meta: { total: 1 } }, gh)).toThrow();
+});
+it('syncs complete snapshots, preserves bookmarks, and applies only the current user preferences', async () => {
+  const a = 'Bearer ' + (await signup('jobs-a@example.org')).body.data.accessToken;
+  const b = 'Bearer ' + (await signup('jobs-b@example.org')).body.data.accessToken;
+  await api.get(path).expect(401);
+  await api.get(sourcePath).expect(401);
+  const create = { name: gh.name, type: gh.type, boardIdentifier: 'example' };
+  await api
+    .post(sourcePath)
+    .set('Authorization', a)
+    .send({ name: 'Invalid', type: 'PUBLIC_FEED', baseUrl: 'https://localhost/jobs' })
+    .expect(400);
+  const source = JobSourceSchema.parse(
+    (await api.post(sourcePath).set('Authorization', a).send(create).expect(201)).body.data,
+  );
+  await api.post(sourcePath).set('Authorization', a).send(create).expect(409);
+  const syncUrl = sourcePath + '/' + source.id + '/sync';
+  const fetch = vi.spyOn(registry.GREENHOUSE, 'fetch');
+  const run = async () => {
+    await db.jobSource.update({ where: { id: source.id }, data: { lastSyncedAt: new Date(0) } });
+    return JobSyncSummarySchema.parse(
+      (await api.post(syncUrl).set('Authorization', a).expect(200)).body.data,
+    );
+  };
+  const second = {
+    ...post,
+    id: 2,
+    title: 'Designer',
+    location: { name: 'Pune' },
+    absolute_url: url + '2',
+  };
+  fetch.mockResolvedValue(registry.GREENHOUSE.normalize({ jobs: [post, post, second] }, gh));
+  expect(await run()).toMatchObject({
+    fetchedCount: 3,
+    createdCount: 2,
+    deduplicatedCount: 1,
+    errors: [],
+  });
+  await api.post(syncUrl).set('Authorization', a).expect(429);
+  const list = async (token: string, query = '') =>
+    JobPageSchema.parse(
+      (
+        await api
+          .get(path + query)
+          .set('Authorization', token)
+          .expect(200)
+      ).body.data,
+    );
+  const first = await list(a, '?remoteOnly=true');
+  expect(first.total).toBe(1);
+  const id = first.items[0]!.id;
+  for (const token of [a, a])
+    await api
+      .post(path + '/' + id + '/save')
+      .set('Authorization', token)
+      .expect(200);
+  expect((await list(a, '?savedOnly=true')).total).toBe(1);
+  expect((await list(b, '?savedOnly=true')).total).toBe(0);
+  expect((await api.get(path + '/' + id).set('Authorization', b)).body.data.isSaved).toBe(false);
+  await api
+    .put('/api/v1/job-preferences')
+    .set('Authorization', a)
+    .send({ jobTitles: ['Engineer'], remotePreference: 'REMOTE', includedKeywords: ['SQL'] })
+    .expect(200);
+  expect((await list(a, '?useMyPreferences=true')).total).toBe(1);
+  expect((await list(b, '?useMyPreferences=true')).total).toBe(2);
+  expect((await list(b, '?limit=1&sort=TITLE_ASC&remoteOnly=false')).items[0]?.title).toBe(
+    'Designer',
+  );
+  fetch.mockRejectedValueOnce(new Error('private error'));
+  expect((await run()).errors).toHaveLength(1);
+  expect((await list(a)).total).toBe(2);
+  fetch.mockResolvedValue(
+    registry.GREENHOUSE.normalize({ jobs: [{ ...post, title: 'Lead Engineer' }] }, gh),
+  );
+  expect(await run()).toMatchObject({ updatedCount: 1, createdCount: 0, expiredCount: 1 });
+  expect((await list(a)).items[0]).toMatchObject({ id, title: 'Lead Engineer', isSaved: true });
+  expect((await list(a, '?includeExpired=true')).total).toBe(2);
+  fetch.mockResolvedValue([]);
+  expect((await run()).expiredCount).toBe(1);
+  fetch.mockResolvedValue(registry.GREENHOUSE.normalize({ jobs: [post] }, gh));
+  expect((await run()).updatedCount).toBe(1);
+  await api
+    .delete(path + '/' + id + '/save')
+    .set('Authorization', a)
+    .expect(200);
+  expect((await list(a, '?savedOnly=true')).total).toBe(0);
+  await api
+    .patch(sourcePath + '/' + source.id)
+    .set('Authorization', a)
+    .send({ isActive: false })
+    .expect(200);
+  await api.post(syncUrl).set('Authorization', a).expect(409);
+  fetch.mockRestore();
+}, 60000);
+it('continues a sequential batch after failure and preserves source-specific health', async () => {
+  const token = 'Bearer ' + (await signup('batch@example.org')).body.data.accessToken;
+  const add = async (name: string, baseUrl: string) =>
+    (
+      await api
+        .post(sourcePath)
+        .set('Authorization', token)
+        .send({ name, baseUrl, type: 'PUBLIC_FEED' })
+        .expect(201)
+    ).body.data;
+  const one = await add('One', 'https://public.example.org/one');
+  const two = await add('Two', 'https://public.example.org/two');
+  const feed = registry.PUBLIC_FEED;
+  const mock = vi.spyOn(feed, 'fetch').mockImplementation(async (s) => {
+    if (s.name === 'One') throw Error('sensitive upstream diagnostics');
+    return feed.normalize(
+      {
+        jobs: [
+          {
+            title: 'Test job',
+            externalId: 'example',
+            description: 'Public text',
+            companyName: 'Test Co',
+            jobUrl: url + '3',
+            applyUrl: url + '3',
+          },
+        ],
+      },
+      s,
+    );
+  });
+  try {
+    const result = await api
+      .post(sourcePath + '/sync-all')
+      .set('Authorization', token)
+      .expect(200);
+    expect(result.text).not.toContain('sensitive upstream diagnostics');
+    expect(
+      result.body.data.find((s: { sourceId: string }) => s.sourceId === one.id).errors,
+    ).toHaveLength(1);
+    expect(
+      result.body.data.find((s: { sourceId: string }) => s.sourceId === two.id).createdCount,
+    ).toBe(1);
+    const sources = JobSourceSchema.array().parse(
+      (await api.get(sourcePath).set('Authorization', token).expect(200)).body.data,
+    );
+    expect(sources.find((s) => s.id === one.id)?.healthStatus).toBe('FAILING');
+    expect(sources.find((s) => s.id === two.id)?.activeJobCount).toBe(1);
+  } finally {
+    mock.mockRestore();
+  }
+}, 30000);

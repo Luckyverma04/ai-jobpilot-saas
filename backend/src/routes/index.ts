@@ -1,3 +1,5 @@
+import { jobsRouter } from '../modules/jobs/jobs.routes.js';
+import { sourceRouter } from '../modules/job-sources/sources.routes.js';
 import { preferenceRouter } from '../modules/job-preferences/preferences.routes.js';
 import { resumeRouter } from '../modules/resumes/resume.routes.js';
 import { Router } from 'express';
@@ -11,14 +13,19 @@ import { AppError } from '../utils/AppError.js';
 export const apiV1Router = Router();
 
 apiV1Router.use('/health', healthRouter);
-apiV1Router.use(['/auth', '/profile', '/resumes', '/job-preferences'], (req, res, next) => {
-  res.set('Cache-Control', 'no-store');
-  const origin = req.get('origin');
-  if (origin && !env.corsOrigins.includes(origin))
-    return next(new AppError(403, 'INVALID_ORIGIN', 'Origin denied'));
-  next();
-});
+apiV1Router.use(
+  ['/auth', '/profile', '/resumes', '/job-preferences', '/jobs', '/job-sources'],
+  (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    const origin = req.get('origin');
+    if (origin && !env.corsOrigins.includes(origin))
+      return next(new AppError(403, 'INVALID_ORIGIN', 'Origin denied'));
+    next();
+  },
+);
 apiV1Router.use('/auth', authRouter);
 apiV1Router.use('/profile', profileRouter);
 apiV1Router.use('/resumes', resumeRouter);
 apiV1Router.use('/job-preferences', preferenceRouter);
+apiV1Router.use('/jobs', jobsRouter);
+apiV1Router.use('/job-sources', sourceRouter);

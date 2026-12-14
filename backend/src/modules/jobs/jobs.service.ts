@@ -1,0 +1,166 @@
+import type { Prisma } from '@prisma/client';
+import type { JobSearchQuery, JobPreferenceDto } from '@jobpilot/shared';
+import { DiscoveryPlatform } from '@jobpilot/shared';
+import { assertOwnership } from '../../utils/assertOwnership.js';
+import { AppError } from '../../utils/AppError.js';
+import { db, lock } from '../auth/session.js';
+import { preferences } from '../job-preferences/preferences.service.js';
+import { slug } from '../job-sources/connectors.js';
+
+type Filter = Prisma.JobWhereInput;
+const catalog: Filter = { sourcePlatform: { in: DiscoveryPlatform.options } };
+const contains = (term: string) => ({
+  contains: term.replace(/[\\%_]/g, (c) => '\\' + c),
+  mode: 'insensitive' as const,
+});
+const company = (term: string): Filter => ({ company: { name: contains(term) } });
+const location = (term: string): Filter => ({ location: contains(term) });
+const title = (term: string): Filter => ({ title: contains(term) });
+const keyword = (term: string): Filter => ({
+  OR: [
+    title(term),
+    { description: contains(term) },
+    { skills: { has: term } },
+    { requirements: { has: term } },
+  ],
+});
+const remote: Filter = {
+  AND: [
+    location('remote'),
+    { NOT: location('hybrid') },
+    { NOT: location('onsite') },
+    { NOT: location('on-site') },
+    { NOT: location('not remote') },
+    { NOT: location('non-remote') },
+  ],
+};
+function filters(p: JobPreferenceDto) {
+  const result: Filter[] = [];
+  function group(terms: string[], fn: (term: string) => Filter, exclude = false) {
+    if (!terms.length) return;
+    const filter = { OR: terms.map(fn) };
+    result.push(exclude ? { NOT: filter } : filter);
+  }
+  group(p.jobTitles, title);
+  group(p.locations, location);
+  group(p.preferredCountries, location);
+  group(p.includedCompanies, company);
+  group(p.excludedCompanies, company, true);
+  group(p.includedKeywords, keyword);
+  group(p.excludedKeywords, keyword, true);
+  if (p.remotePreference === 'REMOTE') result.push(remote);
+  if (p.remotePreference === 'HYBRID') result.push(location('hybrid'));
+  if (p.remotePreference === 'ONSITE')
+    result.push({ OR: [location('onsite'), location('on-site'), location('on site')] });
+  if (p.employmentTypes.length) result.push({ employmentType: { in: p.employmentTypes } });
+  if (p.experienceLevels.length) result.push({ experienceLevel: { in: p.experienceLevels } });
+  if (p.salaryCurrency) result.push({ salaryCurrency: p.salaryCurrency });
+  if (p.salaryMin != null)
+    result.push({
+      OR: [
+        { salaryMax: { gte: p.salaryMin } },
+        { salaryMax: null, salaryMin: { gte: p.salaryMin } },
+      ],
+    });
+  if (p.salaryMax != null)
+    result.push({
+      OR: [
+        { salaryMin: { lte: p.salaryMax } },
+        { salaryMin: null, salaryMax: { lte: p.salaryMax } },
+      ],
+    });
+  return result;
+}
+const include = (userId: string) => ({
+  company: { select: { name: true, website: true } },
+  saves: { where: { userId }, select: { userId: true } },
+});
+function present(
+  userId: string,
+  row: Prisma.JobGetPayload<{ include: ReturnType<typeof include> }>,
+) {
+  const {
+    company,
+    saves,
+    sourceId,
+    companyId,
+    fingerprint,
+    createdAt,
+    updatedAt,
+    expiresAt,
+    ...item
+  } = row;
+  for (const save of saves) assertOwnership(userId, save);
+  return {
+    ...item,
+    companyName: company?.name ?? null,
+    companySlug: company ? slug(company.name) : null,
+    companyWebsite: company?.website ?? null,
+    isSaved: saves.length > 0,
+  };
+}
+export async function search(userId: string, query: JobSearchQuery) {
+  const { page, limit, q, sort } = query;
+  const AND: Filter[] = [catalog];
+  if (!query.includeExpired) AND.push({ isExpired: false });
+  if (query.savedOnly) AND.push({ saves: { some: { userId } } });
+  if (query.remoteOnly) AND.push(remote);
+  if (query.location) AND.push(location(query.location));
+  if (query.employmentType) AND.push({ employmentType: query.employmentType });
+  if (query.experienceLevel) AND.push({ experienceLevel: query.experienceLevel });
+  if (query.sourcePlatform) AND.push({ sourcePlatform: query.sourcePlatform });
+  if (q) AND.push({ OR: [keyword(q), company(q), location(q)] });
+  if (query.useMyPreferences) AND.push(...filters(await preferences(userId)));
+  const orderBy: Prisma.JobOrderByWithRelationInput[] = [];
+  if (sort === 'TITLE_ASC') orderBy.push({ title: 'asc' });
+  if (sort === 'SALARY_HIGH')
+    orderBy.push(
+      { salaryMax: { sort: 'desc', nulls: 'last' } },
+      { salaryMin: { sort: 'desc', nulls: 'last' } },
+    );
+  orderBy.push({ postedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' });
+  const where = { AND };
+  const client = db();
+  const [total, rows] = await client.$transaction(
+    [
+      client.job.count({ where }),
+      client.job.findMany({
+        where,
+        orderBy,
+        include: include(userId),
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+    ],
+    { isolationLevel: 'RepeatableRead' },
+  );
+  return { total, page, limit, items: rows.map((row) => present(userId, row)) };
+}
+const missing = () => new AppError(404, 'JOB_NOT_FOUND', 'Job not found');
+export async function detail(userId: string, id: string) {
+  const row = await db().job.findFirst({ where: { id, ...catalog }, include: include(userId) });
+  if (!row) throw missing();
+  return present(userId, row);
+}
+export async function bookmark(userId: string, jobId: string, save: boolean) {
+  return db().$transaction(
+    async (tx) => {
+      await lock(tx, userId);
+      if (!(await tx.job.findFirst({ where: { id: jobId, ...catalog }, select: { id: true } })))
+        throw missing();
+      const key = { userId, jobId };
+      const where = { userId_jobId: key };
+      if (save)
+        assertOwnership(userId, await tx.savedJob.upsert({ where, create: key, update: {} }));
+      else {
+        const current = await tx.savedJob.findUnique({ where });
+        if (current) {
+          assertOwnership(userId, current);
+          await tx.savedJob.deleteMany({ where: key });
+        }
+      }
+      return { isSaved: save };
+    },
+    { timeout: 15000 },
+  );
+}

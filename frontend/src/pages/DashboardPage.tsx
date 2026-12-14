@@ -16,9 +16,9 @@ import { useHealthQuery } from '@/hooks/useHealthQuery';
 
 const plannedStats = [
   {
-    label: 'Jobs Discovered',
-    value: '—',
-    sublabel: 'Connectors unlock in Phase 5',
+    label: 'Job Discovery',
+    value: 'Job feed',
+    sublabel: 'Browse listings in Job Discovery',
     icon: Briefcase,
   },
   {

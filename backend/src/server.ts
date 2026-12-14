@@ -1,3 +1,4 @@
+import { startScheduler } from './modules/job-sources/sources.service.js';
 import { env } from './config/env.js';
 import { logger } from './config/logger.js';
 import { disconnectPrisma } from './config/prisma.js';
@@ -12,23 +13,27 @@ const server = app.listen(env.PORT, () => {
       environment: env.NODE_ENV,
       databaseConfigured: env.isDatabaseConfigured,
     },
-    `${env.APP_NAME} listening on http://localhost:${env.PORT}`
+    `${env.APP_NAME} listening on http://localhost:${env.PORT}`,
   );
 });
 
+const stopScheduler = startScheduler();
 let closing = false;
 function shutdown(signal: string): void {
   if (closing) return;
   closing = true;
+  stopScheduler();
   logger.info({ signal }, 'Draining requests');
   const deadline = setTimeout(() => process.exit(1), 15_000);
   deadline.unref();
   server.close((error) => {
     if (error) process.exitCode = 1;
-    void disconnectPrisma().catch(() => {
-      logger.error('Database disconnect failed');
-      process.exitCode = 1;
-    }).finally(() => clearTimeout(deadline));
+    void disconnectPrisma()
+      .catch(() => {
+        logger.error('Database disconnect failed');
+        process.exitCode = 1;
+      })
+      .finally(() => clearTimeout(deadline));
   });
 }
 

@@ -4,6 +4,43 @@ Production-oriented AI job discovery, matching, screening answer generation, and
 
 ---
 
+## Phase 5 — Job discovery
+
+Open `/jobs`, choose **Sources & health**, and register an employer's public board. For ATS boards use the employer's actual company name and the board identifier. The name is used when the API supplies no company name. Use **Sync now** and switch to **Job feed**. No listings are seeded. Bookmarks and preference filters are private. Sources, source management and postings are shared by authenticated accounts. Only register public, trusted URLs. Do not submit API keys, private or signed URLs.
+
+### Public sources
+
+- [Greenhouse](https://developers.greenhouse.io/job-board.html) uses the board token and requests job content. The public posting URL serves as the application link.
+- [Lever](https://github.com/lever/postings-api) uses the site slug on the global API. Requests use JSON with skip and limit pagination.
+- [Ashby](https://developers.ashbyhq.com/docs/public-job-posting-api) uses the board name, requests compensation and skips unlisted postings.
+- PUBLIC_FEED accepts an HTTPS JSON endpoint returning a complete array or a strict object with one `jobs` array. Each entry requires nonempty string fields `externalId`, `title`, `companyName`, `description`, `jobUrl` and `applyUrl`. Optional fields are `location`, `remote` (boolean), `employmentType`, `experienceLevel`, `salaryMin`, `salaryMax` (nonnegative whole units), `salaryCurrency` (three uppercase letters), `skills`, `requirements` (string arrays) and `postedAt` (ISO timestamp with zone). Use shared enum values. Reject extra fields, partial pages, invalid URLs or malformed entries. An empty array represents a complete empty board and expires its active jobs.
+
+### API under /api/v1
+
+All routes require a verified bearer session.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | /job-sources | Shared source health, last sync attempt, error and active listing count |
+| POST | /job-sources | Register name, type, optional isActive and either boardIdentifier or baseUrl |
+| PATCH | /job-sources/:sourceId | Edit metadata or pause/resume ingestion. Register another source for a different board after jobs exist. |
+| POST | /job-sources/:sourceId/sync | Run one active source and return fetched, created, updated, duplicate and expired counts, duration and errors |
+| POST | /job-sources/sync-all | Return per-source summaries for active sources in sequence |
+| GET | /jobs | Search with page, limit (1–50), q, location, employmentType, experienceLevel, sourcePlatform, remoteOnly, includeExpired, savedOnly, useMyPreferences and sort |
+| GET | /jobs/:jobId | Read normalized posting details and the caller's saved status |
+| POST or DELETE | /jobs/:jobId/save | Idempotently add or remove the caller's bookmark |
+
+Sort values are NEWEST, SALARY_HIGH and TITLE_ASC. Use true or false for flags. Search uses the stored location text, including explicit workplace labels. Preference filtering combines job titles, locations, countries, work mode, employment, experience, salary overlap and company/keyword lists. There is no currency conversion, location inference or AI ranking. Check original postings for pay intervals and eligibility. Direct apply opens the employer's page and never submits a form.
+
+### Sync and safety
+
+Backend configuration defaults to `ENABLE_JOB_SYNC_SCHEDULER=false` and `JOB_SYNC_INTERVAL_MINUTES=60`. When enabled, the server checks once per minute for due active boards. Timers and in-flight guards are process-local. Enable scheduling on only one instance. Manual sync has a five-second cooldown per source. Requests in a batch are spaced by 750 ms. Pausing preserves existing listings.
+
+Source fetches require HTTPS on port 443, valid TLS, no URL credentials or redirects, a public DNS result pinned to the connection, a 15-second deadline and a 12 MiB full-sync budget with at most 10,000 jobs. Local, private, link-local and reserved addresses are rejected. A DNS64 alias is discarded only when it exactly mirrors a validated public IPv4 answer. The alias is never dialed. Only public JSON endpoints are fetched. Login pages, challenges and malformed or incomplete responses fail the sync without expiring existing postings.
+
+Snapshot writes are transactional. The source and external ID preserve identity across updates. A normalized company, title, location and canonical apply URL fingerprint suppresses duplicate postings. The Phase 4 schema stores one source per canonical job. If two feeds share a listing, the first active source retains it. A later sync can reclaim an expired listing. Absence from a complete successful snapshot expires a posting without removing bookmarks. Failed syncs keep the previous snapshot and record a sanitized error. No schema migration or live data seeding is required.
+
+
 ## Phase 4 — Job preferences and core database schema
 
 Sign in and open `/preferences` from the sidebar. Enter comma-separated search lists. An empty list leaves that filter unrestricted. Use a three-letter currency code with whole-unit salary amounts. Save changes to persist the selected automation state. ACTIVE is a stored preference only. Phase 4 starts no searches, matching, applications, background tasks or billing operations.
