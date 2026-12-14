@@ -1,3 +1,4 @@
+import { ResumePage } from '@/pages/ResumePage';
 import { useEffect, useState } from 'react';
 import { restore, useSession } from '@/api/client';
 import { ProfilePage, SettingsPage } from '@/pages/ProfilePage';
@@ -62,16 +63,7 @@ export function AppRouter() {
             />
           }
         />
-        <Route
-          path="/resumes"
-          element={
-            <UpcomingModulePage
-              title="Resume Management & AI Parser"
-              phase="Phase 3"
-              description="PDF/DOCX upload, private S3 storage, OpenAI structured extraction, and multi-resume profile editing will be implemented here."
-            />
-          }
-        />
+        <Route path="/resumes" element={<ResumePage />} />
         <Route
           path="/applications"
           element={

@@ -200,3 +200,102 @@ it('checks current password, revokes sessions and blocks suspended accounts', as
     .send({ email, password: newPassword })
     .expect(401);
 }, 20000);
+
+import { sample, docx } from './resumeFixtures.js';
+import { resumeMime, ResumeDetailSchema } from '@jobpilot/shared';
+it('isolates private resumes, versions, edits, defaults, sync and signed downloads', async () => {
+  const a = 'Bearer ' + (await signup('resume-a@example.org')).body.data.accessToken;
+  const b = 'Bearer ' + (await signup('resume-b@example.org')).body.data.accessToken;
+  const base = '/api/v1/resumes';
+  const file = await docx();
+  const opts = { filename: 'resume.docx', contentType: resumeMime.DOCX };
+  await api.get(base).expect(401);
+  await api
+    .post(base)
+    .set('Authorization', a)
+    .field('title', 'Bad')
+    .attach('file', Buffer.from('corrupt'), opts)
+    .expect(400);
+  const upload = () =>
+    api
+      .post(base)
+      .set('Authorization', a)
+      .field('title', 'Developer')
+      .field('isDefault', 'true')
+      .attach('file', file, opts)
+      .expect(201);
+  const first = (await upload()).body.data;
+  const root = base + '/' + first.id;
+  const path = root + '/versions/' + first.activeVersionId;
+  expect(first.versions[0].parseStatus).toBe('FAILED');
+  expect(first.versions[0].storageKey).toBeUndefined();
+  ResumeDetailSchema.parse(first);
+  await api.get(root).set('Authorization', b).expect(404);
+  await api
+    .put(path + '/parsed-data')
+    .set('Authorization', b)
+    .send({ structuredData: sample })
+    .expect(404);
+  await api
+    .get(path + '/download-url')
+    .set('Authorization', b)
+    .expect(404);
+  await api.delete(root).set('Authorization', b).expect(404);
+  await api
+    .post(root + '/versions')
+    .set('Authorization', b)
+    .attach('file', file, opts)
+    .expect(404);
+  expect((await api.get(base).set('Authorization', b)).body.data).toEqual([]);
+  const url = (
+    await api
+      .get(path + '/download-url')
+      .set('Authorization', a)
+      .expect(200)
+  ).body.data.url;
+  await api.get(url).set('Authorization', b).expect(404);
+  await api
+    .get(url + '0')
+    .set('Authorization', a)
+    .expect(403);
+  await api.get(url).set('Authorization', a).expect(200);
+  const edited = await api
+    .put(path + '/parsed-data')
+    .set('Authorization', a)
+    .send({ structuredData: sample })
+    .expect(200);
+  expect(edited.body.data.versions[0].parsedData.userEdited).toBe(true);
+  await api
+    .post(path + '/apply-to-profile')
+    .set('Authorization', a)
+    .send({ sections: ['basics', 'skills'] })
+    .expect(200);
+  const profileData = (await api.get(profile).set('Authorization', a)).body.data;
+  expect(profileData.profile.fullName).toBe('Test User');
+  expect(profileData.profile.location).toBe('London');
+  expect(profileData.skills[0].name).toBe('TypeScript');
+  const second = (
+    await api
+      .post(root + '/versions')
+      .set('Authorization', a)
+      .attach('file', file, opts)
+      .expect(201)
+  ).body.data;
+  expect(second.versions.map((v: { versionNumber: number }) => v.versionNumber)).toEqual([2, 1]);
+  const other = (await upload()).body.data;
+  expect((await api.get(root).set('Authorization', a)).body.data.isDefault).toBe(false);
+  await api
+    .patch(root + '/default')
+    .set('Authorization', a)
+    .send({ isDefault: true })
+    .expect(200);
+  expect((await api.get(base).set('Authorization', a)).body.data[0].id).toBe(first.id);
+  await api.delete(root).set('Authorization', a).expect(200);
+  await api.get(url).set('Authorization', a).expect(404);
+  await api
+    .delete(profile + '/account')
+    .set('Authorization', a)
+    .expect(200);
+  expect(await db.resume.count({ where: { id: other.id } })).toBe(0);
+  expect(await db.resumeVersion.count({ where: { resumeId: first.id } })).toBe(0);
+}, 30000);

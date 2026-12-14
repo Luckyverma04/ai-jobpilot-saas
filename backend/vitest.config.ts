@@ -7,6 +7,11 @@ export default defineConfig({
     env: {
       JWT_ACCESS_SECRET: 'a'.repeat(48),
       JWT_REFRESH_SECRET: 'b'.repeat(48),
+      OPENAI_API_KEY: '',
+      S3_BUCKET: '',
+      S3_ACCESS_KEY_ID: '',
+      S3_SECRET_ACCESS_KEY: '',
+      S3_ENDPOINT: '',
       DATABASE_URL: '',
       DIRECT_URL: '',
       APP_NAME: 'AI JobPilot API',

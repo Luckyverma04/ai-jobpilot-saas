@@ -4,6 +4,42 @@ Production-oriented AI job discovery, matching, screening answer generation, and
 
 ---
 
+## Phase 3 — Private resumes
+
+Run `npm run dev`, sign in and open `/resumes`. Upload a text-based PDF or DOCX. The newest version becomes active and older originals and corrections remain available from the version selector. Uploading a file can send its extracted text to OpenAI when configured. Only upload documents you are authorized to process.
+
+### Storage and parsing configuration
+
+Set these server-only values in `backend/.env`. Both example files list the resume settings. Do not place secrets in the frontend.
+
+- `MAX_RESUME_SIZE_MB` defaults to 5 (1–25). Extraction rejects empty or scanned files and text longer than 100,000 characters. There is no OCR.
+- In development, leave all bucket credentials and endpoint blank to use `backend/storage/private/`. Keep this directory outside public web roots. Back it up alongside the database. Local links expire in 60 seconds and require the owner's access token.
+- Production requires a private bucket with public access blocked. Set `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. Use the bucket region for AWS. For compatible providers, set `S3_ENDPOINT` to an HTTPS endpoint and `S3_FORCE_PATH_STYLE` to true if required. Limit access to get, put and delete objects. Treat signed URLs as secrets until they expire after 60 seconds. If bucket versioning is enabled, configure retention for noncurrent objects. Changing providers does not migrate existing files.
+- Set `OPENAI_API_KEY` and optionally `OPENAI_MODEL` (default `gpt-4o-mini`). Restart the backend after changing configuration. Without a key, uploads remain available with FAILED status. Enter corrections manually or re-parse after configuration. No sample data is substituted.
+- The parser requests strict structured JSON and checks values against source text. Review associations and dates before syncing. A successful re-parse replaces the selected version's corrections. Failure retains previously saved data.
+
+### Authenticated endpoints under /api/v1/resumes
+
+| Method | Relative path | Operation |
+| --- | --- | --- |
+| GET | /limits | Upload size cap in MB |
+| GET | / | List active metadata and version counts |
+| POST | / | Multipart file, title, optional targetRole and isDefault (true or false) |
+| GET | /:resumeId | Version history, extracted text and structured data |
+| POST | /:resumeId/versions | Add a multipart file |
+| PATCH | /:resumeId/default | Make this the only default for the current user |
+| DELETE | /:resumeId | Permanently remove originals, versions and parsed records |
+| GET | /:resumeId/versions/:versionId/download-url | Get a temporary S3 or authenticated local link |
+| GET | /:resumeId/versions/:versionId/download | Redeem the signed local link |
+| PUT | /:resumeId/versions/:versionId/parsed-data | Save structuredData using the shared resume schema |
+| POST | /:resumeId/versions/:versionId/reparse | Parse the stored text again |
+| POST | /:resumeId/versions/:versionId/apply-to-profile | Apply saved sections with explicit confirmation in the UI |
+
+Sync accepts a sections array containing basics, skills, education or experience and an optional overwrite flag (default false). Login email and work authorization are never changed. Exact start dates (YYYY-MM-DD) and explicit current status or an end date are needed for dated profile entries. The response counts applied and skipped updates. Projects and certifications remain in resume history.
+
+Tests use generated documents, temporary PostgreSQL and a mocked OpenAI response. They require no external bucket or model credentials.
+
+
 ## Phase 2 — Authentication and professional profiles
 
 Use Node 24 and npm 11.21.3. Older npm releases may ignore workspace overrides. After setup, open /signup to create an account or /login to sign in. The dashboard, /profile and /settings require a session. The public /verify-email and /reset-password pages accept a private token in the link fragment. /forgot-password always displays the same confirmation for valid email addresses.

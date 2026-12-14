@@ -19,11 +19,16 @@ export async function apiFetch<T>(
   path: string,
   decode: (data: unknown, status: number) => T | undefined,
   init?: RequestInit,
+  binary = false,
 ): Promise<T> {
   const response = await fetch(API_BASE_URL.replace(/\/$/, '') + path, {
     credentials: 'include',
     ...init,
   });
+  if (binary && response.ok) {
+    const blob = decode(await response.blob(), response.status);
+    if (blob !== undefined) return blob;
+  }
   const payload: unknown = await response.json().catch(() => null);
   if (payload && typeof payload === 'object' && 'success' in payload) {
     if (payload.success === true && 'data' in payload) {
@@ -116,19 +121,28 @@ export async function authorized(
   method = 'GET',
   body?: unknown,
   signal?: AbortSignal,
+  binary = false,
 ): Promise<unknown> {
   const current = session;
   if (!current) throw new Error('Please sign in');
   const run = (token: string) =>
-    apiFetch<unknown>(path, (data, status) => (status >= 200 && status < 300 ? data : undefined), {
-      method,
-      signal,
-      headers: {
-        Authorization: 'Bearer ' + token,
-        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+    apiFetch<unknown>(
+      path,
+      (data, status) => (status >= 200 && status < 300 ? data : undefined),
+      {
+        method,
+        signal,
+        headers: {
+          Authorization: 'Bearer ' + token,
+          ...(body !== undefined && !(body instanceof FormData)
+            ? { 'Content-Type': 'application/json' }
+            : {}),
+        },
+        body:
+          body instanceof FormData ? body : body !== undefined ? JSON.stringify(body) : undefined,
       },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
+      binary,
+    );
   try {
     return await run(current.accessToken);
   } catch (error) {

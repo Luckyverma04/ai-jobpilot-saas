@@ -1,3 +1,4 @@
+import { eraseFiles } from '../../services/storage/index.js';
 import bcrypt from 'bcrypt';
 import { randomUUID } from 'node:crypto';
 import {
@@ -77,6 +78,7 @@ export async function remove(userId: string) {
   return db().$transaction(
     async (tx) => {
       await lock(tx, userId);
+      await eraseFiles(tx, userId);
       const where = { userId };
       await tx.refreshToken.deleteMany({ where });
       await tx.verificationToken.deleteMany({ where });

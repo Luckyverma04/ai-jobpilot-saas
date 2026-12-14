@@ -63,10 +63,36 @@ const envSchema = z
     SMTP_USER: z.string().min(1).optional(),
     SMTP_PASS: z.string().min(1).optional(),
     SMTP_FROM: z.string().email().optional(),
+    MAX_RESUME_SIZE_MB: z.coerce.number().int().min(1).max(25).default(5),
+    S3_ENDPOINT: z
+      .string()
+      .trim()
+      .optional()
+      .refine((v) => !v || validUrl(v, ['https:'])),
+    S3_REGION: z.string().trim().min(1).default('auto'),
+    S3_BUCKET: z.string().trim().optional(),
+    S3_ACCESS_KEY_ID: z.string().trim().optional(),
+    S3_SECRET_ACCESS_KEY: z.string().trim().optional(),
+    S3_FORCE_PATH_STYLE: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
+    OPENAI_API_KEY: z.string().trim().optional(),
+    OPENAI_MODEL: z.string().trim().min(1).default('gpt-4o-mini'),
     DATABASE_URL: optionalPostgresUrl,
     DIRECT_URL: optionalPostgresUrl,
   })
   .superRefine((data, ctx) => {
+    const s3 = [data.S3_BUCKET, data.S3_ACCESS_KEY_ID, data.S3_SECRET_ACCESS_KEY];
+    if (
+      (data.NODE_ENV === 'production' || data.S3_ENDPOINT || s3.some(Boolean)) &&
+      !s3.every(Boolean)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Private S3 bucket and both credentials are required together and in production',
+      });
+    }
     if (
       data.JWT_ACCESS_SECRET === data.JWT_REFRESH_SECRET ||
       Boolean(data.SMTP_USER) !== Boolean(data.SMTP_PASS) ||

@@ -19,6 +19,9 @@ enum AccountStatus {
 }
 
 model User {
+  resumes         Resume[]
+  resumeVersions  ResumeVersion[]
+  parsedResumes   ResumeParsedData[]
   id              String              @id @default(uuid()) @db.Uuid
   email           String              @unique
   passwordHash    String
@@ -159,4 +162,77 @@ model Experience {
   current     Boolean   @default(false)
 
   @@index([userId, startDate])
+}
+
+enum ResumeParseStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum ResumeFileType {
+  PDF
+  DOCX
+}
+
+model Resume {
+  id              String          @id @default(uuid()) @db.Uuid
+  userId          String          @db.Uuid
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title           String
+  targetRole      String?
+  isDefault       Boolean         @default(false)
+  activeVersionId String?         @db.Uuid
+  activeVersion   ResumeVersion?  @relation("ActiveVersion", fields: [activeVersionId, id, userId], references: [id, resumeId, userId], onDelete: NoAction, onUpdate: NoAction)
+  versions        ResumeVersion[] @relation("History")
+  deletedAt       DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@unique([id, userId])
+  @@unique([activeVersionId, id, userId])
+  @@index([userId, deletedAt, updatedAt])
+}
+
+model ResumeVersion {
+  id               String            @id @default(uuid()) @db.Uuid
+  resumeId         String            @db.Uuid
+  userId           String            @db.Uuid
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resume           Resume            @relation("History", fields: [resumeId, userId], references: [id, userId], onDelete: Cascade)
+  activeFor        Resume?           @relation("ActiveVersion")
+  parsedData       ResumeParsedData?
+  versionNumber    Int
+  originalFileName String
+  fileType         ResumeFileType
+  mimeType         String
+  fileSizeBytes    Int
+  storageKey       String            @unique
+  extractedText    String            @db.Text
+  parseStatus      ResumeParseStatus @default(PENDING)
+  parseError       String?
+  aiModel          String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  @@unique([resumeId, versionNumber])
+  @@unique([id, userId])
+  @@unique([id, resumeId, userId])
+  @@index([userId, resumeId])
+}
+
+model ResumeParsedData {
+  id              String        @id @default(uuid()) @db.Uuid
+  resumeVersionId String        @unique @db.Uuid
+  userId          String        @db.Uuid
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  version         ResumeVersion @relation(fields: [resumeVersionId, userId], references: [id, userId], onDelete: Cascade)
+  structuredData  Json
+  userEdited      Boolean       @default(false)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@unique([resumeVersionId, userId])
+  @@index([userId])
 }

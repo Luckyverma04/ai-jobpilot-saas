@@ -29,7 +29,7 @@ interface NavItem {
 const navItems: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/jobs', label: 'Job Discovery', icon: Briefcase, phaseBadge: 'Phase 5' },
-  { to: '/resumes', label: 'Resumes', icon: FileText, phaseBadge: 'Phase 3' },
+  { to: '/resumes', label: 'Resumes', icon: FileText },
   { to: '/applications', label: 'Applications', icon: Send, phaseBadge: 'Phase 10' },
   { to: '/automation', label: 'Auto-Apply Agent', icon: Bot, phaseBadge: 'Phase 8' },
   { to: '/profile', label: 'Profile', icon: FileText },
