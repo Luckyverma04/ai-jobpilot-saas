@@ -1,3 +1,4 @@
+import { MatchesPage } from '@/pages/MatchesPage';
 import { JobsPage } from '@/pages/JobsPage';
 import { PreferencesPage } from '@/pages/PreferencesPage';
 import { ResumePage } from '@/pages/ResumePage';
@@ -57,16 +58,8 @@ export function AppRouter() {
         <Route path="/" element={<DashboardPage />} />
         <Route path="/jobs" element={<JobsPage />} />
         <Route path="/preferences" element={<PreferencesPage />} />
-        <Route
-          path="/matching"
-          element={
-            <UpcomingModulePage
-              title="Job matching"
-              phase="Phase 6"
-              description="AI matching is planned for Phase 6. Use the job feed to filter listings by your preferences."
-            />
-          }
-        />
+        <Route path="/matching" element={<Navigate to="/matches" replace />} />
+        <Route path="/matches" element={<MatchesPage />} />
         <Route path="/resumes" element={<ResumePage />} />
         <Route
           path="/applications"

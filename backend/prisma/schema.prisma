@@ -410,17 +410,25 @@ model Job {
   @@index([sourcePlatform, atsIdentifier])
 }
 
+enum MatchEngineMode {
+  AI_STRUCTURED
+  DETERMINISTIC_FALLBACK
+}
+
 model JobMatch {
-  id              String   @id @default(uuid()) @db.Uuid
-  userId          String   @db.Uuid
-  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  jobId           String   @db.Uuid
-  job             Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  matchedSkills   String[]        @default([])
+  engineMode      MatchEngineMode @default(DETERMINISTIC_FALLBACK)
+  inputHash       String?
+  id              String          @id @default(uuid()) @db.Uuid
+  userId          String          @db.Uuid
+  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobId           String          @db.Uuid
+  job             Job             @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
   score           Int
   skillMatchPct   Float
-  missingSkills   String[] @default([])
+  missingSkills   String[]        @default([])
   experienceMatch Boolean
   locationMatch   Boolean
   salaryMatch     Boolean

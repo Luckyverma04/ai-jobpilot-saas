@@ -4,6 +4,26 @@ Production-oriented AI job discovery, matching, screening answer generation, and
 
 ---
 
+## Phase 6 — Job matching
+
+Sync public jobs in `/jobs`, add your skills in `/profile`, then open **Job Matches** at `/matches` (also `/matching`). Choose a resume or use your preference default, falling back to the account default. Only the active version is considered. Edited parsed content supersedes raw text. Refresh compares the ten most recent active listings and reuses unchanged results. Force recalculation retries model review. Scores reflect the last run for each job. Refresh after changing your profile, preferences or resume.
+
+All endpoints require authentication under `/api/v1/matches`. The session determines ownership.
+
+| Method and path | Behavior |
+| --- | --- |
+| GET / | Feed with page, limit, minScore, recommendation, remoteOnly, savedOnly, search and sort (SCORE_DESC, NEWEST, SALARY_DESC). The default minimum comes from job preferences. |
+| GET /summary | Counts, average and last computation across all active scored jobs, independent of filters. |
+| GET /:jobId | Score breakdown with posting and bookmark status. |
+| POST /score | Optional jobIds (up to 25), resumeId, limit (1–25), minScore and forceRecalculate. The minimum affects the returned aboveMinimum count. Lower scores remain available by lowering the feed threshold. |
+| DELETE /:jobId | Removes your score. A later run can score the job again. |
+
+Skills account for 55 points, title 20, stated experience 10, location and work mode 10, and comparable salary 5. Skill coverage uses the percentage of distinct posting skills and recognized requirements found in the profile or resume. A gap means evidence was absent. Text matching can miss synonyms or context. When skill targets exist, unknown alignment factors drop out of the denominator. Without skill targets the maximum is 45. False alignment flags include unknowns, which the explanation identifies. Strong starts at 80, good at 65, partial at 45, and lower scores are low.
+
+No key is required. Set `ENABLE_MATCH_AI=false` in the backend environment to disable review. Otherwise `OPENAI_API_KEY` with `OPENAI_MODEL` (default gpt-4o-mini) takes priority over optional local `OLLAMA_BASE_URL=http://localhost:11434` and `OLLAMA_MODEL` (default llama3.2, install locally first). Restart the API after changes.
+
+Only job titles, batch indices and posting-derived matched and missing labels are submitted for review. The model prioritizes a strength and gap. Exact membership checks reject invented labels. Scores and bands always follow the rules above. Each accepted OpenAI review uses one account credit. Local reviews, cache hits and deterministic results are free. No available credit, unavailable providers or invalid responses leave the rule-based result in place.
+
 ## Phase 5 — Job discovery
 
 Open `/jobs`, choose **Sources & health**, and register an employer's public board. For ATS boards use the employer's actual company name and the board identifier. The name is used when the API supplies no company name. Use **Sync now** and switch to **Job feed**. No listings are seeded. Bookmarks and preference filters are private. Sources, source management and postings are shared by authenticated accounts. Only register public, trusted URLs. Do not submit API keys, private or signed URLs.

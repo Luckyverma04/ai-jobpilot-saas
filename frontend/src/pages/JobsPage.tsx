@@ -37,7 +37,7 @@ function compensation(job: JobListingDto) {
   const interval = job.description.match(/Pay interval: ([^\n]+)/)?.[1];
   return [currency, range, interval].filter(Boolean).join(' ');
 }
-function Apply({ job }: { job: JobListingDto }) {
+export function Apply({ job }: { job: JobListingDto }) {
   return job.isExpired ? (
     <Badge variant="secondary">Expired</Badge>
   ) : (
@@ -48,7 +48,7 @@ function Apply({ job }: { job: JobListingDto }) {
     </Button>
   );
 }
-function JobInfo({ job }: { job: JobListingDto }) {
+export function JobInfo({ job }: { job: JobListingDto }) {
   return (
     <div className="min-w-0 space-y-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -201,6 +201,7 @@ export function JobsPage() {
     onSuccess: async () => {
       if (jobs.data?.items.length === 1 && page > 1 && filters.includes('savedOnly=true'))
         setPage(page - 1);
+      await client.invalidateQueries({ queryKey: ['matches', user?.id] });
       await client.invalidateQueries({ queryKey: ['jobs', user?.id] });
     },
   });

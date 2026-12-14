@@ -1,0 +1,157 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { randomInt } from 'node:crypto';
+import { PGlite } from '@electric-sql/pglite';
+import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
+import { PrismaClient } from '@prisma/client';
+import request from 'supertest';
+import { it, expect, vi, beforeAll, afterAll } from 'vitest';
+import { createApp } from '../src/app.js';
+
+let db: PrismaClient;
+let pg: PGlite;
+let server: PGLiteSocketServer;
+vi.mock('../src/config/prisma.js', () => ({ getPrismaClient: () => db }));
+vi.mock('../src/modules/auth/mail.js', () => ({ deliver: vi.fn(async () => {}) }));
+beforeAll(async () => {
+  pg = await PGlite.create();
+  for (const name of readdirSync('prisma/migrations')
+    .filter((n) => /^\d/.test(n))
+    .sort()) {
+    await pg.exec(readFileSync('prisma/migrations/' + name + '/migration.sql', 'utf8'));
+  }
+  const port = randomInt(30000, 49000);
+  server = new PGLiteSocketServer({ db: pg, host: '127.0.0.1', port });
+  await server.start();
+  db = new PrismaClient({
+    datasourceUrl:
+      'postgresql://postgres@127.0.0.1:' + port + '/postgres?sslmode=disable&connection_limit=1',
+  });
+}, 60000);
+afterAll(async () => {
+  await db?.$disconnect();
+  await server?.stop();
+  await pg?.close();
+}, 20000);
+const api = request(createApp());
+const auth = '/api/v1/auth/';
+
+const password = 'test-only-password';
+const signup = (email: string) =>
+  api
+    .post(auth + 'signup')
+    .send({ email, fullName: 'Test User', password })
+    .expect(201);
+
+import { env } from '../src/config/env.js';
+import { recommendation, mentioned } from '../src/modules/matching/engine.js';
+import { JobMatchSchema, MatchPageSchema, MatchSummarySchema } from '@jobpilot/shared';
+const completion = vi.hoisted(() => vi.fn());
+vi.mock('openai', () => ({
+  default: class {
+    chat = { completions: { create: completion } };
+  },
+}));
+it('uses inclusive bands and distinguishes related tokens', () => {
+  expect([44, 45, 65, 80].map(recommendation)).toEqual([
+    'LOW_MATCH',
+    'PARTIAL_MATCH',
+    'GOOD_MATCH',
+    'STRONG_MATCH',
+  ]);
+  expect(mentioned('JavaScript', 'Java')).toBe(false);
+  expect(mentioned('C++', 'C')).toBe(false);
+});
+it('isolates the feed, scores, saved state and verified model charges', async () => {
+  const a = await signup('a@example.org');
+  const userId = a.body.data.user.id;
+  const A = 'Bearer ' + a.body.data.accessToken;
+  const B = 'Bearer ' + (await signup('b@example.org')).body.data.accessToken;
+  const url = 'https://example.org/job';
+  const source = await db.jobSource.create({
+    data: { type: 'GREENHOUSE', name: 'Board', baseUrl: url },
+  });
+  const job = await db.job.create({
+    data: {
+      sourceId: source.id,
+      sourcePlatform: 'GREENHOUSE',
+      title: 'Engineer',
+      description: '',
+      location: 'Remote',
+      skills: ['SQL', 'Java'],
+      externalId: '1',
+      fingerprint: 'test',
+      jobUrl: url,
+      applyUrl: url,
+    },
+  });
+  await db.userSkill.createMany({ data: ['sql', 'JavaScript'].map((name) => ({ userId, name })) });
+  const path = '/api/v1/matches';
+  const item = path + '/' + job.id;
+  const score = (body = {}) =>
+    api
+      .post(path + '/score')
+      .set('Authorization', A)
+      .send(body);
+  const detail = async () =>
+    JobMatchSchema.parse((await api.get(item).set('Authorization', A).expect(200)).body.data);
+  await api.get(path).expect(401);
+  expect((await score({ userId })).status).toBeGreaterThanOrEqual(400);
+  expect((await score().expect(200)).body.data.computed).toBe(1);
+  expect(await detail()).toMatchObject({
+    userId,
+    score: 50,
+    skillMatchPct: 50,
+    matchedSkills: ['SQL'],
+    missingSkills: ['Java'],
+    recommendation: 'PARTIAL_MATCH',
+    engineMode: 'DETERMINISTIC_FALLBACK',
+  });
+  expect(completion).not.toHaveBeenCalled();
+  expect((await score().expect(200)).body.data.reused).toBe(1);
+  await api.get(item).set('Authorization', B).expect(404);
+  await api.delete(item).set('Authorization', B).expect(404);
+  const summary = async (token: string) =>
+    MatchSummarySchema.parse(
+      (
+        await api
+          .get(path + '/summary')
+          .set('Authorization', token)
+          .expect(200)
+      ).body.data,
+    );
+  const before = await summary(B);
+  expect(before.totalMatched).toBe(0);
+  await api
+    .post('/api/v1/jobs/' + job.id + '/save')
+    .set('Authorization', A)
+    .expect(200);
+  const page = await api
+    .get(path + '?remoteOnly=true&savedOnly=true&minScore=0&search=Engineer&sort=SALARY_DESC')
+    .set('Authorization', A)
+    .expect(200);
+  expect(MatchPageSchema.parse(page.body.data).items[0]?.isSaved).toBe(true);
+  const key = env.OPENAI_API_KEY;
+  try {
+    env.OPENAI_API_KEY = 'mock';
+    const response = (strength: string) => ({
+      choices: [
+        {
+          finish_reason: 'stop',
+          message: { content: JSON.stringify({ reviews: [{ index: 0, strength, gap: 'Java' }] }) },
+        },
+      ],
+    });
+    completion.mockResolvedValueOnce(response('Python')).mockResolvedValueOnce(response('SQL'));
+    expect((await score().expect(200)).body.data.creditsUsed).toBe(0);
+    expect((await detail()).explanation).not.toContain('Python');
+    const credits = (await summary(A)).creditsRemaining;
+    expect((await score({ forceRecalculate: true }).expect(200)).body.data.creditsUsed).toBe(1);
+    expect(await detail()).toMatchObject({ engineMode: 'AI_STRUCTURED', score: 50 });
+    expect((await summary(A)).creditsRemaining).toBe(credits - 1);
+    expect(await summary(B)).toEqual({ ...before, aiEnabled: true });
+  } finally {
+    env.OPENAI_API_KEY = key;
+  }
+  await api.delete(item).set('Authorization', A).expect(200);
+  await api.get(item).set('Authorization', A).expect(404);
+}, 60000);

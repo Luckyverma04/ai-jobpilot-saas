@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   Bot,
@@ -23,8 +24,12 @@ const plannedStats = [
   },
   {
     label: 'Matched Jobs',
-    value: '—',
-    sublabel: 'Hybrid AI scorer unlocks in Phase 6',
+    value: (
+      <Link className="hover:underline" to="/matches">
+        View matches
+      </Link>
+    ),
+    sublabel: 'Compare your skills with discovered jobs',
     icon: Target,
   },
   {

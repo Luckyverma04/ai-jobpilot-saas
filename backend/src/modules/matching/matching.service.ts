@@ -1,0 +1,227 @@
+import { createHash } from 'node:crypto';
+import type { Prisma } from '@prisma/client';
+import type {
+  MatchCandidateJobsRequest,
+  MatchFeedQuery,
+  MatchRunDto,
+  MatchSummaryDto,
+} from '@jobpilot/shared';
+import { assertOwnership } from '../../utils/assertOwnership.js';
+import { AppError } from '../../utils/AppError.js';
+import { db, lock } from '../auth/session.js';
+import {
+  catalog,
+  remote,
+  keyword,
+  company,
+  location,
+  include,
+  present,
+} from '../jobs/jobs.service.js';
+import { preferences } from '../job-preferences/preferences.service.js';
+import { snapshot, hasEvidence } from './candidate.js';
+import { evaluate } from './engine.js';
+import { provider, reviewBatch } from './review.js';
+
+const activeJobs = { ...catalog, isExpired: false };
+const join = (userId: string) => ({ job: { include: include(userId) } });
+function dto(userId: string, row: Prisma.JobMatchGetPayload<{ include: ReturnType<typeof join> }>) {
+  assertOwnership(userId, row);
+  const { job, createdAt, updatedAt, inputHash, ...rest } = row;
+  const listing = present(userId, job);
+  return { ...rest, computedAt: updatedAt, job: listing, isSaved: listing.isSaved };
+}
+export async function feed(userId: string, q: MatchFeedQuery) {
+  const minScore = q.minScore ?? (await preferences(userId)).minMatchScore;
+  const filters: Prisma.JobWhereInput[] = [activeJobs];
+  if (q.remoteOnly) filters.push(remote);
+  if (q.savedOnly) filters.push({ saves: { some: { userId } } });
+  if (q.search) filters.push({ OR: [keyword(q.search), company(q.search), location(q.search)] });
+  const where: Prisma.JobMatchWhereInput = {
+    userId,
+    job: { AND: filters },
+    score: { gte: minScore },
+    ...(q.recommendation ? { recommendation: q.recommendation } : {}),
+  };
+  const desc = { sort: 'desc', nulls: 'last' } as const;
+  const orderBy: Prisma.JobMatchOrderByWithRelationInput[] = [];
+  if (q.sort === 'NEWEST') orderBy.push({ job: { postedAt: desc } });
+  if (q.sort === 'SALARY_DESC')
+    orderBy.push({ job: { salaryMax: desc } }, { job: { salaryMin: desc } });
+  orderBy.push({ score: 'desc' }, { id: 'asc' });
+  const [total, rows] = await Promise.all([
+    db().jobMatch.count({ where }),
+    db().jobMatch.findMany({
+      where,
+      include: join(userId),
+      orderBy,
+      take: q.limit,
+      skip: (q.page - 1) * q.limit,
+    }),
+  ]);
+  return {
+    items: rows.map((row) => dto(userId, row)),
+    total,
+    page: q.page,
+    limit: q.limit,
+    minScore,
+  };
+}
+export async function detail(userId: string, jobId: string) {
+  const row = await db().jobMatch.findFirst({
+    where: { userId, jobId, job: activeJobs },
+    include: join(userId),
+  });
+  assertOwnership(userId, row);
+  return dto(userId, row);
+}
+export async function remove(userId: string, jobId: string) {
+  return db().$transaction(async (tx) => {
+    await lock(tx, userId);
+    const where = { userId, jobId };
+    assertOwnership(userId, await tx.jobMatch.findFirst({ where }));
+    await tx.jobMatch.deleteMany({ where });
+    return { deleted: true };
+  });
+}
+async function balance(userId: string) {
+  const row = await db().usageCredit.findUnique({ where: { userId } });
+  assertOwnership(userId, row);
+  return row.aiCreditsRemaining;
+}
+export async function summary(userId: string): Promise<MatchSummaryDto> {
+  const candidate = await snapshot(userId);
+  const where = { userId, job: activeJobs };
+  const [stats, strongMatchCount, goodMatchCount, availableJobs, creditsRemaining] =
+    await Promise.all([
+      db().jobMatch.aggregate({
+        where,
+        _count: true,
+        _avg: { score: true },
+        _max: { updatedAt: true },
+      }),
+      db().jobMatch.count({ where: { ...where, recommendation: 'STRONG_MATCH' } }),
+      db().jobMatch.count({ where: { ...where, recommendation: 'GOOD_MATCH' } }),
+      db().job.count({ where: activeJobs }),
+      balance(userId),
+    ]);
+  return {
+    totalMatched: stats._count,
+    strongMatchCount,
+    goodMatchCount,
+    averageScore: Math.round(stats._avg.score ?? 0),
+    lastComputedAt: stats._max.updatedAt?.toISOString() ?? null,
+    availableJobs,
+    preferredMinimum: candidate.preference.minMatchScore,
+    hasCandidateEvidence: hasEvidence(candidate),
+    aiEnabled: !!provider(),
+    creditsRemaining,
+  };
+}
+const running = new Set<string>();
+export async function score(userId: string, q: MatchCandidateJobsRequest) {
+  if (running.has(userId)) throw new AppError(409, 'MATCH_BUSY', 'Scoring is already running.');
+  running.add(userId);
+  try {
+    return await run(userId, q);
+  } finally {
+    running.delete(userId);
+  }
+}
+async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchRunDto> {
+  const candidate = await snapshot(userId, q.resumeId);
+  const min = q.minScore ?? candidate.preference.minMatchScore;
+  const jobs = await db().job.findMany({
+    where: { ...activeJobs, ...(q.jobIds ? { id: { in: q.jobIds } } : {}) },
+    take: q.limit ?? q.jobIds?.length ?? 10,
+    orderBy: [{ postedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }],
+  });
+  const model = provider();
+  const paid = !!model?.startsWith('openai:');
+  const quota = paid ? await balance(userId) : jobs.length;
+  const existing = await db().jobMatch.findMany({
+    where: { userId, jobId: { in: jobs.map((j) => j.id) } },
+  });
+  for (const row of existing) assertOwnership(userId, row);
+  const digest = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
+  const base = digest(['v1', candidate, model]);
+  let aboveMinimum = 0;
+  const changes = jobs.flatMap((job) => {
+    const {
+      id,
+      title,
+      description,
+      skills,
+      requirements,
+      location,
+      salaryMin,
+      salaryMax,
+      salaryCurrency,
+    } = job;
+    const inputHash = digest([
+      base,
+      id,
+      title,
+      description,
+      skills,
+      requirements,
+      location,
+      salaryMin,
+      salaryMax,
+      salaryCurrency,
+    ]);
+    const previous = existing.find((row) => row.jobId === id);
+    if (!q.forceRecalculate && previous?.inputHash === inputHash) {
+      if (previous.score >= min) aboveMinimum++;
+      return [];
+    }
+    const result = evaluate(candidate, job);
+    if (result.score >= min) aboveMinimum++;
+    return [{ jobId: id, title, result, inputHash }];
+  });
+  const eligible = changes
+    .filter(
+      ({ result: r }) =>
+        hasEvidence(candidate) &&
+        r.matchedSkills.length + r.missingSkills.length > 0 &&
+        JSON.stringify(r).length < 4000,
+    )
+    .slice(0, quota);
+  const reviews = await reviewBatch(eligible);
+  if (changes.length)
+    await db().$transaction(
+      async (tx) => {
+        await lock(tx, userId);
+        if (paid && reviews.size) {
+          const charged = await tx.usageCredit.updateMany({
+            where: { userId, aiCreditsRemaining: { gte: reviews.size } },
+            data: { aiCreditsRemaining: { decrement: reviews.size } },
+          });
+          if (!charged.count) reviews.clear();
+        }
+        for (const change of changes) {
+          const { jobId, inputHash } = change;
+          const data = { inputHash, ...(reviews.get(eligible.indexOf(change)) ?? change.result) };
+          await tx.jobMatch.upsert({
+            where: { userId_jobId: { userId, jobId } },
+            create: { userId, jobId, ...data },
+            update: data,
+          });
+        }
+      },
+      { timeout: 60000 },
+    );
+  return {
+    evaluated: jobs.length,
+    computed: changes.length,
+    reused: jobs.length - changes.length,
+    aboveMinimum,
+    creditsUsed: paid ? reviews.size : 0,
+    aiEvaluated: reviews.size,
+    guidance: !jobs.length
+      ? 'No active jobs found. Sync a job source first.'
+      : !hasEvidence(candidate)
+        ? 'Add skills or a resume for more accurate results.'
+        : null,
+  };
+}

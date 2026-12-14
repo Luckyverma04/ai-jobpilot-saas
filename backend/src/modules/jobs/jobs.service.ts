@@ -8,15 +8,15 @@ import { preferences } from '../job-preferences/preferences.service.js';
 import { slug } from '../job-sources/connectors.js';
 
 type Filter = Prisma.JobWhereInput;
-const catalog: Filter = { sourcePlatform: { in: DiscoveryPlatform.options } };
-const contains = (term: string) => ({
+export const catalog: Filter = { sourcePlatform: { in: DiscoveryPlatform.options } };
+export const contains = (term: string) => ({
   contains: term.replace(/[\\%_]/g, (c) => '\\' + c),
   mode: 'insensitive' as const,
 });
-const company = (term: string): Filter => ({ company: { name: contains(term) } });
-const location = (term: string): Filter => ({ location: contains(term) });
+export const company = (term: string): Filter => ({ company: { name: contains(term) } });
+export const location = (term: string): Filter => ({ location: contains(term) });
 const title = (term: string): Filter => ({ title: contains(term) });
-const keyword = (term: string): Filter => ({
+export const keyword = (term: string): Filter => ({
   OR: [
     title(term),
     { description: contains(term) },
@@ -24,7 +24,7 @@ const keyword = (term: string): Filter => ({
     { requirements: { has: term } },
   ],
 });
-const remote: Filter = {
+export const remote: Filter = {
   AND: [
     location('remote'),
     { NOT: location('hybrid') },
@@ -34,7 +34,7 @@ const remote: Filter = {
     { NOT: location('non-remote') },
   ],
 };
-function filters(p: JobPreferenceDto) {
+export function filters(p: JobPreferenceDto) {
   const result: Filter[] = [];
   function group(terms: string[], fn: (term: string) => Filter, exclude = false) {
     if (!terms.length) return;
@@ -71,11 +71,11 @@ function filters(p: JobPreferenceDto) {
     });
   return result;
 }
-const include = (userId: string) => ({
+export const include = (userId: string) => ({
   company: { select: { name: true, website: true } },
   saves: { where: { userId }, select: { userId: true } },
 });
-function present(
+export function present(
   userId: string,
   row: Prisma.JobGetPayload<{ include: ReturnType<typeof include> }>,
 ) {

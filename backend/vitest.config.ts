@@ -8,6 +8,8 @@ export default defineConfig({
       JWT_ACCESS_SECRET: 'a'.repeat(48),
       JWT_REFRESH_SECRET: 'b'.repeat(48),
       OPENAI_API_KEY: '',
+      OLLAMA_BASE_URL: '',
+      ENABLE_MATCH_AI: 'true',
       S3_BUCKET: '',
       S3_ACCESS_KEY_ID: '',
       S3_SECRET_ACCESS_KEY: '',

@@ -82,6 +82,28 @@ const envSchema = z
       .enum(['true', 'false'])
       .default('false')
       .transform((v) => v === 'true'),
+    ENABLE_MATCH_AI: z
+      .enum(['true', 'false'])
+      .default('true')
+      .transform((value) => value === 'true'),
+    OLLAMA_BASE_URL: z
+      .string()
+      .trim()
+      .optional()
+      .refine((value) => {
+        if (!value) return true;
+        try {
+          const url = new URL(value);
+          return (
+            ['http:', 'https:'].includes(url.protocol) &&
+            ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) &&
+            url.origin === value
+          );
+        } catch {
+          return false;
+        }
+      }, 'Use a loopback origin without a path'),
+    OLLAMA_MODEL: z.string().trim().min(1).default('llama3.2'),
     OPENAI_API_KEY: z.string().trim().optional(),
     OPENAI_MODEL: z.string().trim().min(1).default('gpt-4o-mini'),
     DATABASE_URL: optionalPostgresUrl,
