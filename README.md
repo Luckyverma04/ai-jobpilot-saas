@@ -1,0 +1,145 @@
+# AI JobPilot — AI Auto Job Apply SaaS
+
+Production-oriented AI job discovery, matching, screening answer generation, and Playwright auto-apply SaaS platform.
+
+---
+
+## Current Status: Phase 1 — Project Foundation
+
+Phase 1 establishes the monorepo, shared contracts, Express REST API, Prisma + Neon PostgreSQL configuration, health endpoint, and React + Tailwind + shadcn/ui dashboard shell.
+
+### What Was Implemented in Phase 1
+- **Monorepo (`package.json`)**: npm workspaces connecting `packages/shared`, `backend`, and `frontend`.
+- **Shared Contracts (`packages/shared`)**: Core enums (`ApplicationStatus`, `AutomationMode`, `JobSourcePlatform`, `WorkMode`, `EmploymentType`, `PlanTier`) and API envelope/health types.
+- **Backend (`backend/`)**:
+  - Express + TypeScript (`src/app.ts`, `src/server.ts`)
+  - Security & observability middleware (`helmet`, `cors`, `requestIdMiddleware`, `pino`, `errorHandler`, `notFoundHandler`)
+  - Zod environment validation (`src/config/env.ts`)
+  - Prisma ORM schema (`prisma/schema.prisma`) configured for Neon PostgreSQL (`DATABASE_URL` + `DIRECT_URL`) with baseline `User` and `UserProfile` models
+  - Health endpoint (`GET /api/v1/health` and `GET /api/health`) verifying API uptime and PostgreSQL connectivity
+- **Frontend (`frontend/`)**:
+  - React + Vite + TypeScript + Tailwind CSS + shadcn/ui base components
+  - React Router + TanStack Query live health polling
+  - Responsive `AppShell` and `DashboardPage`
+
+---
+
+## Prerequisites
+- **Node.js** >= 20.0.0 (verified on v24.12.0)
+- **npm** >= 10.0.0 (verified on 11.6.2)
+- **Neon PostgreSQL** account (https://neon.tech) — or local PostgreSQL via `docker-compose.yml`
+
+---
+
+## Setup & Running Locally
+
+### 1. Install Dependencies
+```powershell
+npm ci
+```
+
+### 2. Configure Environment Variables
+Copy the example environment files:
+```powershell
+Copy-Item backend\.env.example backend\.env
+Copy-Item frontend\.env.example frontend\.env
+```
+
+Edit `backend\.env` and add your Neon PostgreSQL connection strings when ready:
+```env
+DATABASE_URL=postgresql://USER:PASSWORD@ep-xxxx-pooler.REGION.aws.neon.tech/neondb?sslmode=require
+DIRECT_URL=postgresql://USER:PASSWORD@ep-xxxx.REGION.aws.neon.tech/neondb?sslmode=require
+```
+
+> **Note:** In development mode, if `DATABASE_URL` is not set yet, the API server still starts cleanly and `/api/v1/health` reports `database.status = "unconfigured"`. In `production`, `DATABASE_URL` is strictly required.
+
+### 3. Generate Prisma Client & Run Migrations (Once `DATABASE_URL` is set)
+```powershell
+npm run prisma:generate
+npm run prisma:migrate --workspace=@jobpilot/backend -- --name init
+```
+
+### 4. Start Backend & Frontend
+```powershell
+npm run dev
+```
+- Backend API: `http://localhost:4000` (`http://localhost:4000/api/v1/health`)
+- Frontend Web: `http://localhost:5173`
+
+Or run individually:
+```powershell
+npm run dev:backend
+npm run dev:frontend
+```
+
+---
+
+## Phase 1 API Contract
+
+### `GET /api/v1/health` (also aliased at `GET /api/health`)
+
+Response (`200 OK` when `ok` or `degraded/unconfigured`, `503 Service Unavailable` if configured DB fails):
+```json
+{
+  "success": true,
+  "data": {
+    "status": "ok",
+    "service": "AI JobPilot API",
+    "version": "0.1.0",
+    "environment": "development",
+    "uptimeSeconds": 4,
+    "timestamp": "2026-12-14T10:35:00.000Z",
+    "checks": {
+      "api": {
+        "status": "up",
+        "message": "Express API server is responding"
+      },
+      "database": {
+        "status": "up",
+        "latencyMs": 18,
+        "message": "Connected to PostgreSQL via Prisma"
+      }
+    }
+  },
+  "meta": {
+    "requestId": "uuid",
+    "timestamp": "2026-12-14T10:35:00.000Z"
+  }
+}
+```
+
+---
+
+## Verification & Testing
+
+```powershell
+# Type-check all workspaces
+npm run typecheck
+
+# Build shared, backend, and frontend
+npm run build
+
+# Run backend & frontend test suites
+npm run test
+```
+
+---
+
+## Troubleshooting
+
+- **`Invalid environment configuration: DATABASE_URL...`**: Ensure `DATABASE_URL` starts with `postgresql://` or `postgres://`, or leave it blank in `development` until you collect your Neon URL.
+- **`database.status = "unconfigured"` on Dashboard**: Add `DATABASE_URL` and `DIRECT_URL` to `backend\.env`, run `npm run prisma:migrate`, and restart `npm run dev`.
+- **Frontend shows `Health unavailable`**: Confirm the Express server is running on port `4000` and `frontend/vite.config.ts` proxy targets `http://localhost:4000`.
+- **Prisma Client missing**: Run `npm run prisma:generate`.
+
+## Multi-User Isolation Contract
+
+Apply these rules to every module in Phases 2–12.
+
+- Resolve the actor from verified server identity. Reject missing, suspended or soft-deleted users. Never accept ownership or roles from request bodies or headers. Normalize email before lookup and insertion.
+- Scope every read, join, count, export, update and delete by userId in the query itself (User uses id). Set userId on creation from the actor. Never allow reassignment through input. Include userId in tenant-specific unique keys, indexes and composite foreign keys. UserProfile.userId already has a unique index. Hard deletion cascades to the profile.
+- Use assertOwnership(actorId, record) as a second check before use. Missing and foreign resources both return 404. An admin role grants no implicit bypass.
+- Only the normalized public jobs catalog is shared. Profiles, matches, answers, applications, credits, logs and notifications are private. Namespace caches by userId and clear client caches on account changes.
+- Derive private file keys under the owner's prefix. Verify scoped metadata before reads, writes, deletion or issuing short-lived signed URLs.
+- Enqueue server-derived userId and resource IDs. Recheck account state and scoped ownership on every execution and retry. Scope locks, quotas, deduplication and queue controls by userId. Keep secrets and personal content out of logs.
+- Test with two users. Verify foreign reads, mutations, file access and queued work fail without disclosure or side effects.

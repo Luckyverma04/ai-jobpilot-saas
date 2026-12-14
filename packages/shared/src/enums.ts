@@ -1,0 +1,59 @@
+export enum ApplicationStatus {
+  DISCOVERED = 'DISCOVERED',
+  MATCHED = 'MATCHED',
+  SAVED = 'SAVED',
+  PENDING = 'PENDING',
+  IN_PROGRESS = 'IN_PROGRESS',
+  SUBMITTED = 'SUBMITTED',
+  FAILED = 'FAILED',
+  NEEDS_MANUAL_ACTION = 'NEEDS_MANUAL_ACTION',
+  INTERVIEW = 'INTERVIEW',
+  REJECTED = 'REJECTED',
+  OFFER = 'OFFER',
+}
+
+export enum AutomationMode {
+  SEARCH_ONLY = 'SEARCH_ONLY',
+  FILL_ONLY = 'FILL_ONLY',
+  REVIEW_BEFORE_SUBMIT = 'REVIEW_BEFORE_SUBMIT',
+  AUTO_SUBMIT = 'AUTO_SUBMIT',
+}
+
+export enum JobSourcePlatform {
+  GREENHOUSE = 'GREENHOUSE',
+  LEVER = 'LEVER',
+  ASHBY = 'ASHBY',
+  PUBLIC_FEED = 'PUBLIC_FEED',
+}
+
+export enum WorkMode {
+  REMOTE = 'REMOTE',
+  HYBRID = 'HYBRID',
+  ONSITE = 'ONSITE',
+}
+
+export enum EmploymentType {
+  FULL_TIME = 'FULL_TIME',
+  PART_TIME = 'PART_TIME',
+  CONTRACT = 'CONTRACT',
+  INTERNSHIP = 'INTERNSHIP',
+}
+
+export enum PlanTier {
+  FREE = 'FREE',
+  PRO = 'PRO',
+  ENTERPRISE = 'ENTERPRISE',
+}
+
+export type HealthOverallStatus = 'ok' | 'degraded' | 'down';
+export type DependencyStatus = 'up' | 'down' | 'unconfigured';
+
+export enum UserRole {
+  USER = 'USER',
+  ADMIN = 'ADMIN',
+}
+
+export enum AccountStatus {
+  ACTIVE = 'ACTIVE',
+  SUSPENDED = 'SUSPENDED',
+}

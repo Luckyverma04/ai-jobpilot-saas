@@ -1,0 +1,56 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+/// Core platform account. Expanded with auth tokens, resumes, jobs, and applications in Phases 2-4.
+model User {
+  id              String       @id @default(uuid()) @db.Uuid
+  email           String       @unique
+  passwordHash    String
+  role            UserRole     @default(USER)
+  status          AccountStatus @default(ACTIVE)
+  emailVerifiedAt DateTime?
+  deletedAt       DateTime?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  profile         UserProfile?
+
+  @@index([deletedAt])
+}
+
+/// User professional profile foundation (Phase 2 expands with Education, Experience, UserSkill, JobPreference).
+model UserProfile {
+  id                      String   @id @default(uuid()) @db.Uuid
+  userId                  String   @unique @db.Uuid
+  fullName                String
+  phone                   String?
+  location                String?
+  linkedinUrl             String?
+  githubUrl               String?
+  portfolioUrl            String?
+  yearsOfExperience       Int?
+  workAuthorization       String?
+  visaSponsorshipRequired Boolean  @default(false)
+  summary                 String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}

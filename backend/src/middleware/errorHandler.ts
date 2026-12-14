@@ -1,0 +1,55 @@
+import type { ErrorRequestHandler } from 'express';
+import { ZodError } from 'zod';
+import { env } from '../config/env.js';
+import { logger } from '../config/logger.js';
+import { AppError } from '../utils/AppError.js';
+import { buildErrorResponse } from '../utils/apiResponse.js';
+
+export const errorHandler: ErrorRequestHandler = (err: unknown, req, res, next) => {
+  if (res.headersSent) return next(err);
+  if (err instanceof Error && 'type' in err && 'status' in err &&
+      (err.status === 400 || err.status === 413 || err.status === 415)) {
+    err = new AppError(err.status, 'INVALID_BODY', 'Invalid or unsupported request body');
+  }
+  const requestId = req.requestId;
+
+  if (err instanceof ZodError) {
+    res.status(400).json(
+      buildErrorResponse(
+        {
+          code: 'VALIDATION_ERROR',
+          message: 'Request validation failed',
+          details: err.issues.map((issue) => ({
+            path: issue.path.join('.'),
+            message: issue.message,
+          })),
+        },
+        requestId
+      )
+    );
+    return;
+  }
+
+  if (err instanceof AppError) {
+    if (err.statusCode < 500 && err.isOperational) {
+      res.status(err.statusCode).json(buildErrorResponse({
+        code: err.code,
+        message: err.message,
+        details: env.NODE_ENV === 'production' ? undefined : err.details,
+      }, requestId));
+      return;
+    }
+  }
+
+  logger.error({ requestId }, 'Unhandled server error');
+
+  res.status(500).json(
+    buildErrorResponse(
+      {
+        code: 'INTERNAL_SERVER_ERROR',
+        message: 'An unexpected error occurred',
+      },
+      requestId
+    )
+  );
+};

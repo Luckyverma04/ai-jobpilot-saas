@@ -1,0 +1,50 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build outputs
+dist/
+build/
+*.tsbuildinfo
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Logs & runtime
+logs/
+*.log
+npm-debug.log*
+
+# Testing & coverage
+coverage/
+playwright-report/
+test-results/
+
+# Uploads & local storage
+uploads/
+tmp/
+
+# OS & editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.log.*
+.nyc_output/
+.vite/
+.idea/
+*.swp
+*.swo
+*.tmp
+*~
+Desktop.ini
+*.local

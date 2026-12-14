@@ -1,0 +1,31 @@
+{
+  "name": "ai-jobpilot",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI JobPilot — AI-powered job search and automated job application SaaS",
+  "workspaces": [
+    "packages/*",
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "postinstall": "npm run prisma:generate",
+    "predev": "npm run build --workspace=@jobpilot/shared",
+    "dev": "concurrently -n SHARED,API,WEB -c cyan,green,magenta \"npm run dev --workspace=@jobpilot/shared\" \"npm run dev --workspace=@jobpilot/backend\" \"npm run dev --workspace=@jobpilot/frontend\"",
+    "dev:backend": "npm run build --workspace=@jobpilot/shared && npm run dev --workspace=@jobpilot/backend",
+    "dev:frontend": "npm run build --workspace=@jobpilot/shared && npm run dev --workspace=@jobpilot/frontend",
+    "build": "npm run build --workspace=@jobpilot/shared && npm run build --workspace=@jobpilot/backend && npm run build --workspace=@jobpilot/frontend",
+    "typecheck": "npm run build --workspace=@jobpilot/shared && npm run typecheck --workspace=@jobpilot/backend && npm run typecheck --workspace=@jobpilot/frontend",
+    "test": "npm run build --workspace=@jobpilot/shared && npm run test --workspace=@jobpilot/backend && npm run test --workspace=@jobpilot/frontend",
+    "prisma:generate": "npm run prisma:generate --workspace=@jobpilot/backend",
+    "prisma:migrate": "npm run prisma:migrate --workspace=@jobpilot/backend"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.8.2"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  }
+}
