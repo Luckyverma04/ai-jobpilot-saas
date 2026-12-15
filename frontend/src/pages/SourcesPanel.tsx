@@ -9,7 +9,7 @@ import {
   type JobSourceDto,
   type JobSyncSummaryDto,
 } from '@jobpilot/shared';
-import { authorized } from '@/api/client';
+import { authorized, useSession } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 
@@ -20,6 +20,7 @@ export const display = (value: string) =>
       ? 'SmartRecruiters'
       : value[0] + value.slice(1).replace(/_/g, ' ').toLowerCase();
 export function SourcesPanel({ sources }: { sources: JobSourceDto[] }) {
+  const canManage = useSession()?.isAdmin === true;
   const client = useQueryClient();
   const [type, setType] = useState<DiscoveryPlatform>('GREENHOUSE');
   const [name, setName] = useState('');
@@ -50,106 +51,114 @@ export function SourcesPanel({ sources }: { sources: JobSourceDto[] }) {
   }
   return (
     <div className="space-y-5">
-      <form
-        className="rounded-xl border bg-white p-5 shadow-sm"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const parsed = CreateJobSourceSchema.safeParse({
-            name,
-            type,
-            ...(fixed ? {} : feed ? { baseUrl: board } : { boardIdentifier: board }),
-          });
-          if (!parsed.success) {
-            setValidation(
-              'Enter a name and ' +
-                (feed ? 'a public HTTPS feed URL.' : 'a board identifier without the URL.'),
-            );
-            return;
-          }
-          setValidation('');
-          setResults([]);
-          action.mutate(async () => {
-            await authorized('/job-sources', 'POST', parsed.data);
-            setName('');
-            setBoard('');
-            return 'Source added. Sync it to load jobs.';
-          });
-        }}
-      >
-        <h2 className="text-lg font-semibold">Add a source</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Sources and listings are shared. Use public boards only. Never paste private links or API
-          keys.
-        </p>
-        <div className="mt-4 grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1.5fr_auto]">
-          <label className="text-sm font-medium">
-            Platform
-            <select
-              className="field"
-              value={type}
-              onChange={(e) => {
-                setType(DiscoveryPlatform.parse(e.target.value));
-                setBoard('');
-                setValidation('');
-              }}
-            >
-              {DiscoveryPlatform.options.map((v) => (
-                <option key={v} value={v}>
-                  {v === 'PUBLIC_FEED' ? 'Public JSON feed' : display(v)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="text-sm font-medium">
-            {fixed || feed ? 'Feed name' : 'Company name'}
-            <input
-              className="field"
-              maxLength={160}
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </label>
-          {!fixed && (
+      {canManage ? (
+        <form
+          className="rounded-xl border bg-white p-5 shadow-sm"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const parsed = CreateJobSourceSchema.safeParse({
+              name,
+              type,
+              ...(fixed ? {} : feed ? { baseUrl: board } : { boardIdentifier: board }),
+            });
+            if (!parsed.success) {
+              setValidation(
+                'Enter a name and ' +
+                  (feed ? 'a public HTTPS feed URL.' : 'a board identifier without the URL.'),
+              );
+              return;
+            }
+            setValidation('');
+            setResults([]);
+            action.mutate(async () => {
+              await authorized('/job-sources', 'POST', parsed.data);
+              setName('');
+              setBoard('');
+              return 'Source added. Sync it to load jobs.';
+            });
+          }}
+        >
+          <h2 className="text-lg font-semibold">Add a source</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Sources and listings are shared. Use public boards only. Never paste private links or
+            API keys.
+          </p>
+          <div className="mt-4 grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1.5fr_auto]">
             <label className="text-sm font-medium">
-              {feed
-                ? 'Public JSON URL'
-                : type === 'GREENHOUSE'
-                  ? 'Board token'
-                  : type === 'LEVER'
-                    ? 'Company slug'
-                    : 'Board name'}
+              Platform
+              <select
+                className="field"
+                value={type}
+                onChange={(e) => {
+                  setType(DiscoveryPlatform.parse(e.target.value));
+                  setBoard('');
+                  setValidation('');
+                }}
+              >
+                {DiscoveryPlatform.options.map((v) => (
+                  <option key={v} value={v}>
+                    {v === 'PUBLIC_FEED' ? 'Public JSON feed' : display(v)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-sm font-medium">
+              {fixed || feed ? 'Feed name' : 'Company name'}
               <input
                 className="field"
+                maxLength={160}
                 required
-                value={board}
-                onChange={(e) => setBoard(e.target.value)}
-                placeholder={feed ? 'https://…' : 'Identifier only'}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
               />
             </label>
+            {!fixed && (
+              <label className="text-sm font-medium">
+                {feed
+                  ? 'Public JSON URL'
+                  : type === 'GREENHOUSE'
+                    ? 'Board token'
+                    : type === 'LEVER'
+                      ? 'Company slug'
+                      : 'Board name'}
+                <input
+                  className="field"
+                  required
+                  value={board}
+                  onChange={(e) => setBoard(e.target.value)}
+                  placeholder={feed ? 'https://…' : 'Identifier only'}
+                />
+              </label>
+            )}
+            <Button disabled={action.isPending}>
+              <Plus size={16} />
+              Add source
+            </Button>
+          </div>
+          {validation && (
+            <p role="alert" className="mt-3 text-sm text-red-700">
+              {validation}
+            </p>
           )}
-          <Button disabled={action.isPending}>
-            <Plus size={16} />
-            Add source
-          </Button>
-        </div>
-        {validation && (
-          <p role="alert" className="mt-3 text-sm text-red-700">
-            {validation}
-          </p>
-        )}
-      </form>
+        </form>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          Administrators manage shared boards. Use Quick Search or import a private job above.
+        </p>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-semibold">Source health · {sources.length}</h2>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={action.isPending || !sources.some((s) => s.isActive)}
-          onClick={() => sync()}
-        >
-          <RefreshCw size={15} />
-          Sync all active
-        </Button>
+        {canManage && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={action.isPending || !sources.some((s) => s.isActive)}
+            onClick={() => sync()}
+          >
+            <RefreshCw size={15} />
+            Sync all active
+          </Button>
+        )}
       </div>
       {action.isPending && <p role="status">Updating sources…</p>}
       {action.error && (
@@ -212,27 +221,33 @@ export function SourcesPanel({ sources }: { sources: JobSourceDto[] }) {
             </p>
             {s.lastError && <p className="text-sm text-red-700">{s.lastError}</p>}
           </div>
-          <div className="flex flex-wrap items-center gap-4">
-            <label className="flex cursor-pointer items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                className="accent-blue-600"
-                checked={s.isActive}
-                disabled={action.isPending}
-                onChange={() => {
-                  setResults([]);
-                  action.mutate(async () => {
-                    await authorized('/job-sources/' + s.id, 'PATCH', { isActive: !s.isActive });
-                    return s.isActive ? 'Source paused' : 'Source enabled';
-                  });
-                }}
-              />
-              {s.isActive ? 'Active' : 'Inactive'}
-            </label>
-            <Button size="sm" disabled={!s.isActive || action.isPending} onClick={() => sync(s.id)}>
-              Sync now
-            </Button>
-          </div>
+          {canManage && (
+            <div className="flex flex-wrap items-center gap-4">
+              <label className="flex cursor-pointer items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="accent-blue-600"
+                  checked={s.isActive}
+                  disabled={action.isPending}
+                  onChange={() => {
+                    setResults([]);
+                    action.mutate(async () => {
+                      await authorized('/job-sources/' + s.id, 'PATCH', { isActive: !s.isActive });
+                      return s.isActive ? 'Source paused' : 'Source enabled';
+                    });
+                  }}
+                />
+                {s.isActive ? 'Active' : 'Inactive'}
+              </label>
+              <Button
+                size="sm"
+                disabled={!s.isActive || action.isPending}
+                onClick={() => sync(s.id)}
+              >
+                Sync now
+              </Button>
+            </div>
+          )}
         </article>
       ))}
     </div>

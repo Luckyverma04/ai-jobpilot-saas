@@ -11,7 +11,7 @@ import {
   type QueueStatusDto,
 } from '@jobpilot/shared';
 import { assertOwnership } from '../utils/assertOwnership.js';
-import { AppError } from '../utils/AppError.js';
+
 import { db } from '../modules/auth/session.js';
 import {
   serial,

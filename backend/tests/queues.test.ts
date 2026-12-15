@@ -48,6 +48,7 @@ import * as transport from '../src/queues/redis.js';
 import { processTask } from '../src/queues/processor.js';
 import { startWorkers } from '../src/queues/workers.js';
 import * as sources from '../src/modules/job-sources/sources.service.js';
+import { ResilientRateLimitStore } from '../src/utils/endpoint.js';
 import { withDistributedLock } from '../src/queues/locks.js';
 const base = '/api/v1/automation/';
 let userId: string, other: string, a: string, b: string, jobId: string;
@@ -112,6 +113,9 @@ const state = (automationState: 'STOPPED' | 'PAUSED' | 'ACTIVE') =>
 it('keeps endpoints responsive without Redis and rejects forged payloads', async () => {
   const close = startWorkers(true);
   try {
+    const store = new ResilientRateLimitStore('offline', () => null);
+    expect((await store.increment('fixture')).totalHits).toBe(1);
+    expect((await store.increment('fixture')).totalHits).toBe(2);
     expect((await status()).redisConnected).toBe(false);
     await post('matching').expect(403);
     await db.user.updateMany({
@@ -119,6 +123,8 @@ it('keeps endpoints responsive without Redis and rejects forged payloads', async
       data: { emailVerified: true },
     });
     expect((await post('matching').expect(503)).body.error.code).toBe('QUEUE_OFFLINE');
+    await post('job-sync').expect(403);
+    env.ADMIN_EMAILS = ['queue-a@example.org'];
     await post('job-sync', { userId: other }).expect(400);
     await api.get(base + 'queue-status').expect(401);
   } finally {
@@ -237,6 +243,24 @@ it('cleans up stale jobs, runs scheduled matching, and enforces fallback locks',
 if (process.env.QUEUE_TEST_PORT)
   it('delivers through an isolated Redis queue and drains workers', async () => {
     env.REDIS_PORT = Number(process.env.QUEUE_TEST_PORT);
+    await transport.withConnection(async (redis) => {
+      const stores = [
+        new ResilientRateLimitStore('live', () => redis),
+        new ResilientRateLimitStore('live', () => redis),
+      ];
+      const counts = await Promise.all(stores.map((x) => x.increment('isolated')));
+      expect(counts.map((c) => c.totalHits).sort()).toEqual([1, 2]);
+      await stores[0]!.resetKey('isolated');
+      expect(
+        (
+          await withDistributedLock('integration', 5000, async () => {
+            expect(await redis.get('jobpilot:lock:integration')).toBeTruthy();
+            return true;
+          })
+        ).mode,
+      ).toBe('redis');
+      expect(await redis.get('jobpilot:lock:integration')).toBeNull();
+    });
     let close: undefined | (() => Promise<void>);
     try {
       const app = await db.application.findFirstOrThrow({ where: { userId } });

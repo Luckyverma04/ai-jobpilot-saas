@@ -44,7 +44,12 @@ const signup = (email: string) =>
 
 import { env } from '../src/config/env.js';
 import { recommendation, mentioned, evaluate } from '../src/modules/matching/engine.js';
-import { JobMatchSchema, MatchPageSchema, MatchSummarySchema, QuickSearchResultSchema } from '@jobpilot/shared';
+import {
+  JobMatchSchema,
+  MatchPageSchema,
+  MatchSummarySchema,
+  QuickSearchResultSchema,
+} from '@jobpilot/shared';
 import { docx } from './resumeFixtures.js';
 const completion = vi.hoisted(() => vi.fn());
 vi.mock('openai', () => ({
@@ -112,6 +117,15 @@ it('returns 200 summary with 0 jobs/preferences after resume upload and supports
   const other = await signup('other-summary@example.org');
   const token = 'Bearer ' + fresh.body.data.accessToken;
   const otherToken = 'Bearer ' + other.body.data.accessToken;
+  await api
+    .post('/api/v1/jobs/quick-search')
+    .set('Authorization', token)
+    .send({ role: 'Backend Engineer', autoMatch: true })
+    .expect(403);
+  await db.user.updateMany({
+    where: { id: { in: [fresh.body.data.user.id, other.body.data.user.id] } },
+    data: { emailVerified: true },
+  });
   const uploaded = await api
     .post('/api/v1/resumes')
     .set('Authorization', token)
@@ -123,7 +137,9 @@ it('returns 200 summary with 0 jobs/preferences after resume upload and supports
     })
     .expect(201);
   const resumeId = uploaded.body.data.id;
-  expect((await api.get('/api/v1/jobs/workflow').set('Authorization', token).expect(200)).body.data).toMatchObject({
+  expect(
+    (await api.get('/api/v1/jobs/workflow').set('Authorization', token).expect(200)).body.data,
+  ).toMatchObject({
     profile: true,
     resume: true,
   });
@@ -186,12 +202,16 @@ it('returns 200 summary with 0 jobs/preferences after resume upload and supports
     (await api.get('/api/v1/matches/summary').set('Authorization', token).expect(200)).body.data,
   );
   expect(afterSummary.totalMatched).toBeGreaterThanOrEqual(1);
-  await api.delete('/api/v1/resumes/' + resumeId).set('Authorization', token).expect(200);
+  await api
+    .delete('/api/v1/resumes/' + resumeId)
+    .set('Authorization', token)
+    .expect(200);
   await db.job.deleteMany({ where: { sourceId: seededSource.id } });
   await db.jobSource.delete({ where: { id: seededSource.id } });
 }, 60000);
 it('filters out off-domain and non-English postings when searching or matching Full Stack developer', async () => {
   const user = await signup('fullstack-filter@example.org');
+  await db.user.update({ where: { id: user.body.data.user.id }, data: { emailVerified: true } });
   const token = 'Bearer ' + user.body.data.accessToken;
   const baseUrl = 'https://www.arbeitnow.com/api/job-board-api';
   const source = await db.jobSource.upsert({
@@ -231,7 +251,8 @@ it('filters out off-domain and non-English postings when searching or matching F
     },
     {
       title: 'Technicien de maintenance (H/F)',
-      description: 'Nous recherchons un technicien pour la maintenance industrielle en CDI temps plein.',
+      description:
+        'Nous recherchons un technicien pour la maintenance industrielle en CDI temps plein.',
       location: 'Lyon',
       skills: [],
     },

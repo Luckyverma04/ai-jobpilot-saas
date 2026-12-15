@@ -63,21 +63,25 @@ const curatedTypes = [
 ] as const;
 export function seed(userId: string) {
   return serial(userId, async (tx) => {
-    const items = [];
-    for (const [name, type, token] of boards) {
-      const baseUrl = registry[type].url(token);
-      const source = await tx.jobSource.upsert({
-        where: { type_baseUrl: { type, baseUrl } },
-        create: { type, baseUrl, name },
-        update: {},
-      });
-      const key = { userId, sourceId: source.id };
-      assertOwnership(
-        userId,
-        await tx.curatedBoard.upsert({ where: { userId_sourceId: key }, create: key, update: {} }),
-      );
-      items.push({ id: source.id, name, active: source.isActive });
-    }
+    const data = boards.map(([name, type, token]) => ({
+      name,
+      type,
+      baseUrl: registry[type].url(token),
+    }));
+    await tx.jobSource.createMany({ data, skipDuplicates: true });
+    const sources = await tx.jobSource.findMany({
+      where: { OR: data.map(({ type, baseUrl }) => ({ type, baseUrl })) },
+      select: { id: true, type: true, baseUrl: true, isActive: true },
+    });
+    const items = data.map(({ name, type, baseUrl }) => {
+      const source = sources.find((s) => s.type === type && s.baseUrl === baseUrl);
+      if (!source) throw new AppError(409, 'BOARD_CHANGED', 'Job boards changed. Please retry.');
+      return { id: source.id, name, active: source.isActive };
+    });
+    await tx.curatedBoard.createMany({
+      data: items.map(({ id }) => ({ userId, sourceId: id })),
+      skipDuplicates: true,
+    });
     return CuratedResultSchema.parse({ boards: items });
   });
 }
@@ -220,6 +224,7 @@ export async function quickSearch(userId: string, input: QuickSearchJobsDto) {
     where: {
       isActive: true,
       type: { in: [...curatedTypes] },
+      curatedBy: { some: { userId } },
       lastSyncedAt: null,
     },
     orderBy: { createdAt: 'asc' },
@@ -232,30 +237,41 @@ export async function quickSearch(userId: string, input: QuickSearchJobsDto) {
           where: {
             isActive: true,
             type: { in: [...curatedTypes] },
+            curatedBy: { some: { userId } },
           },
           orderBy: [{ lastSyncedAt: { sort: 'asc', nulls: 'first' } }, { createdAt: 'asc' }],
           take: 4,
         });
-    const settled = await Promise.allSettled(targets.map((src) => syncOne(src.id)));
-    for (let i = 0; i < settled.length; i++) {
-      const outcome = settled[i]!;
-      const src = targets[i]!;
-      if (outcome.status === 'fulfilled') {
-        if (outcome.value.errors.length) syncWarnings.push(src.name + ': ' + outcome.value.errors[0]);
-        else syncedSources++;
-      } else {
-        const err = outcome.reason;
-        syncWarnings.push(
-          src.name + ': ' + (err instanceof AppError ? err.message : 'Source unavailable'),
-        );
+    const pending = Promise.allSettled(targets.map((src) => syncOne(src.id)));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const settled = await Promise.race([
+      pending,
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), 4500);
+      }),
+    ]).finally(() => clearTimeout(timer));
+    if (!settled) syncWarnings.push('Boards are still syncing. Refresh shortly.');
+    if (settled)
+      for (let i = 0; i < settled.length; i++) {
+        const outcome = settled[i]!;
+        const src = targets[i]!;
+        if (outcome.status === 'fulfilled') {
+          if (outcome.value.errors.length)
+            syncWarnings.push(src.name + ': ' + outcome.value.errors[0]);
+          else syncedSources++;
+        } else {
+          const err = outcome.reason;
+          syncWarnings.push(
+            src.name + ': ' + (err instanceof AppError ? err.message : 'Source unavailable'),
+          );
+        }
       }
-    }
   } else if (unsynced.length) {
     syncCuratedInBackground(unsynced.map((s) => s.id));
   }
   const plan = parseRoleQuery(input.role);
   const loc = input.location?.trim();
-  const locIds = loc ? await matchingLocationIds([loc]) : null;
+  const locIds = loc ? await matchingLocationIds(userId, [loc]) : null;
   const rows =
     locIds && locIds.length === 0
       ? []
@@ -266,7 +282,11 @@ export async function quickSearch(userId: string, input: QuickSearchJobsDto) {
             OR: roleSearchWhere(input.role, (t) => ({ title: contains(t) }), keyword),
           },
           include: include(userId),
-          orderBy: [{ postedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }],
+          orderBy: [
+            { postedAt: { sort: 'desc', nulls: 'last' } },
+            { createdAt: 'desc' },
+            { id: 'asc' },
+          ],
           take: 500,
         });
   const scored = rows.map((row) => ({ row, rel: evaluateRoleRelevance(row, input.role) }));
@@ -318,8 +338,12 @@ export async function quickSearch(userId: string, input: QuickSearchJobsDto) {
       .slice(0, 5);
     syncWarnings.push(
       topRows.length
-        ? 'No exact "' + input.role + '" roles matched yet — showing broader openings (not auto-matched).'
-        : 'No matching "' + input.role + '" roles found yet. Sync more boards or import a job description.',
+        ? 'No exact "' +
+            input.role +
+            '" roles matched yet — showing broader openings (not auto-matched).'
+        : 'No matching "' +
+            input.role +
+            '" roles found yet. Sync more boards or import a job description.',
     );
   }
   return QuickSearchResultSchema.parse({
@@ -336,14 +360,20 @@ const LOGIN_WALLED_HOSTS =
 export async function previewImportUrl(rawUrl: string) {
   const url = publicUrl(rawUrl);
   url.hash = '';
-  if (LOGIN_WALLED_HOSTS.test(url.hostname)) {
+  if (LOGIN_WALLED_HOSTS.test(url.hostname.replace(/\.+$/, ''))) {
     throw new AppError(
       400,
       'MANUAL_PASTE_REQUIRED',
       'Paste the job description directly — login-walled boards cannot be fetched automatically.',
     );
   }
-  const html = await readText(url.href, AbortSignal.timeout(12000), 1500000);
+  const html = await readText(url.href, AbortSignal.timeout(12000), 1500000).catch(() => {
+    throw new AppError(
+      400,
+      'MANUAL_PASTE_REQUIRED',
+      'Page unavailable or redirected. Paste the job description instead.',
+    );
+  });
   const titleTag =
     html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)?.[1] ??
     html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1] ??
@@ -362,7 +392,10 @@ export async function previewImportUrl(rawUrl: string) {
       const parsed = JSON.parse(script[1]!) as Record<string, unknown>;
       const items = Array.isArray(parsed['@graph']) ? parsed['@graph'] : [parsed];
       const posting = items.find(
-        (item) => item && typeof item === 'object' && (item as Record<string, unknown>)['@type'] === 'JobPosting',
+        (item) =>
+          item &&
+          typeof item === 'object' &&
+          (item as Record<string, unknown>)['@type'] === 'JobPosting',
       ) as Record<string, unknown> | undefined;
       if (posting) {
         if (typeof posting.title === 'string') ldTitle = posting.title;

@@ -7,6 +7,7 @@ Use Node 22.12 or newer on the Node 22 line and npm 11.21.3 for the lockfile and
 ```sh
 npm ci --include=dev
 npm run prisma:generate
+(cd backend && node check-migrations.mjs)
 npm run typecheck
 npm run build
 npm run test
@@ -25,6 +26,10 @@ npx prisma migrate status
 ```
 
 Inspect pending migrations before applying them. Never run migrate dev or reset against production. The billing migration adds two usage columns and an account-owned event table. Existing accounts adopt their opening balance on first access. Verify migrations before accepting traffic. If a release fails, drain workers, roll back the application to a compatible build and reconcile account events before re-enabling writes. Restore a backup only after assessing later writes.
+
+Check migration 20261215080000_phase2abc_sources_payments before enabling the new API. After deployment run `npx prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --exit-code` in backend. Require exit code 0. The CI migration check independently replays all SQL on disposable PostgreSQL.
+
+Run the Docker health check only for API containers. Disable the HTTP health check for dedicated workers and monitor the Redis heartbeat. When Redis is unavailable rate limits and locks are local to a process. Keep scheduling on one instance. For a gateway test use fresh orders created by this release and confirm one payment credit event after duplicate delivery. Stripe requires a paid checkout or invoice. Razorpay grants 30 days after capture. Reconcile outstanding orders from the previous build separately.
 
 ## Configuration checklist
 
@@ -52,7 +57,7 @@ The root `Dockerfile` builds `@jobpilot/shared`, `@jobpilot/backend`, and `@jobp
 ## Render or equivalent Node deployment
 
 1. Build the monorepo with the commands above. Run the database release job once. Start a [web service](https://render.com/docs/web-services) using `npm run start -w backend`. Health check path is `/ready`. Use a runtime that includes the generated Prisma engine, shared dist and backend dist.
-2. Serve `frontend/dist` as the static site. Set VITE_API_BASE_URL=/api/v1 when routing /api to the backend first, or use an absolute HTTPS API base ending in /api/v1 on the same site. Set Vite variables before building. Configure a [SPA rewrite](https://render.com/docs/redirects-rewrites) to /index.html for non-asset frontend routes. Apply security headers on the static host independently of API Helmet. Restrict scripts to self, connect-src to the API, images to self and blob previews, and disallow framing. Test direct navigation to /billing.
+2. Serve `frontend/dist` as the static site. Set VITE_API_BASE_URL=/api/v1 when routing /api to the backend first, or use an absolute HTTPS API base ending in /api/v1 on the same site. Set Vite variables before building. Configure a [SPA rewrite](https://render.com/docs/redirects-rewrites) to /index.html for non-asset frontend routes. Apply security headers on the static host independently of API Helmet. Restrict scripts to self, connections to the API and images to self and blob previews. Disallow framing of your app. If using Razorpay Standard Checkout, allow its checkout.js from https://checkout.razorpay.com and the payment provider frames and connections required by your checkout configuration. Verify with test credentials before enabling live payments. Test direct navigation to /billing.
 3. For a single instance with browser automation use a sandbox-capable runtime with durable private storage at backend/storage/private/screenshots. For a [separate worker](https://render.com/docs/background-workers) start `npm run worker:start -w backend` with the same runtime dependencies and secrets. Browser workers and the API must see the same private screenshot files. Independent local disks will not provide this. Use shared protected storage or keep browser work and the API together on one persistent instance. A private S3 resume bucket alone does not store screenshots.
 4. Allow the shutdown window for browser work and set proxy request timeouts for synchronous runs. Rate limiting is process-local. Enforce aggregate limits at the edge when scaling. Avoid recording request bodies, cookies, query strings, auth headers or sensitive path values in upstream access logs. The app generates a fresh request ID and logs the route template, status, method and duration. Follow [OWASP logging guidance](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html).
 

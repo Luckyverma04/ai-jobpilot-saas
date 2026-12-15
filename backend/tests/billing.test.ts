@@ -157,6 +157,8 @@ it('verifies Stripe and Razorpay webhook signatures and applies plan updates ide
   await db.user.update({ where: { id: userId }, data: { emailVerified: true } });
 
   const prev = {
+    STRIPE_SECRET_KEY: env.STRIPE_SECRET_KEY,
+    RAZORPAY_KEY_ID: env.RAZORPAY_KEY_ID,
     STRIPE_WEBHOOK_SECRET: env.STRIPE_WEBHOOK_SECRET,
     RAZORPAY_WEBHOOK_SECRET: env.RAZORPAY_WEBHOOK_SECRET,
     RAZORPAY_KEY_SECRET: env.RAZORPAY_KEY_SECRET,
@@ -165,12 +167,40 @@ it('verifies Stripe and Razorpay webhook signatures and applies plan updates ide
   env.RAZORPAY_WEBHOOK_SECRET = 'rp_webhook_secret_123456';
   env.RAZORPAY_KEY_SECRET = 'rp_key_secret_123456';
   try {
+    env.STRIPE_SECRET_KEY = 'sk_test_fixture';
+    env.RAZORPAY_KEY_ID = 'rzp_test_fixture';
+    const captured = {
+      id: 'pay_rp_1',
+      order_id: 'order_rp_1',
+      amount: 399900,
+      currency: 'INR',
+      status: 'captured',
+    };
+    const gateway = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ id: 'cs_test_1', url: 'https://checkout.stripe.com/test' }),
+      )
+      .mockResolvedValueOnce(Response.json({ id: 'order_rp_1', amount: 399900, currency: 'INR' }))
+      .mockResolvedValueOnce(Response.json(captured));
+    vi.stubGlobal('fetch', gateway);
+    for (const [provider, planCode] of [
+      ['STRIPE', 'PRO'],
+      ['RAZORPAY', 'SCALE'],
+    ])
+      await api
+        .post(path + 'checkout')
+        .set('Authorization', token)
+        .send({ provider, planCode })
+        .expect(200);
     const stripeEvent = JSON.stringify({
       id: 'evt_stripe_1',
       type: 'checkout.session.completed',
       data: {
         object: {
           id: 'cs_test_1',
+          payment_status: 'paid',
+          invoice: 'in_1',
           client_reference_id: userId,
           subscription: 'sub_test_1',
           customer: 'cus_test_1',
@@ -189,13 +219,23 @@ it('verifies Stripe and Razorpay webhook signatures and applies plan updates ide
     const stripeSig = createHmac('sha256', env.STRIPE_WEBHOOK_SECRET)
       .update(`${ts}.${stripeEvent}`)
       .digest('hex');
+    await api
+      .post(path + 'webhooks/stripe')
+      .set('Stripe-Signature', 't=' + ts + ',v1=' + stripeSig + 'a')
+      .set('Content-Type', 'application/json')
+      .send(stripeEvent)
+      .expect(400);
     const firstStripe = await api
       .post(path + 'webhooks/stripe')
       .set('Stripe-Signature', `t=${ts},v1=${stripeSig}`)
       .set('Content-Type', 'application/json')
       .send(stripeEvent)
       .expect(200);
-    expect(firstStripe.body.data).toMatchObject({ received: true, applied: true, duplicate: false });
+    expect(firstStripe.body.data).toMatchObject({
+      received: true,
+      applied: true,
+      duplicate: false,
+    });
 
     const replayStripe = await api
       .post(path + 'webhooks/stripe')
@@ -206,18 +246,41 @@ it('verifies Stripe and Razorpay webhook signatures and applies plan updates ide
     expect(replayStripe.body.data).toMatchObject({ received: true, duplicate: true });
 
     const overviewAfterStripe = BillingOverviewSchema.parse(
-      (await api.get(path + 'overview').set('Authorization', token).expect(200)).body.data,
+      (
+        await api
+          .get(path + 'overview')
+          .set('Authorization', token)
+          .expect(200)
+      ).body.data,
     );
     expect(overviewAfterStripe.subscription.planCode).toBe('PRO');
     expect(overviewAfterStripe.subscription.provider).toBe('STRIPE');
     expect(overviewAfterStripe.usage.aiCreditsRemaining).toBe(250);
 
+    const invoice = JSON.stringify({
+      type: 'invoice.paid',
+      id: 'evt_inv',
+      data: { object: { id: 'in_1', subscription: 'sub_test_1', paid: true } },
+    });
+    const sig = createHmac('sha256', env.STRIPE_WEBHOOK_SECRET)
+      .update(ts + '.' + invoice)
+      .digest('hex');
+    expect(
+      (
+        await api
+          .post(path + 'webhooks/stripe')
+          .set('Stripe-Signature', 't=' + ts + ',v1=' + sig)
+          .set('Content-Type', 'application/json')
+          .send(invoice)
+          .expect(200)
+      ).body.data.duplicate,
+    ).toBe(true);
     const rpBody = JSON.stringify({
       event: 'payment.captured',
       payload: {
         payment: {
           entity: {
-            id: 'pay_rp_1',
+            ...captured,
             order_id: 'order_rp_1',
             notes: { userId, planCode: 'SCALE' },
           },
@@ -248,13 +311,45 @@ it('verifies Stripe and Razorpay webhook signatures and applies plan updates ide
       .expect(200);
     expect(replayRp.body.data.duplicate).toBe(true);
 
+    const verify = {
+      orderId: 'order_rp_1',
+      paymentId: 'pay_rp_1',
+      signature: createHmac('sha256', env.RAZORPAY_KEY_SECRET)
+        .update('order_rp_1|pay_rp_1')
+        .digest('hex'),
+    };
+    for (const planCode of ['PRO', 'SCALE'])
+      await api
+        .post(path + 'razorpay/verify')
+        .set('Authorization', token)
+        .send({ ...verify, planCode })
+        .expect(planCode === 'PRO' ? 403 : 200);
+    expect(await db.billingEvent.count({ where: { userId, kind: 'SUBSCRIPTION_PAYMENT' } })).toBe(
+      2,
+    );
     const afterRp = BillingOverviewSchema.parse(
-      (await api.get(path + 'overview').set('Authorization', token).expect(200)).body.data,
+      (
+        await api
+          .get(path + 'overview')
+          .set('Authorization', token)
+          .expect(200)
+      ).body.data,
     );
     expect(afterRp.subscription.planCode).toBe('SCALE');
     expect(afterRp.subscription.provider).toBe('RAZORPAY');
     expect(afterRp.usage.aiCreditsRemaining).toBe(1000);
 
+    await db.subscription.update({ where: { userId }, data: { currentPeriodEnd: new Date(0) } });
+    const expired = BillingOverviewSchema.parse(
+      (
+        await api
+          .get(path + 'overview')
+          .set('Authorization', token)
+          .expect(200)
+      ).body.data,
+    );
+    expect(expired.subscription).toMatchObject({ planCode: 'FREE', status: 'PAST_DUE' });
+    expect(expired.usage.aiCreditsRemaining).toBe(25);
     const rpOrderSig = createHmac('sha256', env.RAZORPAY_KEY_SECRET)
       .update('order_rp_2|pay_rp_2')
       .digest('hex');
@@ -279,6 +374,7 @@ it('verifies Stripe and Razorpay webhook signatures and applies plan updates ide
       })
       .expect(403);
   } finally {
+    vi.unstubAllGlobals();
     Object.assign(env, prev);
   }
 }, 45000);

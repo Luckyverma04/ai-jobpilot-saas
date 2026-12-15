@@ -93,7 +93,11 @@ function QueuePanel({ active }: { active: boolean }) {
         ))}
       </div>
       <div className="flex flex-wrap gap-3">
-        <Button disabled={disabled} onClick={() => push.mutate('job-sync')}>
+        <Button
+          disabled={disabled || !user?.isAdmin}
+          title="Only administrators can sync shared boards"
+          onClick={() => push.mutate('job-sync')}
+        >
           Queue Job Sync
         </Button>
         <Button variant="outline" disabled={disabled} onClick={() => push.mutate('matching')}>

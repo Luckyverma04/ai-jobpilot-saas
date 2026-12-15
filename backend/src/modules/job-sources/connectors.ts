@@ -386,21 +386,19 @@ export class SmartRecruitersConnector extends Connector {
     return 'https://api.smartrecruiters.com/v1/companies/' + b + '/postings';
   }
   normalize(p: unknown, s: Source) {
-    return smart
-      .parse(p)
-      .content.map((j) =>
-        normalize(s, {
-          externalId: j.id,
-          title: j.name,
-          companyName: j.company?.name || s.name,
-          description: '',
-          location: address(j.location),
-          workplace: j.location?.remote ? 'remote' : null,
-          employmentType: work(j.typeOfEmployment?.label),
-          postedAt: date(j.releasedDate),
-          jobUrl: 'https://jobs.smartrecruiters.com/' + boardOf(s) + '/' + encodeURIComponent(j.id),
-        }),
-      );
+    return smart.parse(p).content.map((j) =>
+      normalize(s, {
+        externalId: j.id,
+        title: j.name,
+        companyName: j.company?.name || s.name,
+        description: '',
+        location: address(j.location),
+        workplace: j.location?.remote ? 'remote' : null,
+        employmentType: work(j.typeOfEmployment?.label),
+        postedAt: date(j.releasedDate),
+        jobUrl: 'https://jobs.smartrecruiters.com/' + boardOf(s) + '/' + encodeURIComponent(j.id),
+      }),
+    );
   }
   override async fetch(s: Source) {
     const out: NormalizedJobInput[] = [],
@@ -632,8 +630,8 @@ export class HimalayasConnector extends Connector {
           workplace: 'remote',
           employmentType: work(j.employmentType),
           skills: j.categories?.slice(0, 12) ?? undefined,
-          salaryMin: j.minSalary,
-          salaryMax: j.maxSalary,
+          salaryMin: j.minSalary == null ? null : Math.floor(j.minSalary),
+          salaryMax: j.maxSalary == null ? null : Math.ceil(j.maxSalary),
           salaryCurrency: j.currency,
           postedAt: date(
             typeof j.pubDate === 'number' && j.pubDate < 1e12 ? j.pubDate * 1000 : j.pubDate,
@@ -670,8 +668,10 @@ export class JobicyConnector extends Connector {
       .parse(p)
       .jobs.map((j) => {
         const kind = Array.isArray(j.jobType) ? j.jobType[0] : j.jobType;
-        const min = j.annualSalaryMin != null && j.annualSalaryMin !== '' ? Number(j.annualSalaryMin) : null;
-        const max = j.annualSalaryMax != null && j.annualSalaryMax !== '' ? Number(j.annualSalaryMax) : null;
+        const min =
+          j.annualSalaryMin != null && j.annualSalaryMin !== '' ? Number(j.annualSalaryMin) : null;
+        const max =
+          j.annualSalaryMax != null && j.annualSalaryMax !== '' ? Number(j.annualSalaryMax) : null;
         return normalize(s, {
           externalId: j.id,
           title: plain(j.jobTitle),
@@ -684,7 +684,8 @@ export class JobicyConnector extends Connector {
           postedAt: date(j.pubDate),
           salaryMin: min != null && Number.isFinite(min) ? Math.round(min) : null,
           salaryMax: max != null && Number.isFinite(max) ? Math.round(max) : null,
-          salaryCurrency: j.salaryCurrency && /^[A-Za-z]{3}$/.test(j.salaryCurrency) ? j.salaryCurrency : null,
+          salaryCurrency:
+            j.salaryCurrency && /^[A-Za-z]{3}$/.test(j.salaryCurrency) ? j.salaryCurrency : null,
         });
       });
   }
@@ -749,7 +750,10 @@ export class WeWorkRemotelyConnector extends Connector {
     return 'https://weworkremotely.com/categories/remote-full-stack-programming-jobs.rss';
   }
   override async fetch(s: Source) {
-    return this.normalize(await readText(s.baseUrl, AbortSignal.timeout(15000)), s);
+    return this.normalize(
+      await readText(s.baseUrl, AbortSignal.timeout(15000), 12 * 1024 * 1024),
+      s,
+    );
   }
   normalize(p: unknown, s: Source) {
     const xml = z.string().parse(p);
@@ -787,7 +791,8 @@ export class HackerNewsHiringConnector extends Connector {
     return 'https://hacker-news.firebaseio.com/v0/user/whoishiring.json';
   }
   override async fetch(s: Source) {
-    const signal = AbortSignal.timeout(20000);
+    const signal = AbortSignal.timeout(20000),
+      budget = { remaining: 12 * 1024 * 1024 };
     const user = z
       .object({ submitted: z.array(z.number().int()) })
       .parse(await readJson(s.baseUrl, signal));
@@ -796,18 +801,34 @@ export class HackerNewsHiringConnector extends Connector {
       const story = z
         .object({ title: str, kids: z.array(z.number().int()).optional() })
         .parse(
-          await readJson('https://hacker-news.firebaseio.com/v0/item/' + storyId + '.json', signal),
+          await readJson(
+            'https://hacker-news.firebaseio.com/v0/item/' + storyId + '.json',
+            signal,
+            budget,
+          ),
         );
       if (/who is hiring/i.test(story.title ?? '') && story.kids?.length) {
         kids = story.kids.slice(0, 40);
         break;
       }
     }
-    const settled = await Promise.allSettled(
-      kids.map((id) =>
-        readJson('https://hacker-news.firebaseio.com/v0/item/' + id + '.json', signal),
-      ),
-    );
+    const settled: PromiseSettledResult<unknown>[] = [];
+    for (let start = 0; start < kids.length; start += 6)
+      settled.push(
+        ...(await Promise.allSettled(
+          kids
+            .slice(start, start + 6)
+            .map((id) =>
+              readJson(
+                'https://hacker-news.firebaseio.com/v0/item/' + id + '.json',
+                signal,
+                budget,
+              ),
+            ),
+        )),
+      );
+    if (!settled.some((r) => r.status === 'fulfilled'))
+      throw new FeedError('Hiring thread unavailable');
     const comments = settled
       .filter((r): r is PromiseFulfilledResult<unknown> => r.status === 'fulfilled')
       .map((r) => r.value);
@@ -831,8 +852,15 @@ export class HackerNewsHiringConnector extends Connector {
       const firstLine = body.split(/\r?\n/)[0]?.trim() ?? '';
       const parts = firstLine.split(/\s*\|\s*/).filter(Boolean);
       const companyName = parts[0]?.slice(0, 120) || 'HN Hiring';
-      const title = parts.find((part, idx) => idx > 0 && part.length <= 120 && !/^remote$/i.test(part)) ?? 'Software Engineer';
-      const location = parts.slice(1).find((part) => /remote|india|us|eu|uk|london|berlin|san francisco|bengaluru|ny/i.test(part)) ?? (/\bremote\b/i.test(firstLine) ? 'Remote' : null);
+      const title =
+        parts.find((part, idx) => idx > 0 && part.length <= 120 && !/^remote$/i.test(part)) ??
+        'Software Engineer';
+      const location =
+        parts
+          .slice(1)
+          .find((part) =>
+            /remote|india|us|eu|uk|london|berlin|san francisco|bengaluru|ny/i.test(part),
+          ) ?? (/\bremote\b/i.test(firstLine) ? 'Remote' : null);
       const hnUrl = 'https://news.ycombinator.com/item?id=' + parsed.data.id;
       const urlMatch = parsed.data.text.match(/https:\/\/[^\s"'<>]+/i)?.[0];
       let applyUrl = hnUrl;

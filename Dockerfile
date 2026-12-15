@@ -1,6 +1,9 @@
 FROM node:22-bookworm-slim
 
 WORKDIR /app
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && npm install -g npm@11.21.3
+COPY tsconfig.base.json ./
 
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/package.json
@@ -15,7 +18,7 @@ COPY backend backend
 COPY frontend frontend
 
 RUN npm run prisma:generate && npm run build
-RUN npx --workspace=@jobpilot/backend playwright install --with-deps chromium
+RUN cd backend && npx playwright install --with-deps chromium && chmod -R a+rX /opt/playwright
 
 RUN mkdir -p /app/backend/storage/private/screenshots /app/backend/storage/private/resumes \
   && chown -R node:node /app

@@ -155,7 +155,7 @@ export async function edit(key: VersionKey, data: ParsedResumeContent) {
   });
   return detail(key.userId, key.resumeId);
 }
-export async function reparse(key: VersionKey) {
+export async function reparse(key: VersionKey, allowAI = true) {
   const row = await serialized(key.userId, async (tx) => {
     const v = await version(key, tx);
     if (v.parseStatus === 'PROCESSING' && Date.now() - v.updatedAt.getTime() < 90000)
@@ -169,7 +169,7 @@ export async function reparse(key: VersionKey) {
       },
     });
   });
-  const result = await parseResume(row.extractedText);
+  const result = await parseResume(row.extractedText, allowAI);
   await serialized(key.userId, async (tx) => {
     const changed = await tx.resumeVersion.updateMany({
       where: { ...key, updatedAt: row.updatedAt, parseStatus: 'PROCESSING' },
@@ -235,5 +235,9 @@ export async function create(
     await storage.remove(userId, stored);
     throw error;
   }
-  return reparse(key);
+  const owner = await db().user.findUniqueOrThrow({
+    where: { id: userId },
+    select: { emailVerified: true },
+  });
+  return reparse(key, owner.emailVerified);
 }

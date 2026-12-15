@@ -8,7 +8,7 @@ import { run } from '../modules/automation/automation.service.js';
 import { score } from '../modules/matching/matching.service.js';
 import { syncOne, syncAll } from '../modules/job-sources/sources.service.js';
 import { envelope, record, schemas, stored } from './tasks.js';
-import { db } from '../modules/auth/session.js';
+import { db, isAdmin } from '../modules/auth/session.js';
 import type { Envelope } from './redis.js';
 
 export async function dispatch(userId: string, name: QueueName, raw: unknown, revision?: string) {
@@ -71,6 +71,12 @@ export async function processTask(
       where: { userId, id: taskId, taskType: name },
     });
     assertOwnership(userId, row);
+    if (!['RUNNING', 'QUEUED', 'DELAYED'].includes(row.status)) return;
+    const account = await tx.user.findUniqueOrThrow({ where: { id: userId } });
+    if (!account.emailVerified || (name === QueueName.JOB_SYNC && !isAdmin(account))) {
+      await record(tx, ref, 'NEEDS_MANUAL_ACTION', 'Account authorization changed.', attempt);
+      return;
+    }
     if (row.status === 'RUNNING') {
       await record(
         tx,

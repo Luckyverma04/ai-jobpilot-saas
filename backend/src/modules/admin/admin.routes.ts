@@ -134,6 +134,11 @@ async function access(admin: string, userId: string, q: AccessDto) {
           ...(q.planCode
             ? {
                 planCode: q.planCode,
+                provider: null,
+                providerSubscriptionId: null,
+                providerCustomerId: null,
+                providerPaymentId: null,
+                providerOrderId: null,
                 complimentary: q.planCode !== 'FREE',
                 status: 'ACTIVE',
                 dailyOverride: null,

@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { it, expect, vi, afterEach } from 'vitest';
 import { AccountStatus, UserRole } from '@jobpilot/shared';
@@ -22,7 +22,7 @@ function mount() {
   });
 
   let read = false;
-  const mock = vi.fn(async (url: string, init: RequestInit) => {
+  const mock = vi.fn(async (url: string, _init: RequestInit) => {
     const total = Number(url.split('rangeDays=')[1] || 7);
     if (url.endsWith('/read-all')) read = true;
     const data = url.includes('/analytics/')

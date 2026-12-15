@@ -62,6 +62,22 @@ export async function refresh(tx: Tx, userId: string, plan: Subscription, credit
   assertOwnership(userId, credit);
   const where = { userId },
     now = new Date();
+  // Paid access is renewed by a captured payment, never by a calendar reset.
+  if (
+    plan.provider &&
+    !plan.complimentary &&
+    plan.planCode !== 'FREE' &&
+    plan.currentPeriodEnd &&
+    plan.currentPeriodEnd <= now
+  ) {
+    Object.assign(
+      plan,
+      await tx.subscription.update({
+        where,
+        data: { planCode: 'FREE', status: 'PAST_DUE', dailyOverride: null },
+      }),
+    );
+  }
   const allowance = tier(plan).monthlyAiCredits;
   if (!plan.currentPeriodEnd || plan.currentPeriodEnd <= now) {
     const first = !plan.currentPeriodEnd;

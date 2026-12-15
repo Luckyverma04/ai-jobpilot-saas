@@ -44,16 +44,20 @@ export async function destination(raw: string, signal = AbortSignal.timeout(1500
   signal.throwIfAborted();
   const url = publicUrl(raw);
   const host = url.hostname.replace(/^\[|\]$/g, '');
+  let onAbort: () => void = () => {};
   const answers = await Promise.race([
     lookup(host, { all: true }),
     new Promise<never>((_, reject) => {
-      signal.addEventListener('abort', () => reject(new FeedError('Source timed out')), {
+      onAbort = () => reject(new FeedError('Source timed out'));
+      signal.addEventListener('abort', onAbort, {
         once: true,
       });
     }),
-  ]).catch(() => {
-    throw new AppError(400, 'DNS_ERROR', 'Cannot resolve public source host');
-  });
+  ])
+    .finally(() => signal.removeEventListener('abort', onAbort))
+    .catch(() => {
+      throw new AppError(400, 'DNS_ERROR', 'Cannot resolve public source host');
+    });
   // DNS64 can synthesize an IPv6 alias alongside a public A record. Only
   // discard exact aliases of already-checked public IPv4 answers. Never dial them.
   const direct = answers.filter((a) => publicIP(a.address));
@@ -160,7 +164,8 @@ export function readText(
 ): Promise<string> {
   return readRaw(raw, signal, {
     accept: 'application/rss+xml, application/xml, text/xml, text/html, text/plain',
-    contentType: /^(?:text\/(?:plain|html|xml)|application\/(?:rss\+xml|atom\+xml|xml|xhtml\+xml))\b/i,
+    contentType:
+      /^(?:text\/(?:plain|html|xml)|application\/(?:rss\+xml|atom\+xml|xml|xhtml\+xml))\b/i,
     label: 'RSS or HTML',
     budget: { remaining: maxBytes },
   });

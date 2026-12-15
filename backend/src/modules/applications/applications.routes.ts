@@ -3,7 +3,7 @@ import { actor } from '../auth/session.js';
 import { endpoint } from '../../utils/endpoint.js';
 import { enqueue, status } from '../../queues/tasks.js';
 import { Router } from 'express';
-import { requireAuth, requireVerified } from '../auth/session.js';
+import { requireAuth, requireVerified, requireAdmin } from '../auth/session.js';
 import { limit } from '../../utils/endpoint.js';
 import * as c from './applications.controller.js';
 export const applicationsRouter = Router();
@@ -36,6 +36,7 @@ for (const [path, name] of Object.entries({
     '/enqueue/' + path,
     requireAuth,
     requireVerified,
+    ...(name === QueueName.JOB_SYNC ? [requireAdmin] : []),
     queueLimit,
     endpoint(async (req) => enqueue(actor(req).id, name, req.body ?? {}), 202),
   );

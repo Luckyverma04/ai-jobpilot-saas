@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { rateLimit, type IncrementResponse, type Options, type Store } from 'express-rate-limit';
 import { Redis } from 'ioredis';
@@ -13,7 +12,11 @@ let redisHealthy = false;
 let lastProbe = 0;
 
 function getRateLimitRedis(): Redis | null {
-  if (!env.REDIS_URL || env.NODE_ENV === 'test') return null;
+  if (
+    env.NODE_ENV === 'test' ||
+    (!env.REDIS_URL && !process.env.REDIS_HOST && !process.env.REDIS_PORT)
+  )
+    return null;
   if (!sharedClient) {
     sharedClient = new Redis({
       ...redisOptions(),
@@ -23,6 +26,9 @@ function getRateLimitRedis(): Redis | null {
       enableOfflineQueue: false,
       retryStrategy: () => null,
     });
+    sharedClient.on('end', () => {
+      redisHealthy = false;
+    });
     sharedClient.on('error', () => {
       redisHealthy = false;
     });
@@ -31,6 +37,7 @@ function getRateLimitRedis(): Redis | null {
     });
   }
   const now = Date.now();
+  if (sharedClient.status === 'ready') return sharedClient;
   if (!redisHealthy && now - lastProbe > 15_000) {
     lastProbe = now;
     void sharedClient
@@ -45,11 +52,18 @@ function getRateLimitRedis(): Redis | null {
   return redisHealthy ? sharedClient : null;
 }
 
-class ResilientRateLimitStore implements Store {
+let sequence = 0;
+export class ResilientRateLimitStore implements Store {
   private windowMs = 15 * 60 * 1000;
-  private readonly ns = randomUUID().slice(0, 8);
+  constructor(
+    private readonly ns: string,
+    private readonly connection: () => Redis | null = getRateLimitRedis,
+  ) {}
+  private nextSweep = 0;
   readonly localKeys = true;
-  readonly prefix = `${this.ns}:`;
+  get prefix() {
+    return this.ns + ':';
+  }
   private readonly hits = new Map<string, { totalHits: number; resetTime: Date }>();
 
   init(options: Options) {
@@ -58,6 +72,10 @@ class ResilientRateLimitStore implements Store {
 
   private memIncrement(key: string): IncrementResponse {
     const now = Date.now();
+    if (now >= this.nextSweep) {
+      for (const [k, v] of this.hits) if (v.resetTime.getTime() <= now) this.hits.delete(k);
+      this.nextSweep = now + this.windowMs;
+    }
     const existing = this.hits.get(key);
     if (!existing || existing.resetTime.getTime() <= now) {
       const entry = { totalHits: 1, resetTime: new Date(now + this.windowMs) };
@@ -69,16 +87,16 @@ class ResilientRateLimitStore implements Store {
   }
 
   async increment(key: string): Promise<IncrementResponse> {
-    const client = getRateLimitRedis();
+    const client = this.connection();
     if (!client) return this.memIncrement(key);
     const fullKey = `${redisPrefix}:rl:${this.ns}:${key}`;
     try {
-      const totalHits = await client.incr(fullKey);
-      let ttl = await client.pttl(fullKey);
-      if (ttl < 0) {
-        await client.pexpire(fullKey, this.windowMs);
-        ttl = this.windowMs;
-      }
+      const [totalHits, ttl] = (await client.eval(
+        "local n=redis.call('incr',KEYS[1]); local ttl=redis.call('pttl',KEYS[1]); if ttl<0 then redis.call('pexpire',KEYS[1],ARGV[1]);ttl=tonumber(ARGV[1]) end; return {n,ttl}",
+        1,
+        fullKey,
+        this.windowMs,
+      )) as [number, number];
       return { totalHits, resetTime: new Date(Date.now() + ttl) };
     } catch {
       redisHealthy = false;
@@ -87,7 +105,7 @@ class ResilientRateLimitStore implements Store {
   }
 
   async decrement(key: string): Promise<void> {
-    const client = getRateLimitRedis();
+    const client = this.connection();
     if (!client) {
       const entry = this.hits.get(key);
       if (entry && entry.totalHits > 0) entry.totalHits -= 1;
@@ -99,7 +117,7 @@ class ResilientRateLimitStore implements Store {
 
   async resetKey(key: string): Promise<void> {
     this.hits.delete(key);
-    const client = getRateLimitRedis();
+    const client = this.connection();
     if (client) await client.del(`${redisPrefix}:rl:${this.ns}:${key}`).catch(() => {});
   }
 }
@@ -117,7 +135,7 @@ export const limit = (n: number) =>
     limit: n,
     standardHeaders: 'draft-7',
     legacyHeaders: false,
-    store: new ResilientRateLimitStore(),
+    store: new ResilientRateLimitStore(n + '-' + sequence++),
     handler: (_req, _res, next) =>
       next(new AppError(429, 'RATE_LIMIT', 'Too many attempts. Try again later.')),
   });

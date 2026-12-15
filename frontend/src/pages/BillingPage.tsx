@@ -1,15 +1,38 @@
 import { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import {
-  BillingOverviewSchema,
-  CheckoutSessionSchema,
-  type PlanTierDto,
-} from '@jobpilot/shared';
+import { BillingOverviewSchema, CheckoutSessionSchema, type PlanTierDto } from '@jobpilot/shared';
 import { authorized, useSession } from '@/api/client';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Check, WalletCards } from 'lucide-react';
 import { Link } from 'react-router-dom';
+type PaymentResult = {
+  razorpay_payment_id: string;
+  razorpay_order_id: string;
+  razorpay_signature: string;
+};
+type PaymentModal = new (options: {
+  key: string;
+  amount: number;
+  currency: string;
+  order_id: string;
+  name: string;
+  handler: (p: PaymentResult) => void;
+  modal: { ondismiss: () => void };
+}) => { open: () => void };
+async function loadCheckout() {
+  const browser = window as Window & { Razorpay?: PaymentModal };
+  if (!browser.Razorpay)
+    await new Promise<void>((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.onload = () => resolve();
+      script.onerror = () => reject(Error('Could not load Razorpay. Please retry.'));
+      document.head.append(script);
+    });
+  if (!browser.Razorpay) throw Error('Checkout unavailable');
+  return browser.Razorpay;
+}
 type Action = { label: string; path: string; body: Record<string, unknown>; detail: string };
 const date = (value: string) => new Date(value).toLocaleString();
 function Plan({
@@ -116,10 +139,46 @@ export default function BillingPage() {
     },
   });
   const checkout = useMutation({
-    mutationFn: async (input: { planCode: 'PRO' | 'SCALE'; provider: 'STRIPE' | 'RAZORPAY' }) =>
-      CheckoutSessionSchema.parse(await authorized('/billing/checkout', 'POST', input)),
-    onSuccess: (session) => {
-      if (session.checkoutUrl) window.location.assign(session.checkoutUrl);
+    mutationFn: async (input: { planCode: 'PRO' | 'SCALE'; provider: 'STRIPE' | 'RAZORPAY' }) => {
+      const session = CheckoutSessionSchema.parse(
+        await authorized('/billing/checkout', 'POST', input),
+      );
+      if (session.provider === 'STRIPE') {
+        if (!session.checkoutUrl || new URL(session.checkoutUrl).protocol !== 'https:')
+          throw Error('Invalid checkout link');
+        window.location.assign(session.checkoutUrl);
+        return;
+      }
+      const key = session.keyId;
+      if (!key) throw Error('Razorpay key missing');
+      const Checkout = await loadCheckout();
+      const result = await new Promise<PaymentResult | null>((resolve) => {
+        new Checkout({
+          key,
+          amount: session.amount,
+          currency: session.currency,
+          order_id: session.orderId,
+          name: 'AI JobPilot',
+          handler: resolve,
+          modal: { ondismiss: () => resolve(null) },
+        }).open();
+      });
+      if (!result) return;
+      if (result.razorpay_order_id !== session.orderId) throw Error('Unexpected payment order');
+      return BillingOverviewSchema.parse(
+        await authorized('/billing/razorpay/verify', 'POST', {
+          orderId: session.orderId,
+          paymentId: result.razorpay_payment_id,
+          signature: result.razorpay_signature,
+          planCode: session.planCode,
+        }),
+      );
+    },
+    onSuccess: async (data) => {
+      if (data) {
+        client.setQueryData(key, data);
+        await client.invalidateQueries();
+      }
     },
   });
   const ask = (action: Action) => {
@@ -156,12 +215,7 @@ export default function BillingPage() {
         Prices shown are illustrative USD amounts.
       </p>
       {checkout.isError && <p role="alert">{checkout.error.message}</p>}
-      {checkout.data && !checkout.data.checkoutUrl && (
-        <p role="status" className="text-sm text-emerald-700">
-          Razorpay order {checkout.data.orderId} created ({checkout.data.currency}{' '}
-          {(checkout.data.amount / 100).toFixed(2)}). Complete checkout with your Razorpay handler.
-        </p>
-      )}
+      {checkout.data && <p role="status">Payment verified. Your plan is updated.</p>}
       {query.isError && <p role="alert">Unable to refresh your usage.</p>}
       {mutation.isSuccess && (
         <p role="status" className="text-emerald-700">
@@ -264,8 +318,7 @@ export default function BillingPage() {
             razorpayEnabled={providers?.razorpayEnabled}
             checkoutPending={checkout.isPending}
             onCheckout={(provider) =>
-              plan.planCode !== 'FREE' &&
-              checkout.mutate({ planCode: plan.planCode, provider })
+              plan.planCode !== 'FREE' && checkout.mutate({ planCode: plan.planCode, provider })
             }
             choose={() =>
               ask({

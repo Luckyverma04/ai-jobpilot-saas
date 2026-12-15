@@ -8,7 +8,14 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
     env:
+      ROUTE_SMOKE: '1'
+      QUEUE_TEST_PORT: '6379'
       NODE_ENV: test
       PORT: 4000
       CORS_ORIGIN: http://localhost:5173
@@ -21,8 +28,13 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - run: npm install -g npm@11.21.3
       - run: npm ci --include=dev
+      - run: cd backend && npx playwright install --with-deps chromium
+      - run: cd backend && node check-migrations.mjs
       - run: npm run prisma:generate
       - run: npm run typecheck
       - run: npm run build
       - run: npm run test
+      - run: docker build -t jobpilot:ci .
+      - run: docker run --rm jobpilot:ci node -e "require('fs').accessSync(require('playwright').chromium.executablePath(),1)"

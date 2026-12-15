@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { JobSearchQuerySchema } from '@jobpilot/shared';
-import { actor, requireAuth } from '../auth/session.js';
+import { actor, requireAuth, requireVerified } from '../auth/session.js';
 import { endpoint, limit } from '../../utils/endpoint.js';
 import { search, detail, bookmark } from './jobs.service.js';
 export const jobsRouter = Router();
@@ -19,6 +19,7 @@ jobsRouter.post(
 );
 jobsRouter.post(
   '/quick-search',
+  requireVerified,
   limit(20),
   endpoint(async (req) => quickSearch(actor(req).id, QuickSearchJobsSchema.parse(req.body))),
 );
@@ -29,6 +30,7 @@ jobsRouter.post(
 );
 jobsRouter.post(
   '/import',
+  (req, res, next) => (req.body?.match === true ? requireVerified(req, res, next) : next()),
   limit(40),
   endpoint(async (req) => manual(actor(req).id, ImportJobSchema.parse(req.body))),
 );

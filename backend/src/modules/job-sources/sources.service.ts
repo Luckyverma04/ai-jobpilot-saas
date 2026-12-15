@@ -256,31 +256,38 @@ const SCHEDULE_MS: Record<string, number> = {
 };
 
 export async function runScheduledUserMatching(now = new Date()) {
-  const prefs = await db().jobPreference.findMany({
-    where: {
-      automationState: 'ACTIVE',
-      searchSchedule: { in: ['EVERY_6_HOURS', 'EVERY_12_HOURS', 'DAILY'] },
-      user: { emailVerified: true, accountStatus: 'ACTIVE', deletedAt: null },
-    },
-    select: { userId: true, searchSchedule: true },
-    take: 25,
-  });
+  let cursor: string | undefined;
   let processed = 0;
-  for (const pref of prefs) {
-    const interval = SCHEDULE_MS[pref.searchSchedule];
-    if (!interval) continue;
-    const latest = await db().jobMatch.findFirst({
-      where: { userId: pref.userId },
-      orderBy: { updatedAt: 'desc' },
-      select: { updatedAt: true },
+  while (true) {
+    const prefs: { userId: string; searchSchedule: string }[] = await db().jobPreference.findMany({
+      orderBy: { userId: 'asc' },
+      ...(cursor ? { cursor: { userId: cursor }, skip: 1 } : {}),
+      where: {
+        automationState: 'ACTIVE',
+        searchSchedule: { in: ['EVERY_6_HOURS', 'EVERY_12_HOURS', 'DAILY'] },
+        user: { emailVerified: true, accountStatus: 'ACTIVE', deletedAt: null },
+      },
+      select: { userId: true, searchSchedule: true },
+      take: 25,
     });
-    if (latest && now.getTime() - latest.updatedAt.getTime() < interval) continue;
-    try {
-      await score(pref.userId, { limit: 10, forceRecalculate: false });
-      processed++;
-    } catch {
-      logger.warn({ userId: pref.userId }, 'Scheduled user match failed');
+    for (const pref of prefs) {
+      const interval = SCHEDULE_MS[pref.searchSchedule];
+      if (!interval) continue;
+      const latest = await db().jobMatch.findFirst({
+        where: { userId: pref.userId },
+        orderBy: { updatedAt: 'desc' },
+        select: { updatedAt: true },
+      });
+      if (latest && now.getTime() - latest.updatedAt.getTime() < interval) continue;
+      try {
+        await score(pref.userId, { limit: 10, forceRecalculate: false });
+        processed++;
+      } catch {
+        logger.warn({ userId: pref.userId }, 'Scheduled user match failed');
+      }
     }
+    if (prefs.length < 25) break;
+    cursor = prefs.at(-1)!.userId;
   }
   return { processed };
 }

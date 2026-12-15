@@ -39,6 +39,11 @@ export async function billing(userId: string, action?: Action) {
           planCode: action.planCode,
           status: 'ACTIVE',
           complimentary: false,
+          provider: null,
+          providerSubscriptionId: null,
+          providerCustomerId: null,
+          providerPaymentId: null,
+          providerOrderId: null,
           dailyOverride: null,
         },
       });

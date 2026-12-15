@@ -65,6 +65,8 @@ it('normalizes new public listings, rejects unsafe links and reports missing Ind
       jobs: [
         {
           id: 'him-1',
+          minSalary: 23050.5,
+          maxSalary: 40000.25,
           title: 'Developer',
           companyName: 'Example',
           description: 'Remote TypeScript role',
@@ -126,6 +128,11 @@ it('normalizes new public listings, rejects unsafe links and reports missing Ind
       title: 'Developer',
       sourcePlatform: type,
     });
+    if (type === 'HIMALAYAS')
+      expect(r.normalize(fixtures[type], source)[0]).toMatchObject({
+        salaryMin: 23050,
+        salaryMax: 40001,
+      });
     if (type === 'ADZUNA_IN') await expect(r.fetch(source)).rejects.toThrow('ADZUNA_APP_ID');
     if (type === 'WORKABLE')
       expect(() =>
@@ -214,6 +221,20 @@ it('keeps imports, bookmarks and curated subscriptions isolated', async () => {
     .set('Authorization', a)
     .send({ url: 'https://www.linkedin.com/jobs/view/123' })
     .expect(400);
+  for (const url of ['https://127.0.0.1/', 'https://www.naukri.com./job', 'https://[::1]/'])
+    await api
+      .post(path + '/import-preview')
+      .set('Authorization', a)
+      .send({ url })
+      .expect(400);
+  vi.spyOn(httpModule, 'readText').mockRejectedValueOnce(
+    new httpModule.FeedError('Source returned HTTP 302'),
+  );
+  await api
+    .post(path + '/import-preview')
+    .set('Authorization', a)
+    .send({ url: 'https://example.org/job' })
+    .expect(400);
   const readMock = vi
     .spyOn(httpModule, 'readText')
     .mockResolvedValueOnce(
@@ -237,6 +258,8 @@ it('keeps imports, bookmarks and curated subscriptions isolated', async () => {
   } finally {
     readMock.mockRestore();
   }
+  await send({ ...input, match: true }).expect(403);
+  await db.user.update({ where: { id: first.user.id }, data: { emailVerified: true } });
   const item = (await send({ ...input, match: true }).expect(200)).body.data;
   expect(item.saved).toBe(true);
   expect((await send(input).expect(200)).body.data.jobId).toBe(item.jobId);
@@ -265,6 +288,43 @@ it('keeps imports, bookmarks and curated subscriptions isolated', async () => {
       .expect(200);
   expect(await db.curatedBoard.count()).toBe(22);
   expect(await db.jobSource.count()).toBe(12);
+  const other = await db.user.update({
+    where: { email: 'other@example.org' },
+    data: { emailVerified: true },
+  });
+  await send({ ...input, title: 'Backend Engineer', location: 'India' }).expect(200);
+  await send({ ...input, title: 'Backend Engineer', location: 'Indiana' }).expect(200);
+  expect(
+    (
+      await api
+        .get(path + '?location=India')
+        .set('Authorization', a)
+        .expect(200)
+    ).body.data.total,
+  ).toBe(1);
+  await api
+    .post(path + '/import')
+    .set('Authorization', b)
+    .send({ ...input, title: 'AI Engineer' })
+    .expect(200);
+  for (const role of ['Backend Engineer', 'AI Engineer']) {
+    const result = (
+      await api
+        .post(path + '/quick-search')
+        .set('Authorization', b)
+        .send({ role, autoMatch: true })
+        .expect(200)
+    ).body.data;
+    expect(result.topJobs.every((j: { title: string }) => j.title === 'AI Engineer')).toBe(true);
+    await api
+      .post('/api/v1/matches/score')
+      .set('Authorization', b)
+      .send({ roleQuery: role })
+      .expect(200);
+  }
+  expect(
+    await db.jobMatch.count({ where: { userId: other.id, job: { importedById: first.user.id } } }),
+  ).toBe(0);
 }, 30000);
 it('requires verified admins and persists audited access, quota and session revocation', async () => {
   const first = (await signup('admin@example.org')).body.data;

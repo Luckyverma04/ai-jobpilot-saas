@@ -9,3 +9,8 @@ frontend/.env
 backend/storage/private
 coverage
 *.log
+**/.env*
+**/node_modules
+**/*.tsbuildinfo
+**/coverage
+**/storage/private

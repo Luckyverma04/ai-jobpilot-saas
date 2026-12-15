@@ -40,7 +40,7 @@ const listing = {
   isExpired: false,
   isSaved: false,
 };
-function mount(empty = false) {
+function mount(empty = false, isAdmin = true) {
   setSession({
     user: {
       id,
@@ -48,7 +48,8 @@ function mount(empty = false) {
       email: 'user@example.org',
       role: UserRole.USER,
       accountStatus: AccountStatus.ACTIVE,
-      emailVerified: false,
+      emailVerified: true,
+      isAdmin,
     },
     accessToken: 'test',
   });
@@ -130,6 +131,13 @@ it('filters and bookmarks a public listing with a safe direct link', async () =>
   expect(
     mock.mock.calls.some(([url, init]) => url.endsWith('/save') && init.method === 'DELETE'),
   ).toBe(true);
+});
+it('keeps shared controls out of regular accounts', async () => {
+  mount(false, false);
+  fireEvent.click(screen.getByText('Sources & health'));
+  await screen.findByText('HEALTHY');
+  expect(screen.queryByText('Sync now')).toBeNull();
+  expect(screen.queryByText('Add source')).toBeNull();
 });
 it('shows source health and sync counts', async () => {
   mount();

@@ -8,7 +8,7 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { MemoryRouter } from 'react-router-dom';
 const id = '550e8400-e29b-41d4-a716-446655440000';
 
-function mount(sandbox = true) {
+function mount(sandbox = true, gateway = false) {
   setSession({
     user: {
       id,
@@ -34,12 +34,29 @@ function mount(sandbox = true) {
     bonus = 0;
   const mock = vi.fn(async (url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body ?? '{}'));
+    if (url.endsWith('/checkout'))
+      return {
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: {
+            provider: 'RAZORPAY',
+            keyId: 'rzp_test',
+            amount: 149900,
+            currency: 'INR',
+            planCode: 'PRO',
+            orderId: 'order_test',
+          },
+        }),
+      };
+    if (url.endsWith('/razorpay/verify')) planCode = 'PRO';
     if (url.endsWith('/change-plan')) planCode = body.planCode;
     if (url.endsWith('/topup')) bonus += body.amount;
     const now = new Date().toISOString();
     const data = {
       sandbox,
       availablePlans,
+      providers: { stripeEnabled: false, razorpayEnabled: gateway },
       recentCreditEvents: [],
       subscription: { planCode, status: 'ACTIVE', currentPeriodEnd: now },
       usage: {
@@ -63,6 +80,25 @@ function mount(sandbox = true) {
   );
   return mock;
 }
+it('opens Razorpay and verifies the returned order before updating billing', async () => {
+  vi.stubGlobal(
+    'Razorpay',
+    class {
+      constructor(private options: { handler: (value: unknown) => void }) {}
+      open() {
+        this.options.handler({
+          razorpay_order_id: 'order_test',
+          razorpay_payment_id: 'pay_test',
+          razorpay_signature: 'signed',
+        });
+      }
+    },
+  );
+  const mock = mount(false, true);
+  fireEvent.click((await screen.findAllByText('Pay with Razorpay (INR)'))[0]!);
+  await screen.findByText('PRO · ACTIVE');
+  expect(mock.mock.calls.some(([url]) => url.endsWith('/razorpay/verify'))).toBe(true);
+});
 function mockDialog() {
   const dialog = document.querySelector('dialog')!;
   dialog.showModal = () => {

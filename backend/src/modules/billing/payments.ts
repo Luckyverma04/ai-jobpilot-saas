@@ -12,9 +12,9 @@ import { assertOwnership } from '../../utils/assertOwnership.js';
 import { db } from '../auth/session.js';
 import { serial } from '../applications/applications.service.js';
 import { initialize } from '../job-preferences/preferences.service.js';
-import { event, plans } from './ledger.js';
+import { event, plans, tier } from './ledger.js';
 
-export const stripeConfigured = () => Boolean(env.STRIPE_SECRET_KEY);
+export const stripeConfigured = () => Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET);
 export const razorpayConfigured = () => Boolean(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET);
 
 const INR_AMOUNTS_PAISE: Record<'PRO' | 'SCALE', number> = {
@@ -23,6 +23,7 @@ const INR_AMOUNTS_PAISE: Record<'PRO' | 'SCALE', number> = {
 };
 
 function safeHexEqual(actualHex: string, expectedHex: string): boolean {
+  if (actualHex.length !== 64 || expectedHex.length !== 64) return false;
   if (!/^[a-f0-9]+$/i.test(actualHex) || !/^[a-f0-9]+$/i.test(expectedHex)) return false;
   const a = Buffer.from(actualHex.toLowerCase(), 'hex');
   const b = Buffer.from(expectedHex.toLowerCase(), 'hex');
@@ -41,8 +42,10 @@ export function verifyStripeSignature(
   const v1s = parts.filter((p) => p.startsWith('v1=')).map((p) => p.slice(3));
   if (!timestamp || !/^\d+$/.test(timestamp) || !v1s.length) return false;
   if (Math.abs(nowSec - Number(timestamp)) > 300) return false;
-  const signedPayload = `${timestamp}.${rawBody.toString('utf8')}`;
-  const expected = createHmac('sha256', secret).update(signedPayload).digest('hex');
+  const expected = createHmac('sha256', secret)
+    .update(timestamp + '.')
+    .update(rawBody)
+    .digest('hex');
   return v1s.some((sig) => safeHexEqual(sig, expected));
 }
 
@@ -61,11 +64,10 @@ export async function createCheckout(userId: string, input: CheckoutRequestDto) 
   const tierInfo = plans[input.planCode];
 
   if (input.provider === 'STRIPE') {
-    if (!env.STRIPE_SECRET_KEY) {
+    if (!stripeConfigured()) {
       throw new AppError(503, 'PROVIDER_UNCONFIGURED', 'Stripe checkout is not configured');
     }
-    const priceId =
-      input.planCode === PlanCode.PRO ? env.STRIPE_PRICE_PRO : env.STRIPE_PRICE_SCALE;
+    const priceId = input.planCode === PlanCode.PRO ? env.STRIPE_PRICE_PRO : env.STRIPE_PRICE_SCALE;
     const params = new URLSearchParams({
       mode: 'subscription',
       client_reference_id: userId,
@@ -88,6 +90,7 @@ export async function createCheckout(userId: string, input: CheckoutRequestDto) 
     }
     const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
       method: 'POST',
+      redirect: 'error',
       signal: AbortSignal.timeout(15000),
       headers: {
         Authorization: 'Bearer ' + env.STRIPE_SECRET_KEY,
@@ -118,6 +121,7 @@ export async function createCheckout(userId: string, input: CheckoutRequestDto) 
   const auth = Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString('base64');
   const response = await fetch('https://api.razorpay.com/v1/orders', {
     method: 'POST',
+    redirect: 'error',
     signal: AbortSignal.timeout(15000),
     headers: {
       Authorization: 'Basic ' + auth,
@@ -136,11 +140,20 @@ export async function createCheckout(userId: string, input: CheckoutRequestDto) 
   const order = z
     .object({ id: z.string().min(1), amount: z.number().int().positive(), currency: z.string() })
     .parse(await response.json());
+  if (order.amount !== amount || order.currency !== 'INR')
+    throw new AppError(502, 'ORDER_MISMATCH', 'Unexpected payment amount');
   await serial(userId, async (tx) => {
-    await tx.subscription.update({
-      where: { userId },
-      data: { provider: 'RAZORPAY', providerOrderId: order.id },
-    });
+    const credit = await tx.usageCredit.findUniqueOrThrow({ where: { userId } });
+    assertOwnership(userId, credit);
+    await event(
+      tx,
+      userId,
+      'CHECKOUT_CREATED',
+      'Razorpay order · ' + input.planCode,
+      0,
+      credit.aiCreditsRemaining,
+      'razorpay:order:' + order.id + ':' + input.planCode,
+    );
   });
   return CheckoutSessionSchema.parse({
     provider: 'RAZORPAY',
@@ -161,6 +174,7 @@ async function activatePaidPlan(params: {
   subscriptionId?: string | null;
   orderId?: string | null;
   paymentId?: string | null;
+  periodEnd?: Date;
   description: string;
 }) {
   const target = plans[params.planCode];
@@ -171,16 +185,30 @@ async function activatePaidPlan(params: {
     });
     if (existingEvent) {
       assertOwnership(params.userId, existingEvent);
+      if (params.periodEnd && params.provider === 'STRIPE' && params.subscriptionId) {
+        await tx.subscription.updateMany({
+          where: {
+            userId: params.userId,
+            providerSubscriptionId: params.subscriptionId,
+            provider: 'STRIPE',
+            status: 'ACTIVE',
+            providerOrderId: { startsWith: 'cs_' },
+          },
+          data: { currentPeriodEnd: params.periodEnd, providerOrderId: params.orderId },
+        });
+      }
       return { applied: false, duplicate: true };
     }
     const pref = await initialize(tx, params.userId);
+    const previous = await tx.subscription.findUniqueOrThrow({ where: { userId: params.userId } });
+    assertOwnership(params.userId, previous);
     const usage = await tx.usageCredit.findUniqueOrThrow({ where: { userId: params.userId } });
     assertOwnership(params.userId, pref);
     assertOwnership(params.userId, usage);
 
     const before = usage.aiCreditsRemaining;
     const balance = target.monthlyAiCredits + usage.bonusRemaining;
-    const periodEnd = new Date(Date.now() + 30 * 86400000);
+    const periodEnd = params.periodEnd ?? new Date(Date.now() + 30 * 86400000);
 
     await tx.subscription.update({
       where: { userId: params.userId },
@@ -190,20 +218,20 @@ async function activatePaidPlan(params: {
         complimentary: false,
         dailyOverride: null,
         provider: params.provider,
-        ...(params.customerId ? { providerCustomerId: params.customerId } : {}),
-        ...(params.subscriptionId ? { providerSubscriptionId: params.subscriptionId } : {}),
-        ...(params.orderId ? { providerOrderId: params.orderId } : {}),
-        ...(params.paymentId ? { providerPaymentId: params.paymentId } : {}),
+        providerCustomerId: params.customerId ?? null,
+        providerSubscriptionId: params.subscriptionId ?? null,
+        providerOrderId: params.orderId ?? null,
+        providerPaymentId: params.paymentId ?? null,
         currentPeriodEnd: periodEnd,
       },
     });
     await tx.jobPreference.update({
       where: { userId: params.userId },
       data: {
-        maxApplicationsPerDay: Math.max(
-          Math.min(pref.maxApplicationsPerDay, target.maxDailyApplications),
-          target.maxDailyApplications,
-        ),
+        maxApplicationsPerDay:
+          pref.maxApplicationsPerDay === tier(previous).maxDailyApplications
+            ? target.maxDailyApplications
+            : Math.min(pref.maxApplicationsPerDay, target.maxDailyApplications),
       },
     });
     await tx.usageCredit.update({
@@ -235,6 +263,7 @@ async function cancelPaidPlan(
   externalEventId: string,
   provider: 'STRIPE' | 'RAZORPAY',
   description: string,
+  subscriptionId: string | null,
 ) {
   return serial(userId, async (tx) => {
     const existingEvent = await tx.billingEvent.findUnique({
@@ -245,6 +274,14 @@ async function cancelPaidPlan(
       assertOwnership(userId, existingEvent);
       return { applied: false, duplicate: true };
     }
+    const current = await tx.subscription.findUnique({ where: { userId } });
+    if (
+      !subscriptionId ||
+      current?.provider !== provider ||
+      current.providerSubscriptionId !== subscriptionId ||
+      current.complimentary
+    )
+      return { ignored: true };
     const pref = await initialize(tx, userId);
     const usage = await tx.usageCredit.findUniqueOrThrow({ where: { userId } });
     assertOwnership(userId, pref);
@@ -289,10 +326,36 @@ export async function verifyRazorpayCheckout(userId: string, input: VerifyRazorp
   if (!ok) {
     throw new AppError(400, 'INVALID_SIGNATURE', 'Invalid payment verification signature');
   }
-  const sub = await db().subscription.findUnique({ where: { userId } });
-  if (sub?.providerOrderId && sub.providerOrderId !== input.orderId) {
-    throw new AppError(403, 'ORDER_MISMATCH', 'Order does not belong to this account');
-  }
+  const receipt = await db().billingEvent.findUnique({
+    where: { externalEventId: 'razorpay:order:' + input.orderId + ':' + input.planCode },
+  });
+  if (receipt?.userId !== userId || receipt.kind !== 'CHECKOUT_CREATED')
+    throw new AppError(403, 'ORDER_MISMATCH', 'Order or plan does not belong to this account');
+  assertOwnership(userId, receipt);
+  if (!env.RAZORPAY_KEY_ID || !/^pay_[a-zA-Z0-9_]+$/.test(input.paymentId))
+    throw new AppError(400, 'PAYMENT_INVALID', 'Invalid payment');
+  const payment = await fetch('https://api.razorpay.com/v1/payments/' + input.paymentId, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(10000),
+    headers: {
+      Authorization:
+        'Basic ' +
+        Buffer.from(env.RAZORPAY_KEY_ID + ':' + env.RAZORPAY_KEY_SECRET).toString('base64'),
+    },
+  });
+  const details = payment.ok ? await payment.json() : null;
+  if (
+    details?.id !== input.paymentId ||
+    details?.order_id !== input.orderId ||
+    details.status !== 'captured' ||
+    details.amount !== INR_AMOUNTS_PAISE[input.planCode] ||
+    details.currency !== 'INR'
+  )
+    throw new AppError(
+      409,
+      'PAYMENT_PENDING',
+      'Payment capture not confirmed. Check billing again shortly.',
+    );
   await activatePaidPlan({
     userId,
     provider: 'RAZORPAY',
@@ -305,7 +368,10 @@ export async function verifyRazorpayCheckout(userId: string, input: VerifyRazorp
   return { verified: true };
 }
 
-export async function handleStripeWebhook(rawBody: Buffer | undefined, signature: string | undefined) {
+export async function handleStripeWebhook(
+  rawBody: Buffer | undefined,
+  signature: string | undefined,
+) {
   if (!env.STRIPE_WEBHOOK_SECRET) {
     throw new AppError(503, 'PROVIDER_UNCONFIGURED', 'Stripe webhook is not configured');
   }
@@ -321,14 +387,26 @@ export async function handleStripeWebhook(rawBody: Buffer | undefined, signature
     .parse(JSON.parse(rawBody.toString('utf8')));
 
   const obj = payload.data.object;
-  const meta = (obj.metadata as Record<string, unknown> | undefined) ?? {};
+  const details = (
+    obj.parent as
+      | { subscription_details?: { subscription?: string; metadata?: Record<string, unknown> } }
+      | undefined
+  )?.subscription_details;
+  const meta = { ...details?.metadata, ...(obj.metadata as Record<string, unknown> | undefined) };
   const userIdFromMeta =
     typeof obj.client_reference_id === 'string'
       ? obj.client_reference_id
       : typeof meta.userId === 'string'
         ? meta.userId
         : null;
-  const subscriptionId = typeof obj.subscription === 'string' ? obj.subscription : typeof obj.id === 'string' && payload.type.startsWith('customer.subscription') ? obj.id : null;
+  const subscriptionId =
+    typeof details?.subscription === 'string'
+      ? details.subscription
+      : typeof obj.subscription === 'string'
+        ? obj.subscription
+        : typeof obj.id === 'string' && payload.type.startsWith('customer.subscription')
+          ? obj.id
+          : null;
   const customerId = typeof obj.customer === 'string' ? obj.customer : null;
 
   let userId = userIdFromMeta;
@@ -345,13 +423,30 @@ export async function handleStripeWebhook(rawBody: Buffer | undefined, signature
 
   const externalEventId = `stripe:${payload.id}`;
   if (payload.type === 'checkout.session.completed' || payload.type === 'invoice.paid') {
-    const rawPlan = typeof meta.planCode === 'string' ? meta.planCode : PlanCode.PRO;
-    const planCode = rawPlan === PlanCode.SCALE ? PlanCode.SCALE : PlanCode.PRO;
+    const checkout = payload.type === 'checkout.session.completed';
+    if (
+      !subscriptionId ||
+      (checkout && obj.payment_status !== 'paid') ||
+      (!checkout && obj.paid === false)
+    )
+      return { received: true, ignored: true };
+    const current = await db().subscription.findUnique({ where: { userId } });
+    if (!checkout && current?.providerSubscriptionId !== subscriptionId && current?.provider)
+      return { received: true, ignored: true };
+    const rawPlan =
+      meta.planCode ??
+      (current?.providerSubscriptionId === subscriptionId ? current.planCode : null);
+    if (rawPlan !== 'PRO' && rawPlan !== 'SCALE') return { received: true, ignored: true };
+    const planCode = rawPlan === 'SCALE' ? PlanCode.SCALE : PlanCode.PRO;
+    const invoice = checkout ? obj.invoice : obj.id;
+    const end = (obj.lines as { data?: { period?: { end?: number } }[] } | undefined)?.data?.[0]
+      ?.period?.end;
     const res = await activatePaidPlan({
       userId,
       provider: 'STRIPE',
       planCode,
-      externalEventId,
+      externalEventId: typeof invoice === 'string' ? 'stripe:invoice:' + invoice : externalEventId,
+      periodEnd: typeof end === 'number' ? new Date(end * 1000) : undefined,
       customerId,
       subscriptionId,
       orderId: typeof obj.id === 'string' ? obj.id : null,
@@ -361,7 +456,13 @@ export async function handleStripeWebhook(rawBody: Buffer | undefined, signature
     return { received: true, ...res };
   }
   if (payload.type === 'customer.subscription.deleted') {
-    const res = await cancelPaidPlan(userId, externalEventId, 'STRIPE', 'Stripe subscription canceled');
+    const res = await cancelPaidPlan(
+      userId,
+      externalEventId,
+      'STRIPE',
+      'Stripe subscription canceled',
+      subscriptionId,
+    );
     return { received: true, ...res };
   }
   return { received: true, ignored: true };
@@ -370,7 +471,7 @@ export async function handleStripeWebhook(rawBody: Buffer | undefined, signature
 export async function handleRazorpayWebhook(
   rawBody: Buffer | undefined,
   signature: string | undefined,
-  eventIdHeader?: string,
+  _eventIdHeader?: string,
 ) {
   if (!env.RAZORPAY_WEBHOOK_SECRET) {
     throw new AppError(503, 'PROVIDER_UNCONFIGURED', 'Razorpay webhook is not configured');
@@ -392,16 +493,11 @@ export async function handleRazorpayWebhook(
   const subEntity = (
     parsed.payload.subscription as { entity?: Record<string, unknown> } | undefined
   )?.entity;
-  const notes =
-    (paymentEntity?.notes as Record<string, unknown> | undefined) ??
-    (orderEntity?.notes as Record<string, unknown> | undefined) ??
-    (subEntity?.notes as Record<string, unknown> | undefined) ??
-    {};
-  const userId = typeof notes.userId === 'string' ? notes.userId : null;
-  if (!userId || !z.string().uuid().safeParse(userId).success) {
-    return { received: true, ignored: true };
-  }
-
+  const notes = {
+    ...(paymentEntity?.notes as Record<string, unknown>),
+    ...(orderEntity?.notes as Record<string, unknown>),
+    ...(subEntity?.notes as Record<string, unknown>),
+  };
   const paymentId = typeof paymentEntity?.id === 'string' ? paymentEntity.id : null;
   const orderId =
     typeof paymentEntity?.order_id === 'string'
@@ -410,7 +506,20 @@ export async function handleRazorpayWebhook(
         ? orderEntity.id
         : null;
   const subId = typeof subEntity?.id === 'string' ? subEntity.id : null;
-  const dedupKey = eventIdHeader?.trim() || paymentId || orderId || subId;
+  const paid = ['payment.captured', 'order.paid', 'subscription.charged'].includes(parsed.event);
+  const receipt = orderId
+    ? await db().billingEvent.findFirst({
+        where: {
+          kind: 'CHECKOUT_CREATED',
+          externalEventId: {
+            in: ['PRO', 'SCALE'].map((p) => 'razorpay:order:' + orderId + ':' + p),
+          },
+        },
+      })
+    : null;
+  const userId = receipt?.userId ?? z.string().uuid().safeParse(notes.userId).data;
+  if (!userId) return { received: true, ignored: true };
+  const dedupKey = paid ? paymentId : subId && 'cancel:' + subId;
   if (!dedupKey) return { received: true, ignored: true };
   const externalEventId = `razorpay:${dedupKey}`;
 
@@ -419,7 +528,15 @@ export async function handleRazorpayWebhook(
     parsed.event === 'order.paid' ||
     parsed.event === 'subscription.charged'
   ) {
-    const rawPlan = typeof notes.planCode === 'string' ? notes.planCode : PlanCode.PRO;
+    const rawPlan = receipt?.externalEventId?.split(':').at(-1) ?? notes.planCode;
+    if (
+      (rawPlan !== 'PRO' && rawPlan !== 'SCALE') ||
+      paymentEntity?.amount !== INR_AMOUNTS_PAISE[rawPlan] ||
+      paymentEntity?.currency !== 'INR' ||
+      paymentEntity?.status !== 'captured'
+    )
+      return { received: true, ignored: true };
+    if (!receipt && !subId) return { received: true, ignored: true };
     const planCode = rawPlan === PlanCode.SCALE ? PlanCode.SCALE : PlanCode.PRO;
     const res = await activatePaidPlan({
       userId,
@@ -439,6 +556,7 @@ export async function handleRazorpayWebhook(
       externalEventId,
       'RAZORPAY',
       'Razorpay subscription canceled',
+      subId,
     );
     return { received: true, ...res };
   }
