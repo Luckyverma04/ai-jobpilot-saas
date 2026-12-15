@@ -7,10 +7,15 @@ on:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       redis:
         image: redis:7-alpine
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 10
         ports:
           - 6379:6379
     env:
@@ -23,14 +28,32 @@ jobs:
       JWT_ACCESS_SECRET: ci-test-access-secret-minimum-32-chars-ok
       JWT_REFRESH_SECRET: ci-test-refresh-secret-minimum-32-chars-ok
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
       - run: npm install -g npm@11.21.3
       - run: npm ci --include=dev
       - run: cd backend && npx playwright install --with-deps chromium
+      - name: Enable the Chromium sandbox for Playwright
+        working-directory: backend
+        shell: bash
+        run: |
+          # Ubuntu restricts user namespaces. Scope the exception to the installed headless shell.
+          if [[ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" == 1 ]]; then
+            shell_path=$(find "$HOME/.cache/ms-playwright" -type f -name chrome-headless-shell -print -quit)
+            [[ "$shell_path" =~ ^/home/runner/\.cache/ms-playwright/chromium_headless_shell-[0-9]+/chrome-headless-shell-linux64/chrome-headless-shell$ ]]
+            test -x "$shell_path"
+            sudo apparmor_parser -r <<PROFILE
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile jobpilot-playwright "$shell_path" flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+          fi
+          node --input-type=module -e "import { chromium } from 'playwright'; const browser = await chromium.launch({ chromiumSandbox: true }); await browser.close();"
       - run: cd backend && node check-migrations.mjs
       - run: npm run prisma:generate
       - run: npm run typecheck
