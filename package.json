@@ -9,7 +9,7 @@
     "frontend"
   ],
   "scripts": {
-    "postinstall": "npm run prisma:generate",
+    "postinstall": "npx --no-install prisma generate --schema=backend/prisma/schema.prisma || true",
     "predev": "npm run build --workspace=@jobpilot/shared",
     "dev": "concurrently -n SHARED,API,WEB -c cyan,green,magenta \"npm run dev --workspace=@jobpilot/shared\" \"npm run dev --workspace=@jobpilot/backend\" \"npm run dev --workspace=@jobpilot/frontend\"",
     "dev:backend": "npm run build --workspace=@jobpilot/shared && npm run dev --workspace=@jobpilot/backend",
