@@ -49,8 +49,11 @@ export async function event(
   description: string,
   delta: number,
   balance: number,
+  externalEventId?: string,
 ) {
-  const row = await tx.billingEvent.create({ data: { userId, kind, description, delta, balance } });
+  const row = await tx.billingEvent.create({
+    data: { userId, kind, description, delta, balance, externalEventId },
+  });
   assertOwnership(userId, row);
 }
 // Caller holds the account row lock. Preserve existing balances when first adopting the ledger.

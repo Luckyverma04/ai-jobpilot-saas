@@ -74,12 +74,16 @@ export async function destination(raw: string, signal = AbortSignal.timeout(1500
   return { url, pinned };
 }
 const max = 12 * 1024 * 1024;
-export async function readJson(
-  raw: string,
-  signal: AbortSignal,
-  budget: { remaining: number } = { remaining: max },
-): Promise<unknown> {
+type ReadOptions = {
+  accept: string;
+  contentType: RegExp;
+  label: string;
+  rejectPaginated?: boolean;
+  budget?: { remaining: number };
+};
+async function readRaw(raw: string, signal: AbortSignal, opts: ReadOptions): Promise<string> {
   const { url, pinned } = await destination(raw, signal);
+  const budget = opts.budget ?? { remaining: max };
   // Pin the checked address while retaining the original TLS hostname. No redirect or proxy agent.
   return new Promise((resolve, reject) => {
     const request = get(
@@ -90,7 +94,7 @@ export async function readJson(
         lookup: (_host, _opts, callback) => callback(null, pinned.address, pinned.family),
         signal,
         headers: {
-          Accept: 'application/json',
+          Accept: opts.accept,
           'Accept-Encoding': 'identity',
           'User-Agent': 'AI-JobPilot/1.0 public job catalog',
         },
@@ -102,11 +106,11 @@ export async function readJson(
         };
         if (response.statusCode !== 200) return fail('Source returned HTTP ' + response.statusCode);
         if (
-          !/^application\/(?:[\w.-]+\+)?json\b/i.test(response.headers['content-type'] ?? '') ||
+          !opts.contentType.test(response.headers['content-type'] ?? '') ||
           response.headers['content-range'] ||
-          /rel\s*=\s*"?next\b/i.test(String(response.headers.link ?? ''))
+          (opts.rejectPaginated && /rel\s*=\s*"?next\b/i.test(String(response.headers.link ?? '')))
         )
-          return fail('Expected a complete JSON response');
+          return fail('Expected a complete ' + opts.label + ' response');
         if (Number(response.headers['content-length']) > budget.remaining)
           return fail('Source exceeds response limit');
         const chunks: Buffer[] = [];
@@ -119,11 +123,9 @@ export async function readJson(
         response.on('end', () => {
           if (!response.complete) return fail('Interrupted response');
           try {
-            resolve(
-              JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))),
-            );
+            resolve(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
           } catch {
-            reject(new FeedError('Invalid JSON response'));
+            reject(new FeedError('Invalid UTF-8 response'));
           }
         });
       },
@@ -131,5 +133,35 @@ export async function readJson(
     request.on('error', () =>
       reject(new FeedError(signal.aborted ? 'Source timed out' : 'Could not fetch source')),
     );
+  });
+}
+export async function readJson(
+  raw: string,
+  signal: AbortSignal,
+  budget: { remaining: number } = { remaining: max },
+): Promise<unknown> {
+  const body = await readRaw(raw, signal, {
+    accept: 'application/json',
+    contentType: /^application\/(?:[\w.-]+\+)?json\b/i,
+    label: 'JSON',
+    rejectPaginated: true,
+    budget,
+  });
+  try {
+    return JSON.parse(body);
+  } catch {
+    throw new FeedError('Invalid JSON response');
+  }
+}
+export function readText(
+  raw: string,
+  signal: AbortSignal,
+  maxBytes = 2 * 1024 * 1024,
+): Promise<string> {
+  return readRaw(raw, signal, {
+    accept: 'application/rss+xml, application/xml, text/xml, text/html, text/plain',
+    contentType: /^(?:text\/(?:plain|html|xml)|application\/(?:rss\+xml|atom\+xml|xml|xhtml\+xml))\b/i,
+    label: 'RSS or HTML',
+    budget: { remaining: maxBytes },
   });
 }

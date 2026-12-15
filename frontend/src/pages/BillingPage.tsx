@@ -1,6 +1,10 @@
 import { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { BillingOverviewSchema, type PlanTierDto } from '@jobpilot/shared';
+import {
+  BillingOverviewSchema,
+  CheckoutSessionSchema,
+  type PlanTierDto,
+} from '@jobpilot/shared';
 import { authorized, useSession } from '@/api/client';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -13,11 +17,19 @@ function Plan({
   selected,
   choose,
   enabled,
+  onCheckout,
+  stripeEnabled,
+  razorpayEnabled,
+  checkoutPending,
 }: {
   plan: PlanTierDto;
   selected: boolean;
   choose: () => void;
   enabled: boolean;
+  onCheckout?: (provider: 'STRIPE' | 'RAZORPAY') => void;
+  stripeEnabled?: boolean;
+  razorpayEnabled?: boolean;
+  checkoutPending?: boolean;
 }) {
   return (
     <article
@@ -47,13 +59,32 @@ function Plan({
           </li>
         ))}
       </ul>
-      <Button
-        variant={selected ? 'outline' : 'default'}
-        disabled={selected || !enabled}
-        onClick={choose}
-      >
-        {selected ? 'Selected' : enabled ? 'Switch to ' + plan.name : 'Unavailable'}
-      </Button>
+      {plan.planCode !== 'FREE' && !selected && !enabled && (stripeEnabled || razorpayEnabled) ? (
+        <div className="flex flex-col gap-2">
+          {stripeEnabled && (
+            <Button disabled={checkoutPending} onClick={() => onCheckout?.('STRIPE')}>
+              Upgrade with Stripe
+            </Button>
+          )}
+          {razorpayEnabled && (
+            <Button
+              variant={stripeEnabled ? 'outline' : 'default'}
+              disabled={checkoutPending}
+              onClick={() => onCheckout?.('RAZORPAY')}
+            >
+              Pay with Razorpay (INR)
+            </Button>
+          )}
+        </div>
+      ) : (
+        <Button
+          variant={selected ? 'outline' : 'default'}
+          disabled={selected || !enabled}
+          onClick={choose}
+        >
+          {selected ? 'Selected' : enabled ? 'Switch to ' + plan.name : 'Unavailable'}
+        </Button>
+      )}
     </article>
   );
 }
@@ -84,6 +115,13 @@ export default function BillingPage() {
       );
     },
   });
+  const checkout = useMutation({
+    mutationFn: async (input: { planCode: 'PRO' | 'SCALE'; provider: 'STRIPE' | 'RAZORPAY' }) =>
+      CheckoutSessionSchema.parse(await authorized('/billing/checkout', 'POST', input)),
+    onSuccess: (session) => {
+      if (session.checkoutUrl) window.location.assign(session.checkoutUrl);
+    },
+  });
   const ask = (action: Action) => {
     mutation.reset();
     setPending(action);
@@ -98,20 +136,32 @@ export default function BillingPage() {
     ) : (
       <p role="status">Loading plans and usage…</p>
     );
-  const { subscription: s, usage: u, sandbox } = data;
+  const { subscription: s, usage: u, sandbox, providers } = data;
   const enabled = sandbox && !mutation.isPending;
+  const gatewayActive = Boolean(providers?.stripeEnabled || providers?.razorpayEnabled);
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-2xl font-bold tracking-tight">Plans, credits &amp; usage</h2>
-        <Badge variant="outline">{sandbox ? 'Development sandbox' : 'Read only'}</Badge>
+        <Badge variant="outline">
+          {sandbox ? 'Development sandbox' : gatewayActive ? 'Live billing' : 'Read only'}
+        </Badge>
       </header>
       <p className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950">
         {sandbox
           ? 'Test changes update your account balance. No payment will be taken.'
-          : 'Plan changes and test grants are disabled. No payment gateway is connected.'}{' '}
+          : gatewayActive
+            ? 'Upgrade securely via Stripe or Razorpay. Credits activate automatically on confirmation.'
+            : 'Plan changes and test grants are disabled. No payment gateway is connected.'}{' '}
         Prices shown are illustrative USD amounts.
       </p>
+      {checkout.isError && <p role="alert">{checkout.error.message}</p>}
+      {checkout.data && !checkout.data.checkoutUrl && (
+        <p role="status" className="text-sm text-emerald-700">
+          Razorpay order {checkout.data.orderId} created ({checkout.data.currency}{' '}
+          {(checkout.data.amount / 100).toFixed(2)}). Complete checkout with your Razorpay handler.
+        </p>
+      )}
       {query.isError && <p role="alert">Unable to refresh your usage.</p>}
       {mutation.isSuccess && (
         <p role="status" className="text-emerald-700">
@@ -210,6 +260,13 @@ export default function BillingPage() {
             plan={plan}
             enabled={enabled}
             selected={plan.planCode === s.planCode}
+            stripeEnabled={providers?.stripeEnabled}
+            razorpayEnabled={providers?.razorpayEnabled}
+            checkoutPending={checkout.isPending}
+            onCheckout={(provider) =>
+              plan.planCode !== 'FREE' &&
+              checkout.mutate({ planCode: plan.planCode, provider })
+            }
             choose={() =>
               ask({
                 path: 'change-plan',

@@ -42,6 +42,7 @@ const signup = (email: string) =>
     .send({ email, fullName: 'Test User', password })
     .expect(201);
 
+import { env } from '../src/config/env.js';
 import { registry } from '../src/modules/job-sources/connectors.js';
 import { destination, publicUrl } from '../src/modules/job-sources/http.js';
 import { JobPageSchema, JobSourceSchema, JobSyncSummarySchema } from '@jobpilot/shared';
@@ -170,11 +171,19 @@ it('normalizes official ATS and JSON formats without unlisted Ashby jobs', () =>
   expect(() => registry.GREENHOUSE.normalize({ jobs: [], meta: { total: 1 } }, gh)).toThrow();
 });
 it('syncs complete snapshots, preserves bookmarks, and applies only the current user preferences', async () => {
-  const a = 'Bearer ' + (await signup('jobs-a@example.org')).body.data.accessToken;
-  const b = 'Bearer ' + (await signup('jobs-b@example.org')).body.data.accessToken;
+  const prevAdmins = [...env.ADMIN_EMAILS];
+  env.ADMIN_EMAILS = ['jobs-a@example.org', 'batch@example.org'];
+  try {
+  const userA = (await signup('jobs-a@example.org')).body.data;
+  const userB = (await signup('jobs-b@example.org')).body.data;
+  await db.user.update({ where: { id: userA.user.id }, data: { emailVerified: true } });
+  const a = 'Bearer ' + userA.accessToken;
+  const b = 'Bearer ' + userB.accessToken;
   await api.get(path).expect(401);
   await api.get(sourcePath).expect(401);
   const create = { name: gh.name, type: gh.type, boardIdentifier: 'example' };
+  await api.post(sourcePath).set('Authorization', b).send(create).expect(403);
+  await api.post(sourcePath + '/sync-all').set('Authorization', b).expect(403);
   await api
     .post(sourcePath)
     .set('Authorization', a)
@@ -183,6 +192,8 @@ it('syncs complete snapshots, preserves bookmarks, and applies only the current 
   const source = JobSourceSchema.parse(
     (await api.post(sourcePath).set('Authorization', a).send(create).expect(201)).body.data,
   );
+  await api.patch(sourcePath + '/' + source.id).set('Authorization', b).send({ isActive: false }).expect(403);
+  await api.post(sourcePath + '/' + source.id + '/sync').set('Authorization', b).expect(403);
   await api.post(sourcePath).set('Authorization', a).send(create).expect(409);
   const syncUrl = sourcePath + '/' + source.id + '/sync';
   const fetch = vi.spyOn(registry.GREENHOUSE, 'fetch');
@@ -261,10 +272,65 @@ it('syncs complete snapshots, preserves bookmarks, and applies only the current 
     .send({ isActive: false })
     .expect(200);
   await api.post(syncUrl).set('Authorization', a).expect(409);
+  const locSource = await db.jobSource.create({
+    data: { name: 'LocFixture', type: 'LEVER', baseUrl: 'https://jobs.lever.co/loc-fixture' },
+  });
+  await db.job.createMany({
+    data: [
+      {
+        sourceId: locSource.id,
+        sourcePlatform: 'LEVER',
+        externalId: 'in-1',
+        title: 'Backend Engineer',
+        description: 'Node.js role',
+        location: 'Bengaluru, India',
+        fingerprint: 'loc-in-1',
+        jobUrl: url + 'in1',
+        applyUrl: url + 'in1',
+      },
+      {
+        sourceId: locSource.id,
+        sourcePlatform: 'LEVER',
+        externalId: 'in-2',
+        title: 'Backend Engineer',
+        description: 'Node.js role',
+        location: 'Indianapolis, Indiana, US',
+        fingerprint: 'loc-in-2',
+        jobUrl: url + 'in2',
+        applyUrl: url + 'in2',
+      },
+      {
+        sourceId: locSource.id,
+        sourcePlatform: 'LEVER',
+        externalId: 'ru-1',
+        title: 'Backend Engineer',
+        description: 'Node.js role',
+        location: 'Moscow, Russia',
+        fingerprint: 'loc-ru-1',
+        jobUrl: url + 'ru1',
+        applyUrl: url + 'ru1',
+      },
+    ],
+  });
+  const indiaRes = await list(a, '?location=India');
+  expect(indiaRes.items.map((j) => j.location)).toEqual(['Bengaluru, India']);
+  const usRes = await list(a, '?location=US');
+  expect(usRes.items.map((j) => j.location)).toEqual(['Indianapolis, Indiana, US']);
+  const safeSpecial = await list(a, '?location=' + encodeURIComponent('c{'));
+  expect(safeSpecial.total).toBe(0);
+  await db.job.deleteMany({ where: { sourceId: locSource.id } });
+  await db.jobSource.delete({ where: { id: locSource.id } });
   fetch.mockRestore();
+  } finally {
+    env.ADMIN_EMAILS = prevAdmins;
+  }
 }, 60000);
 it('continues a sequential batch after failure and preserves source-specific health', async () => {
-  const token = 'Bearer ' + (await signup('batch@example.org')).body.data.accessToken;
+  const prevAdmins = [...env.ADMIN_EMAILS];
+  env.ADMIN_EMAILS = ['batch@example.org'];
+  const batchUser = (await signup('batch@example.org')).body.data;
+  await db.user.update({ where: { id: batchUser.user.id }, data: { emailVerified: true } });
+  const token = 'Bearer ' + batchUser.accessToken;
   const add = async (name: string, baseUrl: string) =>
     (
       await api
@@ -313,5 +379,6 @@ it('continues a sequential batch after failure and preserves source-specific hea
     expect(sources.find((s) => s.id === two.id)?.activeJobCount).toBe(1);
   } finally {
     mock.mockRestore();
+    env.ADMIN_EMAILS = prevAdmins;
   }
 }, 30000);

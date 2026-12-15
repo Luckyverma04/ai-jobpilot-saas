@@ -29,7 +29,7 @@ export function checkEvidence(input: unknown, text: string) {
   // A substring alone is insufficient for short skills (e.g. Java vs JavaScript).
   for (const skill of parsed.skills) {
     const name = normalize(skill.name).replace(
-      /[.*+?^$()|[\]\\]/g,
+      /[.*+?^${}()|[\]\\]/g,
       (character) => '\\' + character,
     );
     const exact = new RegExp('(?:^|[^\\p{L}\\p{N}])' + name + '(?![\\p{L}\\p{N}])', 'u');

@@ -36,10 +36,37 @@ export const BillingEventSchema = z.strictObject({
   balance: count,
   createdAt: date,
 });
+export const PaymentProvider = z.enum(['RAZORPAY', 'STRIPE']);
+export const CheckoutRequestSchema = z.strictObject({
+  planCode: z.enum([PlanCode.PRO, PlanCode.SCALE]),
+  provider: PaymentProvider,
+});
+export const CheckoutSessionSchema = z.strictObject({
+  provider: PaymentProvider,
+  orderId: z.string().min(1),
+  checkoutUrl: z.string().url().optional(),
+  keyId: z.string().min(1).optional(),
+  amount: count,
+  currency: z.string().length(3),
+  planCode: z.enum([PlanCode.PRO, PlanCode.SCALE]),
+});
+export const VerifyRazorpayPaymentSchema = z.strictObject({
+  orderId: z.string().min(1).max(160),
+  paymentId: z.string().min(1).max(160),
+  signature: z.string().min(16).max(256),
+  planCode: z.enum([PlanCode.PRO, PlanCode.SCALE]),
+});
 export const BillingOverviewSchema = z.strictObject({
   sandbox: z.boolean(),
+  providers: z
+    .strictObject({
+      razorpayEnabled: z.boolean(),
+      stripeEnabled: z.boolean(),
+    })
+    .optional(),
   subscription: z.strictObject({
     complimentary: z.boolean().optional(),
+    provider: z.string().nullable().optional(),
     planCode,
     status: z.enum(SubscriptionStatus),
     currentPeriodEnd: date,
@@ -77,3 +104,6 @@ export type DeploymentReadinessDto = z.infer<typeof DeploymentReadinessSchema>;
 export type ChangePlanDto = z.infer<typeof ChangePlanSchema>;
 export type GrantCreditsDto = z.infer<typeof GrantCreditsSchema>;
 export type BillingEventDto = z.infer<typeof BillingEventSchema>;
+export type CheckoutRequestDto = z.infer<typeof CheckoutRequestSchema>;
+export type CheckoutSessionDto = z.infer<typeof CheckoutSessionSchema>;
+export type VerifyRazorpayPaymentDto = z.infer<typeof VerifyRazorpayPaymentSchema>;

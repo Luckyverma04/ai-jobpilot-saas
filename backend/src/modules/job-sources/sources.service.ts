@@ -15,6 +15,8 @@ import { db } from '../auth/session.js';
 import { registry, boardOf, adzunaMissing } from './connectors.js';
 import { destination, FeedError, publicUrl } from './http.js';
 import { ingest } from './ingest.js';
+import { withDistributedLock } from '../../queues/locks.js';
+import { score } from '../matching/matching.service.js';
 
 const supported = { type: { in: DiscoveryPlatform.options } };
 const counts = { _count: { select: { jobs: { where: { isExpired: false } } } } };
@@ -214,11 +216,89 @@ export async function syncAll(dueOnly = false) {
     batchRunning = false;
   }
 }
+const MOVING_AGGREGATORS = [
+  'ADZUNA_IN',
+  'ARBEITNOW',
+  'HIMALAYAS',
+  'JOBICY',
+  'REMOTEOK',
+  'WEWORKREMOTELY',
+  'HN_HIRING',
+] as const;
+
+export async function cleanupStaleJobs(now = new Date()) {
+  const staleCutoff = new Date(now.getTime() - 14 * 86400000);
+  const pruneCutoff = new Date(now.getTime() - 60 * 86400000);
+  const expired = await db().job.updateMany({
+    where: {
+      isExpired: false,
+      sourcePlatform: { in: [...MOVING_AGGREGATORS] },
+      updatedAt: { lt: staleCutoff },
+    },
+    data: { isExpired: true, expiresAt: now },
+  });
+  const pruned = await db().job.deleteMany({
+    where: {
+      isExpired: true,
+      expiresAt: { lt: pruneCutoff },
+      matches: { none: {} },
+      saves: { none: {} },
+      applications: { none: {} },
+    },
+  });
+  return { expiredCount: expired.count, prunedCount: pruned.count };
+}
+
+const SCHEDULE_MS: Record<string, number> = {
+  EVERY_6_HOURS: 6 * 3600 * 1000,
+  EVERY_12_HOURS: 12 * 3600 * 1000,
+  DAILY: 24 * 3600 * 1000,
+};
+
+export async function runScheduledUserMatching(now = new Date()) {
+  const prefs = await db().jobPreference.findMany({
+    where: {
+      automationState: 'ACTIVE',
+      searchSchedule: { in: ['EVERY_6_HOURS', 'EVERY_12_HOURS', 'DAILY'] },
+      user: { emailVerified: true, accountStatus: 'ACTIVE', deletedAt: null },
+    },
+    select: { userId: true, searchSchedule: true },
+    take: 25,
+  });
+  let processed = 0;
+  for (const pref of prefs) {
+    const interval = SCHEDULE_MS[pref.searchSchedule];
+    if (!interval) continue;
+    const latest = await db().jobMatch.findFirst({
+      where: { userId: pref.userId },
+      orderBy: { updatedAt: 'desc' },
+      select: { updatedAt: true },
+    });
+    if (latest && now.getTime() - latest.updatedAt.getTime() < interval) continue;
+    try {
+      await score(pref.userId, { limit: 10, forceRecalculate: false });
+      processed++;
+    } catch {
+      logger.warn({ userId: pref.userId }, 'Scheduled user match failed');
+    }
+  }
+  return { processed };
+}
+
+export async function runMaintenanceCycle() {
+  return withDistributedLock('jobpilot:maintenance', 300_000, async () => {
+    const syncResults = batchRunning ? [] : await syncAll(true);
+    const cleanup = await cleanupStaleJobs();
+    const rematch = await runScheduledUserMatching();
+    return { syncCount: syncResults.length, cleanup, rematch };
+  });
+}
+
 export function startScheduler() {
   if (!env.ENABLE_JOB_SYNC_SCHEDULER || env.NODE_ENV === 'test') return () => {};
   const timer = setInterval(() => {
-    if (!batchRunning) void syncAll(true).catch(() => logger.warn('Scheduled source sync failed'));
-  }, 60000);
+    void runMaintenanceCycle().catch(() => logger.warn('Scheduled maintenance cycle failed'));
+  }, 5 * 60_000);
   timer.unref();
   return () => clearInterval(timer);
 }

@@ -22,9 +22,9 @@ export function Workflow({ id }: { id: string }) {
   const steps = [
     {
       label: 'Profile & Resume',
-      done: g?.profile && g.resume,
+      done: Boolean(g?.resume),
       path: g?.profile ? '/resumes' : '/profile',
-      hint: g?.profile ? 'Upload resume' : 'Add skills',
+      hint: g?.profile ? 'Upload resume' : 'Add skills or resume',
     },
     { label: 'Import/Sync Jobs', done: g?.jobs, path: '/jobs', hint: 'Import or save a job' },
     {

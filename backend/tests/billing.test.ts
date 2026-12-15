@@ -42,6 +42,7 @@ const signup = (email: string) =>
     .send({ email, fullName: 'Test User', password })
     .expect(201);
 
+import { createHmac } from 'node:crypto';
 import { BillingOverviewSchema, DeploymentReadinessSchema } from '@jobpilot/shared';
 import { env } from '../src/config/env.js';
 import { debit } from '../src/modules/billing/ledger.js';
@@ -49,10 +50,11 @@ import { serial } from '../src/modules/applications/applications.service.js';
 const path = '/api/v1/billing/';
 it('isolates grants, debits, daily resets and monthly allowances', async () => {
   const first = (await signup('billing-a@example.org')).body.data;
+  const second = (await signup('billing-b@example.org')).body.data;
   const userId = first.user.id,
     where = { userId },
     a = 'Bearer ' + first.accessToken,
-    b = 'Bearer ' + (await signup('billing-b@example.org')).body.data.accessToken;
+    b = 'Bearer ' + second.accessToken;
   const overview = async (token = a) =>
     BillingOverviewSchema.parse(
       (
@@ -70,6 +72,13 @@ it('isolates grants, debits, daily resets and monthly allowances', async () => {
   const plan = (planCode: string) => post('change-plan', { planCode });
   const grant = (amount: number) => post('credits/topup', { amount });
   await api.get(path + 'overview').expect(401);
+  await plan('PRO').expect(403);
+  await grant(5).expect(403);
+  await post('quota/reset-daily').expect(403);
+  await db.user.updateMany({
+    where: { id: { in: [userId, second.user.id] } },
+    data: { emailVerified: true },
+  });
   expect((await overview()).usage).toMatchObject({
     aiCreditsRemaining: 25,
     maxApplicationsPerDay: 10,
@@ -141,6 +150,138 @@ it('reports readiness and rejects unsafe requests without reflecting secrets', a
     .expect(413);
   expect(oversized.text).not.toContain('secret');
 });
+it('verifies Stripe and Razorpay webhook signatures and applies plan updates idempotently', async () => {
+  const user = (await signup('pay@example.org')).body.data;
+  const userId = user.user.id;
+  const token = 'Bearer ' + user.accessToken;
+  await db.user.update({ where: { id: userId }, data: { emailVerified: true } });
+
+  const prev = {
+    STRIPE_WEBHOOK_SECRET: env.STRIPE_WEBHOOK_SECRET,
+    RAZORPAY_WEBHOOK_SECRET: env.RAZORPAY_WEBHOOK_SECRET,
+    RAZORPAY_KEY_SECRET: env.RAZORPAY_KEY_SECRET,
+  };
+  env.STRIPE_WEBHOOK_SECRET = 'whsec_test_secret_123456';
+  env.RAZORPAY_WEBHOOK_SECRET = 'rp_webhook_secret_123456';
+  env.RAZORPAY_KEY_SECRET = 'rp_key_secret_123456';
+  try {
+    const stripeEvent = JSON.stringify({
+      id: 'evt_stripe_1',
+      type: 'checkout.session.completed',
+      data: {
+        object: {
+          id: 'cs_test_1',
+          client_reference_id: userId,
+          subscription: 'sub_test_1',
+          customer: 'cus_test_1',
+          metadata: { userId, planCode: 'PRO' },
+        },
+      },
+    });
+    await api
+      .post(path + 'webhooks/stripe')
+      .set('Stripe-Signature', 't=1,v1=deadbeef')
+      .set('Content-Type', 'application/json')
+      .send(stripeEvent)
+      .expect(400);
+
+    const ts = Math.floor(Date.now() / 1000);
+    const stripeSig = createHmac('sha256', env.STRIPE_WEBHOOK_SECRET)
+      .update(`${ts}.${stripeEvent}`)
+      .digest('hex');
+    const firstStripe = await api
+      .post(path + 'webhooks/stripe')
+      .set('Stripe-Signature', `t=${ts},v1=${stripeSig}`)
+      .set('Content-Type', 'application/json')
+      .send(stripeEvent)
+      .expect(200);
+    expect(firstStripe.body.data).toMatchObject({ received: true, applied: true, duplicate: false });
+
+    const replayStripe = await api
+      .post(path + 'webhooks/stripe')
+      .set('Stripe-Signature', `t=${ts},v1=${stripeSig}`)
+      .set('Content-Type', 'application/json')
+      .send(stripeEvent)
+      .expect(200);
+    expect(replayStripe.body.data).toMatchObject({ received: true, duplicate: true });
+
+    const overviewAfterStripe = BillingOverviewSchema.parse(
+      (await api.get(path + 'overview').set('Authorization', token).expect(200)).body.data,
+    );
+    expect(overviewAfterStripe.subscription.planCode).toBe('PRO');
+    expect(overviewAfterStripe.subscription.provider).toBe('STRIPE');
+    expect(overviewAfterStripe.usage.aiCreditsRemaining).toBe(250);
+
+    const rpBody = JSON.stringify({
+      event: 'payment.captured',
+      payload: {
+        payment: {
+          entity: {
+            id: 'pay_rp_1',
+            order_id: 'order_rp_1',
+            notes: { userId, planCode: 'SCALE' },
+          },
+        },
+      },
+    });
+    await api
+      .post(path + 'webhooks/razorpay')
+      .set('x-razorpay-signature', 'bad')
+      .set('Content-Type', 'application/json')
+      .send(rpBody)
+      .expect(400);
+
+    const rpSig = createHmac('sha256', env.RAZORPAY_WEBHOOK_SECRET).update(rpBody).digest('hex');
+    await api
+      .post(path + 'webhooks/razorpay')
+      .set('x-razorpay-signature', rpSig)
+      .set('x-razorpay-event-id', 'evt_rp_1')
+      .set('Content-Type', 'application/json')
+      .send(rpBody)
+      .expect(200);
+    const replayRp = await api
+      .post(path + 'webhooks/razorpay')
+      .set('x-razorpay-signature', rpSig)
+      .set('x-razorpay-event-id', 'evt_rp_1')
+      .set('Content-Type', 'application/json')
+      .send(rpBody)
+      .expect(200);
+    expect(replayRp.body.data.duplicate).toBe(true);
+
+    const afterRp = BillingOverviewSchema.parse(
+      (await api.get(path + 'overview').set('Authorization', token).expect(200)).body.data,
+    );
+    expect(afterRp.subscription.planCode).toBe('SCALE');
+    expect(afterRp.subscription.provider).toBe('RAZORPAY');
+    expect(afterRp.usage.aiCreditsRemaining).toBe(1000);
+
+    const rpOrderSig = createHmac('sha256', env.RAZORPAY_KEY_SECRET)
+      .update('order_rp_2|pay_rp_2')
+      .digest('hex');
+    await api
+      .post(path + 'razorpay/verify')
+      .set('Authorization', token)
+      .send({
+        orderId: 'order_rp_2',
+        paymentId: 'pay_rp_2',
+        signature: 'invalid_signature_1234',
+        planCode: 'PRO',
+      })
+      .expect(400);
+    await api
+      .post(path + 'razorpay/verify')
+      .set('Authorization', token)
+      .send({
+        orderId: 'order_rp_2',
+        paymentId: 'pay_rp_2',
+        signature: rpOrderSig,
+        planCode: 'PRO',
+      })
+      .expect(403);
+  } finally {
+    Object.assign(env, prev);
+  }
+}, 45000);
 import express from 'express';
 import { chromium } from 'playwright';
 import { resolve } from 'node:path';

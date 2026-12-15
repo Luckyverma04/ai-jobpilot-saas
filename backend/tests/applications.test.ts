@@ -43,6 +43,7 @@ const signup = (email: string) =>
     .expect(201);
 
 import { ApplicationSchema, AutomationFeedSchema, ApplicationPageSchema } from '@jobpilot/shared';
+import { splitName } from '../src/modules/automation/automation.service.js';
 import { env } from '../src/config/env.js';
 import { chromium, type BrowserContext } from 'playwright';
 import { existsSync } from 'node:fs';
@@ -81,9 +82,10 @@ const post = (url: string, body = {}, token = a) =>
 const get = (url: string, token = a) => api.get(url).set('Authorization', token);
 it('creates grounded drafts and protects answers, logs and screenshots', async () => {
   const first = (await signup('first@example.org')).body.data;
+  const second = (await signup('second@example.org')).body.data;
   userId = first.user.id;
   a = 'Bearer ' + first.accessToken;
-  b = 'Bearer ' + (await signup('second@example.org')).body.data.accessToken;
+  b = 'Bearer ' + second.accessToken;
   const url = 'https://jobs.lever.co/test/apply';
   const source = await db.jobSource.create({
     data: { name: 'Board', baseUrl: url, type: 'LEVER' },
@@ -102,6 +104,11 @@ it('creates grounded drafts and protects answers, logs and screenshots', async (
     },
   });
   jobId = job.id;
+  await post(path + '/generate', { jobId }).expect(403);
+  await db.user.updateMany({
+    where: { id: { in: [userId, second.user.id] } },
+    data: { emailVerified: true },
+  });
   await db.userSkill.create({ data: { userId, name: 'SQL' } });
   const draft = ApplicationSchema.parse(
     (await post(path + '/generate', { jobId, customQuestions: ['Do you know Rust?'] }).expect(200))
@@ -109,6 +116,13 @@ it('creates grounded drafts and protects answers, logs and screenshots', async (
   );
   item = path + '/' + draft.id;
   expect(draft.coverLetter).toContain('SQL');
+  expect(splitName('Ada')).toEqual({ name: 'Ada', first: 'Ada', last: '' });
+  expect(splitName('Ada Lovelace')).toEqual({ name: 'Ada Lovelace', first: 'Ada', last: 'Lovelace' });
+  expect(splitName('Ada Augusta King Lovelace')).toEqual({
+    name: 'Ada Augusta King Lovelace',
+    first: 'Ada',
+    last: 'Augusta King Lovelace',
+  });
   expect(draft.engineMode).toBe('DETERMINISTIC_FALLBACK');
   expect(draft.answers.find((x) => x.question === 'Do you know Rust?')?.answer).toBe('');
   expect(draft.answers.find((x) => x.question === 'Notice period')?.answer).toBe('');

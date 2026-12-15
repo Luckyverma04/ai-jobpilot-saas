@@ -6,7 +6,7 @@ import {
   UpdateParsedResumeSchema,
   ResumeUploadSchema,
 } from '@jobpilot/shared';
-import { actor, requireAuth } from '../auth/session.js';
+import { actor, requireAuth, requireVerified } from '../auth/session.js';
 import { endpoint, limit } from '../../utils/endpoint.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { storage, readSigned } from '../../services/storage/index.js';
@@ -95,6 +95,7 @@ resumeRouter.put(
 );
 resumeRouter.post(
   path + '/reparse',
+  requireVerified,
   throttle,
   endpoint(async (req) => reparse(key(req))),
 );

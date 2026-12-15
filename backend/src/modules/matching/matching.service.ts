@@ -152,7 +152,7 @@ async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchR
         ...activeJobs(userId),
         OR: roleSearchWhere(q.roleQuery, (t) => ({ title: contains(t) }), keyword),
       },
-      take: 120,
+      take: 500,
       orderBy: [{ postedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }],
     });
     jobs = candidates
@@ -164,7 +164,7 @@ async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchR
   } else if (!q.jobIds && activeRole) {
     const pool = await db().job.findMany({
       where: activeJobs(userId),
-      take: 120,
+      take: 500,
       orderBy: [{ postedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }],
     });
     const ranked = pool
@@ -181,7 +181,7 @@ async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchR
     });
   }
   const model = provider();
-  const paid = !!model?.startsWith('openai:');
+  const paid = !!model?.startsWith('openai:') && candidate.emailVerified !== false;
   const quota = paid ? await balance(userId) : jobs.length;
   const existing = await db().jobMatch.findMany({
     where: { userId, jobId: { in: jobs.map((j) => j.id) } },

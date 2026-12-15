@@ -50,6 +50,7 @@ const inbox = '/api/v1/notifications';
 it('scopes analytics and workflow notifications across accounts', async () => {
   const first = (await signup('first@example.org')).body.data;
   const userId = first.user.id;
+  await db.user.update({ where: { id: userId }, data: { emailVerified: true } });
   const a = 'Bearer ' + first.accessToken,
     b = 'Bearer ' + (await signup('second@example.org')).body.data.accessToken;
   const get = (path: string, token = a) => api.get(path).set('Authorization', token);

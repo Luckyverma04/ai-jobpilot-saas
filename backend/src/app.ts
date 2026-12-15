@@ -65,7 +65,16 @@ export function createApp(): express.Express {
   });
 
   app.use(limit(1800));
-  app.use(express.json({ limit: '1mb', strict: true, inflate: false }));
+  app.use(
+    express.json({
+      limit: '1mb',
+      strict: true,
+      inflate: false,
+      verify: (req, _res, buf) => {
+        (req as express.Request & { rawBody?: Buffer }).rawBody = buf;
+      },
+    }),
+  );
   app.use(
     express.urlencoded({ extended: false, limit: '64kb', parameterLimit: 100, inflate: false }),
   );

@@ -76,6 +76,16 @@ export const ImportResultSchema = z.strictObject({
 export const CuratedResultSchema = z.strictObject({
   boards: z.array(z.strictObject({ id, name: z.string(), active: z.boolean() })),
 });
+export const ImportPreviewRequestSchema = z.strictObject({
+  url: z.string().trim().url().max(4096),
+});
+export const ImportPreviewResultSchema = z.strictObject({
+  title: z.string(),
+  companyName: z.string(),
+  location: z.string().nullable(),
+  description: z.string(),
+  applyUrl: z.string().url(),
+});
 export const QuickSearchJobsSchema = z.strictObject({
   role: z.string().trim().min(1).max(160),
   location: z.string().trim().max(160).optional(),

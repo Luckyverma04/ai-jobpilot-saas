@@ -1,11 +1,91 @@
 const normalize = (s: string) => s.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
-const escape = (s: string) => s.replace(/[.*+?^$()|[\]\\]/g, (c) => '\\' + c);
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, (c) => '\\' + c);
 export function mentioned(text: string, term: string) {
   const needle = normalize(term);
   if (!needle) return false;
   return new RegExp('(?:^|[^\\p{L}\\p{N}+#])' + escape(needle) + '(?![\\p{L}\\p{N}+#])', 'u').test(
     normalize(text),
   );
+}
+const SKILL_SYNONYM_GROUPS: string[][] = [
+  ['node.js', 'node', 'nodejs'],
+  ['react', 'react.js', 'reactjs'],
+  ['next.js', 'next', 'nextjs'],
+  ['vue', 'vue.js', 'vuejs'],
+  ['postgresql', 'postgres', 'psql'],
+  ['golang', 'go'],
+  ['kubernetes', 'k8s'],
+  ['javascript', 'js'],
+  ['typescript', 'ts'],
+  ['c#', 'csharp'],
+  ['spring', 'spring boot', 'springboot'],
+  ['fastapi', 'fast api'],
+  ['llm', 'llms', 'large language model', 'large language models'],
+  ['rag', 'retrieval augmented generation', 'retrieval-augmented generation'],
+  ['pytorch', 'torch'],
+  ['langchain', 'lang chain'],
+  ['graphql', 'graph ql'],
+  ['kafka', 'apache kafka'],
+  ['tailwind css', 'tailwind', 'tailwindcss'],
+  ['machine learning', 'ml'],
+  ['aws', 'amazon web services'],
+  ['gcp', 'google cloud', 'google cloud platform'],
+  ['ci/cd', 'cicd'],
+];
+const SKILL_ALIAS_MAP = new Map<string, string[]>();
+for (const group of SKILL_SYNONYM_GROUPS) {
+  for (const item of group) {
+    SKILL_ALIAS_MAP.set(item, group);
+  }
+}
+export function skillAliases(skill: string): string[] {
+  const key = normalize(skill);
+  const group = SKILL_ALIAS_MAP.get(key);
+  return group ? [...new Set([skill, ...group])] : [skill];
+}
+export function skillMentioned(text: string, skill: string): boolean {
+  return skillAliases(skill).some((alias) => mentioned(text, alias));
+}
+export const isRemotePlace = (place: string) =>
+  /\bremote\b/i.test(place) && !/\b(non[- ]|not )remote\b/i.test(place);
+const REGION_RESTRICTIONS: { key: string; pattern: RegExp; aliases: string[] }[] = [
+  {
+    key: 'US',
+    pattern:
+      /\b(?:remote\s*[-–/|,():]*\s*(?:us|u\.s\.|usa|united states)(?:\s+only)?|(?:us|u\.s\.|usa|united states)\s+(?:only|residents?\s+only|based\s+only|citizens?\s+only)|must\s+(?:reside|be\s+located|be\s+based)\s+in\s+(?:the\s+)?(?:us|u\.s\.|usa|united states))\b/i,
+    aliases: ['us', 'u.s.', 'usa', 'united states', 'united states of america'],
+  },
+  {
+    key: 'EU',
+    pattern:
+      /\b(?:remote\s*[-–/|,():]*\s*(?:eu|europe|emea)(?:\s+only)?|(?:eu|europe|emea)\s+only|must\s+(?:reside|be\s+located|be\s+based)\s+in\s+(?:the\s+)?(?:eu|europe|emea))\b/i,
+    aliases: ['eu', 'europe', 'emea', 'germany', 'france', 'netherlands', 'spain', 'poland', 'ireland'],
+  },
+  {
+    key: 'UK',
+    pattern:
+      /\b(?:remote\s*[-–/|,():]*\s*(?:uk|united kingdom)(?:\s+only)?|(?:uk|united kingdom)\s+only|must\s+(?:reside|be\s+located|be\s+based)\s+in\s+(?:the\s+)?(?:uk|united kingdom))\b/i,
+    aliases: ['uk', 'united kingdom', 'england', 'london', 'britain'],
+  },
+  {
+    key: 'CA',
+    pattern:
+      /\b(?:remote\s*[-–/|,():]*\s*canada(?:\s+only)?|canada\s+only|must\s+(?:reside|be\s+located|be\s+based)\s+in\s+canada)\b/i,
+    aliases: ['ca', 'canada', 'toronto', 'vancouver', 'montreal'],
+  },
+  {
+    key: 'IN',
+    pattern:
+      /\b(?:remote\s*[-–/|,():]*\s*india(?:\s+only)?|india\s+only|must\s+(?:reside|be\s+located|be\s+based)\s+in\s+india)\b/i,
+    aliases: ['in', 'india', 'delhi ncr', 'ncr', 'bengaluru', 'bangalore', 'pune', 'hyderabad', 'mumbai', 'delhi', 'noida', 'gurgaon', 'gurugram', 'chennai'],
+  },
+];
+export function detectRegionRestriction(place: string, description = '') {
+  const sample = place + '\n' + description.slice(0, 2000);
+  for (const entry of REGION_RESTRICTIONS) {
+    if (entry.pattern.test(sample)) return entry;
+  }
+  return null;
 }
 const ROLE_STOP_WORDS = new Set([
   'engineer',
@@ -107,10 +187,10 @@ const GENERIC_MODIFIERS = new Set([
 ]);
 
 const TECH_QUERY_MARKER =
-  /\b(full[- ]?stack|fullstack|software|developer|engineer|frontend|front[- ]?end|backend|back[- ]?end|web|react|node\.?js|node|next\.?js|typescript|javascript|python|java|golang|rust|ruby|php|devops|sre|platform|cloud|aws|azure|gcp|kubernetes|docker|ai|ml|machine learning|llm|genai|data scientist|data engineer|mobile|ios|android|flutter|qa|sdet|automation|security|cyber)\b/i;
+  /\b(full[- ]?stack|fullstack|software|developer|engineer|frontend|front[- ]?end|backend|back[- ]?end|web|react|node\.?js|nodejs|node|next\.?js|nextjs|typescript|javascript|python|java|golang|go|rust|ruby|php|devops|sre|platform|cloud|aws|azure|gcp|kubernetes|k8s|docker|fastapi|spring|kafka|graphql|postgres|postgresql|llm|rag|pytorch|langchain|ai|ml|machine learning|genai|data scientist|data engineer|mobile|ios|android|flutter|qa|sdet|automation|security|cyber)\b/i;
 
 const TECH_TITLE_MARKER =
-  /\b(full[- ]?stack|fullstack|software|developer|engineer|engineering|frontend|front[- ]?end|backend|back[- ]?end|web\s+dev|devops|sre|site reliability|platform|cloud|data\s+engineer|data\s+scientist|machine learning|ai\s+engineer|ml\s+engineer|mobile|ios|android|react|node|python|java|golang|typescript|programmer|coder|sdet|qa\s+engineer|tech\s+lead)\b/i;
+  /\b(full[- ]?stack|fullstack|software|developer|engineer|engineering|frontend|front[- ]?end|backend|back[- ]?end|web\s+dev|devops|sre|site reliability|platform|cloud|data\s+engineer|data\s+scientist|machine learning|ai\s+engineer|ml\s+engineer|mobile|ios|android|react|node|next\.?js|fastapi|spring|kafka|graphql|llm|rag|pytorch|langchain|python|java|golang|typescript|kubernetes|k8s|programmer|coder|sdet|qa\s+engineer|tech\s+lead)\b/i;
 
 export function isTechTitle(title: string): boolean {
   return TECH_TITLE_MARKER.test(title);
@@ -132,42 +212,42 @@ const COMPOUNDS: { pattern: RegExp; variants: string[]; titleAliases: string[]; 
     pattern: /\bfull[- ]?stack|fullstack\b/i,
     variants: ['full stack', 'full-stack', 'fullstack'],
     titleAliases: ['software engineer', 'software developer', 'web developer', 'product engineer'],
-    skills: ['typescript', 'javascript', 'react', 'node.js', 'next.js', 'python', 'sql', 'postgresql'],
+    skills: ['typescript', 'javascript', 'react', 'node.js', 'next.js', 'python', 'postgresql', 'graphql'],
   },
   {
     pattern: /\bfront[- ]?end|frontend\b/i,
     variants: ['frontend', 'front-end', 'front end'],
     titleAliases: ['ui engineer', 'web developer', 'react developer'],
-    skills: ['react', 'typescript', 'javascript', 'vue', 'angular', 'css', 'html'],
+    skills: ['react', 'next.js', 'typescript', 'javascript', 'vue', 'angular', 'tailwind css'],
   },
   {
     pattern: /\bback[- ]?end|backend\b/i,
     variants: ['backend', 'back-end', 'back end'],
     titleAliases: ['api engineer', 'platform engineer', 'systems engineer'],
-    skills: ['node.js', 'python', 'java', 'golang', 'postgresql', 'sql', 'redis', 'docker'],
+    skills: ['node.js', 'python', 'fastapi', 'java', 'spring', 'golang', 'postgresql', 'kafka', 'graphql', 'redis', 'docker'],
   },
   {
     pattern: /\bsoftware\b/i,
     variants: ['software engineer', 'software developer', 'software engineering'],
     titleAliases: ['full stack', 'full-stack', 'backend', 'frontend'],
-    skills: ['typescript', 'javascript', 'python', 'java', 'golang', 'sql', 'git'],
+    skills: ['typescript', 'javascript', 'python', 'java', 'spring', 'golang', 'postgresql', 'git'],
   },
   {
-    pattern: /\b(?:ai|ml|machine learning|llm|genai)\b/i,
-    variants: ['machine learning', 'ai engineer', 'ml engineer', 'llm', 'generative ai'],
+    pattern: /\b(?:ai|ml|machine learning|llm|rag|pytorch|langchain|genai)\b/i,
+    variants: ['machine learning', 'ai engineer', 'ml engineer', 'llm', 'rag', 'generative ai'],
     titleAliases: ['data scientist', 'applied scientist', 'mlops'],
-    skills: ['python', 'pytorch', 'tensorflow', 'llm', 'machine learning'],
+    skills: ['python', 'pytorch', 'tensorflow', 'langchain', 'llm', 'rag', 'fastapi', 'machine learning'],
   },
   {
-    pattern: /\bdevops|sre|platform\b/i,
+    pattern: /\bdevops|sre|platform|k8s|kubernetes\b/i,
     variants: ['devops', 'sre', 'site reliability', 'platform engineer'],
     titleAliases: ['infrastructure engineer', 'cloud engineer'],
-    skills: ['kubernetes', 'docker', 'terraform', 'aws', 'gcp', 'azure'],
+    skills: ['kubernetes', 'docker', 'terraform', 'aws', 'gcp', 'azure', 'kafka'],
   },
 ];
 
 const REGION_BOOST =
-  /\b(remote|worldwide|global|anywhere|india|bengaluru|bangalore|pune|hyderabad|mumbai|delhi|noida|gurgaon|gurugram|chennai)\b/i;
+  /\b(remote|worldwide|global|anywhere|india|delhi ncr|ncr|bengaluru|bangalore|pune|hyderabad|mumbai|delhi|noida|gurgaon|gurugram|chennai)\b/i;
 
 export interface RoleQueryPlan {
   raw: string;
@@ -278,14 +358,20 @@ export function evaluateRoleRelevance(job: JobCandidateFields, roleQuery: string
   else if (techTitle) score += 20;
 
   let skillMatches = 0;
-  for (const hint of [...plan.specificTokens, ...plan.skillHints]) {
-    if (skillsLower.some((s) => s.includes(hint)) || combined.includes(hint)) {
+  for (const hint of [...new Set([...plan.specificTokens, ...plan.skillHints])]) {
+    if (skillsLower.some((s) => skillMentioned(s, hint)) || skillMentioned(combined, hint)) {
       skillMatches++;
     }
   }
   score += Math.min(30, skillMatches * 5);
 
-  if (job.location && REGION_BOOST.test(job.location)) score += 10;
+  const restricted = job.location ? detectRegionRestriction(job.location, job.description) : null;
+  if (
+    job.location &&
+    REGION_BOOST.test(job.location) &&
+    (!restricted || restricted.key === 'IN')
+  )
+    score += 10;
   if (offDomain) score -= 200;
   if (nonEnglish) score -= 80;
 

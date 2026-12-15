@@ -1,11 +1,11 @@
 import { Router } from 'express';
-import { requireAuth } from '../auth/session.js';
+import { requireAuth, requireVerified } from '../auth/session.js';
 import { limit } from '../../utils/endpoint.js';
 import * as controller from './matching.controller.js';
 export const matchingRouter = Router();
 matchingRouter.use(requireAuth);
 matchingRouter.get('/', controller.feed);
 matchingRouter.get('/summary', controller.summary);
-matchingRouter.post('/score', limit(30), controller.score);
+matchingRouter.post('/score', requireVerified, limit(30), controller.score);
 matchingRouter.get('/:jobId', controller.detail);
 matchingRouter.delete('/:jobId', controller.remove);

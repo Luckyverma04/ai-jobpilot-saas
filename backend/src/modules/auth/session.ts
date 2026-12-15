@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { AuthUserSchema, type AuthUserDto } from '@jobpilot/shared';
 import type { Prisma, User } from '@prisma/client';
-import type { Request, Response } from 'express';
+import type { Request, RequestHandler, Response } from 'express';
 import { env } from '../../config/env.js';
 import { getPrismaClient } from '../../config/prisma.js';
 import { AppError } from '../../utils/AppError.js';
@@ -31,7 +31,12 @@ export const options = {
   path: '/api/v1/auth',
   httpOnly: true,
   sameSite: 'strict',
-  secure: env.NODE_ENV === 'production' || env.APP_BASE_URL.startsWith('https:'),
+  secure:
+    env.SESSION_COOKIE_SECURE === 'true'
+      ? true
+      : env.SESSION_COOKIE_SECURE === 'false'
+        ? false
+        : env.NODE_ENV === 'production' || env.APP_BASE_URL.startsWith('https:'),
 } as const;
 const seconds = (s: string) =>
   Number(s.slice(0, -1)) * ({ s: 1, m: 60, h: 3600, d: 86400 }[s.slice(-1)] ?? 1);
@@ -56,6 +61,14 @@ export function actor(req: Request) {
   if (!req.user) throw denied();
   return req.user;
 }
+export const requireVerified: RequestHandler = (req, _res, next) =>
+  actor(req).emailVerified
+    ? next()
+    : next(new AppError(403, 'EMAIL_NOT_VERIFIED', 'Verify your email address first'));
+export const requireAdmin: RequestHandler = (req, _res, next) =>
+  actor(req).isAdmin === true
+    ? next()
+    : next(new AppError(403, 'ADMIN_ONLY', 'Administrator access required'));
 export const requireAuth = asyncHandler(async (req, _res, next) => {
   const header = req.get('authorization');
   const { sub, family } = verify(header?.startsWith('Bearer ') ? header.slice(7) : null, 'access');

@@ -39,8 +39,15 @@ Put secrets in the host secret manager. For local development copy backend/.env.
 | Email | SMTP_HOST, SMTP_PORT, SMTP_FROM and paired SMTP_USER / SMTP_PASS. Verify TLS and test links with a staging mailbox. |
 | Queues | REDIS_URL with rediss:// or REDIS_HOST, REDIS_PORT, REDIS_PASSWORD and REDIS_TLS=true. Use the same isolated Redis instance and NODE_ENV across API and consumers. Set ENABLE_BULLMQ_WORKERS=true only where consumers should run. Run the optional ENABLE_JOB_SYNC_SCHEDULER on a single instance. |
 | AI and browser | OPENAI_API_KEY, OPENAI_MODEL, ENABLE_MATCH_AI and optional loopback OLLAMA_BASE_URL / OLLAMA_MODEL. Review provider data handling. Limit ATS_ALLOWED_HOSTS to approved employers. Install Chromium in the runtime image with npx playwright install --with-deps chromium from backend. Run as a non-root account with sandbox support and restricted egress. |
-| Billing | Keep ENABLE_BILLING_SANDBOX=false. Test grants, plan changes and quota resets are blocked in production. No external payment processing is implemented. |
-| Proxy | TRUST_PROXY_HOPS defaults to 0. Configure a positive count only for a fixed trusted path with direct access blocked and forwarded headers overwritten. Check client IP attribution before relying on rate limits. See [Express proxy guidance](https://expressjs.com/en/guide/behind-proxies.html). |
+| Billing | Keep ENABLE_BILLING_SANDBOX=false. Configure Stripe (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, optional `STRIPE_PRICE_PRO`/`STRIPE_PRICE_SCALE`) and/or Razorpay (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`). Webhooks (`/api/v1/billing/webhooks/stripe` and `/api/v1/billing/webhooks/razorpay`) verify HMAC signatures on raw JSON bodies and deduplicate events idempotently via `BillingEvent.externalEventId`. |
+| Proxy & Cookies | TRUST_PROXY_HOPS defaults to 0. Configure a positive count only for a fixed trusted path with direct access blocked and forwarded headers overwritten. Keep `SESSION_COOKIE_SECURE=auto` (or `true`) behind HTTPS. Rate limiting uses Redis when `REDIS_URL` is connected and falls back cleanly to memory. Check client IP attribution before relying on rate limits. See [Express proxy guidance](https://expressjs.com/en/guide/behind-proxies.html). |
+
+## Docker & Dedicated Worker Containers
+
+The root `Dockerfile` builds `@jobpilot/shared`, `@jobpilot/backend`, and `@jobpilot/frontend`, installs Playwright Chromium dependencies, runs as non-root `node`, and exposes `/health` on port `4000`.
+- **API service**: run the default image command (`npm run start --workspace=@jobpilot/backend`) with `ENABLE_BULLMQ_WORKERS=false` so HTTP request workers do not run browser automation inline under queue traffic.
+- **Dedicated worker service**: run the same image with command `npm run worker:start --workspace=@jobpilot/backend`, `ENABLE_BULLMQ_WORKERS=true`, and optional `ENABLE_JOB_SYNC_SCHEDULER=true` (enabled on one worker instance to run distributed-locked syncs, stale job expiration/cleanup, and scheduled user matching).
+- Ensure both API and worker containers share the same `DATABASE_URL`, `REDIS_URL`, secrets, S3 bucket, and persistent screenshot volume at `backend/storage/private/screenshots`.
 
 ## Render or equivalent Node deployment
 

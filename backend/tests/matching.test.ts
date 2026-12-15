@@ -52,7 +52,7 @@ vi.mock('openai', () => ({
     chat = { completions: { create: completion } };
   },
 }));
-it('uses inclusive bands and distinguishes related tokens', () => {
+it('uses inclusive bands, distinguishes related tokens, and handles regex chars, synonyms and remote restrictions', () => {
   expect([44, 45, 65, 80].map(recommendation)).toEqual([
     'LOW_MATCH',
     'PARTIAL_MATCH',
@@ -61,6 +61,51 @@ it('uses inclusive bands and distinguishes related tokens', () => {
   ]);
   expect(mentioned('JavaScript', 'Java')).toBe(false);
   expect(mentioned('C++', 'C')).toBe(false);
+  expect(mentioned('using c{helper', 'c{')).toBe(false);
+  expect(mentioned('c{', 'c{')).toBe(true);
+  const synResult = evaluate(
+    {
+      skills: ['Node', 'Postgres', 'Go', 'K8s', 'Next.js', 'FastAPI', 'LLM', 'RAG'],
+      evidence: [],
+      titles: ['Backend Engineer'],
+      years: 3,
+      profileLocation: 'Bengaluru, India',
+      resumeVersionId: null,
+      preference: {
+        jobTitles: ['Backend Engineer'],
+        locations: [],
+        preferredCountries: ['India'],
+        remotePreference: 'REMOTE',
+        employmentTypes: [],
+        experienceLevels: [],
+        minMatchScore: 70,
+        salaryMin: null,
+        salaryMax: null,
+        salaryCurrency: null,
+        includedCompanies: [],
+        excludedCompanies: [],
+        includedKeywords: [],
+        excludedKeywords: [],
+        maxApplicationsPerDay: 10,
+        searchSchedule: 'MANUAL',
+        defaultResumeId: null,
+        submissionMode: 'SEARCH_ONLY',
+        automationState: 'STOPPED',
+      },
+    },
+    {
+      title: 'Backend Engineer',
+      description: 'Required: Node.js, PostgreSQL, Golang, Kubernetes, Next.js, FastAPI, LLM, RAG',
+      location: 'Remote - US only',
+      skills: ['Node.js', 'PostgreSQL', 'Golang', 'Kubernetes', 'Next.js', 'FastAPI', 'LLM', 'RAG'],
+      requirements: [],
+      salaryCurrency: null,
+      salaryMin: null,
+      salaryMax: null,
+    },
+  );
+  expect(synResult.skillMatchPct).toBe(100);
+  expect(synResult.locationMatch).toBe(false);
 });
 it('returns 200 summary with 0 jobs/preferences after resume upload and supports quick-search role matching', async () => {
   const fresh = await signup('fresh-summary@example.org');
@@ -78,6 +123,10 @@ it('returns 200 summary with 0 jobs/preferences after resume upload and supports
     })
     .expect(201);
   const resumeId = uploaded.body.data.id;
+  expect((await api.get('/api/v1/jobs/workflow').set('Authorization', token).expect(200)).body.data).toMatchObject({
+    profile: true,
+    resume: true,
+  });
   const emptySummary = MatchSummarySchema.parse(
     (await api.get('/api/v1/matches/summary').set('Authorization', token).expect(200)).body.data,
   );
@@ -144,13 +193,16 @@ it('returns 200 summary with 0 jobs/preferences after resume upload and supports
 it('filters out off-domain and non-English postings when searching or matching Full Stack developer', async () => {
   const user = await signup('fullstack-filter@example.org');
   const token = 'Bearer ' + user.body.data.accessToken;
-  const source = await db.jobSource.create({
-    data: {
+  const baseUrl = 'https://www.arbeitnow.com/api/job-board-api';
+  const source = await db.jobSource.upsert({
+    where: { type_baseUrl: { type: 'ARBEITNOW', baseUrl } },
+    create: {
       type: 'ARBEITNOW',
       name: 'Mixed Board Fixture',
-      baseUrl: 'https://www.arbeitnow.com/api/job-board-api',
+      baseUrl,
       lastSyncedAt: new Date(),
     },
+    update: { lastSyncedAt: new Date() },
   });
   const postings = [
     {
@@ -289,8 +341,7 @@ it('filters out off-domain and non-English postings when searching or matching F
     expect(offDomainEval.score).toBeLessThanOrEqual(25);
     expect(offDomainEval.explanation).toContain('Off-domain role');
   } finally {
-    await db.job.deleteMany({ where: { sourceId: source.id } });
-    await db.jobSource.delete({ where: { id: source.id } });
+    await db.job.deleteMany({ where: { sourceId: source.id, externalId: { startsWith: 'mix-' } } });
   }
 }, 60000);
 it('isolates the feed, scores, saved state and verified model charges', async () => {
@@ -327,6 +378,8 @@ it('isolates the feed, scores, saved state and verified model charges', async ()
   const detail = async () =>
     JobMatchSchema.parse((await api.get(item).set('Authorization', A).expect(200)).body.data);
   await api.get(path).expect(401);
+  await score().expect(403);
+  await db.user.update({ where: { id: userId }, data: { emailVerified: true } });
   expect((await score({ userId })).status).toBeGreaterThanOrEqual(400);
   expect((await score().expect(200)).body.data.computed).toBe(1);
   expect(await detail()).toMatchObject({

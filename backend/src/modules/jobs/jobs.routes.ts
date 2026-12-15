@@ -6,8 +6,12 @@ import { endpoint, limit } from '../../utils/endpoint.js';
 import { search, detail, bookmark } from './jobs.service.js';
 export const jobsRouter = Router();
 jobsRouter.use(requireAuth);
-import { ImportJobSchema, QuickSearchJobsSchema } from '@jobpilot/shared';
-import { manual, quickSearch, seed, workflow } from './imports.js';
+import {
+  ImportJobSchema,
+  ImportPreviewRequestSchema,
+  QuickSearchJobsSchema,
+} from '@jobpilot/shared';
+import { manual, previewImportUrl, quickSearch, seed, workflow } from './imports.js';
 jobsRouter.post(
   '/sources/seed-curated',
   limit(10),
@@ -17,6 +21,11 @@ jobsRouter.post(
   '/quick-search',
   limit(20),
   endpoint(async (req) => quickSearch(actor(req).id, QuickSearchJobsSchema.parse(req.body))),
+);
+jobsRouter.post(
+  '/import-preview',
+  limit(20),
+  endpoint(async (req) => previewImportUrl(ImportPreviewRequestSchema.parse(req.body).url)),
 );
 jobsRouter.post(
   '/import',

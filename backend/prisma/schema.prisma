@@ -289,6 +289,11 @@ enum JobSourceType {
   REMOTIVE
   ARBEITNOW
   ADZUNA_IN
+  HIMALAYAS
+  JOBICY
+  REMOTEOK
+  WEWORKREMOTELY
+  HN_HIRING
   MANUAL_IMPORT
   GREENHOUSE
   LEVER
@@ -579,11 +584,16 @@ model Notification {
 }
 
 model Subscription {
-  complimentary Boolean @default(false)
-  dailyOverride Int?
-  id            String  @id @default(uuid()) @db.Uuid
-  userId        String  @unique @db.Uuid
-  user          User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  complimentary          Boolean @default(false)
+  dailyOverride          Int?
+  provider               String?
+  providerCustomerId     String?
+  providerSubscriptionId String? @unique
+  providerOrderId        String?
+  providerPaymentId      String?
+  id                     String  @id @default(uuid()) @db.Uuid
+  userId                 String  @unique @db.Uuid
+  user                   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
@@ -593,14 +603,15 @@ model Subscription {
 }
 
 model BillingEvent {
-  id          String   @id @default(uuid()) @db.Uuid
-  userId      String   @db.Uuid
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt   DateTime @default(now())
-  kind        String
-  description String
-  delta       Int
-  balance     Int
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String   @db.Uuid
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt       DateTime @default(now())
+  kind            String
+  description     String
+  delta           Int
+  balance         Int
+  externalEventId String?  @unique
 
   @@index([userId, createdAt])
 }

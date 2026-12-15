@@ -113,7 +113,15 @@ export async function ingest(source: JobSource, jobs: NormalizedJobInput[]) {
           sourceId,
           isExpired: false,
           id: { notIn: [...keep] },
-          ...(['ADZUNA_IN', 'ARBEITNOW'].includes(source.type)
+          ...([
+            'ADZUNA_IN',
+            'ARBEITNOW',
+            'HIMALAYAS',
+            'JOBICY',
+            'REMOTEOK',
+            'WEWORKREMOTELY',
+            'HN_HIRING',
+          ].includes(source.type)
             ? { updatedAt: { lt: new Date(now.getTime() - 7 * 86400000) } }
             : {}),
         },

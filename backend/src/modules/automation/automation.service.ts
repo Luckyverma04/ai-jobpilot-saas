@@ -87,6 +87,15 @@ export async function verify(tx: Prisma.TransactionClient, userId: string, reque
     throw conflict('Daily application limit reached.');
   return mode;
 }
+export function splitName(fullName: string | null | undefined) {
+  const name = (fullName ?? '').trim();
+  const parts = name ? name.split(/\s+/) : [];
+  return {
+    name,
+    first: parts[0] ?? '',
+    last: parts.length > 1 ? parts.slice(1).join(' ') : '',
+  };
+}
 async function inputs(userId: string, row: Awaited<ReturnType<typeof find>>): Promise<FormDataSet> {
   const u = await db().user.findUniqueOrThrow({
     where: { id: userId },
@@ -95,12 +104,11 @@ async function inputs(userId: string, row: Awaited<ReturnType<typeof find>>): Pr
   const p = u.profile;
   if (p) assertOwnership(userId, p);
   for (const e of u.experience) assertOwnership(userId, e);
-  const name = p?.fullName ?? u.fullName ?? '';
-  const parts = name.trim().split(/\s+/);
+  const { name, first, last } = splitName(p?.fullName ?? u.fullName);
   const fields = {
     name,
-    first: parts.length === 2 ? parts[0]! : '',
-    last: parts.length === 2 ? parts[1]! : '',
+    first,
+    last,
     email: u.email,
     phone: p?.phone ?? '',
     linkedin: p?.linkedinUrl ?? '',

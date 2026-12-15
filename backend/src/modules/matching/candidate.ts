@@ -8,6 +8,8 @@ export interface Candidate {
   evidence: string[];
   titles: string[];
   years: number | null;
+  profileLocation?: string | null;
+  emailVerified?: boolean;
   preference: JobPreferenceDto;
   resumeVersionId: string | null;
 }
@@ -32,6 +34,7 @@ export async function snapshot(
   const person = await client.user.findFirst({
     where: { id: userId, ...active },
     select: {
+      emailVerified: true,
       profile: true,
       skills: { where, orderBy: { id: 'asc' } },
       education: { where, orderBy: { id: 'asc' } },
@@ -106,6 +109,8 @@ export async function snapshot(
     evidence,
     titles,
     years: profile?.yearsOfExperience ?? parsed?.totalYearsExperience ?? null,
+    profileLocation: profile?.location ?? null,
+    emailVerified: person.emailVerified,
     resumeVersionId: version?.id ?? null,
   };
 }

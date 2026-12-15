@@ -1,4 +1,4 @@
-import { Router, type RequestHandler } from 'express';
+import { Router } from 'express';
 import { z } from 'zod';
 import {
   AccessSchema,
@@ -8,16 +8,15 @@ import {
   type AccessDto,
   type AdminQuery,
 } from '@jobpilot/shared';
-import { actor, db, isAdmin, lock, requireAuth } from '../auth/session.js';
+import { actor, db, isAdmin, lock, requireAdmin, requireAuth } from '../auth/session.js';
 import { event, plans, tier } from '../billing/ledger.js';
 import { initialize } from '../job-preferences/preferences.service.js';
 import { contains } from '../jobs/jobs.service.js';
 import { endpoint } from '../../utils/endpoint.js';
 import { AppError } from '../../utils/AppError.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
+export { requireAdmin };
 const forbidden = () => new AppError(403, 'ADMIN_ONLY', 'Administrator access required');
-export const requireAdmin: RequestHandler = (req, res, next) =>
-  actor(req).isAdmin === true ? next() : next(forbidden());
 export const adminRouter = Router();
 adminRouter.use(requireAuth, requireAdmin);
 adminRouter.get(

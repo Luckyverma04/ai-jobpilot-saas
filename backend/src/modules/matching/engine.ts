@@ -1,7 +1,14 @@
 import type { Job } from '@prisma/client';
 import { MatchEngineMode, MatchRecommendation } from '@jobpilot/shared';
 import type { Candidate } from './candidate.js';
-import { isOffDomainTitle, mentioned, roleAligned } from '../jobs/relevance.js';
+import {
+  detectRegionRestriction,
+  isOffDomainTitle,
+  isRemotePlace,
+  mentioned,
+  roleAligned,
+  skillMentioned,
+} from '../jobs/relevance.js';
 export { mentioned, roleAligned };
 
 export type Posting = Pick<
@@ -19,7 +26,7 @@ const normalize = (s: string) => s.normalize('NFKC').trim().toLowerCase().replac
 function evidenceFor(lines: string[], skill: string) {
   return lines.some(
     (line) =>
-      mentioned(line, skill) &&
+      skillMentioned(line, skill) &&
       !/\b(?:no|not|without|lack|never|unfamiliar|learning)\b/i.test(line),
   );
 }
@@ -37,14 +44,24 @@ const terms = [
   'Java',
   'React',
   'React.js',
+  'Next.js',
   'Node.js',
   'Angular',
   'Vue',
+  'FastAPI',
+  'Express',
+  'NestJS',
+  'Django',
+  'Flask',
+  'Spring',
+  'Spring Boot',
   'SQL',
   'PostgreSQL',
   'MySQL',
   'MongoDB',
   'Redis',
+  'Kafka',
+  'GraphQL',
   'C++',
   'C#',
   '.NET',
@@ -57,6 +74,13 @@ const terms = [
   'Kubernetes',
   'Terraform',
   'Git',
+  'LLM',
+  'RAG',
+  'PyTorch',
+  'TensorFlow',
+  'LangChain',
+  'Tailwind CSS',
+  'CI/CD',
   'Figma',
   'Excel',
   'Tableau',
@@ -128,15 +152,36 @@ function location(candidate: Candidate, job: Posting): Alignment {
   const { locations, preferredCountries, remotePreference: mode } = candidate.preference;
   const place = job.location;
   if (!place || (!locations.length && !preferredCountries.length && mode === 'ANY')) return null;
+  const restricted = detectRegionRestriction(place, job.description);
+  const candidatePlaces = [
+    ...locations,
+    ...preferredCountries,
+    ...(candidate.profileLocation ? [candidate.profileLocation] : []),
+  ];
+  if (restricted) {
+    if (candidatePlaces.length) {
+      const allowed = candidatePlaces.some((cp) =>
+        restricted.aliases.some((alias) => mentioned(cp, alias) || mentioned(alias, cp)),
+      );
+      if (!allowed) return false;
+    } else if (mode === 'REMOTE') {
+      return null;
+    }
+  }
+  const globalRemote =
+    mode !== 'ONSITE' &&
+    isRemotePlace(place) &&
+    !restricted &&
+    (/\b(worldwide|global|anywhere|international|work from anywhere)\b/i.test(place) ||
+      /^\s*remote\s*$/i.test(place));
   const area = [locations, preferredCountries].every(
-    (list) => !list.length || list.some((s) => mentioned(place, s)),
+    (list) => !list.length || globalRemote || list.some((s) => mentioned(place, s)),
   );
   if (!area) return false;
   if (mode === 'ANY') return true;
   if (/\bhybrid\b/i.test(place)) return mode === 'HYBRID';
   if (/\bon[ -]?site\b/i.test(place)) return mode === 'ONSITE';
-  if (/\bremote\b/i.test(place) && !/\b(non[- ]|not )remote\b/i.test(place))
-    return mode === 'REMOTE';
+  if (isRemotePlace(place)) return mode === 'REMOTE';
   return null;
 }
 function salary(candidate: Candidate, job: Posting): Alignment {
@@ -164,7 +209,10 @@ export function evaluate(candidate: Candidate, job: Posting) {
   const matchedSkills: string[] = [],
     missingSkills: string[] = [];
   for (const skill of targets(job)) {
-    const found = named.has(normalize(skill)) || evidenceFor(lines, skill);
+    const found =
+      candidate.skills.some((c) => skillMentioned(c, skill)) ||
+      named.has(normalize(skill)) ||
+      evidenceFor(lines, skill);
     (found ? matchedSkills : missingSkills).push(skill);
   }
   const total = matchedSkills.length + missingSkills.length;

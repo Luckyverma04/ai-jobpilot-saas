@@ -5,6 +5,7 @@ import { assertOwnership } from '../../utils/assertOwnership.js';
 import { serial } from '../applications/applications.service.js';
 import { initialize } from '../job-preferences/preferences.service.js';
 import { plans, tier, event, tomorrow } from './ledger.js';
+import { razorpayConfigured, stripeConfigured } from './payments.js';
 
 type Action =
   | { kind: 'PLAN'; planCode: PlanCode }
@@ -85,9 +86,14 @@ export async function billing(userId: string, action?: Action) {
       usage;
     return BillingOverviewSchema.parse({
       sandbox,
+      providers: {
+        razorpayEnabled: razorpayConfigured(),
+        stripeEnabled: stripeConfigured(),
+      },
       subscription: {
         planCode: plan.planCode,
         complimentary: plan.complimentary,
+        provider: plan.provider,
         status: plan.status,
         currentPeriodEnd: plan.currentPeriodEnd?.toISOString(),
       },
@@ -105,7 +111,7 @@ export async function billing(userId: string, action?: Action) {
       availablePlans: Object.values(plans),
       recentCreditEvents: recent.map((row) => {
         assertOwnership(userId, row);
-        const { userId: owner, createdAt, ...data } = row;
+        const { userId: owner, createdAt, externalEventId, ...data } = row;
         return {
           ...data,
           description:

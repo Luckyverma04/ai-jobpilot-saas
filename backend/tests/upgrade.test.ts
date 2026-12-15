@@ -44,10 +44,11 @@ const signup = (email: string) =>
 
 import { env } from '../src/config/env.js';
 import { registry } from '../src/modules/job-sources/connectors.js';
+import * as httpModule from '../src/modules/job-sources/http.js';
 import { selected } from '../src/modules/ai/provider.js';
 import { parseResume } from '../src/modules/ai/resumeParser.service.js';
 import { sample } from './resumeFixtures.js';
-import { JobPageSchema, CreateJobSourceSchema } from '@jobpilot/shared';
+import { JobPageSchema, CreateJobSourceSchema, ImportPreviewResultSchema } from '@jobpilot/shared';
 it('normalizes new public listings, rejects unsafe links and reports missing India configuration', async () => {
   const listing = {
     title: 'Developer',
@@ -60,6 +61,52 @@ it('normalizes new public listings, rejects unsafe links and reports missing Ind
     WORKABLE: { jobs: [{ ...listing, shortcode: 'test' }] },
     REMOTIVE: { jobs: [{ ...listing, id: 1 }] },
     ARBEITNOW: { data: [{ ...listing, slug: 'test', remote: true }] },
+    HIMALAYAS: {
+      jobs: [
+        {
+          id: 'him-1',
+          title: 'Developer',
+          companyName: 'Example',
+          description: 'Remote TypeScript role',
+          applicationLink: listing.url,
+          locationRestrictions: ['India', 'Worldwide'],
+        },
+      ],
+    },
+    JOBICY: {
+      jobs: [
+        {
+          id: 42,
+          url: listing.url,
+          jobTitle: 'Developer',
+          companyName: 'Example',
+          jobDescription: 'Remote Node.js role',
+          jobGeo: 'Anywhere',
+        },
+      ],
+    },
+    REMOTEOK: [
+      { legal: 'Attribution notice' },
+      {
+        id: 'rok-1',
+        position: 'Developer',
+        company: 'Example',
+        description: 'Remote full stack',
+        url: 'https://remoteok.com/remote-jobs/1',
+      },
+    ],
+    WEWORKREMOTELY:
+      '<rss><channel><item><title>Example: Developer</title><link>https://weworkremotely.com/remote-jobs/1</link><guid>wwr-1</guid><region>Anywhere</region><description><![CDATA[<p>Skills: React</p>]]></description></item></channel></rss>',
+    HN_HIRING: {
+      comments: [
+        {
+          id: 99,
+          text: 'Example | Developer | Remote | https://jobs.example.org/1<p>Building with PostgreSQL</p>',
+          time: 1700000000,
+        },
+        { id: 100, deleted: true, text: 'removed' },
+      ],
+    },
     ADZUNA_IN: {
       results: [
         {
@@ -162,6 +209,34 @@ it('keeps imports, bookmarks and curated subscriptions isolated', async () => {
       .send(body as object);
   await send({ ...input, userId: first.user.id }).expect(400);
   await send({ ...input, applyUrl: 'https://localhost/test' }).expect(400);
+  await api
+    .post(path + '/import-preview')
+    .set('Authorization', a)
+    .send({ url: 'https://www.linkedin.com/jobs/view/123' })
+    .expect(400);
+  const readMock = vi
+    .spyOn(httpModule, 'readText')
+    .mockResolvedValueOnce(
+      '<html><head><script type="application/ld+json">{"@type":"JobPosting","title":"Full Stack Engineer","hiringOrganization":{"name":"Acme Tech"},"jobLocation":{"address":{"addressLocality":"Bengaluru","addressCountry":"India"}},"description":"<p>React and Node.js</p>"}</script></head></html>',
+    );
+  try {
+    const preview = ImportPreviewResultSchema.parse(
+      (
+        await api
+          .post(path + '/import-preview')
+          .set('Authorization', a)
+          .send({ url: 'https://careers.acme.example.org/jobs/1' })
+          .expect(200)
+      ).body.data,
+    );
+    expect(preview).toMatchObject({
+      title: 'Full Stack Engineer',
+      companyName: 'Acme Tech',
+      location: 'Bengaluru, India',
+    });
+  } finally {
+    readMock.mockRestore();
+  }
   const item = (await send({ ...input, match: true }).expect(200)).body.data;
   expect(item.saved).toBe(true);
   expect((await send(input).expect(200)).body.data.jobId).toBe(item.jobId);
@@ -188,8 +263,8 @@ it('keeps imports, bookmarks and curated subscriptions isolated', async () => {
       .post(path + '/sources/seed-curated')
       .set('Authorization', token)
       .expect(200);
-  expect(await db.curatedBoard.count()).toBe(8);
-  expect(await db.jobSource.count()).toBe(5);
+  expect(await db.curatedBoard.count()).toBe(22);
+  expect(await db.jobSource.count()).toBe(12);
 }, 30000);
 it('requires verified admins and persists audited access, quota and session revocation', async () => {
   const first = (await signup('admin@example.org')).body.data;

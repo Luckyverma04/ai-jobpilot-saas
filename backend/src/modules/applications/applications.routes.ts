@@ -3,20 +3,20 @@ import { actor } from '../auth/session.js';
 import { endpoint } from '../../utils/endpoint.js';
 import { enqueue, status } from '../../queues/tasks.js';
 import { Router } from 'express';
-import { requireAuth } from '../auth/session.js';
+import { requireAuth, requireVerified } from '../auth/session.js';
 import { limit } from '../../utils/endpoint.js';
 import * as c from './applications.controller.js';
 export const applicationsRouter = Router();
 applicationsRouter.use(requireAuth);
 applicationsRouter.get('/', c.list);
-applicationsRouter.post('/generate', limit(30), c.generate);
+applicationsRouter.post('/generate', requireVerified, limit(30), c.generate);
 applicationsRouter.get('/:applicationId', c.detail);
 applicationsRouter.put('/:applicationId', c.update);
 applicationsRouter.patch('/:applicationId/status', c.status);
 applicationsRouter.delete('/:applicationId', c.remove);
 const throttle = limit(30);
-applicationsRouter.post('/:applicationId/automate', throttle, c.automate);
-applicationsRouter.post('/:applicationId/approve-submit', throttle, c.approve);
+applicationsRouter.post('/:applicationId/automate', requireVerified, throttle, c.automate);
+applicationsRouter.post('/:applicationId/approve-submit', requireVerified, throttle, c.approve);
 applicationsRouter.get('/:applicationId/screenshot', c.screenshot);
 export const automationRouter = Router();
 automationRouter.get('/logs', requireAuth, c.activity);
@@ -35,6 +35,7 @@ for (const [path, name] of Object.entries({
   automationRouter.post(
     '/enqueue/' + path,
     requireAuth,
+    requireVerified,
     queueLimit,
     endpoint(async (req) => enqueue(actor(req).id, name, req.body ?? {}), 202),
   );

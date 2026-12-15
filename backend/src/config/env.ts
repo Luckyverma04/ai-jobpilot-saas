@@ -29,10 +29,18 @@ const optionalPostgresUrl = z
 const envSchema = z
   .object({
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
+    SESSION_COOKIE_SECURE: z.enum(['auto', 'true', 'false']).default('auto'),
     ENABLE_BILLING_SANDBOX: z
       .enum(['true', 'false'])
       .default('false')
       .transform((v) => v === 'true'),
+    STRIPE_SECRET_KEY: z.string().trim().optional(),
+    STRIPE_WEBHOOK_SECRET: z.string().trim().optional(),
+    STRIPE_PRICE_PRO: z.string().trim().optional(),
+    STRIPE_PRICE_SCALE: z.string().trim().optional(),
+    RAZORPAY_KEY_ID: z.string().trim().optional(),
+    RAZORPAY_KEY_SECRET: z.string().trim().optional(),
+    RAZORPAY_WEBHOOK_SECRET: z.string().trim().optional(),
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     APP_NAME: z.string().trim().min(1).default('AI JobPilot API'),

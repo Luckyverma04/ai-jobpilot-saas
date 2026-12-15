@@ -21,9 +21,23 @@ export const DiscoveryPlatform = z.enum([
   'REMOTIVE',
   'ARBEITNOW',
   'ADZUNA_IN',
+  'HIMALAYAS',
+  'JOBICY',
+  'REMOTEOK',
+  'WEWORKREMOTELY',
+  'HN_HIRING',
 ]);
 export const JobPlatform = DiscoveryPlatform.or(z.literal('MANUAL_IMPORT'));
-export const fixedFeeds = ['REMOTIVE', 'ARBEITNOW', 'ADZUNA_IN'];
+export const fixedFeeds = [
+  'REMOTIVE',
+  'ARBEITNOW',
+  'ADZUNA_IN',
+  'HIMALAYAS',
+  'JOBICY',
+  'REMOTEOK',
+  'WEWORKREMOTELY',
+  'HN_HIRING',
+];
 export type DiscoveryPlatform = z.infer<typeof DiscoveryPlatform>;
 const text = z.string().trim().min(1).max(512);
 const id = z.string().uuid();

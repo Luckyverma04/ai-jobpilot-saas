@@ -1,20 +1,123 @@
+import { randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
-import { rateLimit } from 'express-rate-limit';
+import { rateLimit, type IncrementResponse, type Options, type Store } from 'express-rate-limit';
+import { Redis } from 'ioredis';
+import { env } from '../config/env.js';
+import { options as redisOptions, prefix as redisPrefix } from '../queues/redis.js';
 import { asyncHandler } from './asyncHandler.js';
 import { buildSuccessResponse } from './apiResponse.js';
 import { AppError } from './AppError.js';
+
+let sharedClient: Redis | null = null;
+let redisHealthy = false;
+let lastProbe = 0;
+
+function getRateLimitRedis(): Redis | null {
+  if (!env.REDIS_URL || env.NODE_ENV === 'test') return null;
+  if (!sharedClient) {
+    sharedClient = new Redis({
+      ...redisOptions(),
+      lazyConnect: true,
+      maxRetriesPerRequest: 1,
+      commandTimeout: 1000,
+      enableOfflineQueue: false,
+      retryStrategy: () => null,
+    });
+    sharedClient.on('error', () => {
+      redisHealthy = false;
+    });
+    sharedClient.on('ready', () => {
+      redisHealthy = true;
+    });
+  }
+  const now = Date.now();
+  if (!redisHealthy && now - lastProbe > 15_000) {
+    lastProbe = now;
+    void sharedClient
+      .connect()
+      .then(() => {
+        redisHealthy = true;
+      })
+      .catch(() => {
+        redisHealthy = false;
+      });
+  }
+  return redisHealthy ? sharedClient : null;
+}
+
+class ResilientRateLimitStore implements Store {
+  private windowMs = 15 * 60 * 1000;
+  private readonly ns = randomUUID().slice(0, 8);
+  readonly localKeys = true;
+  readonly prefix = `${this.ns}:`;
+  private readonly hits = new Map<string, { totalHits: number; resetTime: Date }>();
+
+  init(options: Options) {
+    this.windowMs = options.windowMs;
+  }
+
+  private memIncrement(key: string): IncrementResponse {
+    const now = Date.now();
+    const existing = this.hits.get(key);
+    if (!existing || existing.resetTime.getTime() <= now) {
+      const entry = { totalHits: 1, resetTime: new Date(now + this.windowMs) };
+      this.hits.set(key, entry);
+      return entry;
+    }
+    existing.totalHits += 1;
+    return existing;
+  }
+
+  async increment(key: string): Promise<IncrementResponse> {
+    const client = getRateLimitRedis();
+    if (!client) return this.memIncrement(key);
+    const fullKey = `${redisPrefix}:rl:${this.ns}:${key}`;
+    try {
+      const totalHits = await client.incr(fullKey);
+      let ttl = await client.pttl(fullKey);
+      if (ttl < 0) {
+        await client.pexpire(fullKey, this.windowMs);
+        ttl = this.windowMs;
+      }
+      return { totalHits, resetTime: new Date(Date.now() + ttl) };
+    } catch {
+      redisHealthy = false;
+      return this.memIncrement(key);
+    }
+  }
+
+  async decrement(key: string): Promise<void> {
+    const client = getRateLimitRedis();
+    if (!client) {
+      const entry = this.hits.get(key);
+      if (entry && entry.totalHits > 0) entry.totalHits -= 1;
+      return;
+    }
+    const fullKey = `${redisPrefix}:rl:${this.ns}:${key}`;
+    await client.decr(fullKey).catch(() => {});
+  }
+
+  async resetKey(key: string): Promise<void> {
+    this.hits.delete(key);
+    const client = getRateLimitRedis();
+    if (client) await client.del(`${redisPrefix}:rl:${this.ns}:${key}`).catch(() => {});
+  }
+}
+
 export function endpoint(fn: (req: Request, res: Response) => Promise<unknown>, status = 200) {
   return asyncHandler(async (req, res) => {
     const data = await fn(req, res);
     res.status(status).json(buildSuccessResponse(data, req.requestId));
   });
 }
+
 export const limit = (n: number) =>
   rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: n,
     standardHeaders: 'draft-7',
     legacyHeaders: false,
+    store: new ResilientRateLimitStore(),
     handler: (_req, _res, next) =>
       next(new AppError(429, 'RATE_LIMIT', 'Too many attempts. Try again later.')),
   });

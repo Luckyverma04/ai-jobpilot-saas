@@ -266,6 +266,7 @@ it('isolates private resumes, versions, edits, defaults, sync and signed downloa
     .send({ structuredData: sample })
     .expect(200);
   expect(edited.body.data.versions[0].parsedData.userEdited).toBe(true);
+  await api.post(path + '/reparse').set('Authorization', a).expect(403);
   await api
     .post(path + '/apply-to-profile')
     .set('Authorization', a)

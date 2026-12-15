@@ -23,6 +23,18 @@ export const company = (term: string): Filter => ({
   OR: [{ company: { name: contains(term) } }, { importedCompany: contains(term) }],
 });
 export const location = (term: string): Filter => ({ location: contains(term) });
+export async function matchingLocationIds(terms: string[]): Promise<string[]> {
+  const clean = terms.map((t) => t.trim()).filter(Boolean);
+  if (!clean.length) return [];
+  const patterns = clean.map(
+    (t) => '(^|[^[:alnum:]])' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^[:alnum:]])',
+  );
+  const rows = await db().$queryRaw<{ id: string }[]>`
+    SELECT id FROM "Job"
+    WHERE "location" IS NOT NULL AND "location" ~* ANY(${patterns}::text[])
+  `;
+  return rows.map((r) => r.id);
+}
 const title = (term: string): Filter => ({ title: contains(term) });
 export const keyword = (term: string): Filter => ({
   OR: [
@@ -42,7 +54,7 @@ export const remote: Filter = {
     { NOT: location('non-remote') },
   ],
 };
-export function filters(p: JobPreferenceDto) {
+export async function filters(p: JobPreferenceDto) {
   const result: Filter[] = [];
   function group(terms: string[], fn: (term: string) => Filter, exclude = false) {
     if (!terms.length) return;
@@ -50,8 +62,9 @@ export function filters(p: JobPreferenceDto) {
     result.push(exclude ? { NOT: filter } : filter);
   }
   group(p.jobTitles, title);
-  group(p.locations, location);
-  group(p.preferredCountries, location);
+  if (p.locations.length) result.push({ id: { in: await matchingLocationIds(p.locations) } });
+  if (p.preferredCountries.length)
+    result.push({ id: { in: await matchingLocationIds(p.preferredCountries) } });
   group(p.includedCompanies, company);
   group(p.excludedCompanies, company, true);
   group(p.includedKeywords, keyword);
@@ -116,17 +129,18 @@ export async function search(userId: string, query: JobSearchQuery) {
   if (!query.includeExpired) AND.push({ isExpired: false });
   if (query.savedOnly) AND.push({ saves: { some: { userId } } });
   if (query.remoteOnly) AND.push(remote);
-  if (query.location) AND.push(location(query.location));
+  if (query.location) AND.push({ id: { in: await matchingLocationIds([query.location]) } });
   if (query.employmentType) AND.push({ employmentType: query.employmentType });
   if (query.experienceLevel) AND.push({ experienceLevel: query.experienceLevel });
   if (query.sourcePlatform) AND.push({ sourcePlatform: query.sourcePlatform });
   if (q) {
     const plan = parseRoleQuery(q);
+    const locIds = await matchingLocationIds([q]);
     AND.push({
       OR: [
         keyword(q),
         company(q),
-        location(q),
+        ...(locIds.length ? [{ id: { in: locIds } }] : []),
         ...plan.titleTerms.map((t) => title(t)),
         ...plan.compounds.map((c) => keyword(c)),
         ...plan.specificTokens.map((t) => keyword(t)),
@@ -154,7 +168,7 @@ export async function search(userId: string, query: JobSearchQuery) {
       });
     }
   }
-  if (query.useMyPreferences) AND.push(...filters(await preferences(userId)));
+  if (query.useMyPreferences) AND.push(...(await filters(await preferences(userId))));
   const orderBy: Prisma.JobOrderByWithRelationInput[] = [];
   if (sort === 'TITLE_ASC') orderBy.push({ title: 'asc' });
   if (sort === 'SALARY_HIGH')

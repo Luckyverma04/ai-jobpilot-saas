@@ -9,7 +9,7 @@ import {
   EmploymentType,
   ExperienceLevel,
 } from '@jobpilot/shared';
-import { readJson, publicUrl, FeedError } from './http.js';
+import { readJson, readText, publicUrl, FeedError } from './http.js';
 
 export type Source = { name: string; baseUrl: string; type: DiscoveryPlatform };
 export interface JobSourceConnector {
@@ -122,7 +122,17 @@ export function normalize(s: Source, row: Posting) {
     jobUrl: publicUrl(row.jobUrl).href,
     applyUrl: publicUrl(row.applyUrl || row.jobUrl).href,
     sourcePlatform: s.type,
-    atsIdentifier: ['PUBLIC_FEED', 'REMOTIVE', 'ARBEITNOW', 'ADZUNA_IN'].includes(s.type)
+    atsIdentifier: [
+      'PUBLIC_FEED',
+      'REMOTIVE',
+      'ARBEITNOW',
+      'ADZUNA_IN',
+      'HIMALAYAS',
+      'JOBICY',
+      'REMOTEOK',
+      'WEWORKREMOTELY',
+      'HN_HIRING',
+    ].includes(s.type)
       ? null
       : boardOf(s),
   });
@@ -567,12 +577,300 @@ export class AdzunaIndiaConnector extends Connector {
       );
   }
 }
+const decodeXml = (v: string) =>
+  v
+    .replace(/^<!\[CDATA\[([\s\S]*?)\]\]>$/i, '$1')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .trim();
+const xmlTag = (item: string, tag: string) => {
+  const m = item.match(new RegExp('<' + tag + '(?:\\s[^>]*)?>([\\s\\S]*?)</' + tag + '>', 'i'));
+  return m ? decodeXml(m[1]!) : '';
+};
+export class HimalayasConnector extends Connector {
+  url() {
+    return 'https://himalayas.app/jobs/api?limit=50';
+  }
+  normalize(p: unknown, s: Source) {
+    return z
+      .object({
+        jobs: z.array(
+          z.object({
+            guid: str,
+            id: identifier.optional(),
+            title: z.string(),
+            companyName: str,
+            description: str,
+            excerpt: str,
+            applicationLink: str,
+            categories: tags,
+            locationRestrictions: z.array(z.string()).nullish(),
+            employmentType: str,
+            pubDate: z.union([z.number(), z.string()]).nullish(),
+            minSalary: number,
+            maxSalary: number,
+            currency: str,
+          }),
+        ),
+      })
+      .parse(p)
+      .jobs.map((j) => {
+        const jobUrl = j.applicationLink || j.guid || 'https://himalayas.app/jobs';
+        return normalize(s, {
+          externalId: j.id || j.guid || jobUrl,
+          title: plain(j.title),
+          companyName: j.companyName || s.name,
+          description: plain(j.description || j.excerpt || j.title),
+          jobUrl,
+          applyUrl: j.applicationLink || jobUrl,
+          location: j.locationRestrictions?.length
+            ? j.locationRestrictions.join(', ')
+            : 'Worldwide',
+          workplace: 'remote',
+          employmentType: work(j.employmentType),
+          skills: j.categories?.slice(0, 12) ?? undefined,
+          salaryMin: j.minSalary,
+          salaryMax: j.maxSalary,
+          salaryCurrency: j.currency,
+          postedAt: date(
+            typeof j.pubDate === 'number' && j.pubDate < 1e12 ? j.pubDate * 1000 : j.pubDate,
+          ),
+        });
+      });
+  }
+}
+export class JobicyConnector extends Connector {
+  url() {
+    return 'https://jobicy.com/api/v2/remote-jobs?count=50&tag=dev';
+  }
+  normalize(p: unknown, s: Source) {
+    return z
+      .object({
+        jobs: z.array(
+          z.object({
+            id: identifier,
+            url: z.string(),
+            jobTitle: z.string(),
+            companyName: str,
+            jobIndustry: z.union([z.string(), z.array(z.string())]).nullish(),
+            jobType: z.union([z.string(), z.array(z.string())]).nullish(),
+            jobGeo: str,
+            jobDescription: str,
+            jobExcerpt: str,
+            pubDate: str,
+            annualSalaryMin: z.union([z.number(), z.string()]).nullish(),
+            annualSalaryMax: z.union([z.number(), z.string()]).nullish(),
+            salaryCurrency: str,
+          }),
+        ),
+      })
+      .parse(p)
+      .jobs.map((j) => {
+        const kind = Array.isArray(j.jobType) ? j.jobType[0] : j.jobType;
+        const min = j.annualSalaryMin != null && j.annualSalaryMin !== '' ? Number(j.annualSalaryMin) : null;
+        const max = j.annualSalaryMax != null && j.annualSalaryMax !== '' ? Number(j.annualSalaryMax) : null;
+        return normalize(s, {
+          externalId: j.id,
+          title: plain(j.jobTitle),
+          companyName: j.companyName || s.name,
+          description: plain(j.jobDescription || j.jobExcerpt || j.jobTitle),
+          jobUrl: j.url,
+          location: j.jobGeo || 'Anywhere',
+          workplace: 'remote',
+          employmentType: work(kind),
+          postedAt: date(j.pubDate),
+          salaryMin: min != null && Number.isFinite(min) ? Math.round(min) : null,
+          salaryMax: max != null && Number.isFinite(max) ? Math.round(max) : null,
+          salaryCurrency: j.salaryCurrency && /^[A-Za-z]{3}$/.test(j.salaryCurrency) ? j.salaryCurrency : null,
+        });
+      });
+  }
+}
+export class RemoteOkConnector extends Connector {
+  url() {
+    return 'https://remoteok.com/api';
+  }
+  normalize(p: unknown, s: Source) {
+    const rawItems = z.array(z.record(z.string(), z.unknown())).parse(p);
+    const entrySchema = z.object({
+      id: identifier,
+      slug: str,
+      date: str,
+      epoch: z.union([z.number(), z.string()]).nullish(),
+      company: str,
+      position: z.string().min(1),
+      tags: tags,
+      description: str,
+      location: str,
+      apply_url: str,
+      url: str,
+      salary_min: number,
+      salary_max: number,
+    });
+    const out: NormalizedJobInput[] = [];
+    for (const raw of rawItems) {
+      if (!raw.position || !raw.id) continue;
+      const parsed = entrySchema.safeParse(raw);
+      if (!parsed.success) continue;
+      const j = parsed.data;
+      const link = j.url?.startsWith('http')
+        ? j.url
+        : j.url?.startsWith('/')
+          ? 'https://remoteok.com' + j.url
+          : 'https://remoteok.com/remote-jobs/' + (j.slug || j.id);
+      const min = j.salary_min && j.salary_min > 0 ? Math.round(j.salary_min) : null;
+      const max = j.salary_max && j.salary_max >= (min ?? 0) ? Math.round(j.salary_max) : null;
+      out.push(
+        normalize(s, {
+          externalId: j.id,
+          title: plain(j.position),
+          companyName: j.company || s.name,
+          description: plain(j.description || j.position),
+          skills: j.tags?.slice(0, 15) ?? undefined,
+          location: j.location || 'Worldwide',
+          workplace: 'remote',
+          jobUrl: link,
+          applyUrl: j.apply_url && /^https:\/\//i.test(j.apply_url) ? j.apply_url : link,
+          salaryMin: min,
+          salaryMax: max,
+          salaryCurrency: min != null || max != null ? 'USD' : null,
+          postedAt: date(j.date),
+        }),
+      );
+    }
+    return out;
+  }
+}
+export class WeWorkRemotelyConnector extends Connector {
+  url() {
+    return 'https://weworkremotely.com/categories/remote-full-stack-programming-jobs.rss';
+  }
+  override async fetch(s: Source) {
+    return this.normalize(await readText(s.baseUrl, AbortSignal.timeout(15000)), s);
+  }
+  normalize(p: unknown, s: Source) {
+    const xml = z.string().parse(p);
+    const items = [...xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)];
+    const out: NormalizedJobInput[] = [];
+    for (const match of items.slice(0, 100)) {
+      const body = match[1]!;
+      const rawTitle = plain(xmlTag(body, 'title'));
+      const link = xmlTag(body, 'link') || xmlTag(body, 'guid');
+      if (!rawTitle || !/^https:\/\//i.test(link)) continue;
+      const splitAt = rawTitle.indexOf(': ');
+      const companyName = splitAt > 0 ? rawTitle.slice(0, splitAt).trim() : s.name;
+      const title = splitAt > 0 ? rawTitle.slice(splitAt + 2).trim() : rawTitle;
+      const region = plain(xmlTag(body, 'region')) || 'Anywhere';
+      const pub = xmlTag(body, 'pubDate');
+      const postedAt = pub && !Number.isNaN(Date.parse(pub)) ? new Date(pub).toISOString() : null;
+      out.push(
+        normalize(s, {
+          externalId: xmlTag(body, 'guid') || link,
+          title,
+          companyName,
+          description: plain(xmlTag(body, 'description')) || title,
+          location: region,
+          workplace: 'remote',
+          jobUrl: link,
+          postedAt,
+        }),
+      );
+    }
+    return out;
+  }
+}
+export class HackerNewsHiringConnector extends Connector {
+  url() {
+    return 'https://hacker-news.firebaseio.com/v0/user/whoishiring.json';
+  }
+  override async fetch(s: Source) {
+    const signal = AbortSignal.timeout(20000);
+    const user = z
+      .object({ submitted: z.array(z.number().int()) })
+      .parse(await readJson(s.baseUrl, signal));
+    let kids: number[] = [];
+    for (const storyId of user.submitted.slice(0, 6)) {
+      const story = z
+        .object({ title: str, kids: z.array(z.number().int()).optional() })
+        .parse(
+          await readJson('https://hacker-news.firebaseio.com/v0/item/' + storyId + '.json', signal),
+        );
+      if (/who is hiring/i.test(story.title ?? '') && story.kids?.length) {
+        kids = story.kids.slice(0, 40);
+        break;
+      }
+    }
+    const settled = await Promise.allSettled(
+      kids.map((id) =>
+        readJson('https://hacker-news.firebaseio.com/v0/item/' + id + '.json', signal),
+      ),
+    );
+    const comments = settled
+      .filter((r): r is PromiseFulfilledResult<unknown> => r.status === 'fulfilled')
+      .map((r) => r.value);
+    return this.normalize({ comments }, s);
+  }
+  normalize(p: unknown, s: Source) {
+    const row = z.object({
+      id: identifier,
+      text: str,
+      time: number,
+      deleted: z.boolean().optional(),
+      dead: z.boolean().optional(),
+    });
+    const { comments } = z.object({ comments: z.array(z.unknown()) }).parse(p);
+    const out: NormalizedJobInput[] = [];
+    for (const raw of comments) {
+      const parsed = row.safeParse(raw);
+      if (!parsed.success || parsed.data.deleted || parsed.data.dead || !parsed.data.text) continue;
+      const body = plain(parsed.data.text);
+      if (body.length < 25) continue;
+      const firstLine = body.split(/\r?\n/)[0]?.trim() ?? '';
+      const parts = firstLine.split(/\s*\|\s*/).filter(Boolean);
+      const companyName = parts[0]?.slice(0, 120) || 'HN Hiring';
+      const title = parts.find((part, idx) => idx > 0 && part.length <= 120 && !/^remote$/i.test(part)) ?? 'Software Engineer';
+      const location = parts.slice(1).find((part) => /remote|india|us|eu|uk|london|berlin|san francisco|bengaluru|ny/i.test(part)) ?? (/\bremote\b/i.test(firstLine) ? 'Remote' : null);
+      const hnUrl = 'https://news.ycombinator.com/item?id=' + parsed.data.id;
+      const urlMatch = parsed.data.text.match(/https:\/\/[^\s"'<>]+/i)?.[0];
+      let applyUrl = hnUrl;
+      if (urlMatch) {
+        try {
+          applyUrl = publicUrl(urlMatch).href;
+        } catch {
+          applyUrl = hnUrl;
+        }
+      }
+      out.push(
+        normalize(s, {
+          externalId: parsed.data.id,
+          title,
+          companyName,
+          description: body,
+          location,
+          workplace: /\bremote\b/i.test(firstLine) ? 'remote' : null,
+          jobUrl: hnUrl,
+          applyUrl,
+          postedAt: date(parsed.data.time ? parsed.data.time * 1000 : null),
+        }),
+      );
+    }
+    return out;
+  }
+}
 export const registry: Record<DiscoveryPlatform, JobSourceConnector> = {
   SMARTRECRUITERS: new SmartRecruitersConnector(),
   WORKABLE: new WorkableConnector(),
   REMOTIVE: new RemotiveConnector(),
   ARBEITNOW: new ArbeitnowConnector(),
   ADZUNA_IN: new AdzunaIndiaConnector(),
+  HIMALAYAS: new HimalayasConnector(),
+  JOBICY: new JobicyConnector(),
+  REMOTEOK: new RemoteOkConnector(),
+  WEWORKREMOTELY: new WeWorkRemotelyConnector(),
+  HN_HIRING: new HackerNewsHiringConnector(),
   GREENHOUSE: new GreenhouseConnector(),
   LEVER: new LeverConnector(),
   ASHBY: new AshbyConnector(),

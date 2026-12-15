@@ -48,6 +48,7 @@ import * as transport from '../src/queues/redis.js';
 import { processTask } from '../src/queues/processor.js';
 import { startWorkers } from '../src/queues/workers.js';
 import * as sources from '../src/modules/job-sources/sources.service.js';
+import { withDistributedLock } from '../src/queues/locks.js';
 const base = '/api/v1/automation/';
 let userId: string, other: string, a: string, b: string, jobId: string;
 beforeAll(async () => {
@@ -112,6 +113,11 @@ it('keeps endpoints responsive without Redis and rejects forged payloads', async
   const close = startWorkers(true);
   try {
     expect((await status()).redisConnected).toBe(false);
+    await post('matching').expect(403);
+    await db.user.updateMany({
+      where: { id: { in: [userId, other] } },
+      data: { emailVerified: true },
+    });
     expect((await post('matching').expect(503)).body.error.code).toBe('QUEUE_OFFLINE');
     await post('job-sync', { userId: other }).expect(400);
     await api.get(base + 'queue-status').expect(401);
@@ -175,6 +181,59 @@ it('deduplicates tasks and checks ownership and controls again on delivery', asy
     publish.mockRestore();
   }
 }, 45000);
+it('cleans up stale jobs, runs scheduled matching, and enforces fallback locks', async () => {
+  const lockOutcome = await withDistributedLock('test-lock', 5000, async () => {
+    const nested = await withDistributedLock('test-lock', 5000, async () => 'inner');
+    expect(nested).toEqual({ acquired: false, mode: 'local' });
+    return 'outer';
+  });
+  expect(lockOutcome).toEqual({ acquired: true, mode: 'local', result: 'outer' });
+
+  const oldSource = await db.jobSource.create({
+    data: { name: 'CleanupFixture', type: 'REMOTEOK', baseUrl: 'https://remoteok.com/api' },
+  });
+  const now = new Date();
+  const daysAgo = (d: number) => new Date(now.getTime() - d * 86400000);
+  await db.job.createMany({
+    data: [
+      {
+        sourceId: oldSource.id,
+        sourcePlatform: 'REMOTEOK',
+        externalId: 'stale-1',
+        title: 'Stale Engineer',
+        description: 'Old role',
+        fingerprint: 'cleanup-stale-1',
+        jobUrl: 'https://remoteok.com/1',
+        applyUrl: 'https://remoteok.com/1',
+        updatedAt: daysAgo(20),
+      },
+      {
+        sourceId: oldSource.id,
+        sourcePlatform: 'REMOTEOK',
+        externalId: 'prune-1',
+        title: 'Very Old Expired Engineer',
+        description: 'Pruned role',
+        fingerprint: 'cleanup-prune-1',
+        jobUrl: 'https://remoteok.com/2',
+        applyUrl: 'https://remoteok.com/2',
+        isExpired: true,
+        expiresAt: daysAgo(70),
+      },
+    ],
+  });
+  await db.$executeRaw`UPDATE "Job" SET "updatedAt" = ${daysAgo(20)} WHERE "externalId" = 'stale-1'`;
+
+  const cleaned = await sources.cleanupStaleJobs(now);
+  expect(cleaned).toEqual({ expiredCount: 1, prunedCount: 1 });
+
+  await db.jobPreference.update({
+    where: { userId: other },
+    data: { automationState: 'ACTIVE', searchSchedule: 'DAILY' },
+  });
+  const matched = await sources.runScheduledUserMatching(now);
+  expect(matched.processed).toBeGreaterThanOrEqual(1);
+  expect(await db.jobMatch.count({ where: { userId: other } })).toBeGreaterThanOrEqual(1);
+}, 30000);
 if (process.env.QUEUE_TEST_PORT)
   it('delivers through an isolated Redis queue and drains workers', async () => {
     env.REDIS_PORT = Number(process.env.QUEUE_TEST_PORT);

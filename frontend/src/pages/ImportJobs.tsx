@@ -1,16 +1,37 @@
+import { useRef } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { authorized } from '@/api/client';
+import { authorized, useSession } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import {
   CuratedResultSchema,
   ImportJobSchema,
+  ImportPreviewResultSchema,
   ImportResultSchema,
   JobSyncSummarySchema,
   QuickSearchJobsSchema,
   QuickSearchResultSchema,
 } from '@jobpilot/shared';
 export function ImportJobs() {
+  const user = useSession();
   const client = useQueryClient();
+  const importForm = useRef<HTMLFormElement>(null);
+  const preview = useMutation({
+    mutationFn: async (url: string) =>
+      ImportPreviewResultSchema.parse(await authorized('/jobs/import-preview', 'POST', { url })),
+    onSuccess: (data) => {
+      const el = importForm.current;
+      if (!el) return;
+      const setVal = (name: string, value: string) => {
+        const input = el.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement | null;
+        if (input) input.value = value;
+      };
+      setVal('title', data.title);
+      setVal('companyName', data.companyName);
+      setVal('location', data.location ?? '');
+      setVal('description', data.description);
+      setVal('applyUrl', data.applyUrl);
+    },
+  });
   const quick = useMutation({
     mutationFn: async (form: FormData) => {
       const parsed = QuickSearchJobsSchema.safeParse({
@@ -52,6 +73,9 @@ export function ImportJobs() {
       const { boards } = CuratedResultSchema.parse(
         await authorized('/jobs/sources/seed-curated', 'POST', {}),
       );
+      if (!user?.isAdmin) {
+        return boards.length + ' popular tech boards linked to your workspace. Use quick search above or browse Job feed.';
+      }
       let count = 0;
       const skipped = [];
       for (const board of boards) {
@@ -151,6 +175,7 @@ export function ImportJobs() {
           Import a private job description
         </summary>
         <form
+          ref={importForm}
           className="mt-4 grid gap-3 text-sm sm:grid-cols-2"
           onSubmit={(e) => {
             e.preventDefault();
@@ -169,6 +194,30 @@ export function ImportJobs() {
               />
             </label>
           ))}
+          <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={preview.isPending || run.isPending}
+              onClick={() => {
+                const url = (
+                  importForm.current?.elements.namedItem('applyUrl') as HTMLInputElement | null
+                )?.value?.trim();
+                if (url) preview.mutate(url);
+              }}
+            >
+              {preview.isPending ? 'Fetching details…' : 'Auto-fill from public URL'}
+            </Button>
+            <span className="text-xs text-muted-foreground">
+              For LinkedIn, Naukri, Wellfound, Instahyre or Foundit, paste the JD directly below.
+            </span>
+          </div>
+          {preview.isError && (
+            <p role="alert" className="text-xs text-red-800 sm:col-span-2">
+              {preview.error.message}
+            </p>
+          )}
           <label className="sm:col-span-2">
             Full job description
             <textarea className="field" name="description" rows={5} required maxLength={150000} />

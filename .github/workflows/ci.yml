@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      NODE_ENV: test
+      PORT: 4000
+      CORS_ORIGIN: http://localhost:5173
+      APP_BASE_URL: http://localhost:5173
+      JWT_ACCESS_SECRET: ci-test-access-secret-minimum-32-chars-ok
+      JWT_REFRESH_SECRET: ci-test-refresh-secret-minimum-32-chars-ok
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --include=dev
+      - run: npm run prisma:generate
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm run test

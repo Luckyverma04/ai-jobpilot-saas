@@ -1,17 +1,28 @@
 import {
   type ImportJobDto,
   type QuickSearchJobsDto,
+  ImportPreviewResultSchema,
   ImportResultSchema,
   CuratedResultSchema,
   QuickSearchResultSchema,
   GuideSchema,
 } from '@jobpilot/shared';
+import { convert } from 'html-to-text';
 import { db, hash } from '../auth/session.js';
 import { serial } from '../applications/applications.service.js';
 import { registry, normalize } from '../job-sources/connectors.js';
-import { publicUrl } from '../job-sources/http.js';
+import { publicUrl, readText } from '../job-sources/http.js';
+import { env } from '../../config/env.js';
+import { logger } from '../../config/logger.js';
 import { syncOne } from '../job-sources/sources.service.js';
-import { catalog, contains, include, keyword, location as byLocation, present } from './jobs.service.js';
+import {
+  catalog,
+  contains,
+  include,
+  keyword,
+  matchingLocationIds,
+  present,
+} from './jobs.service.js';
 import { score } from '../matching/matching.service.js';
 import {
   evaluateRoleRelevance,
@@ -29,6 +40,26 @@ const boards = [
   ['JumpCloud', 'LEVER', 'jumpcloud'],
   ['Linear', 'ASHBY', 'linear'],
   ['Freshworks', 'SMARTRECRUITERS', 'Freshworks'],
+  ['Remotive Remote Tech', 'REMOTIVE', ''],
+  ['Arbeitnow Tech Board', 'ARBEITNOW', ''],
+  ['Himalayas Remote Tech', 'HIMALAYAS', ''],
+  ['Jobicy Remote Dev', 'JOBICY', ''],
+  ['RemoteOK Tech', 'REMOTEOK', ''],
+  ['We Work Remotely', 'WEWORKREMOTELY', ''],
+  ['HN Who Is Hiring', 'HN_HIRING', ''],
+] as const;
+const curatedTypes = [
+  'GREENHOUSE',
+  'LEVER',
+  'ASHBY',
+  'SMARTRECRUITERS',
+  'ARBEITNOW',
+  'REMOTIVE',
+  'HIMALAYAS',
+  'JOBICY',
+  'REMOTEOK',
+  'WEWORKREMOTELY',
+  'HN_HIRING',
 ] as const;
 export function seed(userId: string) {
   return serial(userId, async (tx) => {
@@ -128,8 +159,13 @@ export async function workflow(userId: string) {
   const c = db(),
     where = { userId },
     select = { id: true };
-  const [profile, resume, jobs, matched, draft, review] = await Promise.all([
+  const [skill, exp, resumeVersion, resume, jobs, matched, draft, review] = await Promise.all([
     c.userSkill.findFirst({ where, select }),
+    c.experience.findFirst({ where, select }),
+    c.resumeVersion.findFirst({
+      where: { userId, resume: { deletedAt: null }, extractedText: { not: '' } },
+      select,
+    }),
     c.resume.findFirst({ where: { userId, deletedAt: null }, select }),
     c.job.findFirst({
       where: {
@@ -155,7 +191,7 @@ export async function workflow(userId: string) {
     }),
   ]);
   return GuideSchema.parse({
-    profile: !!profile,
+    profile: !!(skill || exp || resumeVersion || resume),
     resume: !!resume,
     jobs: !!jobs || !!matched,
     matched: !!matched,
@@ -163,62 +199,76 @@ export async function workflow(userId: string) {
     review: !!review,
   });
 }
-const globalFeeds = [
-  ['Remotive Software Dev', 'REMOTIVE'],
-  ['Arbeitnow Job Board', 'ARBEITNOW'],
-] as const;
+let bgSyncInFlight = false;
+function syncCuratedInBackground(sourceIds: string[]) {
+  if (env.NODE_ENV === 'test' || bgSyncInFlight || !sourceIds.length) return;
+  bgSyncInFlight = true;
+  void Promise.allSettled(sourceIds.map((id) => syncOne(id)))
+    .catch(() => logger.warn('Background quick-search sync failed'))
+    .finally(() => {
+      bgSyncInFlight = false;
+    });
+}
 export async function quickSearch(userId: string, input: QuickSearchJobsDto) {
   if (input.resumeId) await owned(db(), userId, input.resumeId);
   const activeFilter = { ...catalog(userId), isExpired: false };
   const activeCount = await db().job.count({ where: activeFilter });
   let syncedSources = 0;
   const syncWarnings: string[] = [];
-  const hasSyncedSource = await db().jobSource.count({
-    where: { isActive: true, lastSyncedAt: { not: null } },
+  await seed(userId);
+  const unsynced = await db().jobSource.findMany({
+    where: {
+      isActive: true,
+      type: { in: [...curatedTypes] },
+      lastSyncedAt: null,
+    },
+    orderBy: { createdAt: 'asc' },
+    take: 6,
   });
-  if (activeCount < 5 || !hasSyncedSource) {
-    await seed(userId);
-    for (const [name, type] of globalFeeds) {
-      const baseUrl = registry[type].url('');
-      await db().jobSource.upsert({
-        where: { type_baseUrl: { type, baseUrl } },
-        create: { type, baseUrl, name },
-        update: {},
-      });
-    }
-    const candidates = await db().jobSource.findMany({
-      where: {
-        isActive: true,
-        type: { in: ['GREENHOUSE', 'LEVER', 'ASHBY', 'SMARTRECRUITERS', 'ARBEITNOW', 'REMOTIVE'] },
-        ...(activeCount === 0 ? {} : { lastSyncedAt: null }),
-      },
-      orderBy: [{ lastSyncedAt: { sort: 'asc', nulls: 'first' } }, { createdAt: 'asc' }],
-      take: 6,
-    });
-    for (const src of candidates) {
-      try {
-        const res = await syncOne(src.id);
-        if (res.errors.length) syncWarnings.push(src.name + ': ' + res.errors[0]);
+  if (activeCount === 0) {
+    const targets = unsynced.length
+      ? unsynced
+      : await db().jobSource.findMany({
+          where: {
+            isActive: true,
+            type: { in: [...curatedTypes] },
+          },
+          orderBy: [{ lastSyncedAt: { sort: 'asc', nulls: 'first' } }, { createdAt: 'asc' }],
+          take: 4,
+        });
+    const settled = await Promise.allSettled(targets.map((src) => syncOne(src.id)));
+    for (let i = 0; i < settled.length; i++) {
+      const outcome = settled[i]!;
+      const src = targets[i]!;
+      if (outcome.status === 'fulfilled') {
+        if (outcome.value.errors.length) syncWarnings.push(src.name + ': ' + outcome.value.errors[0]);
         else syncedSources++;
-      } catch (err) {
+      } else {
+        const err = outcome.reason;
         syncWarnings.push(
           src.name + ': ' + (err instanceof AppError ? err.message : 'Source unavailable'),
         );
       }
     }
+  } else if (unsynced.length) {
+    syncCuratedInBackground(unsynced.map((s) => s.id));
   }
   const plan = parseRoleQuery(input.role);
   const loc = input.location?.trim();
-  const rows = await db().job.findMany({
-    where: {
-      ...activeFilter,
-      ...(loc ? byLocation(loc) : {}),
-      OR: roleSearchWhere(input.role, (t) => ({ title: contains(t) }), keyword),
-    },
-    include: include(userId),
-    orderBy: [{ postedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }],
-    take: 120,
-  });
+  const locIds = loc ? await matchingLocationIds([loc]) : null;
+  const rows =
+    locIds && locIds.length === 0
+      ? []
+      : await db().job.findMany({
+          where: {
+            ...activeFilter,
+            ...(locIds ? { id: { in: locIds } } : {}),
+            OR: roleSearchWhere(input.role, (t) => ({ title: contains(t) }), keyword),
+          },
+          include: include(userId),
+          orderBy: [{ postedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }],
+          take: 500,
+        });
   const scored = rows.map((row) => ({ row, rel: evaluateRoleRelevance(row, input.role) }));
   const relevant = scored
     .filter(({ rel }) => rel.relevant)
@@ -246,12 +296,18 @@ export async function quickSearch(userId: string, input: QuickSearchJobsDto) {
     // Only fall back when literally zero jobs match the role query, and never auto-match them as matches.
     const broaderPool = rows.length
       ? rows
-      : await db().job.findMany({
-          where: { ...activeFilter, ...(loc ? byLocation(loc) : {}) },
-          include: include(userId),
-          orderBy: [{ postedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }],
-          take: 25,
-        });
+      : locIds && locIds.length === 0
+        ? []
+        : await db().job.findMany({
+            where: { ...activeFilter, ...(locIds ? { id: { in: locIds } } : {}) },
+            include: include(userId),
+            orderBy: [
+              { postedAt: { sort: 'desc', nulls: 'last' } },
+              { createdAt: 'desc' },
+              { id: 'asc' },
+            ],
+            take: 25,
+          });
     topRows = broaderPool
       .filter(
         (r) =>
@@ -273,5 +329,67 @@ export async function quickSearch(userId: string, input: QuickSearchJobsDto) {
     topJobs: topRows.map((r) => present(userId, r)),
     matchedIds,
     syncWarnings,
+  });
+}
+const LOGIN_WALLED_HOSTS =
+  /(?:^|\.)(?:linkedin\.com|naukri\.com|wellfound\.com|angel\.co|instahyre\.com|foundit\.in|monsterindia\.com|glassdoor\.com|indeed\.com)$/i;
+export async function previewImportUrl(rawUrl: string) {
+  const url = publicUrl(rawUrl);
+  url.hash = '';
+  if (LOGIN_WALLED_HOSTS.test(url.hostname)) {
+    throw new AppError(
+      400,
+      'MANUAL_PASTE_REQUIRED',
+      'Paste the job description directly — login-walled boards cannot be fetched automatically.',
+    );
+  }
+  const html = await readText(url.href, AbortSignal.timeout(12000), 1500000);
+  const titleTag =
+    html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)?.[1] ??
+    html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1] ??
+    '';
+  const siteName =
+    html.match(/<meta[^>]+property=["']og:site_name["'][^>]+content=["']([^"']+)["']/i)?.[1] ??
+    url.hostname.replace(/^www\./, '');
+  let ldTitle = '';
+  let ldCompany = '';
+  let ldLocation: string | null = null;
+  let ldDesc = '';
+  for (const script of html.matchAll(
+    /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi,
+  )) {
+    try {
+      const parsed = JSON.parse(script[1]!) as Record<string, unknown>;
+      const items = Array.isArray(parsed['@graph']) ? parsed['@graph'] : [parsed];
+      const posting = items.find(
+        (item) => item && typeof item === 'object' && (item as Record<string, unknown>)['@type'] === 'JobPosting',
+      ) as Record<string, unknown> | undefined;
+      if (posting) {
+        if (typeof posting.title === 'string') ldTitle = posting.title;
+        if (typeof posting.description === 'string') ldDesc = posting.description;
+        const org = posting.hiringOrganization as Record<string, unknown> | undefined;
+        if (org && typeof org.name === 'string') ldCompany = org.name;
+        const loc = posting.jobLocation as Record<string, unknown> | undefined;
+        const addr = loc?.address as Record<string, unknown> | undefined;
+        if (addr) {
+          const parts = [addr.addressLocality, addr.addressRegion, addr.addressCountry].filter(
+            (v): v is string => typeof v === 'string' && v.trim().length > 0,
+          );
+          if (parts.length) ldLocation = parts.join(', ');
+        }
+        break;
+      }
+    } catch {
+      continue;
+    }
+  }
+  const clean = (s: string) => convert(s, { wordwrap: false }).trim();
+  const description = clean(ldDesc || html).slice(0, 140000);
+  return ImportPreviewResultSchema.parse({
+    title: clean(ldTitle || titleTag).slice(0, 240) || 'Imported Role',
+    companyName: clean(ldCompany || siteName).slice(0, 160) || 'Company',
+    location: ldLocation ? ldLocation.slice(0, 240) : null,
+    description: description || clean(titleTag) || 'See application URL for details.',
+    applyUrl: url.href,
   });
 }
