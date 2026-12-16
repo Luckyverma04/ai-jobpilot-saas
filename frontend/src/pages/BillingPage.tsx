@@ -1,3 +1,4 @@
+import { Loader } from '@/components/ui/Loader';
 import { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { BillingOverviewSchema, CheckoutSessionSchema, type PlanTierDto } from '@jobpilot/shared';
@@ -193,13 +194,14 @@ export default function BillingPage() {
         Billing is unavailable. <Button onClick={() => void query.refetch()}>Retry</Button>
       </div>
     ) : (
-      <p role="status">Loading plans and usage…</p>
+      <Loader label="Loading plans and usage…" />
     );
   const { subscription: s, usage: u, sandbox, providers } = data;
   const enabled = sandbox && !mutation.isPending;
   const gatewayActive = Boolean(providers?.stripeEnabled || providers?.razorpayEnabled);
   return (
     <div className="mx-auto max-w-6xl space-y-6">
+      {checkout.isPending && <Loader label="Opening secure checkout…" />}
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-2xl font-bold tracking-tight">Plans, credits &amp; usage</h2>
         <Badge variant="outline">
@@ -386,7 +388,11 @@ export default function BillingPage() {
           >
             Cancel
           </Button>
-          <Button disabled={!enabled} onClick={() => pending && mutation.mutate(pending)}>
+          <Button
+            loading={mutation.isPending}
+            disabled={!enabled}
+            onClick={() => pending && mutation.mutate(pending)}
+          >
             {mutation.isPending ? 'Updating…' : 'Confirm'}
           </Button>
         </div>

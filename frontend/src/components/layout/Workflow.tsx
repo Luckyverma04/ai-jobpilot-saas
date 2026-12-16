@@ -1,3 +1,4 @@
+import { Spinner } from '@/components/ui/Loader';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
@@ -71,13 +72,17 @@ export function Workflow({ id }: { id: string }) {
           <span>
             <strong className="block font-semibold">{s.label}</strong>
             <span className={s.done ? 'text-emerald-800' : 'text-slate-600'}>
-              {isError
-                ? 'View step'
-                : !g
-                  ? 'Checking…'
-                  : s.done
-                    ? '✓ Complete'
-                    : (next === i ? 'Next · ' : '') + s.hint}
+              {isError ? (
+                'View step'
+              ) : !g ? (
+                <span className="inline-flex gap-1">
+                  <Spinner /> Checking…
+                </span>
+              ) : s.done ? (
+                '✓ Complete'
+              ) : (
+                (next === i ? 'Next · ' : '') + s.hint
+              )}
             </span>
           </span>
         </Link>

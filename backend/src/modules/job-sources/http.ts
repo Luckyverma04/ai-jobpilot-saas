@@ -1,6 +1,9 @@
 import { lookup } from 'node:dns/promises';
-import { get } from 'node:https';
+import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
+import { Transform } from 'node:stream';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import ipaddr from 'ipaddr.js';
 import { AppError } from '../../utils/AppError.js';
 
@@ -77,38 +80,111 @@ export async function destination(raw: string, signal = AbortSignal.timeout(1500
   if (!pinned) throw unsafe();
   return { url, pinned };
 }
-const max = 12 * 1024 * 1024;
+
+export const DEFAULT_MAX_JSON_BYTES = 24 * 1024 * 1024;
+const MAX_REDIRECTS = 5;
+const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
+const RETRYABLE_CODES = new Set(['ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'EAI_AGAIN', 'EPIPE']);
+
 type ReadOptions = {
   accept: string;
   contentType: RegExp;
   label: string;
   rejectPaginated?: boolean;
+  followRedirects?: boolean;
   budget?: { remaining: number };
+  method?: 'GET' | 'POST';
+  body?: string;
+  headers?: Record<string, string>;
+  retries?: number;
 };
-async function readRaw(raw: string, signal: AbortSignal, opts: ReadOptions): Promise<string> {
+
+class RetryableHttpError extends FeedError {
+  retryAfterMs?: number;
+  constructor(message: string, retryAfterMs?: number) {
+    super(message);
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+function parseRetryAfter(header: string | string[] | undefined): number | undefined {
+  const raw = Array.isArray(header) ? header[0] : header;
+  if (!raw) return undefined;
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(4000, Math.round(seconds * 1000));
+  const ts = Date.parse(raw);
+  if (!Number.isNaN(ts)) return Math.min(4000, Math.max(0, ts - Date.now()));
+  return undefined;
+}
+
+async function readOnce(
+  raw: string,
+  signal: AbortSignal,
+  opts: ReadOptions,
+  redirectCount = 0,
+): Promise<string> {
   const { url, pinned } = await destination(raw, signal);
-  const budget = opts.budget ?? { remaining: max };
-  // Pin the checked address while retaining the original TLS hostname. No redirect or proxy agent.
+  const budget = opts.budget ?? { remaining: DEFAULT_MAX_JSON_BYTES };
+  const method = opts.method ?? 'GET';
+  const reqHeaders: Record<string, string> = {
+    Accept: opts.accept,
+    'Accept-Encoding': 'gzip, deflate, br',
+    'User-Agent': 'AI-JobPilot/1.0 public job catalog',
+    ...(opts.headers ?? {}),
+  };
+  if (opts.body !== undefined) {
+    reqHeaders['Content-Type'] ??= 'application/json';
+    reqHeaders['Content-Length'] = String(Buffer.byteLength(opts.body, 'utf8'));
+  }
+
   return new Promise((resolve, reject) => {
-    const request = get(
+    const request = httpsRequest(
       url,
       {
+        method,
         agent: false,
         family: pinned.family,
         lookup: (_host, _opts, callback) => callback(null, pinned.address, pinned.family),
         signal,
-        headers: {
-          Accept: opts.accept,
-          'Accept-Encoding': 'identity',
-          'User-Agent': 'AI-JobPilot/1.0 public job catalog',
-        },
+        headers: reqHeaders,
       },
       (response) => {
-        const fail = (message: string) => {
-          reject(new FeedError(message));
+        const fail = (message: string, err?: Error) => {
+          reject(err ?? new FeedError(message));
           response.destroy();
         };
-        if (response.statusCode !== 200) return fail('Source returned HTTP ' + response.statusCode);
+        const status = response.statusCode ?? 0;
+        if ([301, 302, 303, 307, 308].includes(status) && response.headers.location) {
+          if (
+            opts.followRedirects === false ||
+            method !== 'GET' ||
+            opts.headers ||
+            url.searchParams.has('app_key')
+          )
+            return fail('Redirect not allowed for this request');
+          response.destroy();
+          if (redirectCount >= MAX_REDIRECTS) return fail('Too many redirects from source');
+          let nextUrl: string;
+          try {
+            const target = publicUrl(new URL(response.headers.location, url).href);
+            if (target.origin !== url.origin) return fail('Source redirected to another host');
+            nextUrl = target.href;
+          } catch {
+            return fail('Invalid redirect location');
+          }
+          void readOnce(nextUrl, signal, opts, redirectCount + 1).then(resolve, reject);
+          return;
+        }
+        if (RETRYABLE_STATUS.has(status)) {
+          return fail(
+            'Source returned HTTP ' + status,
+            new RetryableHttpError(
+              'Source returned HTTP ' + status,
+              parseRetryAfter(response.headers['retry-after']),
+            ),
+          );
+        }
+        if (status !== 200) return fail('Source returned HTTP ' + status);
         if (
           !opts.contentType.test(response.headers['content-type'] ?? '') ||
           response.headers['content-range'] ||
@@ -117,15 +193,50 @@ async function readRaw(raw: string, signal: AbortSignal, opts: ReadOptions): Pro
           return fail('Expected a complete ' + opts.label + ' response');
         if (Number(response.headers['content-length']) > budget.remaining)
           return fail('Source exceeds response limit');
+
+        const encoding = String(response.headers['content-encoding'] ?? '')
+          .trim()
+          .toLowerCase();
+        let stream: NodeJS.ReadableStream = response;
+        if (encoding === 'gzip') {
+          const gunzip = createGunzip();
+          response.on('error', () => gunzip.destroy(new FeedError('Interrupted response')));
+          stream = response.pipe(gunzip);
+        } else if (encoding === 'deflate') {
+          const inflate = createInflate();
+          response.on('error', () => inflate.destroy(new FeedError('Interrupted response')));
+          stream = response.pipe(inflate);
+        } else if (encoding === 'br') {
+          const brotli = createBrotliDecompress();
+          response.on('error', () => brotli.destroy(new FeedError('Interrupted response')));
+          stream = response.pipe(brotli);
+        } else if (encoding && encoding !== 'identity') {
+          return fail('Unsupported content encoding');
+        }
+
         const chunks: Buffer[] = [];
-        response.on('error', () => reject(new FeedError('Interrupted response')));
-        response.on('data', (chunk: Buffer) => {
+        let settled = false;
+        const rejectOnce = (err: Error) => {
+          if (settled) return;
+          settled = true;
+          reject(err);
+          if (stream !== response && 'destroy' in stream && typeof stream.destroy === 'function')
+            (stream as Transform).destroy();
+          response.destroy();
+        };
+
+        stream.on('error', () => rejectOnce(new RetryableHttpError('Interrupted response')));
+        stream.on('data', (chunk: Buffer) => {
+          if (settled) return;
           budget.remaining -= chunk.length;
-          if (budget.remaining < 0) return fail('Source exceeds response limit');
+          if (budget.remaining < 0)
+            return rejectOnce(new FeedError('Source exceeds response limit'));
           chunks.push(chunk);
         });
-        response.on('end', () => {
-          if (!response.complete) return fail('Interrupted response');
+        stream.on('end', () => {
+          if (settled) return;
+          if (!response.complete) return rejectOnce(new RetryableHttpError('Interrupted response'));
+          settled = true;
           try {
             resolve(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)));
           } catch {
@@ -134,22 +245,67 @@ async function readRaw(raw: string, signal: AbortSignal, opts: ReadOptions): Pro
         });
       },
     );
-    request.on('error', () =>
-      reject(new FeedError(signal.aborted ? 'Source timed out' : 'Could not fetch source')),
-    );
+    request.on('error', (err: NodeJS.ErrnoException) => {
+      if (signal.aborted) {
+        reject(new FeedError('Source timed out'));
+        return;
+      }
+      if (err?.code && RETRYABLE_CODES.has(err.code)) {
+        reject(new RetryableHttpError('Temporary network error fetching source'));
+        return;
+      }
+      reject(new FeedError('Could not fetch source'));
+    });
+    if (opts.body !== undefined) request.write(opts.body);
+    request.end();
   });
 }
+
+async function readRaw(raw: string, signal: AbortSignal, opts: ReadOptions): Promise<string> {
+  const maxRetries = opts.retries ?? 2;
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const startBudget = opts.budget?.remaining;
+    try {
+      return await readOnce(raw, signal, opts);
+    } catch (error) {
+      lastError = error;
+      if (opts.budget && startBudget !== undefined) opts.budget.remaining = startBudget;
+      if (!(error instanceof RetryableHttpError) || attempt >= maxRetries || signal.aborted) {
+        throw error instanceof RetryableHttpError ? new FeedError(error.message) : error;
+      }
+      const backoff = error.retryAfterMs ?? 500 * 2 ** attempt + Math.floor(Math.random() * 250);
+      await delay(backoff, undefined, { signal }).catch(() => {
+        throw new FeedError('Source timed out');
+      });
+    }
+  }
+  throw lastError;
+}
+
 export async function readJson(
   raw: string,
   signal: AbortSignal,
-  budget: { remaining: number } = { remaining: max },
+  budget: { remaining: number } = { remaining: DEFAULT_MAX_JSON_BYTES },
+  extra?: {
+    method?: 'GET' | 'POST';
+    body?: string;
+    headers?: Record<string, string>;
+    rejectPaginated?: boolean;
+    followRedirects?: boolean;
+    retries?: number;
+  },
 ): Promise<unknown> {
   const body = await readRaw(raw, signal, {
     accept: 'application/json',
     contentType: /^application\/(?:[\w.-]+\+)?json\b/i,
     label: 'JSON',
-    rejectPaginated: true,
+    rejectPaginated: extra?.rejectPaginated ?? false,
     budget,
+    method: extra?.method,
+    body: extra?.body,
+    headers: extra?.headers,
+    retries: extra?.retries,
   });
   try {
     return JSON.parse(body);
@@ -160,13 +316,15 @@ export async function readJson(
 export function readText(
   raw: string,
   signal: AbortSignal,
-  maxBytes = 2 * 1024 * 1024,
+  maxBytes = 4 * 1024 * 1024,
+  followRedirects = true,
 ): Promise<string> {
   return readRaw(raw, signal, {
     accept: 'application/rss+xml, application/xml, text/xml, text/html, text/plain',
     contentType:
       /^(?:text\/(?:plain|html|xml)|application\/(?:rss\+xml|atom\+xml|xml|xhtml\+xml))\b/i,
     label: 'RSS or HTML',
+    followRedirects,
     budget: { remaining: maxBytes },
   });
 }

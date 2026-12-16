@@ -3,10 +3,12 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Bookmark,
   BriefcaseBusiness,
+  Building2,
   Database,
   ExternalLink,
   MapPin,
   Search,
+  Sparkles,
   X,
 } from 'lucide-react';
 import {
@@ -22,7 +24,7 @@ import {
 import { authorized, useSession } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Skeleton } from '@/components/ui/skeleton';
+import { Loader, LoadingCards } from '@/components/ui/Loader';
 import { ImportJobs } from './ImportJobs';
 import { SourcesPanel, display } from './SourcesPanel';
 
@@ -38,6 +40,7 @@ function compensation(job: JobListingDto) {
   const interval = job.description.match(/Pay interval: ([^\n]+)/)?.[1];
   return [currency, range, interval].filter(Boolean).join(' ');
 }
+
 export function Apply({ job }: { job: JobListingDto }) {
   return job.isExpired ? (
     <Badge variant="secondary">Expired</Badge>
@@ -49,11 +52,20 @@ export function Apply({ job }: { job: JobListingDto }) {
     </Button>
   );
 }
+
 export function JobInfo({ job }: { job: JobListingDto }) {
+  const loc = job.location ?? '';
+  const mode = /\bhybrid\b/i.test(loc)
+    ? 'Hybrid'
+    : /\b(on[- ]?site|in[- ]office|non[- ]remote|not remote|no remote)\b/i.test(loc)
+      ? 'Onsite'
+      : /\bremote\b/i.test(loc)
+        ? 'Remote'
+        : null;
   return (
     <div className="min-w-0 space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="secondary">
+        <Badge className="source-pill" data-source={job.sourcePlatform} variant="secondary">
           {job.sourcePlatform === 'REMOTIVE' ? (
             <a href={job.jobUrl} target="_blank" rel="noopener noreferrer" className="underline">
               Via Remotive
@@ -62,32 +74,45 @@ export function JobInfo({ job }: { job: JobListingDto }) {
             display(job.sourcePlatform)
           )}
         </Badge>
+        {mode && (
+          <Badge className="mode-pill" data-mode={mode}>
+            {mode}
+          </Badge>
+        )}
+        {job.employmentType && <Badge variant="info">{display(job.employmentType)}</Badge>}
+        {job.experienceLevel && <Badge variant="violet">{display(job.experienceLevel)}</Badge>}
         {job.postedAt && (
           <time className="text-xs text-muted-foreground" dateTime={job.postedAt}>
             {new Date(job.postedAt).toLocaleDateString()}
           </time>
         )}
       </div>
-      <h2 className="break-words text-lg font-semibold tracking-tight">{job.title}</h2>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+      <h2 className="break-words text-lg font-semibold tracking-tight text-slate-900">
+        {job.title}
+      </h2>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-muted-foreground">
         {job.companyName && (
-          <span className="break-words font-medium text-foreground">{job.companyName}</span>
+          <span className="inline-flex items-center gap-1.5 break-words font-medium text-slate-800">
+            <Building2 className="h-3.5 w-3.5 text-indigo-500" />
+            {job.companyName}
+          </span>
         )}
         {job.location && (
           <span className="flex min-w-0 items-center gap-1">
-            <MapPin className="shrink-0" size={14} />
+            <MapPin className="shrink-0 text-slate-400" size={14} />
             {job.location}
           </span>
         )}
-        {job.employmentType && <span>{display(job.employmentType)}</span>}
-        {job.experienceLevel && <span>{display(job.experienceLevel)}</span>}
         {compensation(job) && (
-          <span className="font-medium text-emerald-800">{compensation(job)}</span>
+          <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+            {compensation(job)}
+          </span>
         )}
       </div>
     </div>
   );
 }
+
 function Details({ id, close }: { id: string; close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const user = useSession();
@@ -107,16 +132,16 @@ function Details({ id, close }: { id: string; close: () => void }) {
       ref={ref}
       onCancel={close}
       aria-label="Job details"
-      className="m-auto max-h-[88vh] w-[94vw] max-w-2xl rounded-2xl bg-white p-0 text-foreground shadow-xl backdrop:bg-slate-950/40"
+      className="m-auto max-h-[88vh] w-[94vw] max-w-2xl rounded-2xl bg-white p-0 text-foreground shadow-2xl backdrop:bg-slate-950/45"
     >
-      <div className="sticky top-0 flex items-center justify-between border-b bg-white px-5 py-3">
-        <span className="font-medium">Job details</span>
+      <div className="sticky top-0 flex items-center justify-between border-b bg-gradient-to-r from-indigo-50/70 via-white to-violet-50/60 px-5 py-3.5">
+        <span className="font-semibold text-slate-900">Job details</span>
         <Button aria-label="Close details" size="icon" variant="ghost" onClick={close}>
           <X size={18} />
         </Button>
       </div>
       <div className="space-y-5 break-words p-5">
-        {query.isPending && <Skeleton className="h-40" />}
+        {query.isPending && <Loader label="Loading job details…" />}
         {query.isError && (
           <p role="alert">
             Details unavailable.{' '}
@@ -128,19 +153,19 @@ function Details({ id, close }: { id: string; close: () => void }) {
         {job && (
           <>
             <JobInfo job={job} />
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-3">
               <Apply job={job} />
               <a
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-sm text-primary underline"
+                className="text-sm font-medium text-indigo-600 underline hover:text-indigo-700"
                 href={job.jobUrl}
               >
                 Original posting
               </a>
             </div>
             {job.skills.length > 0 && (
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-1.5">
                 {job.skills.map((s, i) => (
                   <Badge key={i} variant="secondary">
                     {s}
@@ -150,8 +175,8 @@ function Details({ id, close }: { id: string; close: () => void }) {
             )}
             {job.requirements.length > 0 && (
               <section>
-                <h3 className="mb-2 font-semibold">Requirements</h3>
-                <ul className="list-disc space-y-1 pl-5 text-sm">
+                <h3 className="mb-2 font-semibold text-slate-900">Requirements</h3>
+                <ul className="list-disc space-y-1 pl-5 text-sm text-slate-700">
                   {job.requirements.map((s, i) => (
                     <li key={i}>{s}</li>
                   ))}
@@ -159,8 +184,8 @@ function Details({ id, close }: { id: string; close: () => void }) {
               </section>
             )}
             <section>
-              <h3 className="mb-2 font-semibold">Description</h3>
-              <p className="whitespace-pre-wrap text-sm leading-6">
+              <h3 className="mb-2 font-semibold text-slate-900">Description</h3>
+              <p className="whitespace-pre-wrap text-sm leading-6 text-slate-700">
                 {job.description || 'See the original posting for details.'}
               </p>
             </section>
@@ -170,6 +195,7 @@ function Details({ id, close }: { id: string; close: () => void }) {
     </dialog>
   );
 }
+
 const choices = {
   employmentType: ['Employment type', Object.values(EmploymentType)],
   experienceLevel: ['Experience level', Object.values(ExperienceLevel)],
@@ -182,6 +208,7 @@ const flags = {
   useMyPreferences: 'Match my preferences',
   includeExpired: 'Include expired',
 };
+
 export function JobsPage() {
   const user = useSession();
   const client = useQueryClient();
@@ -190,6 +217,7 @@ export function JobsPage() {
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string>();
   const form = useRef<HTMLFormElement>(null);
+
   const sources = useQuery({
     queryKey: ['job-sources', user?.id],
     queryFn: async ({ signal }) =>
@@ -210,10 +238,12 @@ export function JobsPage() {
     onSuccess: async () => {
       if (jobs.data?.items.length === 1 && page > 1 && filters.includes('savedOnly=true'))
         setPage(page - 1);
+      await client.invalidateQueries({ queryKey: ['dashboard', user?.id] });
       await client.invalidateQueries({ queryKey: ['matches', user?.id] });
       await client.invalidateQueries({ queryKey: ['jobs', user?.id] });
     },
   });
+
   function search() {
     const params = new URLSearchParams();
     new FormData(form.current!).forEach((value, key) => {
@@ -223,18 +253,29 @@ export function JobsPage() {
     setPage(1);
     setFilters(params.toString());
   }
+
   const emptySources = sources.data?.every((s) => !s.lastSyncedAt);
   const data = jobs.data;
   const pages = data ? Math.ceil(data.total / data.limit) : 0;
+
   return (
     <div className="mx-auto max-w-6xl space-y-5">
-      <header>
-        <h1 className="text-2xl font-bold tracking-tight">Job discovery</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Browse public postings and keep a private shortlist.
-        </p>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Job discovery</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Browse public postings across global and India tech boards and keep a private shortlist.
+          </p>
+        </div>
+        {data && (
+          <Badge variant="secondary" className="px-3 py-1 text-xs">
+            <Sparkles size={12} /> {data.total.toLocaleString()} active listings
+          </Badge>
+        )}
       </header>
+
       <ImportJobs />
+
       <nav aria-label="Discovery views" className="flex flex-wrap gap-2 border-b pb-3">
         <Button
           variant={!sourcesTab ? 'default' : 'outline'}
@@ -252,55 +293,60 @@ export function JobsPage() {
           onClick={() => setSourcesTab(true)}
         >
           <Database size={15} />
-          Sources & health
+          Sources &amp; health
         </Button>
       </nav>
+
       {sourcesTab &&
         (sources.isError ? (
-          <p role="alert">
+          <p
+            role="alert"
+            className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"
+          >
             Could not load sources. <Button onClick={() => void sources.refetch()}>Retry</Button>
           </p>
         ) : sources.data ? (
           <SourcesPanel sources={sources.data} />
         ) : (
-          <Skeleton className="h-48" />
+          <LoadingCards kind="sources" label="Loading sources…" />
         ))}
+
       <div hidden={sourcesTab} className="space-y-4">
         <form
           ref={form}
-          className="space-y-4 rounded-xl border bg-white p-4 shadow-sm"
+          className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
           onSubmit={(e) => {
             e.preventDefault();
             search();
           }}
         >
           <div className="grid items-end gap-3 md:grid-cols-[2fr_1fr_auto]">
-            <label className="text-sm font-medium">
+            <label className="text-sm font-medium text-slate-800">
               Search jobs
               <input
                 name="q"
                 maxLength={160}
                 className="field"
-                placeholder="Title, company or keyword"
+                placeholder="Title, company, skill or keyword"
               />
             </label>
-            <label className="text-sm font-medium">
+            <label className="text-sm font-medium text-slate-800">
               Location
               <input
                 name="location"
                 maxLength={160}
                 className="field"
-                placeholder="City or country"
+                placeholder="Bengaluru, Remote, India…"
               />
             </label>
-            <Button type="submit">
+            <Button type="submit" loading={jobs.isFetching}>
               <Search size={16} />
               Search
             </Button>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {Object.entries(choices).map(([name, [label, values]]) => (
-              <label key={name} className="min-w-0 text-sm font-medium">
+              <label key={name} className="min-w-0 text-sm font-medium text-slate-800">
                 {label}
                 <select className="field" name={name} onChange={search}>
                   {name !== 'sort' && <option value="">All</option>}
@@ -319,9 +365,12 @@ export function JobsPage() {
           </div>
           <div className="flex flex-wrap items-center gap-4 border-t pt-3">
             {Object.entries(flags).map(([name, label]) => (
-              <label key={name} className="flex items-center gap-2 text-sm">
+              <label
+                key={name}
+                className="flex cursor-pointer items-center gap-2 text-sm text-slate-700"
+              >
                 <input
-                  className="accent-blue-600"
+                  className="accent-indigo-600"
                   type="checkbox"
                   name={name}
                   value="true"
@@ -334,7 +383,7 @@ export function JobsPage() {
               type="button"
               size="sm"
               variant="ghost"
-              className="text-primary sm:ml-auto"
+              className="text-indigo-600 hover:bg-indigo-50 sm:ml-auto"
               onClick={() => {
                 form.current?.reset();
                 setFilters('');
@@ -345,78 +394,118 @@ export function JobsPage() {
             </Button>
           </div>
         </form>
-        {jobs.isFetching && (
-          <p role="status" className="text-sm text-muted-foreground">
-            Loading jobs…
-          </p>
+
+        {jobs.isLoading ? (
+          <LoadingCards kind="jobs" label="Loading jobs…" />
+        ) : (
+          jobs.isFetching && <Loader label="Refreshing jobs…" />
         )}
         {jobs.isError && (
-          <p role="alert">
+          <p
+            role="alert"
+            className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"
+          >
             Could not load jobs. <Button onClick={() => void jobs.refetch()}>Retry</Button>
           </p>
         )}
         {save.error && (
-          <p role="alert" className="text-red-700">
+          <p
+            role="alert"
+            className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800"
+          >
             {save.error.message}
           </p>
         )}
+
         {data && data.total === 0 && (
-          <div className="space-y-3 rounded-xl border border-dashed bg-white px-5 py-12 text-center">
-            <BriefcaseBusiness size={32} className="mx-auto text-primary" />
-            <h2 className="font-semibold">
+          <div className="space-y-3 rounded-2xl border border-dashed border-indigo-200 bg-gradient-to-b from-indigo-50/40 to-white px-5 py-12 text-center">
+            <BriefcaseBusiness size={34} className="mx-auto text-indigo-600" />
+            <h2 className="text-lg font-semibold text-slate-900">
               {emptySources ? 'No boards synced yet' : 'No jobs found'}
             </h2>
-            <p className="text-sm text-muted-foreground">
+            <p className="mx-auto max-w-md text-sm text-muted-foreground">
               {emptySources
-                ? 'Add and sync a public Greenhouse, Lever or Ashby board, or a JSON feed.'
-                : 'Try different filters or check your source health.'}
+                ? 'Add and sync a public Greenhouse, Lever, Ashby, SmartRecruiters or Workable board, or a JSON feed.'
+                : 'Try different filters, clear location restrictions, or check your source health.'}
             </p>
             <Button variant="outline" onClick={() => setSourcesTab(true)}>
               Manage sources
             </Button>
           </div>
         )}
+
         {data && data.total > 0 && (
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm font-medium text-slate-600">
             {data.total} {data.total === 1 ? 'job' : 'jobs'} · Page {page} of {pages}
           </p>
         )}
-        {data?.items.map((job) => (
-          <article key={job.id} className="space-y-4 rounded-xl border bg-white p-5 shadow-sm">
-            <JobInfo job={job} />
-            <p className="line-clamp-2 break-words text-sm text-muted-foreground">
-              {job.description}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" onClick={() => setSelected(job.id)}>
-                View details
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-pressed={job.isSaved}
-                disabled={save.isPending}
-                onClick={() => save.mutate(job)}
-              >
-                <Bookmark className={job.isSaved ? 'fill-current text-primary' : ''} size={15} />
-                {job.isSaved ? 'Saved' : 'Save'}
-              </Button>
-              <div className="sm:ml-auto">
-                {!job.isExpired && (
-                  <Button asChild variant="outline" size="sm">
-                    <a href={'/applications?job=' + job.id}>Prepare Application</a>
-                  </Button>
-                )}{' '}
-                <Apply job={job} />
+
+        <div className="space-y-3.5">
+          {data?.items.map((job) => (
+            <article
+              key={job.id}
+              className="space-y-4 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm transition hover:border-indigo-200 hover:shadow-md"
+            >
+              <JobInfo job={job} />
+              <p className="line-clamp-2 break-words text-sm leading-relaxed text-muted-foreground">
+                {job.description}
+              </p>
+              {job.skills.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {job.skills.slice(0, 6).map((skill, idx) => (
+                    <span
+                      key={idx}
+                      className="skill-chip rounded-md border px-2 py-0.5 text-xs font-medium"
+                    >
+                      {skill}
+                    </span>
+                  ))}
+                  {job.skills.length > 6 && (
+                    <span className="px-1 py-0.5 text-xs text-muted-foreground">
+                      +{job.skills.length - 6} more
+                    </span>
+                  )}
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+                <Button size="sm" variant="outline" onClick={() => setSelected(job.id)}>
+                  View details
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-pressed={job.isSaved}
+                  loading={save.isPending && save.variables?.id === job.id}
+                  disabled={save.isPending}
+                  onClick={() => save.mutate(job)}
+                >
+                  <Bookmark
+                    className={job.isSaved ? 'fill-current text-indigo-600' : ''}
+                    size={15}
+                  />
+                  {job.isSaved ? 'Saved' : 'Save'}
+                </Button>
+                <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+                  {!job.isExpired && (
+                    <Button asChild variant="outline" size="sm">
+                      <a href={'/applications?job=' + job.id}>Prepare Application</a>
+                    </Button>
+                  )}
+                  <Apply job={job} />
+                </div>
               </div>
-            </div>
-          </article>
-        ))}
+            </article>
+          ))}
+        </div>
+
         {(pages > 1 || page > 1) && (
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between pt-2">
             <Button variant="outline" disabled={page === 1} onClick={() => setPage(page - 1)}>
               Previous
             </Button>
+            <span className="text-sm text-muted-foreground">
+              Page {page} of {pages || 1}
+            </span>
             <Button variant="outline" disabled={page >= pages} onClick={() => setPage(page + 1)}>
               Next
             </Button>

@@ -1,3 +1,4 @@
+import { Loader } from '@/components/ui/Loader';
 import { useRef, useState } from 'react';
 import { Bell, X, Trash2 } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -95,7 +96,11 @@ export function NotificationBell() {
             </Button>
           </div>
         </div>
-        {isLoading && <p className="p-5">Loading…</p>}
+        {isLoading && (
+          <p className="p-5">
+            <Loader label="Loading…" />
+          </p>
+        )}
         {(isError || action.error) && (
           <p role="alert" className="p-5">
             Could not update notifications. Try again.

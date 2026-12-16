@@ -87,7 +87,9 @@ const envSchema = z
       .string()
       .trim()
       .optional()
-      .refine((v) => !v || validUrl(v, ['redis:', 'rediss:'])),
+      .refine((v) => !v || validUrl(v, ['redis:', 'rediss:']), {
+        message: 'Use a redis:// or rediss:// URL only. Omit redis-cli and its flags.',
+      }),
     REDIS_HOST: z.string().trim().min(1).default('127.0.0.1'),
     REDIS_PORT: z.coerce.number().int().positive().max(65535).default(6379),
     REDIS_PASSWORD: z.string().optional(),
@@ -100,6 +102,10 @@ const envSchema = z
       .default('false')
       .transform((v) => v === 'true'),
     ENABLE_JOB_SYNC_SCHEDULER: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
+    ENABLE_JOB_SYNC_WORKER: z
       .enum(['true', 'false'])
       .default('false')
       .transform((v) => v === 'true'),
@@ -146,6 +152,8 @@ const envSchema = z
       .pipe(z.array(z.email())),
     ADZUNA_APP_ID: z.string().trim().optional(),
     ADZUNA_APP_KEY: z.string().trim().optional(),
+    JOOBLE_API_KEY: z.string().trim().optional(),
+    JSEARCH_API_KEY: z.string().trim().optional(),
     AI_PROVIDER: z
       .enum(['auto', 'openai', 'gemini', 'groq', 'ollama', 'deterministic'])
       .default('auto'),
@@ -153,7 +161,7 @@ const envSchema = z
     GEMINI_MODEL: z
       .string()
       .regex(/^[\w.-]+$/)
-      .default('gemini-2.0-flash'),
+      .default('gemini-3.6-flash'),
     GROQ_API_KEY: z.string().trim().optional(),
     GROQ_MODEL: z.string().trim().min(1).default('llama-3.3-70b-versatile'),
     OPENAI_API_KEY: z.string().trim().optional(),

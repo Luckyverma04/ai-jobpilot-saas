@@ -89,3 +89,79 @@ export function startWorkers(enabled = env.ENABLE_BULLMQ_WORKERS) {
     await Promise.allSettled(cleanup);
   };
 }
+
+/**
+ * Dedicated job-sync-only BullMQ consumer that never starts Auto-Apply or unrelated workers.
+ */
+export function startSyncWorker(enabled = env.ENABLE_JOB_SYNC_WORKER) {
+  if (!enabled || env.ENABLE_BULLMQ_WORKERS || env.NODE_ENV === 'test') {
+    return async () => {};
+  }
+  const cleanup = new Set<Promise<void>>();
+  let worker: Worker<Envelope> | null = null;
+  let stopping = false;
+  let offline = false;
+
+  const warn = () => {
+    if (!offline) logger.warn('Job sync queue connection unavailable.');
+    offline = true;
+  };
+
+  async function ensure() {
+    try {
+      await withConnection(async (redis) => {
+        if (stopping || (await redis.ping()) !== 'PONG') return;
+        if (!worker) {
+          worker = new Worker<Envelope>(
+            channel(QueueName.JOB_SYNC),
+            async (job) => {
+              if (job.name !== QueueName.JOB_SYNC) throw new UnrecoverableError('Queue mismatch');
+              await processTask(
+                QueueName.JOB_SYNC,
+                job.data,
+                job.id,
+                job.attemptsMade + 1,
+                job.opts.attempts ?? 3,
+              );
+            },
+            {
+              prefix,
+              connection: { ...options(), maxRetriesPerRequest: null },
+              concurrency: 1,
+            },
+          );
+          worker.on('error', warn);
+          worker.on('failed', (job, error) => {
+            if (
+              job &&
+              (error instanceof UnrecoverableError || job.attemptsMade >= (job.opts.attempts ?? 3))
+            ) {
+              const work = exhausted(QueueName.JOB_SYNC, job.data, job.id, job.attemptsMade).catch(
+                () => logger.warn('Failed to reconcile exhausted job sync task'),
+              );
+              cleanup.add(work);
+              void work.finally(() => cleanup.delete(work));
+            }
+          });
+        }
+        offline = false;
+      });
+    } catch {
+      warn();
+    }
+  }
+
+  let pending = ensure();
+  const timer = setInterval(() => {
+    pending = pending.then(ensure);
+  }, 15_000);
+  timer.unref();
+
+  return async () => {
+    stopping = true;
+    clearInterval(timer);
+    await pending;
+    if (worker) await worker.close();
+    await Promise.allSettled(cleanup);
+  };
+}

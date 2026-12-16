@@ -1,3 +1,4 @@
+import { Loader } from '@/components/ui/Loader';
 import { useEffect, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -44,7 +45,7 @@ function Preview({ url, onReady }: { url: string; onReady: () => void }) {
       src={src}
     />
   ) : (
-    <p>Loading preview…</p>
+    <Loader label="Loading preview…" />
   );
 }
 function Studio({
@@ -451,7 +452,7 @@ export default function ApplicationsPage() {
           setPage(1);
         }}
       />
-      {list.isLoading && <p>Loading applications…</p>}
+      {list.isLoading && <Loader label="Loading applications…" />}
       {data && !data.total && (
         <p>
           No applications found.{' '}
@@ -510,7 +511,8 @@ export default function ApplicationsPage() {
               </Button>
             </div>
             {error && <p role="alert">{error.message}</p>}
-            {action.isPending && <p role="status">Working…</p>}
+            {action.isPending && <Loader label="Working…" />}
+            {detail.isLoading && <Loader label="Loading draft…" />}
             {detail.data && (
               <Studio
                 key={detail.data.updatedAt + id}

@@ -1,3 +1,4 @@
+import { Loader } from '@/components/ui/Loader';
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { authorized, useSession } from '@/api/client';
@@ -92,7 +93,7 @@ function Account({ row }: { row: AdminUserDto }) {
               name="maxApplicationsPerDay"
             />
           </label>
-          <Button disabled={change.isPending}>Save limits</Button>
+          <Button loading={change.isPending}>Save limits</Button>
           <Button
             type="button"
             variant="outline"
@@ -185,10 +186,11 @@ export default function AdminPage() {
         </select>
         <Button>Search</Button>
       </form>
+      {overview.isLoading && <Loader label="Loading account overview…" />}
       {(overview.isError || list.isError) && (
         <p role="alert">Could not load account data. Refresh and try again.</p>
       )}
-      {list.isPending && <p>Loading users…</p>}
+      {list.isPending && <Loader label="Loading users…" />}
       {d && (
         <>
           {!d.total && <p>No users found. Try another name or plan.</p>}

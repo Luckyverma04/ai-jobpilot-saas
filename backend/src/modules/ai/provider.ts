@@ -1,9 +1,18 @@
 import OpenAI from 'openai';
 import { env } from '../../config/env.js';
+const SHUTDOWN_GEMINI_MODELS = new Set([
+  'gemini-2.0-flash',
+  'gemini-2.0-flash-001',
+  'gemini-2.0-flash-exp',
+]);
+
 export function selected() {
+  const geminiModel = SHUTDOWN_GEMINI_MODELS.has(env.GEMINI_MODEL)
+    ? 'gemini-3.6-flash'
+    : env.GEMINI_MODEL;
   const options = [
     { vendor: 'openai', key: env.OPENAI_API_KEY, model: env.OPENAI_MODEL },
-    { vendor: 'gemini', key: env.GEMINI_API_KEY, model: env.GEMINI_MODEL },
+    { vendor: 'gemini', key: env.GEMINI_API_KEY, model: geminiModel },
     { vendor: 'groq', key: env.GROQ_API_KEY, model: env.GROQ_MODEL },
     { vendor: 'ollama', key: env.OLLAMA_BASE_URL, model: env.OLLAMA_MODEL },
   ];
@@ -60,7 +69,11 @@ export async function structured(
         },
       );
       const c = data.candidates?.[0];
-      return c?.finishReason === 'STOP' ? c.content.parts[0].text : null;
+      const parts = Array.isArray(c?.content?.parts)
+        ? (c.content.parts as { text?: string; thought?: boolean }[])
+        : [];
+      const textPart = parts.find((p) => !p.thought && typeof p.text === 'string');
+      return c?.finishReason === 'STOP' ? (textPart?.text ?? null) : null;
     }
     if (vendor === 'groq') {
       const data = await post(

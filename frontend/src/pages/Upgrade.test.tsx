@@ -24,7 +24,13 @@ afterEach(() => {
   api.mockReset();
 });
 it('imports the supplied JD and optionally matches it', async () => {
-  api.mockResolvedValue({ jobId: id, saved: true, matched: true, warning: null });
+  let finish!: () => void;
+  api.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ jobId: id, saved: true, matched: true, warning: null });
+      }),
+  );
   mount(<ImportJobs />);
   fireEvent.click(screen.getByText('Import a private job description'));
   for (const [field, value] of Object.entries({
@@ -35,8 +41,16 @@ it('imports the supplied JD and optionally matches it', async () => {
   }))
     fireEvent.change(screen.getByLabelText(field), { target: { value } });
   fireEvent.click(screen.getByLabelText('Calculate match now'));
-  fireEvent.click(screen.getByText('Import job'));
+  const submit = screen.getByText('Import job');
+  fireEvent.click(submit);
+  expect(await screen.findByText('Importing…')).toBeVisible();
+  expect(submit).toBeDisabled();
+  fireEvent.click(submit);
+  expect(api).toHaveBeenCalledTimes(1);
+  finish();
   expect(await screen.findByText(/Private job imported/)).toBeVisible();
+  expect(submit).toBeEnabled();
+  expect(screen.queryByText('Importing…')).toBeNull();
   expect(api).toHaveBeenCalledWith(
     '/jobs/import',
     'POST',

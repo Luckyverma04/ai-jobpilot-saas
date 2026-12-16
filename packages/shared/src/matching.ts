@@ -25,11 +25,11 @@ const flag = z
   .default(false);
 export const MatchCandidateJobsRequestSchema = z
   .object({
-    jobIds: z.array(id).min(1).max(25).optional(),
+    jobIds: z.array(id).min(1).max(100).optional(),
     resumeId: id.optional(),
     roleQuery: z.string().trim().min(1).max(160).optional(),
     minScore: percent.optional(),
-    limit: z.number().int().min(1).max(25).optional(),
+    limit: z.number().int().min(1).max(500).optional(),
     forceRecalculate: z.boolean().default(false),
   })
   .strict();
@@ -47,6 +47,17 @@ export const MatchFeedQuerySchema = z
   })
   .strict();
 export type MatchFeedQuery = z.infer<typeof MatchFeedQuerySchema>;
+export const ScoreBreakdownSchema = z
+  .object({
+    skills: percent,
+    role: percent.nullable(),
+    experience: percent.nullable(),
+    location: percent.nullable(),
+    salary: percent.nullable(),
+    recency: percent.nullable(),
+  })
+  .strict();
+export type ScoreBreakdownDto = z.infer<typeof ScoreBreakdownSchema>;
 export const JobMatchSchema = z
   .object({
     id,
@@ -65,6 +76,8 @@ export const JobMatchSchema = z
     computedAt: time,
     isSaved: z.boolean(),
     job: JobListingSchema,
+    whyMatched: z.array(z.string()).optional(),
+    scoreBreakdown: ScoreBreakdownSchema.optional(),
   })
   .strict();
 export type JobMatchDto = z.infer<typeof JobMatchSchema>;

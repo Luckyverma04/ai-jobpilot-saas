@@ -37,9 +37,24 @@ import { assertOwnership } from '../../utils/assertOwnership.js';
 import { AppError } from '../../utils/AppError.js';
 const boards = [
   ['GitLab', 'GREENHOUSE', 'gitlab'],
+  ['Stripe', 'GREENHOUSE', 'stripe'],
+  ['Cloudflare', 'GREENHOUSE', 'cloudflare'],
+  ['Datadog', 'GREENHOUSE', 'datadog'],
+  ['Figma', 'GREENHOUSE', 'figma'],
+  ['Airbnb', 'GREENHOUSE', 'airbnb'],
   ['JumpCloud', 'LEVER', 'jumpcloud'],
+  ['Spotify', 'LEVER', 'spotify'],
+  ['CRED', 'LEVER', 'cred'],
+  ['Meesho', 'LEVER', 'meesho'],
   ['Linear', 'ASHBY', 'linear'],
+  ['Vercel', 'ASHBY', 'vercel'],
+  ['Supabase', 'ASHBY', 'supabase'],
+  ['Notion', 'ASHBY', 'notion'],
+  ['PostHog', 'ASHBY', 'posthog'],
+  ['Ramp', 'ASHBY', 'ramp'],
   ['Freshworks', 'SMARTRECRUITERS', 'Freshworks'],
+  ['SAP', 'SMARTRECRUITERS', 'SAP'],
+  ['Zifo', 'WORKABLE', 'zifo'],
   ['Remotive Remote Tech', 'REMOTIVE', ''],
   ['Arbeitnow Tech Board', 'ARBEITNOW', ''],
   ['Himalayas Remote Tech', 'HIMALAYAS', ''],
@@ -47,12 +62,24 @@ const boards = [
   ['RemoteOK Tech', 'REMOTEOK', ''],
   ['We Work Remotely', 'WEWORKREMOTELY', ''],
   ['HN Who Is Hiring', 'HN_HIRING', ''],
+  [
+    'The Muse Engineering',
+    'PUBLIC_FEED',
+    'https://www.themuse.com/api/public/jobs?category=Software%20Engineering&page=0',
+  ],
+  ['Jooble Tech (API Key)', 'PUBLIC_FEED', 'https://jooble.org/api'],
+  [
+    'JSearch Tech (API Key)',
+    'PUBLIC_FEED',
+    'https://jsearch.p.rapidapi.com/search?num_pages=1&query=software%20engineer%20india%20remote',
+  ],
 ] as const;
 const curatedTypes = [
   'GREENHOUSE',
   'LEVER',
   'ASHBY',
   'SMARTRECRUITERS',
+  'WORKABLE',
   'ARBEITNOW',
   'REMOTIVE',
   'HIMALAYAS',
@@ -60,6 +87,7 @@ const curatedTypes = [
   'REMOTEOK',
   'WEWORKREMOTELY',
   'HN_HIRING',
+  'PUBLIC_FEED',
 ] as const;
 export function seed(userId: string) {
   return serial(userId, async (tx) => {
@@ -367,7 +395,7 @@ export async function previewImportUrl(rawUrl: string) {
       'Paste the job description directly — login-walled boards cannot be fetched automatically.',
     );
   }
-  const html = await readText(url.href, AbortSignal.timeout(12000), 1500000).catch(() => {
+  const html = await readText(url.href, AbortSignal.timeout(12000), 1500000, false).catch(() => {
     throw new AppError(
       400,
       'MANUAL_PASTE_REQUIRED',

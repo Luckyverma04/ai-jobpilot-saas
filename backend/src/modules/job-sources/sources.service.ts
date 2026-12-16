@@ -153,6 +153,22 @@ export async function syncOne(id: string): Promise<JobSyncSummaryDto> {
   try {
     const type = DiscoveryPlatform.parse(row.type);
     const baseUrl = canonical(type, { baseUrl: row.baseUrl });
+    if (type === 'PUBLIC_FEED') {
+      const missingOptional =
+        (/jooble\.org/i.test(baseUrl) && !env.JOOBLE_API_KEY) ||
+        (/jsearch\.p\.rapidapi\.com/i.test(baseUrl) && !env.JSEARCH_API_KEY);
+      if (missingOptional) {
+        logger.info(
+          { sourceId: id, name: row.name },
+          'Optional API key not configured; skipping sync',
+        );
+        summary.errors.push(
+          'Optional search provider key is missing. Configure the provider to sync this board.',
+        );
+        summary.durationMs = Date.now() - start;
+        return summary;
+      }
+    }
     const jobs = await registry[type].fetch({ ...row, type, baseUrl });
     if (jobs.length > 10000) throw new FeedError('Source exceeds 10,000 job snapshot limit');
     summary.fetchedCount = jobs.length;
@@ -280,7 +296,7 @@ export async function runScheduledUserMatching(now = new Date()) {
       });
       if (latest && now.getTime() - latest.updatedAt.getTime() < interval) continue;
       try {
-        await score(pref.userId, { limit: 10, forceRecalculate: false });
+        await score(pref.userId, { limit: 250, forceRecalculate: false });
         processed++;
       } catch {
         logger.warn({ userId: pref.userId }, 'Scheduled user match failed');
@@ -303,9 +319,17 @@ export async function runMaintenanceCycle() {
 
 export function startScheduler() {
   if (!env.ENABLE_JOB_SYNC_SCHEDULER || env.NODE_ENV === 'test') return () => {};
+  const intervalMs = Math.max(60_000, Math.min(5 * 60_000, env.JOB_SYNC_INTERVAL_MINUTES * 60_000));
+  const warmup = setTimeout(() => {
+    void runMaintenanceCycle().catch(() => logger.warn('Scheduled maintenance cycle failed'));
+  }, 15_000);
+  warmup.unref();
   const timer = setInterval(() => {
     void runMaintenanceCycle().catch(() => logger.warn('Scheduled maintenance cycle failed'));
-  }, 5 * 60_000);
+  }, intervalMs);
   timer.unref();
-  return () => clearInterval(timer);
+  return () => {
+    clearTimeout(warmup);
+    clearInterval(timer);
+  };
 }

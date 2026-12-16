@@ -111,6 +111,59 @@ it('uses inclusive bands, distinguishes related tokens, and handles regex chars,
   );
   expect(synResult.skillMatchPct).toBe(100);
   expect(synResult.locationMatch).toBe(false);
+
+  // Fixes: "learning" in evidence, Bengaluru/Bangalore synonyms, multi-region Remote - US, India,
+  // tech roles inside finance/logistics domains, junk tag filtering, and whyMatched/scoreBreakdown.
+  const mlFinanceResult = evaluate(
+    {
+      skills: ['Python', 'PyTorch', 'TypeScript'],
+      evidence: ['Built Machine Learning and Deep Learning pipelines with FastAPI and Docker.'],
+      titles: ['Applied AI Engineer', 'SDE'],
+      years: 4,
+      profileLocation: 'Bangalore, India',
+      resumeVersionId: null,
+      preference: {
+        jobTitles: ['Applied AI Engineer'],
+        locations: ['Bangalore'],
+        preferredCountries: ['India'],
+        remotePreference: 'REMOTE',
+        employmentTypes: [],
+        experienceLevels: [],
+        minMatchScore: 65,
+        salaryMin: null,
+        salaryMax: null,
+        salaryCurrency: null,
+        includedCompanies: [],
+        excludedCompanies: [],
+        includedKeywords: [],
+        excludedKeywords: [],
+        maxApplicationsPerDay: 10,
+        searchSchedule: 'MANUAL',
+        defaultResumeId: null,
+        submissionMode: 'SEARCH_ONLY',
+        automationState: 'STOPPED',
+      },
+    },
+    {
+      title: 'Senior ML Engineer - Finance & Logistics Platform',
+      description: 'Required: Machine Learning, Python, PyTorch, FastAPI, Docker.',
+      location: 'Remote - US, India (Bengaluru)',
+      skills: ['Machine Learning', 'Python', 'FastAPI', 'Remote', 'Full-time', 'SaaS', 'Worldwide'],
+      requirements: [],
+      salaryCurrency: null,
+      salaryMin: null,
+      salaryMax: null,
+      postedAt: new Date(),
+    },
+  );
+  expect(mlFinanceResult.matchedSkills).toEqual(
+    expect.arrayContaining(['Machine Learning', 'Python', 'FastAPI', 'PyTorch', 'Docker']),
+  );
+  expect(mlFinanceResult.missingSkills).toEqual([]);
+  expect(mlFinanceResult.locationMatch).toBe(true);
+  expect(mlFinanceResult.score).toBeGreaterThanOrEqual(80);
+  expect(mlFinanceResult.whyMatched.length).toBeGreaterThanOrEqual(2);
+  expect(mlFinanceResult.scoreBreakdown.skills).toBe(100);
 });
 it('returns 200 summary with 0 jobs/preferences after resume upload and supports quick-search role matching', async () => {
   const fresh = await signup('fresh-summary@example.org');
@@ -458,6 +511,12 @@ it('isolates the feed, scores, saved state and verified model charges', async ()
   } finally {
     env.OPENAI_API_KEY = key;
   }
+  await db.job.update({
+    where: { id: job.id },
+    data: { postedAt: new Date(Date.now() - 10 * 86400000) },
+  });
+  await score().expect(200);
+  expect((await detail()).scoreBreakdown.recency).toBe(80);
   await api.delete(item).set('Authorization', A).expect(200);
   await api.get(item).set('Authorization', A).expect(404);
 }, 60000);

@@ -1,4 +1,4 @@
-import { startWorkers } from './queues/workers.js';
+import { startWorkers, startSyncWorker } from './queues/workers.js';
 import { startScheduler } from './modules/job-sources/sources.service.js';
 import { env } from './config/env.js';
 import { logger } from './config/logger.js';
@@ -19,13 +19,14 @@ const server = app.listen(env.PORT, () => {
 });
 
 const stopWorkers = startWorkers();
+const stopSyncWorker = startSyncWorker();
 const stopScheduler = startScheduler();
 let closing = false;
 function shutdown(signal: string): void {
   if (closing) return;
   closing = true;
   stopScheduler();
-  const draining = stopWorkers();
+  const draining = Promise.allSettled([stopWorkers(), stopSyncWorker()]);
   logger.info({ signal }, 'Draining requests');
   const deadline = setTimeout(() => process.exit(1), 150_000);
   deadline.unref();

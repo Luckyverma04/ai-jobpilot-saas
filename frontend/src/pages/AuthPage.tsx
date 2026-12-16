@@ -69,7 +69,7 @@ function AuthForm({ mode, hash }: { mode: Mode; hash: string }) {
     ...(['login', 'signup', 'reset-password'].includes(mode) ? ['password'] : []),
   ];
   return (
-    <main className="grid min-h-screen place-items-center bg-gradient-to-br from-blue-50 via-background to-slate-100 px-4 py-10">
+    <main className="grid min-h-screen place-items-center bg-gradient-to-br from-cyan-100 via-indigo-50 to-fuchsia-100 px-4 py-10">
       <div className="w-full max-w-md">
         <div className="mb-7 flex items-center justify-center gap-2 font-bold">
           <Sparkles className="rounded-lg bg-primary p-1.5 text-white" size={34} />
@@ -118,7 +118,7 @@ function AuthForm({ mode, hash }: { mode: Mode; hash: string }) {
                   {action.error.message}
                 </p>
               )}
-              <Button className="w-full" disabled={action.isPending}>
+              <Button className="w-full" loading={action.isPending}>
                 {action.isPending ? 'Please wait…' : button}
               </Button>
             </form>

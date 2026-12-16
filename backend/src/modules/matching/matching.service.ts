@@ -1,7 +1,7 @@
 import { debit } from '../billing/ledger.js';
 import { notify } from '../notifications/notifications.service.js';
-import { createHash } from 'node:crypto';
-import { MatchSummarySchema } from '@jobpilot/shared';
+import { createHash, randomUUID } from 'node:crypto';
+import { MatchSummarySchema, type ScoreBreakdownDto } from '@jobpilot/shared';
 import type { Prisma } from '@prisma/client';
 import type {
   MatchCandidateJobsRequest,
@@ -25,17 +25,105 @@ import {
 import { evaluateRoleRelevance, roleSearchWhere } from '../jobs/relevance.js';
 import { preferences } from '../job-preferences/preferences.service.js';
 import { snapshot, hasEvidence } from './candidate.js';
-import { evaluate } from './engine.js';
+import { evaluate, recency, type Evaluation } from './engine.js';
 import { provider, reviewBatch } from './review.js';
 
 const activeJobs = (userId: string) => ({ ...catalog(userId), isExpired: false });
 const join = (userId: string) => ({ job: { include: include(userId) } });
+
+function parseDimScore(explanation: string, label: string, alignedBool?: boolean): number | null {
+  const precise = explanation.match(
+    new RegExp('(?:^|[.] )' + label + ': (?:aligned|not aligned|unknown) [(]([0-9]{1,3})%[)]', 'i'),
+  );
+  if (precise) return Number(precise[1]);
+  if (alignedBool === true) return 100;
+  const lower = explanation.toLowerCase();
+  if (lower.includes(label + ': aligned')) return 100;
+  if (lower.includes(label + ': unknown')) return null;
+  if (lower.includes(label + ': not aligned')) return 0;
+  return null;
+}
+
+function deriveInsights(row: Prisma.JobMatchGetPayload<{ include: ReturnType<typeof join> }>): {
+  whyMatched: string[];
+  scoreBreakdown: ScoreBreakdownDto;
+} {
+  const {
+    matchedSkills,
+    missingSkills,
+    skillMatchPct,
+    experienceMatch,
+    locationMatch,
+    salaryMatch,
+    explanation,
+    job,
+  } = row;
+  const totalSkills = matchedSkills.length + missingSkills.length;
+  const whyMatched: string[] = [];
+  if (matchedSkills.length > 0) {
+    whyMatched.push(
+      `Matched ${matchedSkills.length} of ${totalSkills} skills (${skillMatchPct}%): ${matchedSkills.slice(0, 5).join(', ')}${matchedSkills.length > 5 ? ` +${matchedSkills.length - 5} more` : ''}`,
+    );
+  }
+  const roleScore = parseDimScore(explanation, 'role');
+  if (roleScore === 100) whyMatched.push(`Role title aligns with your target profile`);
+  if (locationMatch) whyMatched.push(`Location & work mode aligned (${job.location || 'Remote'})`);
+  if (experienceMatch) whyMatched.push('Experience level matches your background');
+  if (salaryMatch) whyMatched.push('Compensation aligns with your salary target');
+  let recencyScore: number | null = null;
+  if (job.postedAt) {
+    const ageDays = Math.max(0, (Date.now() - job.postedAt.getTime()) / 86400000);
+    if (ageDays <= 7) {
+      recencyScore = 100;
+      whyMatched.push('Posted within the last 7 days');
+    } else if (ageDays <= 21) {
+      recencyScore = 80;
+      whyMatched.push('Posted within the last 3 weeks');
+    } else if (ageDays <= 45) {
+      recencyScore = 55;
+    } else {
+      recencyScore = 25;
+    }
+  }
+  const highlight = matchedSkills.find((skill) =>
+    explanation.includes('Evidence to highlight: ' + skill + '.'),
+  );
+  if (highlight) whyMatched.push('AI highlight: ' + highlight);
+  if (!whyMatched.length) {
+    whyMatched.push(
+      totalSkills > 0
+        ? `${matchedSkills.length} of ${totalSkills} skills matched`
+        : 'Evaluated from job metadata and preferences',
+    );
+  }
+  return {
+    whyMatched,
+    scoreBreakdown: {
+      skills: skillMatchPct,
+      role: roleScore,
+      experience: parseDimScore(explanation, 'experience', experienceMatch),
+      location: parseDimScore(explanation, 'location', locationMatch),
+      salary: parseDimScore(explanation, 'salary', salaryMatch),
+      recency: parseDimScore(explanation, 'recency') ?? recencyScore,
+    },
+  };
+}
+
 function dto(userId: string, row: Prisma.JobMatchGetPayload<{ include: ReturnType<typeof join> }>) {
   assertOwnership(userId, row);
   const { job, createdAt, updatedAt, inputHash, ...rest } = row;
   const listing = present(userId, job);
-  return { ...rest, computedAt: updatedAt, job: listing, isSaved: listing.isSaved };
+  const { whyMatched, scoreBreakdown } = deriveInsights(row);
+  return {
+    ...rest,
+    computedAt: updatedAt,
+    job: listing,
+    isSaved: listing.isSaved,
+    whyMatched,
+    scoreBreakdown,
+  };
 }
+
 export async function feed(userId: string, q: MatchFeedQuery) {
   const minScore = q.minScore ?? (await preferences(userId)).minMatchScore;
   const filters: Prisma.JobWhereInput[] = [activeJobs(userId)];
@@ -140,12 +228,20 @@ export async function score(userId: string, q: MatchCandidateJobsRequest) {
     running.delete(userId);
   }
 }
+
+function toPersistenceFields(result: Evaluation) {
+  const { whyMatched: _why, scoreBreakdown: _breakdown, ...persisted } = result;
+  return persisted;
+}
+
 async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchRunDto> {
   const candidate = await snapshot(userId, q.resumeId, q.roleQuery);
   const min = q.minScore ?? candidate.preference.minMatchScore;
-  const take = q.limit ?? q.jobIds?.length ?? 10;
+  const take = q.limit ?? q.jobIds?.length ?? 500;
   let jobs = [];
-  const activeRole = q.roleQuery?.trim() || candidate.titles[0]?.trim() || '';
+  const targetTitles = q.roleQuery?.trim()
+    ? [q.roleQuery.trim()]
+    : candidate.titles.filter((t) => t.trim());
   if (q.roleQuery && !q.jobIds) {
     const candidates = await db().job.findMany({
       where: {
@@ -165,7 +261,7 @@ async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchR
       .sort((a, b) => b.rel.score - a.rel.score)
       .slice(0, take)
       .map(({ row }) => row);
-  } else if (!q.jobIds && activeRole) {
+  } else if (!q.jobIds && targetTitles.length) {
     const pool = await db().job.findMany({
       where: activeJobs(userId),
       take: 500,
@@ -176,11 +272,17 @@ async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchR
       ],
     });
     const ranked = pool
-      .map((row) => ({ row, rel: evaluateRoleRelevance(row, activeRole) }))
-      .filter(({ rel }) => !rel.offDomain)
-      .sort((a, b) => b.rel.score - a.rel.score);
-    const relevant = ranked.filter(({ rel }) => rel.relevant);
-    jobs = (relevant.length ? relevant : ranked).slice(0, take).map(({ row }) => row);
+      .map((row) => {
+        const evals = targetTitles.map((t) => evaluateRoleRelevance(row, t));
+        const best = evals.reduce((acc, cur) => (cur.score > acc.score ? cur : acc));
+        const anyRelevant = evals.some((e) => e.relevant);
+        const allOffDomain = evals.every((e) => e.offDomain);
+        return { row, score: best.score, relevant: anyRelevant, offDomain: allOffDomain };
+      })
+      .filter((entry) => !entry.offDomain)
+      .sort((a, b) => b.score - a.score);
+    const relevant = ranked.filter((entry) => entry.relevant);
+    jobs = (relevant.length ? relevant : ranked).slice(0, take).map((entry) => entry.row);
   } else {
     jobs = await db().job.findMany({
       where: { ...activeJobs(userId), ...(q.jobIds ? { id: { in: q.jobIds } } : {}) },
@@ -200,7 +302,7 @@ async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchR
   });
   for (const row of existing) assertOwnership(userId, row);
   const digest = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
-  const base = digest(['v1', candidate, model]);
+  const base = digest(['v3', candidate, model]);
   let aboveMinimum = 0;
   const changes = jobs.flatMap((job) => {
     const {
@@ -213,6 +315,9 @@ async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchR
       salaryMin,
       salaryMax,
       salaryCurrency,
+      employmentType,
+      experienceLevel,
+      postedAt,
     } = job;
     const inputHash = digest([
       base,
@@ -225,6 +330,10 @@ async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchR
       salaryMin,
       salaryMax,
       salaryCurrency,
+      employmentType,
+      experienceLevel,
+      postedAt?.toISOString() ?? null,
+      recency(job).score,
     ]);
     const previous = existing.find((row) => row.jobId === id);
     if (!q.forceRecalculate && previous?.inputHash === inputHash) {
@@ -235,31 +344,52 @@ async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchR
     if (result.score >= min) aboveMinimum++;
     return [{ jobId: id, title, result, inputHash }];
   });
+  const aiCap = Math.min(quota, 20);
   const eligible = changes
     .filter(
       ({ result: r }) =>
         hasEvidence(candidate) &&
         r.matchedSkills.length + r.missingSkills.length > 0 &&
-        JSON.stringify(r).length < 4000,
+        JSON.stringify(toPersistenceFields(r)).length < 4000,
     )
-    .slice(0, quota);
-  const reviews = await reviewBatch(eligible);
+    .sort((a, b) => b.result.score - a.result.score)
+    .slice(0, aiCap);
+  const rawReviews = await reviewBatch(eligible);
+  const reviewByJobId = new Map<string, Evaluation>();
+  for (const [idx, reviewed] of rawReviews.entries()) {
+    const target = eligible[idx];
+    if (target) reviewByJobId.set(target.jobId, reviewed);
+  }
   if (changes.length)
     await db().$transaction(
       async (tx) => {
         await lock(tx, userId);
-        if (paid && reviews.size) {
-          if (!(await debit(tx, userId, reviews.size, 'Verified match reviews'))) reviews.clear();
+        if (paid && reviewByJobId.size) {
+          if (!(await debit(tx, userId, reviewByJobId.size, 'Verified match reviews'))) {
+            reviewByJobId.clear();
+          }
         }
-        for (const change of changes) {
-          const { jobId, inputHash } = change;
-          const data = { inputHash, ...(reviews.get(eligible.indexOf(change)) ?? change.result) };
-          await tx.jobMatch.upsert({
-            where: { userId_jobId: { userId, jobId } },
-            create: { userId, jobId, ...data },
-            update: data,
-          });
-        }
+        // One parameterized write keeps large match runs within the transaction deadline.
+        const now = new Date();
+        const batch = JSON.stringify(
+          changes.map(({ jobId, inputHash, result }) => ({
+            ...toPersistenceFields(reviewByJobId.get(jobId) ?? result),
+            id: randomUUID(),
+            userId,
+            jobId,
+            inputHash,
+            createdAt: now,
+            updatedAt: now,
+          })),
+        );
+        await tx.$executeRaw`INSERT INTO "JobMatch"
+SELECT * FROM jsonb_populate_recordset(NULL::"JobMatch",${batch}::jsonb)
+ON CONFLICT ("userId","jobId") DO UPDATE SET
+"inputHash"=EXCLUDED."inputHash","score"=EXCLUDED."score","skillMatchPct"=EXCLUDED."skillMatchPct",
+"matchedSkills"=EXCLUDED."matchedSkills","missingSkills"=EXCLUDED."missingSkills",
+"experienceMatch"=EXCLUDED."experienceMatch","locationMatch"=EXCLUDED."locationMatch",
+"salaryMatch"=EXCLUDED."salaryMatch","explanation"=EXCLUDED."explanation",
+"engineMode"=EXCLUDED."engineMode","recommendation"=EXCLUDED."recommendation","updatedAt"=EXCLUDED."updatedAt"`;
       },
       { timeout: 60000 },
     );
@@ -279,8 +409,8 @@ async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchR
     computed: changes.length,
     reused: jobs.length - changes.length,
     aboveMinimum,
-    creditsUsed: paid ? reviews.size : 0,
-    aiEvaluated: reviews.size,
+    creditsUsed: paid ? reviewByJobId.size : 0,
+    aiEvaluated: reviewByJobId.size,
     guidance: !jobs.length
       ? q.roleQuery
         ? 'No active jobs matched "' + q.roleQuery + '". Try Quick Search or another keyword.'

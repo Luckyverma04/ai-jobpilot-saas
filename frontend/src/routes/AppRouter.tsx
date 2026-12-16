@@ -1,3 +1,4 @@
+import { Loader } from '@/components/ui/Loader';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { restore, useSession } from '@/api/client';
@@ -50,7 +51,7 @@ export function AppRouter() {
   if (user === undefined)
     return (
       <p className="p-8" role="status">
-        Checking session…
+        <Loader label="Checking session…" />
       </p>
     );
   return (
@@ -67,7 +68,7 @@ export function AppRouter() {
         <Route
           path="/dashboard"
           element={
-            <Suspense fallback="Loading dashboard…">
+            <Suspense fallback={<Loader label="Loading dashboard…" />}>
               <DashboardPage />
             </Suspense>
           }
@@ -75,7 +76,7 @@ export function AppRouter() {
         <Route
           path="/jobs"
           element={
-            <Suspense fallback="Loading jobs…">
+            <Suspense fallback={<Loader label="Loading jobs…" />}>
               <JobsPage />
             </Suspense>
           }
@@ -85,7 +86,7 @@ export function AppRouter() {
         <Route
           path="/matches"
           element={
-            <Suspense fallback="Loading matches…">
+            <Suspense fallback={<Loader label="Loading matches…" />}>
               <MatchesPage />
             </Suspense>
           }
@@ -93,7 +94,7 @@ export function AppRouter() {
         <Route
           path="/resumes"
           element={
-            <Suspense fallback="Loading resumes…">
+            <Suspense fallback={<Loader label="Loading resumes…" />}>
               <ResumePage />
             </Suspense>
           }
@@ -101,7 +102,7 @@ export function AppRouter() {
         <Route
           path="/applications"
           element={
-            <Suspense fallback="Loading applications…">
+            <Suspense fallback={<Loader label="Loading applications…" />}>
               <Applications />
             </Suspense>
           }
@@ -118,7 +119,7 @@ export function AppRouter() {
           <Route
             path="/admin"
             element={
-              <Suspense fallback="Loading accounts…">
+              <Suspense fallback={<Loader label="Loading accounts…" />}>
                 <AdminPage />
               </Suspense>
             }
@@ -128,7 +129,7 @@ export function AppRouter() {
         <Route
           path="/billing"
           element={
-            <Suspense fallback="Loading billing…">
+            <Suspense fallback={<Loader label="Loading billing…" />}>
               <Billing />
             </Suspense>
           }

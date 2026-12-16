@@ -1,3 +1,5 @@
+import { useLocation } from 'react-router-dom';
+import { Spinner } from '@/components/ui/Loader';
 import { NotificationBell } from './NotificationBell';
 import { Target, WalletCards } from 'lucide-react';
 import {
@@ -51,10 +53,14 @@ export function AppShell({ children }: { children: ReactNode }) {
       : commonItems;
   const signout = useMutation({ mutationFn: logout });
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const onAutomation = useLocation().pathname === '/automation';
   const { data: health, isLoading, isError } = useHealthQuery();
 
   const statusBadge = isLoading ? (
-    <Badge variant="outline">Checking API...</Badge>
+    <Badge variant="outline">
+      <Spinner />
+      Checking API...
+    </Badge>
   ) : isError || !health ? (
     <Badge variant="destructive">Health unavailable</Badge>
   ) : health.status === 'ok' ? (
@@ -66,16 +72,16 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 
   return (
-    <div className="flex min-h-screen bg-background">
+    <div className={'flex min-h-screen bg-background ' + (onAutomation ? '' : 'pilot-workspace')}>
       {/* Desktop Sidebar */}
       <aside className="hidden w-64 shrink-0 border-r bg-card lg:flex lg:flex-col">
-        <div className="flex h-16 items-center gap-2.5 border-b px-6">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+        <div className="flex h-16 items-center gap-3 border-b bg-gradient-to-r from-indigo-50/70 via-white to-violet-50/50 px-6">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-sm">
             <Sparkles className="h-5 w-5" />
           </div>
           <div>
-            <p className="text-sm font-bold tracking-tight">AI JobPilot</p>
-            <p className="text-xs text-muted-foreground">Job search workspace</p>
+            <p className="text-sm font-bold tracking-tight text-slate-900">AI JobPilot</p>
+            <p className="text-xs text-indigo-600/80 font-medium">Job search workspace</p>
           </div>
         </div>
 
@@ -89,10 +95,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                 end={item.to === '/'}
                 className={({ isActive }) =>
                   cn(
-                    'flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
+                    'flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-all',
                     isActive
-                      ? 'bg-primary/10 text-primary'
-                      : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                      ? 'bg-gradient-to-r from-indigo-50 to-violet-50/70 text-indigo-700 font-semibold ring-1 ring-indigo-200/80'
+                      : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900',
                   )
                 }
               >
@@ -111,12 +117,12 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
 
         <div className="border-t p-4">
-          <div className="rounded-lg bg-muted/60 p-3">
-            <div className="flex items-center gap-2 text-xs font-semibold">
-              <Activity className="h-3.5 w-3.5 text-primary" />
+          <div className="rounded-xl border border-indigo-100 bg-gradient-to-br from-indigo-50/70 to-slate-50 p-3">
+            <div className="flex items-center gap-2 text-xs font-semibold text-indigo-900">
+              <Activity className="h-3.5 w-3.5 text-indigo-600" />
               Your account
             </div>
-            <p className="mt-1 break-all text-xs text-muted-foreground">{user?.email}</p>
+            <p className="mt-1 break-all text-xs text-slate-600">{user?.email}</p>
           </div>
         </div>
       </aside>
@@ -201,7 +207,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Button
               size="sm"
               variant="outline"
-              disabled={signout.isPending}
+              loading={signout.isPending}
               onClick={() => signout.mutate()}
             >
               {signout.isError ? 'Retry logout' : 'Logout'}

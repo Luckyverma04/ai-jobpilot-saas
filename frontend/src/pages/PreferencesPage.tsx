@@ -1,3 +1,4 @@
+import { Loader } from '@/components/ui/Loader';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -74,7 +75,7 @@ export function PreferencesPage() {
   )
     return (
       <div role="status" className="space-y-4">
-        <p>Loading job preferences…</p>
+        <Loader label="Loading job preferences…" />
         <Skeleton className="h-52" />
         <Skeleton className="h-44" />
       </div>
@@ -411,7 +412,7 @@ function PreferencesForm({
           >
             Discard
           </Button>
-          <Button type="submit" disabled={!isDirty || save.isPending}>
+          <Button type="submit" loading={save.isPending} disabled={!isDirty || save.isPending}>
             <Save size={16} />
             {save.isPending ? 'Saving…' : 'Save preferences'}
           </Button>

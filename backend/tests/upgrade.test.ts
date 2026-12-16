@@ -281,13 +281,17 @@ it('keeps imports, bookmarks and curated subscriptions isolated', async () => {
     .post(path + '/' + item.jobId + '/save')
     .set('Authorization', b)
     .expect(404);
-  for (const token of [a, a, b])
-    await api
+  let seededCount = 0;
+  for (const token of [a, a, b]) {
+    const res = await api
       .post(path + '/sources/seed-curated')
       .set('Authorization', token)
       .expect(200);
-  expect(await db.curatedBoard.count()).toBe(22);
-  expect(await db.jobSource.count()).toBe(12);
+    seededCount = res.body.data.boards.length;
+  }
+  expect(seededCount).toBeGreaterThanOrEqual(25);
+  expect(await db.curatedBoard.count()).toBe(seededCount * 2);
+  expect(await db.jobSource.count()).toBe(seededCount + 1);
   const other = await db.user.update({
     where: { email: 'other@example.org' },
     data: { emailVerified: true },

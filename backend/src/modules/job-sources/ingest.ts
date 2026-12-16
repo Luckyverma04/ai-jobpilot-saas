@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { JobSource } from '@prisma/client';
 import type { NormalizedJobInput } from '@jobpilot/shared';
+import { logger } from '../../config/logger.js';
 import { db } from '../auth/session.js';
 import { normalizeKey } from './connectors.js';
 import { FeedError } from './http.js';
@@ -29,7 +30,13 @@ export async function ingest(source: JobSource, jobs: NormalizedJobInput[]) {
   for (const job of jobs) {
     const key = fingerprint(job);
     const previous = external.get(job.externalId);
-    if (previous && previous !== key) throw new FeedError('Conflicting external IDs in source');
+    if (previous && previous !== key) {
+      logger.warn(
+        { sourceId, externalId: job.externalId },
+        'Skipping conflicting duplicate externalId in batch',
+      );
+      continue;
+    }
     external.set(job.externalId, key);
     if (!unique.has(key)) unique.set(key, job);
   }
@@ -70,12 +77,22 @@ export async function ingest(source: JobSource, jobs: NormalizedJobInput[]) {
       for (const [hash, job] of unique) {
         const match = byKey.get(hash);
         const prior = byId.get(job.externalId);
-        if (match && match.sourceId !== sourceId && !match.isExpired) continue;
-        if (prior && match && prior.id !== match.id)
-          throw new FeedError('Conflicting catalog identities. Existing jobs preserved.');
+        if (match && match.sourceId !== sourceId && !match.isExpired) {
+          if (prior) keep.add(prior.id);
+          continue;
+        }
+        if (prior && match && prior.id !== match.id) {
+          keep.add(prior.id);
+          if (match.sourceId === sourceId) keep.add(match.id);
+          logger.warn(
+            { sourceId, externalId: job.externalId },
+            'Skipping conflicting catalog identity',
+          );
+          continue;
+        }
         const row = prior ?? match;
         const id = row?.id ?? randomUUID();
-        if (keep.has(id)) throw new FeedError('Duplicate posting identity');
+        if (keep.has(id)) continue;
         keep.add(id);
         if (row) updatedCount++;
         else createdCount++;
@@ -121,7 +138,11 @@ export async function ingest(source: JobSource, jobs: NormalizedJobInput[]) {
             'REMOTEOK',
             'WEWORKREMOTELY',
             'HN_HIRING',
-          ].includes(source.type)
+          ].includes(source.type) ||
+          (source.type === 'PUBLIC_FEED' &&
+            ['www.themuse.com', 'themuse.com', 'jooble.org', 'jsearch.p.rapidapi.com'].includes(
+              new URL(source.baseUrl).hostname,
+            ))
             ? { updatedAt: { lt: new Date(now.getTime() - 7 * 86400000) } }
             : {}),
         },

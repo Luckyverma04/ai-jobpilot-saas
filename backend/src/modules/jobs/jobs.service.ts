@@ -6,7 +6,7 @@ import { AppError } from '../../utils/AppError.js';
 import { db, lock } from '../auth/session.js';
 import { preferences } from '../job-preferences/preferences.service.js';
 import { slug } from '../job-sources/connectors.js';
-import { parseRoleQuery } from './relevance.js';
+import { locationAliases, parseRoleQuery } from './relevance.js';
 
 type Filter = Prisma.JobWhereInput;
 export const catalog = (userId: string): Filter => ({
@@ -28,7 +28,7 @@ export const company = (term: string): Filter => ({
 });
 export const location = (term: string): Filter => ({ location: contains(term) });
 export async function matchingLocationIds(userId: string, terms: string[]): Promise<string[]> {
-  const clean = terms.map((t) => t.trim()).filter(Boolean);
+  const clean = [...new Set(terms.flatMap((t) => locationAliases(t)).map((t) => t.trim()).filter(Boolean))];
   if (!clean.length) return [];
   const patterns = clean.map(
     (t) => '(^|[^[:alnum:]])' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^[:alnum:]])',
@@ -155,20 +155,25 @@ export async function search(userId: string, query: JobSearchQuery) {
     if (plan.isTech) {
       AND.push({
         NOT: {
-          OR: [
-            title('sales'),
-            title('marketing'),
-            title('social media'),
-            title('communications'),
-            title('sap '),
-            title('maintenance'),
-            title('technicien'),
-            title('mitarbeiter'),
-            title('werkstudent'),
-            title('m&a'),
-            title('accountant'),
-            title('recruiter'),
-            title('human resources'),
+          AND: [
+            { NOT: { OR: [title('engineer'), title('developer'), title('architect'), title('scientist'), title('sde'), title('swe')] } },
+            {
+              OR: [
+                title('sales'),
+                title('marketing'),
+                title('social media'),
+                title('communications'),
+                title('sap '),
+                title('maintenance'),
+                title('technicien'),
+                title('mitarbeiter'),
+                title('werkstudent'),
+                title('m&a'),
+                title('accountant'),
+                title('recruiter'),
+                title('human resources'),
+              ],
+            },
           ],
         },
       });

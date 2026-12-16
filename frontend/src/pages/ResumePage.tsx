@@ -1,3 +1,4 @@
+import { Loader } from '@/components/ui/Loader';
 import { useState, useRef, useEffect } from 'react';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import { FileText, UploadCloud, Download, Trash2, Star } from 'lucide-react';
@@ -134,7 +135,7 @@ function UploadDialog({
           <Button type="button" disabled={busy} variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={busy}>{busy ? 'Uploading and parsing…' : 'Upload'}</Button>
+          <Button loading={busy}>{busy ? 'Uploading and parsing…' : 'Upload'}</Button>
         </div>
       </form>
     </dialog>
@@ -353,7 +354,7 @@ export function ResumePage() {
           }
           role={action.error ? 'alert' : 'status'}
         >
-          {busy ? 'Working…' : (action.error?.message ?? action.data)}
+          {busy ? <Loader label="Working…" /> : (action.error?.message ?? action.data)}
         </div>
       )}
       {(list.isError || limits.isError) && (
@@ -370,7 +371,8 @@ export function ResumePage() {
           </Button>
         </p>
       )}
-      {list.isLoading && <p role="status">Loading resumes…</p>}
+      {limits.isLoading && <Loader label="Checking upload limits…" />}
+      {list.isLoading && <Loader label="Loading resumes…" />}
       {list.data?.length === 0 && (
         <div className="rounded-2xl border border-dashed bg-white px-6 py-16 text-center">
           <FileText className="mx-auto mb-4 text-primary" size={36} />
@@ -501,7 +503,7 @@ export function ResumePage() {
                 Close
               </Button>
             </div>
-            {detail.isLoading && <p>Loading version history…</p>}
+            {detail.isLoading && <Loader label="Loading version history…" />}
             {detail.isError && (
               <Button onClick={() => void detail.refetch()}>Retry loading details</Button>
             )}

@@ -1,3 +1,4 @@
+import { Loader } from '@/components/ui/Loader';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -182,7 +183,7 @@ function Form({
         );
       })}
       <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
-        <Button disabled={mutation.isPending}>
+        <Button loading={mutation.isPending}>
           {mutation.isPending ? 'Saving…' : cancel ? 'Save entry' : 'Save changes'}
         </Button>
         {cancel && (
@@ -323,7 +324,7 @@ export function ProfilePage() {
         Could not load profile. <Button onClick={() => void query.refetch()}>Retry</Button>
       </div>
     );
-  if (!query.data) return <p role="status">Loading profile…</p>;
+  if (!query.data) return <Loader label="Loading profile…" />;
   const { profile } = query.data;
   const reload = () => client.invalidateQueries({ queryKey });
   const save = async (data: Values) => {
@@ -418,6 +419,7 @@ export function SettingsPage() {
           </label>
           <Button
             variant="destructive"
+            loading={deletion.isPending}
             disabled={confirm !== 'DELETE' || deletion.isPending}
             onClick={() => deletion.mutate()}
           >

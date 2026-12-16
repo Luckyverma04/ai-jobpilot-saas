@@ -1,5 +1,7 @@
-import { useRef } from 'react';
+import { Loader } from '@/components/ui/Loader';
+import { useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Compass, Globe, Search, Sparkles } from 'lucide-react';
 import { authorized, useSession } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import {
@@ -11,6 +13,7 @@ import {
   QuickSearchJobsSchema,
   QuickSearchResultSchema,
 } from '@jobpilot/shared';
+
 export function ImportJobs() {
   const user = useSession();
   const client = useQueryClient();
@@ -40,16 +43,20 @@ export function ImportJobs() {
         autoMatch: true,
       });
       if (!parsed.success) throw Error('Enter a target role to search and match.');
-      return QuickSearchResultSchema.parse(await authorized('/jobs/quick-search', 'POST', parsed.data));
+      return QuickSearchResultSchema.parse(
+        await authorized('/jobs/quick-search', 'POST', parsed.data),
+      );
     },
     onSettled: async () => {
+      setProgress('Refreshing results…');
       await Promise.all(
-        ['job-sources', 'jobs', 'matches', 'workflow'].map((key) =>
+        ['dashboard', 'job-sources', 'jobs', 'matches', 'workflow'].map((key) =>
           client.invalidateQueries({ queryKey: [key] }),
         ),
       );
     },
   });
+  const [progress, setProgress] = useState('');
   const run = useMutation({
     mutationFn: async (form: FormData | null) => {
       if (form) {
@@ -74,11 +81,15 @@ export function ImportJobs() {
         await authorized('/jobs/sources/seed-curated', 'POST', {}),
       );
       if (!user?.isAdmin) {
-        return boards.length + ' popular tech boards linked to your workspace. Use quick search above or browse Job feed.';
+        return (
+          boards.length +
+          ' popular tech boards linked to your workspace. Use quick search above or browse Job feed.'
+        );
       }
       let count = 0;
       const skipped = [];
-      for (const board of boards) {
+      for (const [index, board] of boards.entries()) {
+        setProgress(`Syncing ${board.name} (${index + 1}/${boards.length})…`);
         try {
           if (!board.active) {
             skipped.push(board.name);
@@ -102,35 +113,53 @@ export function ImportJobs() {
       );
     },
     onSettled: async () => {
+      setProgress('Refreshing results…');
       await Promise.all(
-        ['job-sources', 'jobs', 'matches', 'workflow'].map((key) =>
+        ['dashboard', 'job-sources', 'jobs', 'matches', 'workflow'].map((key) =>
           client.invalidateQueries({ queryKey: [key] }),
         ),
       );
     },
   });
   return (
-    <section className="space-y-4 rounded-xl border bg-white p-4 shadow-sm">
+    <section className="space-y-4 rounded-2xl border border-indigo-200/80 bg-gradient-to-br from-indigo-50/70 via-white to-violet-50/50 p-5 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="font-semibold">Find roles in India and worldwide</h2>
-          <p className="text-sm text-muted-foreground">
-            One-click sync for GitLab, JumpCloud, Linear, Freshworks, and remote tech feeds.
-          </p>
+        <div className="flex items-start gap-3">
+          <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
+            <Globe size={18} />
+          </span>
+          <div>
+            <h2 className="font-semibold text-slate-900">Find roles in India and worldwide</h2>
+            <p className="text-sm text-muted-foreground">
+              One-click sync for GitLab, Stripe, CRED, Linear, Freshworks, The Muse, and remote tech
+              feeds.
+            </p>
+          </div>
         </div>
-        <Button disabled={run.isPending || quick.isPending} onClick={() => run.mutate(null)}>
+        <Button
+          variant="secondary"
+          className="border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50"
+          loading={run.isPending && !run.variables}
+          disabled={run.isPending || quick.isPending || preview.isPending}
+          onClick={() => {
+            setProgress('');
+            run.mutate(null);
+          }}
+        >
+          <Sparkles size={15} />
           Add Popular Tech Boards
         </Button>
       </div>
       <form
         aria-label="Quick search by role"
-        className="grid items-end gap-3 border-t pt-3 sm:grid-cols-[2fr_1fr_auto]"
+        className="grid items-end gap-3 border-t border-indigo-100 pt-4 sm:grid-cols-[2fr_1fr_auto]"
         onSubmit={(e) => {
           e.preventDefault();
+          if (preview.isPending || run.isPending || quick.isPending) return;
           quick.mutate(new FormData(e.currentTarget));
         }}
       >
-        <label className="text-sm font-medium">
+        <label className="text-sm font-medium text-slate-800">
           Quick role search
           <input
             aria-label="Quick role search"
@@ -138,10 +167,10 @@ export function ImportJobs() {
             name="role"
             required
             maxLength={160}
-            placeholder="e.g., Full Stack developer"
+            placeholder="e.g., Full Stack developer, SDE, Applied AI"
           />
         </label>
-        <label className="text-sm font-medium">
+        <label className="text-sm font-medium text-slate-800">
           Preferred location (optional)
           <input
             aria-label="Preferred location (optional)"
@@ -151,41 +180,58 @@ export function ImportJobs() {
             placeholder="Remote, Bengaluru, London…"
           />
         </label>
-        <Button type="submit" disabled={quick.isPending || run.isPending}>
+        <Button
+          type="submit"
+          className="bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm hover:from-indigo-500 hover:to-violet-500"
+          loading={quick.isPending}
+          disabled={quick.isPending || run.isPending || preview.isPending}
+        >
+          <Search size={15} />
           {quick.isPending ? 'Searching & matching…' : 'Find & Match Jobs'}
         </Button>
       </form>
       {quick.isError && (
-        <p role="alert" className="text-sm text-red-800">
+        <p
+          role="alert"
+          className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
+        >
           {quick.error.message}
         </p>
       )}
       {quick.data && (
-        <p role="status" className="text-sm font-medium">
+        <p
+          role="status"
+          className="rounded-lg border border-emerald-200 bg-emerald-50/80 px-3 py-2 text-sm font-medium text-emerald-900"
+        >
           {quick.data.discoveredCount} matching jobs found · {quick.data.matchedJobsCount} matched
-          {quick.data.syncedSources > 0 ? ' · ' + quick.data.syncedSources + ' boards synced' : ''}.{' '}
-          <a className="text-primary underline" href="/matches">
+          {quick.data.syncedSources > 0
+            ? ' · ' + quick.data.syncedSources + ' boards synced'
+            : ''}.{' '}
+          <a className="font-semibold text-indigo-700 underline" href="/matches">
             View matches
           </a>
           {quick.data.syncWarnings[0] ? ' · ' + quick.data.syncWarnings[0] : ''}
         </p>
       )}
-      <details className="border-t pt-3">
-        <summary className="cursor-pointer text-sm font-semibold text-primary">
+      <details className="border-t border-indigo-100 pt-3">
+        <summary className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-semibold text-indigo-700 hover:text-indigo-800">
+          <Compass size={15} />
           Import a private job description
         </summary>
         <form
           ref={importForm}
-          className="mt-4 grid gap-3 text-sm sm:grid-cols-2"
+          className="mt-4 grid gap-3 rounded-xl border bg-white p-4 text-sm sm:grid-cols-2"
           onSubmit={(e) => {
             e.preventDefault();
+            if (preview.isPending || run.isPending || quick.isPending) return;
             run.mutate(new FormData(e.currentTarget));
           }}
         >
           {(['title', 'companyName', 'location', 'applyUrl'] as const).map((name, i) => (
-            <label key={name}>
+            <label key={name} className="font-medium text-slate-800">
               {['Job title', 'Company', 'Location (optional)', 'Public application URL'][i]}
               <input
+                readOnly={preview.isPending || run.isPending}
                 className="field"
                 name={name}
                 required={i !== 2}
@@ -199,7 +245,8 @@ export function ImportJobs() {
               type="button"
               size="sm"
               variant="outline"
-              disabled={preview.isPending || run.isPending}
+              loading={preview.isPending}
+              disabled={preview.isPending || run.isPending || quick.isPending}
               onClick={() => {
                 const url = (
                   importForm.current?.elements.namedItem('applyUrl') as HTMLInputElement | null
@@ -214,36 +261,57 @@ export function ImportJobs() {
             </span>
           </div>
           {preview.isError && (
-            <p role="alert" className="text-xs text-red-800 sm:col-span-2">
+            <p role="alert" className="text-xs text-rose-700 sm:col-span-2">
               {preview.error.message}
             </p>
           )}
-          <label className="sm:col-span-2">
+          <label className="font-medium text-slate-800 sm:col-span-2">
             Full job description
-            <textarea className="field" name="description" rows={5} required maxLength={150000} />
+            <textarea
+              readOnly={preview.isPending || run.isPending}
+              className="field"
+              name="description"
+              rows={5}
+              required
+              maxLength={150000}
+            />
           </label>
-          <label>
-            <input type="checkbox" name="bookmark" defaultChecked /> Save to shortlist
+          <label className="flex items-center gap-2 font-medium text-slate-700">
+            <input type="checkbox" className="accent-indigo-600" name="bookmark" defaultChecked />{' '}
+            Save to shortlist
           </label>
-          <label>
-            <input type="checkbox" name="match" /> Calculate match now
+          <label className="flex items-center gap-2 font-medium text-slate-700">
+            <input type="checkbox" className="accent-indigo-600" name="match" /> Calculate match now
           </label>
-          <Button disabled={run.isPending}>Import job</Button>
-          <p className="text-muted-foreground">
+          <Button
+            loading={run.isPending && !!run.variables}
+            disabled={run.isPending || preview.isPending || quick.isPending}
+          >
+            Import job
+          </Button>
+          <p className="self-center text-xs text-muted-foreground">
             Only you can see this listing. We use the text you paste here.
           </p>
         </form>
       </details>
       {run.isPending && (
-        <p role="status">{run.variables ? 'Importing…' : 'Syncing four boards…'}</p>
+        <p role="status" className="text-sm text-indigo-700">
+          <Loader label={run.variables ? 'Importing…' : progress || 'Syncing popular boards…'} />
+        </p>
       )}
       {run.isError && (
-        <p role="alert" className="text-sm text-red-800">
+        <p
+          role="alert"
+          className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
+        >
           {run.error.message}
         </p>
       )}
       {run.data && (
-        <p role="status" className="text-sm font-medium">
+        <p
+          role="status"
+          className="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm font-medium text-slate-800"
+        >
           {run.data}
         </p>
       )}

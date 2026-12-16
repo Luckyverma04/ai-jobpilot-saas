@@ -1,7 +1,21 @@
+import { LoadingCards } from '@/components/ui/Loader';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowUpRight, RefreshCw, CheckCircle2, Circle } from 'lucide-react';
+import {
+  ArrowUpRight,
+  RefreshCw,
+  CheckCircle2,
+  Circle,
+  Sparkles,
+  Target,
+  Send,
+  AlertCircle,
+  TrendingUp,
+  Gauge,
+  Coins,
+  Bot,
+} from 'lucide-react';
 import { DashboardAnalyticsSchema, type DashboardAnalyticsDto } from '@jobpilot/shared';
 import { useSession, authorized } from '@/api/client';
 import { useHealthQuery } from '@/hooks/useHealthQuery';
@@ -10,31 +24,34 @@ import { Button } from '@/components/ui/button';
 import { display } from './SourcesPanel';
 
 const series = [
-  ['matchedCount', 'Matched', '#2563eb'],
+  ['matchedCount', 'Matched', '#4f46e5'],
   ['applicationsCreated', 'Created', '#0d9488'],
   ['applicationsSubmitted', 'Submitted', '#9333ea'],
 ] as const;
+
 const stamp = (date: string) =>
   new Date(date).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+
 function Trend({ days }: { days: DashboardAnalyticsDto['dailyActivity'] }) {
   const [index, pick] = useState(days.length - 1);
   const peak = Math.max(0, ...days.flatMap((d) => series.map(([key]) => d[key])));
   const point = days[index];
   if (!peak || !point)
     return (
-      <p className="py-10 text-sm text-muted-foreground">
-        No matches or applications in this period.
-      </p>
+      <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-10 text-center text-sm text-muted-foreground">
+        No matches or applications in this period yet. Sync jobs and run matching to populate daily
+        trends.
+      </div>
     );
   const x = (i: number) => (100 * i) / (days.length - 1);
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-3 text-xs">
-        <strong>{stamp(point.date)} UTC</strong>
+      <div className="flex flex-wrap items-center gap-3 rounded-lg bg-slate-50 px-3 py-2 text-xs">
+        <strong className="text-slate-900">{stamp(point.date)} UTC</strong>
         {series.map(([k, label, color]) => (
-          <span key={k}>
-            <span style={{ background: color }} className="mr-1 inline-block size-2 rounded-full" />
-            {label} <b>{point[k]}</b>
+          <span key={k} className="inline-flex items-center gap-1.5 text-slate-700">
+            <span style={{ background: color }} className="inline-block size-2.5 rounded-full" />
+            {label} <b className="text-slate-900">{point[k]}</b>
           </span>
         ))}
       </div>
@@ -45,7 +62,7 @@ function Trend({ days }: { days: DashboardAnalyticsDto['dailyActivity'] }) {
             <div
               key={n}
               style={{ bottom: n * 100 + '%' }}
-              className="absolute w-full border-t border-dashed"
+              className="absolute w-full border-t border-dashed border-slate-200"
             >
               <span className="absolute -left-8 -top-2 w-7 text-right text-xs text-muted-foreground">
                 {peak * n}
@@ -65,19 +82,21 @@ function Trend({ days }: { days: DashboardAnalyticsDto['dailyActivity'] }) {
               vectorEffect="non-scaling-stroke"
               stroke={color}
               strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
               fill="none"
               points={days.map((d, i) => x(i) + ',' + (100 - (100 * d[key]) / peak)).join(' ')}
             />
           ))}
         </svg>
         <div
-          className="absolute h-full border-l border-slate-400"
+          className="absolute h-full border-l border-indigo-300"
           style={{ left: x(index) + '%' }}
         />
         {series.map(([k, , color]) => (
           <span
             key={k}
-            className="absolute size-2.5 -translate-x-1/2 translate-y-1/2 rounded-full border border-white"
+            className="absolute size-2.5 -translate-x-1/2 translate-y-1/2 rounded-full border-2 border-white shadow-sm"
             style={{
               left: x(index) + '%',
               bottom: (point[k] * 100) / peak + '%',
@@ -116,14 +135,28 @@ function Trend({ days }: { days: DashboardAnalyticsDto['dailyActivity'] }) {
     </div>
   );
 }
-function Panel({ title, to, children }: { title: string; to?: string; children: ReactNode }) {
+
+function Panel({
+  title,
+  accent = 'bg-indigo-500',
+  to,
+  children,
+}: {
+  title: string;
+  accent?: string;
+  to?: string;
+  children: ReactNode;
+}) {
   return (
-    <section className="min-w-0 space-y-5 rounded-xl border bg-card p-5 shadow-sm">
-      <div className="flex items-center justify-between">
-        <h3 className="font-semibold tracking-tight">{title}</h3>
+    <section className="min-w-0 space-y-4 rounded-2xl border border-slate-200/90 bg-card p-5 shadow-sm">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <span className={`h-2.5 w-2.5 rounded-full ${accent}`} />
+          <h3 className="font-semibold tracking-tight text-slate-900">{title}</h3>
+        </div>
         {to && (
           <Link
-            className="flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+            className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-indigo-600 transition hover:bg-indigo-50"
             to={to}
           >
             View all <ArrowUpRight size={14} />
@@ -134,19 +167,20 @@ function Panel({ title, to, children }: { title: string; to?: string; children: 
     </section>
   );
 }
+
 function Bars({ rows, total, color }: { rows: [string, number][]; total: number; color: string }) {
   return (
     <div className="space-y-3">
       {rows.map(([label, value]) => (
         <div key={label}>
-          <div className="mb-1 flex items-start justify-between gap-3 text-sm">
-            <span className="break-words">{label}</span>
-            <b>{value}</b>
+          <div className="mb-1.5 flex items-start justify-between gap-3 text-sm">
+            <span className="break-words font-medium text-slate-700">{label}</span>
+            <b className="tabular-nums text-slate-900">{value}</b>
           </div>
-          <div className="h-2 overflow-hidden rounded-full bg-muted">
+          <div className="h-2 overflow-hidden rounded-full bg-slate-100">
             <div
-              className={'h-full rounded-full ' + color}
-              style={{ width: (100 * value) / total + '%' }}
+              className={'h-full rounded-full transition-all ' + color}
+              style={{ width: Math.min(100, (100 * value) / (total || 1)) + '%' }}
             />
           </div>
         </div>
@@ -154,35 +188,105 @@ function Bars({ rows, total, color }: { rows: [string, number][]; total: number;
     </div>
   );
 }
+
 function Overview({ data }: { data: DashboardAnalyticsDto }) {
   const { kpis: k } = data;
   const cards = [
-    ['Matched jobs', k.matchedJobsCount, '/matches'],
-    ['Strong matches', k.strongMatchesCount, '/matches'],
-    ['Submitted applications', k.submittedApplications, '/applications'],
-    ['Needs manual action', k.needsManualActionCount, '/applications'],
-    ['Interview rate', k.interviewRatePct + '%', '/applications'],
-    ['Daily quota', k.dailyApplicationsUsed + ' / ' + k.maxApplicationsPerDay, '/automation'],
-    ['AI credits remaining', k.aiCreditsRemaining, '/billing'],
-    ['Automation', k.automationState, '/automation'],
+    {
+      label: 'Matched jobs',
+      value: k.matchedJobsCount,
+      to: '/matches',
+      icon: Target,
+      tone: 'border-t-indigo-500 hover:border-indigo-300',
+      iconTone: 'bg-indigo-50 text-indigo-600',
+    },
+    {
+      label: 'Strong matches',
+      value: k.strongMatchesCount,
+      to: '/matches',
+      icon: Sparkles,
+      tone: 'border-t-emerald-500 hover:border-emerald-300',
+      iconTone: 'bg-emerald-50 text-emerald-600',
+    },
+    {
+      label: 'Submitted applications',
+      value: k.submittedApplications,
+      to: '/applications',
+      icon: Send,
+      tone: 'border-t-violet-500 hover:border-violet-300',
+      iconTone: 'bg-violet-50 text-violet-600',
+    },
+    {
+      label: 'Needs manual action',
+      value: k.needsManualActionCount,
+      to: '/applications',
+      icon: AlertCircle,
+      tone: 'border-t-amber-500 hover:border-amber-300',
+      iconTone: 'bg-amber-50 text-amber-700',
+    },
+    {
+      label: 'Interview rate',
+      value: k.interviewRatePct + '%',
+      to: '/applications',
+      icon: TrendingUp,
+      tone: 'border-t-sky-500 hover:border-sky-300',
+      iconTone: 'bg-sky-50 text-sky-600',
+    },
+    {
+      label: 'Daily quota',
+      value: k.dailyApplicationsUsed + ' / ' + k.maxApplicationsPerDay,
+      to: '/automation',
+      icon: Gauge,
+      tone: 'border-t-teal-500 hover:border-teal-300',
+      iconTone: 'bg-teal-50 text-teal-600',
+    },
+    {
+      label: 'AI credits remaining',
+      value: k.aiCreditsRemaining,
+      to: '/billing',
+      icon: Coins,
+      tone: 'border-t-fuchsia-500 hover:border-fuchsia-300',
+      iconTone: 'bg-fuchsia-50 text-fuchsia-600',
+    },
+    {
+      label: 'Automation',
+      value: k.automationState,
+      to: '/automation',
+      icon: Bot,
+      tone: 'border-t-slate-400 hover:border-slate-300',
+      iconTone: 'bg-slate-100 text-slate-700',
+    },
   ] as const;
+
   const steps = [
     ['Upload a resume', data.hasResume, '/resumes'],
     ['Sync job sources', k.totalDiscoveredJobs > 0, '/jobs'],
     ['Run matching', k.matchedJobsCount > 0, '/matches'],
   ] as const;
+
   return (
     <>
       {steps.some(([, done]) => !done) && (
-        <section className="rounded-xl border border-blue-200 bg-blue-50 p-5 text-blue-950">
-          <h3 className="font-semibold">Set up your job search</h3>
-          <div className="mt-3 flex flex-wrap gap-5 text-sm">
+        <section className="rounded-2xl border border-indigo-200/80 bg-gradient-to-r from-indigo-50 via-white to-violet-50 p-5 text-indigo-950 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-semibold text-indigo-950">Set up your job search</h3>
+            <Badge variant="secondary">Quick onboarding</Badge>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-4 text-sm">
             {steps.map(([label, done, to]) => (
-              <Link key={label} to={to} className="flex items-center gap-2 hover:underline">
+              <Link
+                key={label}
+                to={to}
+                className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 font-medium transition ${
+                  done
+                    ? 'border-emerald-200 bg-emerald-50/80 text-emerald-800'
+                    : 'border-indigo-200 bg-white text-indigo-900 hover:border-indigo-400'
+                }`}
+              >
                 {done ? (
-                  <CheckCircle2 size={16} aria-label="Completed" />
+                  <CheckCircle2 size={16} className="text-emerald-600" aria-label="Completed" />
                 ) : (
-                  <Circle size={16} aria-label="Pending" />
+                  <Circle size={16} className="text-indigo-500" aria-label="Pending" />
                 )}
                 {label}
               </Link>
@@ -190,47 +294,77 @@ function Overview({ data }: { data: DashboardAnalyticsDto }) {
           </div>
         </section>
       )}
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        {cards.map(([label, value, to]) => (
-          <Link
-            key={label}
-            to={to}
-            className="min-w-0 rounded-xl border bg-card p-4 shadow-sm hover:border-primary"
-          >
-            <p className="mb-2 text-sm text-muted-foreground">{label}</p>
-            {label === 'Automation' ? (
-              <Badge variant={value === 'ACTIVE' ? 'success' : 'secondary'}>{value}</Badge>
-            ) : (
-              <strong className="text-2xl tracking-tight tabular-nums">{value}</strong>
-            )}
-            {label === 'Automation' && <p className="mt-2 text-xs">{display(k.submissionMode)}</p>}
-            {label === 'Daily quota' && (
-              <progress
-                aria-label="Applications used today"
-                max={k.maxApplicationsPerDay || 1}
-                value={k.dailyApplicationsUsed}
-                className="mt-2 block h-1.5 w-full accent-blue-600"
-              />
-            )}
-          </Link>
-        ))}
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {cards.map((card) => {
+          const Icon = card.icon;
+          return (
+            <Link
+              key={card.label}
+              to={card.to}
+              className={`min-w-0 rounded-2xl border border-t-4 bg-card p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${card.tone}`}
+            >
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  {card.label}
+                </p>
+                <span className={`rounded-lg p-1.5 ${card.iconTone}`}>
+                  <Icon className="h-4 w-4" />
+                </span>
+              </div>
+              {card.label === 'Automation' ? (
+                <Badge variant={card.value === 'ACTIVE' ? 'success' : 'secondary'}>
+                  {card.value}
+                </Badge>
+              ) : (
+                <strong className="text-2xl font-bold tracking-tight tabular-nums text-slate-900">
+                  {card.value}
+                </strong>
+              )}
+              {card.label === 'Automation' && (
+                <p className="mt-2 text-xs text-muted-foreground">{display(k.submissionMode)}</p>
+              )}
+              {card.label === 'Daily quota' && (
+                <progress
+                  aria-label="Applications used today"
+                  max={k.maxApplicationsPerDay || 1}
+                  value={k.dailyApplicationsUsed}
+                  className="mt-2.5 block h-1.5 w-full accent-teal-600"
+                />
+              )}
+            </Link>
+          );
+        })}
       </div>
-      <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-muted-foreground">
-        <Link to="/jobs">{k.totalDiscoveredJobs} active catalog jobs</Link>
-        <Link to="/jobs">{k.savedJobsCount} saved</Link>
+
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-white px-4 py-2.5 text-sm text-muted-foreground shadow-sm">
+        <Link to="/jobs" className="font-medium text-indigo-600 hover:underline">
+          {k.totalDiscoveredJobs} active catalog jobs
+        </Link>
+        <span className="text-slate-300">·</span>
+        <Link
+          to="/jobs"
+          className="font-medium text-slate-700 hover:text-indigo-600 hover:underline"
+        >
+          {k.savedJobsCount} saved
+        </Link>
+        <span className="text-slate-300">·</span>
         <span>{k.averageMatchScore}% average match</span>
+        <span className="text-slate-300">·</span>
         <span>{k.totalApplications} applications</span>
-        <span>{k.offerCount} offers</span>
+        <span className="text-slate-300">·</span>
+        <span className="font-medium text-emerald-700">{k.offerCount} offers</span>
       </div>
+
       <div className="grid gap-5 xl:grid-cols-[1.6fr_1fr]">
-        <Panel title="Daily activity">
+        <Panel title="Daily activity" accent="bg-indigo-500">
           <Trend key={data.dailyActivity.length} days={data.dailyActivity} />
         </Panel>
-        <Panel title="Application pipeline" to="/applications">
+        <Panel title="Application pipeline" accent="bg-violet-500" to="/applications">
           {k.totalApplications ? (
             <>
               <Bars
-                color="bg-blue-600"
+                color="bg-gradient-to-r from-indigo-600 to-violet-600"
                 rows={data.statusBreakdown
                   .filter((r) => r.count)
                   .map((r) => [display(r.status), r.count])}
@@ -248,15 +382,16 @@ function Overview({ data }: { data: DashboardAnalyticsDto }) {
           )}
         </Panel>
       </div>
+
       <div className="grid gap-5 xl:grid-cols-3">
-        <Panel title="Top skill gaps" to="/matches">
+        <Panel title="Top skill gaps" accent="bg-amber-500" to="/matches">
           {data.topMissingSkills.length ? (
             <>
               <p className="text-xs text-muted-foreground">
                 Number of matched jobs missing each skill
               </p>
               <Bars
-                color="bg-teal-600"
+                color="bg-gradient-to-r from-amber-500 to-orange-500"
                 rows={data.topMissingSkills.map((s) => [s.skill, s.demandCount])}
                 total={data.topMissingSkills[0]!.demandCount}
               />
@@ -265,46 +400,54 @@ function Overview({ data }: { data: DashboardAnalyticsDto }) {
             <p className="text-sm text-muted-foreground">No skill gaps recorded.</p>
           )}
         </Panel>
-        <Panel title="Recent applications" to="/applications">
+        <Panel title="Recent applications" accent="bg-emerald-500" to="/applications">
           {!data.recentApplications.length && (
             <p className="text-sm text-muted-foreground">No applications yet.</p>
           )}
-          {data.recentApplications.map((a) => (
-            <Link
-              key={a.id}
-              className="block space-y-1 border-t pt-3 text-sm hover:text-primary"
-              to={'/applications?id=' + a.id}
-            >
-              <strong className="block break-words">{a.title}</strong>
-              <p>
-                {a.companyName} · {stamp(a.updatedAt)}
-              </p>
-              <Badge variant="outline">{display(a.status)}</Badge>
-            </Link>
-          ))}
+          <div className="divide-y">
+            {data.recentApplications.map((a) => (
+              <Link
+                key={a.id}
+                className="block space-y-1.5 py-3 text-sm first:pt-0 last:pb-0 hover:text-indigo-600"
+                to={'/applications?id=' + a.id}
+              >
+                <strong className="block break-words text-slate-900">{a.title}</strong>
+                <p className="text-xs text-muted-foreground">
+                  {a.companyName} · {stamp(a.updatedAt)}
+                </p>
+                <Badge variant="secondary">{display(a.status)}</Badge>
+              </Link>
+            ))}
+          </div>
         </Panel>
-        <Panel title="Recent automation" to="/automation">
+        <Panel title="Recent automation" accent="bg-sky-500" to="/automation">
           {!data.recentAutomationEvents.length && (
             <p className="text-sm text-muted-foreground">
               No automation events yet.{' '}
-              <a href="/applications" className="text-primary underline">
+              <a href="/applications" className="font-medium text-indigo-600 underline">
                 Review drafts
               </a>
             </p>
           )}
-          {data.recentAutomationEvents.map((e) => (
-            <div key={e.id} className="border-l-2 border-blue-200 pl-3 text-sm">
-              <p className="break-words">{e.message}</p>
-              <time className="text-xs text-muted-foreground">
-                {new Date(e.createdAt).toLocaleString()}
-              </time>
-            </div>
-          ))}
+          <div className="space-y-3">
+            {data.recentAutomationEvents.map((e) => (
+              <div
+                key={e.id}
+                className="rounded-lg border-l-2 border-indigo-400 bg-slate-50/80 py-1.5 pl-3 pr-2 text-sm"
+              >
+                <p className="break-words text-slate-800">{e.message}</p>
+                <time className="text-xs text-muted-foreground">
+                  {new Date(e.createdAt).toLocaleString()}
+                </time>
+              </div>
+            ))}
+          </div>
         </Panel>
       </div>
     </>
   );
 }
+
 export function DashboardPage() {
   const user = useSession();
   const [range, setRange] = useState(30);
@@ -321,13 +464,15 @@ export function DashboardPage() {
   });
   return (
     <div className="mx-auto max-w-7xl space-y-5">
-      <header className="flex flex-wrap items-center justify-between gap-4">
+      <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border bg-gradient-to-r from-indigo-50/70 via-white to-violet-50/60 p-5 shadow-sm">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight">AI JobPilot Dashboard</h2>
+          <h2 className="text-2xl font-bold tracking-tight text-slate-900">
+            AI JobPilot Dashboard
+          </h2>
           <p className="text-sm text-muted-foreground">Account totals and daily activity in UTC</p>
         </div>
         <div
-          className="flex items-center gap-1 rounded-lg border bg-card p-1"
+          className="flex items-center gap-1 rounded-xl border bg-white p-1 shadow-sm"
           role="group"
           aria-label="Daily activity range"
         >
@@ -346,18 +491,25 @@ export function DashboardPage() {
             variant="ghost"
             size="icon"
             aria-label="Refresh dashboard"
-            disabled={query.isFetching}
+            loading={query.isFetching}
             onClick={() => {
               void query.refetch();
               void health.refetch();
             }}
           >
-            <RefreshCw size={16} className={query.isFetching ? 'animate-spin' : ''} />
+            {!query.isFetching && <RefreshCw size={16} />}
           </Button>
         </div>
       </header>
-      {query.isLoading && <p role="status">Loading dashboard…</p>}
-      {query.isError && <p role="alert">Could not refresh analytics. Please retry.</p>}
+      {query.isLoading && <LoadingCards kind="stats" label="Loading dashboard…" />}
+      {query.isError && (
+        <p
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"
+        >
+          Could not refresh analytics. Please retry.
+        </p>
+      )}
       {query.data && <Overview data={query.data} />}
       {health.data && (
         <footer className="flex flex-wrap items-center gap-3 border-t pt-4 text-xs text-muted-foreground">
