@@ -436,7 +436,7 @@ it('syncs complete snapshots, preserves bookmarks, and applies only the current 
           sourcePlatform: 'LEVER',
           externalId: 'in-1',
           title: 'Backend Engineer',
-          description: 'Node.js role',
+          description: 'Node.js role, 1-3 years of experience',
           location: 'Bengaluru, India',
           fingerprint: 'loc-in-1',
           jobUrl: url + 'in1',
@@ -466,6 +466,8 @@ it('syncs complete snapshots, preserves bookmarks, and applies only the current 
         },
       ],
     });
+    const filtered = await list(a, '?indiaOnly=true&role=Backend%20Engineer&experienceBand=JUNIOR');
+    expect(filtered.items.map((j) => j.experienceLabel)).toEqual(['Junior · 1–3 yrs']);
     const indiaRes = await list(a, '?location=India');
     expect(indiaRes.items.map((j) => j.location)).toEqual(['Bengaluru, India']);
     const usRes = await list(a, '?location=US');

@@ -5,7 +5,7 @@ import { AccountStatus, UserRole } from '@jobpilot/shared';
 import { setSession, queryClient } from '@/api/client';
 import { DashboardPage } from './DashboardPage';
 import { NotificationBell } from '@/components/layout/NotificationBell';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 const id = '550e8400-e29b-41d4-a716-446655440000';
 
 function mount() {
@@ -24,7 +24,7 @@ function mount() {
   let read = false;
   const mock = vi.fn(async (url: string, _init: RequestInit) => {
     const total = Number(url.split('rangeDays=')[1] || 7);
-    if (url.endsWith('/read-all')) read = true;
+    if (url.endsWith('/read-all') || url.endsWith('/read')) read = true;
     const data = url.includes('/analytics/')
       ? {
           kpis: {
@@ -81,6 +81,7 @@ function mount() {
   render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
+        <CurrentRoute />
         <DashboardPage />
         <NotificationBell />
       </MemoryRouter>
@@ -113,5 +114,21 @@ it('opens the bell and clears unread count', async () => {
   await screen.findByRole('button', { name: 'Notifications · 0 unread' });
   expect(
     mock.mock.calls.some(([url, init]) => url.endsWith('/read-all') && init.method === 'POST'),
+  ).toBe(true);
+});
+function CurrentRoute() {
+  return <output>{useLocation().pathname}</output>;
+}
+it('reads the selected notification and navigates to matches', async () => {
+  const mock = mount();
+  const dialog = document.querySelector('dialog')!;
+  dialog.showModal = () => dialog.setAttribute('open', '');
+  dialog.close = () => dialog.removeAttribute('open');
+  fireEvent.click(await screen.findByRole('button', { name: 'Notifications · 1 unread' }));
+  fireEvent.click(screen.getByRole('button', { name: /Test notification.*View matches/ }));
+  await screen.findByText('/matches');
+  expect(dialog.open).toBe(false);
+  expect(
+    mock.mock.calls.some(([url, init]) => url.endsWith('/read') && init.method === 'PATCH'),
   ).toBe(true);
 });

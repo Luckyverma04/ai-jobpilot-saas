@@ -17,12 +17,14 @@ import { logger } from '../../config/logger.js';
 import { syncOne } from '../job-sources/sources.service.js';
 import {
   catalog,
+  candidateIds,
   contains,
   include,
   keyword,
   matchingLocationIds,
   present,
 } from './jobs.service.js';
+import { ranking } from './priority.js';
 import { score } from '../matching/matching.service.js';
 import {
   evaluateRoleRelevance,
@@ -306,8 +308,17 @@ export async function quickSearch(userId: string, input: QuickSearchJobsDto) {
       : await db().job.findMany({
           where: {
             ...activeFilter,
-            ...(locIds ? { id: { in: locIds } } : {}),
-            OR: roleSearchWhere(input.role, (t) => ({ title: contains(t) }), keyword),
+            id: {
+              in: await candidateIds(
+                userId,
+                {
+                  ...activeFilter,
+                  ...(locIds ? { id: { in: locIds } } : {}),
+                  OR: roleSearchWhere(input.role, (t) => ({ title: contains(t) }), keyword),
+                },
+                [input.role],
+              ),
+            },
           },
           include: include(userId),
           orderBy: [
@@ -317,10 +328,13 @@ export async function quickSearch(userId: string, input: QuickSearchJobsDto) {
           ],
           take: 500,
         });
-  const scored = rows.map((row) => ({ row, rel: evaluateRoleRelevance(row, input.role) }));
+  const rank = ranking([input.role]);
+  const scored = rows
+    .filter((row) => rank(row) >= 0)
+    .map((row) => ({ row, rel: evaluateRoleRelevance(row, input.role) }));
   const relevant = scored
     .filter(({ rel }) => rel.relevant)
-    .sort((a, b) => b.rel.score - a.rel.score)
+    .sort((a, b) => rank(b.row) - rank(a.row) || b.rel.score - a.rel.score)
     .slice(0, 15)
     .map(({ row }) => row);
 
@@ -359,6 +373,7 @@ export async function quickSearch(userId: string, input: QuickSearchJobsDto) {
     topRows = broaderPool
       .filter(
         (r) =>
+          rank(r) >= 0 &&
           !isOffDomainTitle(r.title, input.role) &&
           (!plan.isEnglish || !isNonEnglishPosting(r.title, r.description)) &&
           (!plan.isTech || isTechTitle(r.title)),

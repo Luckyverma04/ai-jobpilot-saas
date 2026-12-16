@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router-dom';
 import { Loader } from '@/components/ui/Loader';
 import { useRef, useState } from 'react';
 import { Bell, X, Trash2 } from 'lucide-react';
@@ -6,6 +7,11 @@ import { NotificationListResponseSchema } from '@jobpilot/shared';
 import { authorized, useSession } from '@/api/client';
 import { Button } from '@/components/ui/button';
 export function NotificationBell() {
+  const navigate = useNavigate();
+  function openMatches() {
+    dialog.current?.close();
+    navigate('/matches');
+  }
   const dialog = useRef<HTMLDialogElement>(null);
   const [page, setPage] = useState(1),
     [unread, setUnread] = useState(false);
@@ -27,7 +33,7 @@ export function NotificationBell() {
       ),
   });
   const action = useMutation({
-    mutationFn: async ({ id, remove }: { id?: string; remove?: boolean }) =>
+    mutationFn: async ({ id, remove }: { id?: string; remove?: boolean; open?: boolean }) =>
       authorized(
         !id ? '/notifications/read-all' : '/notifications/' + id + (remove ? '' : '/read'),
         !id ? 'POST' : remove ? 'DELETE' : 'PATCH',
@@ -35,6 +41,7 @@ export function NotificationBell() {
     onSuccess: async (_, vars) => {
       if (!vars.id) setPage(1);
       else if (page > 1 && data?.items.length === 1 && (vars.remove || unread)) setPage(page - 1);
+      if (vars.open) openMatches();
       await client.invalidateQueries({ queryKey: key });
     },
   });
@@ -89,6 +96,7 @@ export function NotificationBell() {
             <Button
               size="sm"
               variant="outline"
+              loading={action.isPending && !action.variables.id}
               disabled={action.isPending || !data?.unreadCount}
               onClick={() => action.mutate({})}
             >
@@ -114,22 +122,40 @@ export function NotificationBell() {
         {data?.items.map((n) => (
           <article
             key={n.id}
-            className={'space-y-2 border-b p-5 text-sm ' + (n.isRead ? '' : 'bg-blue-50/70')}
+            className={'space-y-1 border-b p-2 text-sm ' + (n.isRead ? '' : 'bg-blue-50/70')}
           >
-            <h3 className="font-semibold">
-              {!n.isRead && <span className="mr-2 inline-block size-2 rounded-full bg-primary" />}
-              {n.title}
-            </h3>
-            <p className="break-words">{n.body}</p>
-            <time className="block text-xs text-muted-foreground">
-              {new Date(n.createdAt).toLocaleString()}
-            </time>
+            <button
+              type="button"
+              className="block w-full space-y-2 rounded-xl p-3 text-left transition hover:bg-indigo-100 focus-visible:ring-2 focus-visible:ring-indigo-600"
+              disabled={action.isPending}
+              onClick={() => (n.isRead ? openMatches() : action.mutate({ id: n.id, open: true }))}
+            >
+              <span className="block font-semibold">
+                {!n.isRead && <span className="mr-2 inline-block size-2 rounded-full bg-primary" />}
+                {n.title}
+              </span>
+              <span className="block break-words">{n.body}</span>
+              <time className="block text-xs text-muted-foreground">
+                {new Date(n.createdAt).toLocaleString()}
+              </time>
+              {action.isPending && action.variables.open && action.variables.id === n.id ? (
+                <Loader label="Opening matches…" />
+              ) : (
+                <span className="block text-xs font-semibold text-indigo-700">View matches →</span>
+              )}
+            </button>
             <div className="flex justify-end gap-2">
               {!n.isRead && (
                 <Button
                   variant="ghost"
                   size="sm"
                   disabled={action.isPending}
+                  loading={
+                    action.isPending &&
+                    action.variables.id === n.id &&
+                    !action.variables.open &&
+                    !action.variables.remove
+                  }
                   onClick={() => action.mutate({ id: n.id })}
                 >
                   Mark as read
@@ -140,6 +166,9 @@ export function NotificationBell() {
                 variant="ghost"
                 size="sm"
                 disabled={action.isPending}
+                loading={
+                  action.isPending && action.variables.id === n.id && action.variables.remove
+                }
                 onClick={() => action.mutate({ id: n.id, remove: true })}
               >
                 <Trash2 size={15} />

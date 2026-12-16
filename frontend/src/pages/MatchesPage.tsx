@@ -1,3 +1,4 @@
+import { QuickFilters } from '@/components/QuickFilters';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -193,7 +194,10 @@ function Detail({ id }: { id: string }) {
 const initial = {
   search: '',
   recommendation: '',
-  sort: 'SCORE_DESC',
+  sort: 'RELEVANCE',
+  role: '',
+  indiaOnly: false,
+  experienceBand: '',
   remoteOnly: false,
   savedOnly: false,
 };
@@ -513,6 +517,7 @@ export function MatchesPage() {
               <SlidersHorizontal size={14} className="text-indigo-600" />
               Filter &amp; sort matches
             </div>
+            <QuickFilters values={filters} change={update} />
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <input
                 className="field"
@@ -542,6 +547,7 @@ export function MatchesPage() {
                 value={filters.sort}
                 onChange={(e) => update({ sort: e.target.value })}
               >
+                <option value="RELEVANCE">Best role & location</option>
                 <option value="SCORE_DESC">Highest score</option>
                 <option value="NEWEST">Newest first</option>
                 <option value="SALARY_DESC">Highest salary</option>

@@ -123,7 +123,17 @@ const REGION_RESTRICTIONS: {
       /\b(?:remote\s*[-–/|,():]*\s*(?:eu|europe|emea)\s+only|(?:eu|europe|emea)\s+only|must\s+(?:reside|be\s+located|be\s+based)\s+in\s+(?:the\s+)?(?:eu|europe|emea))\b/i,
     placeOnlyPattern:
       /^\s*(?:remote\s*[-–/|,():]*\s*(?:eu|europe|emea)|(?:eu|europe|emea)\s*[-–/|,():]*\s*remote)\s*$/i,
-    aliases: ['eu', 'europe', 'emea', 'germany', 'france', 'netherlands', 'spain', 'poland', 'ireland'],
+    aliases: [
+      'eu',
+      'europe',
+      'emea',
+      'germany',
+      'france',
+      'netherlands',
+      'spain',
+      'poland',
+      'ireland',
+    ],
   },
   {
     key: 'UK',
@@ -323,7 +333,7 @@ export function isTechTitle(title: string): boolean {
 }
 
 const OFF_DOMAIN_TITLE =
-  /\b(sales|account executive|sdr|bdr|business development|marketing|social media|communications|public relations|pr manager|human resources|recruiter|talent acquisition|people operations|finance|accountant|accounting|bookkeeper|m&a|mergers|legal|counsel|attorney|paralegal|nurse|medical|clinical|physician|therapist|pharmacist|sap|erp|workday|salesforce admin|technician|technicien|maintenance|mechanic|janitor|custodian|driver|warehouse|logistics|supply chain|customer support|customer service|call center|retail|cashier|hospitality|chef|mitarbeiter|werkstudent|praktikant|sachbearbeiter|teamleiter|vertrieb|einkauf|buchhaltung|geschäftsführ|pflege|arzt|elektroniker|mechatroniker)\b/i;
+  /\b(market manager|support specialist|hr|operations coordinator|content writer|sales|account executive|sdr|bdr|business development|marketing|social media|communications|public relations|pr manager|human resources|recruiter|talent acquisition|people operations|finance|accountant|accounting|bookkeeper|m&a|mergers|legal|counsel|attorney|paralegal|nurse|medical|clinical|physician|therapist|pharmacist|sap|erp|workday|salesforce admin|technician|technicien|maintenance|mechanic|janitor|custodian|driver|warehouse|logistics|supply chain|customer support|customer service|call center|retail|cashier|hospitality|chef|mitarbeiter|werkstudent|praktikant|sachbearbeiter|teamleiter|vertrieb|einkauf|buchhaltung|geschäftsführ|pflege|arzt|elektroniker|mechatroniker)\b/i;
 
 const NON_TECH_OVERRIDE_TITLE =
   /\b(sap|sales\s+engineer|field\s+service|maintenance|mechanic|technician|technicien|werkstudent|praktikant|mitarbeiter|customer\s+support\s+engineer)\b/i;
@@ -336,12 +346,33 @@ const NON_ENGLISH_TEXT =
 
 const NON_ASCII_QUERY = /[^\x20-\x7E]/;
 
-const COMPOUNDS: { pattern: RegExp; variants: string[]; titleAliases: string[]; skills: string[] }[] = [
+const COMPOUNDS: {
+  pattern: RegExp;
+  variants: string[];
+  titleAliases: string[];
+  skills: string[];
+}[] = [
   {
     pattern: /\bfull[- ]?stack|fullstack|mern|mean\b/i,
     variants: ['full stack', 'full-stack', 'fullstack'],
-    titleAliases: ['software engineer', 'software developer', 'web developer', 'product engineer', 'sde', 'swe'],
-    skills: ['typescript', 'javascript', 'react', 'node.js', 'next.js', 'python', 'postgresql', 'graphql'],
+    titleAliases: [
+      'software engineer',
+      'software developer',
+      'web developer',
+      'product engineer',
+      'sde',
+      'swe',
+    ],
+    skills: [
+      'typescript',
+      'javascript',
+      'react',
+      'node.js',
+      'next.js',
+      'python',
+      'postgresql',
+      'graphql',
+    ],
   },
   {
     pattern: /\bfront[- ]?end|frontend\b/i,
@@ -353,19 +384,56 @@ const COMPOUNDS: { pattern: RegExp; variants: string[]; titleAliases: string[]; 
     pattern: /\bback[- ]?end|backend\b/i,
     variants: ['backend', 'back-end', 'back end'],
     titleAliases: ['api engineer', 'platform engineer', 'systems engineer', 'software engineer'],
-    skills: ['node.js', 'python', 'fastapi', 'java', 'spring', 'golang', 'postgresql', 'kafka', 'graphql', 'redis', 'docker'],
+    skills: [
+      'node.js',
+      'python',
+      'fastapi',
+      'java',
+      'spring',
+      'golang',
+      'postgresql',
+      'kafka',
+      'graphql',
+      'redis',
+      'docker',
+    ],
   },
   {
     pattern: /\b(software|sde|swe|mts|member of technical staff)\b/i,
-    variants: ['software engineer', 'software developer', 'software engineering', 'software development engineer', 'sde', 'swe'],
+    variants: [
+      'software engineer',
+      'software developer',
+      'software engineering',
+      'software development engineer',
+      'sde',
+      'swe',
+    ],
     titleAliases: ['full stack', 'full-stack', 'backend', 'frontend', 'product engineer'],
     skills: ['typescript', 'javascript', 'python', 'java', 'spring', 'golang', 'postgresql', 'git'],
   },
   {
     pattern: /\b(?:ai|ml|machine learning|applied ai|ai\/ml|llm|rag|pytorch|langchain|genai)\b/i,
-    variants: ['machine learning', 'ai engineer', 'ml engineer', 'applied ai', 'ai/ml', 'llm', 'rag', 'generative ai'],
+    variants: [
+      'machine learning',
+      'ai engineer',
+      'ml engineer',
+      'applied ai',
+      'ai/ml',
+      'llm',
+      'rag',
+      'generative ai',
+    ],
     titleAliases: ['data scientist', 'applied scientist', 'mlops', 'research engineer'],
-    skills: ['python', 'pytorch', 'tensorflow', 'langchain', 'llm', 'rag', 'fastapi', 'machine learning'],
+    skills: [
+      'python',
+      'pytorch',
+      'tensorflow',
+      'langchain',
+      'llm',
+      'rag',
+      'fastapi',
+      'machine learning',
+    ],
   },
   {
     pattern: /\bdata\s+engineer|analytics\s+engineer|etl\b/i,
@@ -438,8 +506,11 @@ export function parseRoleQuery(role: string): RoleQueryPlan {
   };
 }
 
-export function isOffDomainTitle(jobTitle: string, roleQuery: string): boolean {
-  const plan = parseRoleQuery(roleQuery);
+export function isOffDomainTitle(
+  jobTitle: string,
+  roleQuery: string,
+  plan = parseRoleQuery(roleQuery),
+): boolean {
   if (!plan.isTech) return false;
   // Tech/engineering roles inside finance, logistics, sales-tech, etc. are still tech roles!
   if (isTechTitle(jobTitle) && !NON_TECH_OVERRIDE_TITLE.test(jobTitle)) {
@@ -483,7 +554,7 @@ export function evaluateRoleRelevance(job: JobCandidateFields, roleQuery: string
   const skillsLower = job.skills.map((s) => s.toLowerCase());
   const combined = titleLower + ' ' + skillsLower.join(' ') + ' ' + descLower.slice(0, 4000);
 
-  const offDomain = isOffDomainTitle(job.title, roleQuery);
+  const offDomain = isOffDomainTitle(job.title, roleQuery, plan);
   const nonEnglish = plan.isEnglish && isNonEnglishPosting(job.title, job.description);
 
   let score = 0;
@@ -510,11 +581,7 @@ export function evaluateRoleRelevance(job: JobCandidateFields, roleQuery: string
   score += Math.min(30, skillMatches * 5);
 
   const restricted = job.location ? detectRegionRestriction(job.location, job.description) : null;
-  if (
-    job.location &&
-    REGION_BOOST.test(job.location) &&
-    (!restricted || restricted.key === 'IN')
-  )
+  if (job.location && REGION_BOOST.test(job.location) && (!restricted || restricted.key === 'IN'))
     score += 10;
   if (offDomain) score -= 200;
   if (nonEnglish) score -= 80;

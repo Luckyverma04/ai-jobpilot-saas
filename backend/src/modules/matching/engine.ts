@@ -1,4 +1,5 @@
 import type { Job } from '@prisma/client';
+import { experienceInfo } from '../jobs/priority.js';
 import { MatchEngineMode, MatchRecommendation, type ScoreBreakdownDto } from '@jobpilot/shared';
 import type { Candidate } from './candidate.js';
 import {
@@ -249,57 +250,27 @@ export function targets(job: Posting) {
 
 type Alignment = boolean | null;
 
-const LEVEL_MIN_YEARS: Record<string, number> = {
-  ENTRY: 0,
-  MID: 2,
-  SENIOR: 4,
-  LEAD: 6,
-  EXECUTIVE: 8,
-};
-
 function experience(
   candidate: Candidate,
   job: Posting,
 ): { aligned: Alignment; score: number | null } {
-  const prefLevels = candidate.preference.experienceLevels;
-  if (candidate.years == null && !prefLevels.length) return { aligned: null, score: null };
-
-  const text = job.requirements.length ? job.requirements.join('\n') : job.description;
-  const values = [
-    ...text.matchAll(
-      /\b(\d{1,2})(?:\s*[-–]\s*\d{1,2})?\+?\s*(?:years?|yrs?)\s+(?:of\s+)?(?:(?:overall|total|professional|work|industry|relevant|engineering|software|development)\s+){0,3}experience\b/gi,
-    ),
-  ]
-    .filter(
-      (m) =>
-        !/(?:preferred|optional|in |with |using )/i.test(
-          text.slice(m.index + m[0].length, m.index + m[0].length + 18),
-        ),
-    )
-    .map((m) => Number(m[1]));
-
-  if (values.length && candidate.years != null) {
-    const required = Math.max(...values);
-    if (candidate.years >= required) return { aligned: true, score: 100 };
-    if (candidate.years + 1 >= required) return { aligned: false, score: 60 };
-    return { aligned: false, score: 20 };
+  const info = experienceInfo(job);
+  if (!info) return { aligned: null, score: null };
+  const years = candidate.years,
+    levels = candidate.preference.experienceLevels;
+  const target = info.min < 3 ? 'ENTRY' : info.min < 5 ? 'MID' : 'SENIOR';
+  const preferred =
+    !levels.length ||
+    levels.some((l) => l === target || (info.min >= 5 && (l === 'LEAD' || l === 'EXECUTIVE')));
+  if (years != null) {
+    if (years < info.min) return { aligned: false, score: years + 1 >= info.min ? 50 : 0 };
+    if (info.max != null && years > info.max + 1) return { aligned: false, score: 45 };
+    if (!preferred) return { aligned: false, score: 35 };
+    return { aligned: true, score: 100 };
   }
-
-  if (job.experienceLevel) {
-    if (prefLevels.length) {
-      const ok = prefLevels.some((l) => String(l) === String(job.experienceLevel));
-      if (ok) return { aligned: true, score: 100 };
-    }
-    if (candidate.years != null) {
-      const minYrs = LEVEL_MIN_YEARS[job.experienceLevel] ?? 0;
-      if (candidate.years >= minYrs) return { aligned: true, score: 100 };
-      if (candidate.years + 1 >= minYrs) return { aligned: false, score: 60 };
-      return { aligned: false, score: 25 };
-    }
-    if (prefLevels.length) return { aligned: false, score: 30 };
-  }
-
-  return { aligned: null, score: null };
+  return levels.length
+    ? { aligned: preferred, score: preferred ? 100 : 10 }
+    : { aligned: null, score: null };
 }
 
 function location(
@@ -487,7 +458,7 @@ export function evaluate(candidate: Candidate, job: Posting) {
       label: 'Experience',
       aligned: expRes.aligned,
       ratio: expRes.score != null ? expRes.score / 100 : null,
-      points: 10,
+      points: expRes.score == null ? 10 : 25,
     },
     {
       label: 'Location',
@@ -525,7 +496,13 @@ export function evaluate(candidate: Candidate, job: Posting) {
   }
 
   const rawScore = weight > 0 ? Math.round((100 * earned) / weight) : 0;
-  const score = Math.max(0, Math.min(100, offDomain ? Math.min(25, rawScore) : rawScore));
+  const score = Math.max(
+    0,
+    Math.min(
+      expRes.score != null && expRes.score <= 10 ? 55 : 100,
+      offDomain ? Math.min(25, rawScore) : rawScore,
+    ),
+  );
 
   const whyMatched: string[] = [];
   if (total > 0 && matchedSkills.length > 0) {

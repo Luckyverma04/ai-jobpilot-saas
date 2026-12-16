@@ -12,6 +12,7 @@ export enum MatchEngineMode {
   DETERMINISTIC_FALLBACK = 'DETERMINISTIC_FALLBACK',
 }
 export enum MatchSortOption {
+  RELEVANCE = 'RELEVANCE',
   SCORE_DESC = 'SCORE_DESC',
   NEWEST = 'NEWEST',
   SALARY_DESC = 'SALARY_DESC',
@@ -41,9 +42,12 @@ export const MatchFeedQuerySchema = z
     minScore: z.coerce.number().min(0).max(100).optional(),
     recommendation: z.enum(MatchRecommendation).optional(),
     remoteOnly: flag,
+    role: z.string().trim().min(1).max(160).optional(),
+    indiaOnly: flag.optional(),
+    experienceBand: z.enum(['FRESHER', 'JUNIOR', 'MID', 'SENIOR']).optional(),
     savedOnly: flag,
     search: z.string().trim().min(1).max(160).optional(),
-    sort: z.enum(MatchSortOption).default(MatchSortOption.SCORE_DESC),
+    sort: z.enum(MatchSortOption).default(MatchSortOption.RELEVANCE),
   })
   .strict();
 export type MatchFeedQuery = z.infer<typeof MatchFeedQuerySchema>;

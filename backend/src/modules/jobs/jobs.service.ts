@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { ranking, experienceInfo, indiaBased, fitsRole } from './priority.js';
 import type { JobSearchQuery, JobPreferenceDto } from '@jobpilot/shared';
 import { DiscoveryPlatform } from '@jobpilot/shared';
 import { assertOwnership } from '../../utils/assertOwnership.js';
@@ -28,7 +29,14 @@ export const company = (term: string): Filter => ({
 });
 export const location = (term: string): Filter => ({ location: contains(term) });
 export async function matchingLocationIds(userId: string, terms: string[]): Promise<string[]> {
-  const clean = [...new Set(terms.flatMap((t) => locationAliases(t)).map((t) => t.trim()).filter(Boolean))];
+  const clean = [
+    ...new Set(
+      terms
+        .flatMap((t) => locationAliases(t))
+        .map((t) => t.trim())
+        .filter(Boolean),
+    ),
+  ];
   if (!clean.length) return [];
   const patterns = clean.map(
     (t) => '(^|[^[:alnum:]])' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^[:alnum:]])',
@@ -122,12 +130,65 @@ export function present(
   for (const save of saves) assertOwnership(userId, save);
   return {
     ...item,
+    experienceLabel: experienceInfo(item)?.label,
     postedAt: item.postedAt?.toISOString() ?? null,
     companyName: importedCompany ?? company?.name ?? null,
     companySlug: company ? slug(company.name) : null,
     companyWebsite: company?.website ?? null,
     isSaved: saves.length > 0,
   };
+}
+type QuickFilters = {
+  role?: string;
+  experienceBand?: string;
+  indiaOnly?: boolean;
+  savedOnly?: boolean;
+};
+export const priorityFields = { id: true, title: true, location: true } as const;
+export async function rankJobs<T extends { title: string; location: string | null; id: string }>(
+  userId: string,
+  rows: T[],
+  roles: string[],
+  query: QuickFilters,
+  prioritize: boolean,
+) {
+  const rank = ranking(query.role ? [query.role] : roles);
+  const ids = rows
+    .map((row) => ({ row, priority: rank(row) }))
+    .filter(
+      ({ row, priority }) =>
+        (query.savedOnly || priority >= 0) &&
+        (!query.indiaOnly || indiaBased(row.location)) &&
+        (!query.role || fitsRole(row.title, query.role)),
+    )
+    .sort((a, b) => (prioritize ? b.priority - a.priority : 0))
+    .map((e) => e.row.id);
+  if (!query.experienceBand) return ids;
+  // Bound description memory even when a catalog contains large postings.
+  const accepted = new Set<string>();
+  for (let start = 0; start < ids.length; start += 100) {
+    const batch = await db().job.findMany({
+      where: { ...catalog(userId), id: { in: ids.slice(start, start + 100) } },
+      select: {
+        id: true,
+        title: true,
+        experienceLevel: true,
+        requirements: true,
+        description: true,
+      },
+    });
+    for (const job of batch)
+      if (experienceInfo(job)?.band === query.experienceBand) accepted.add(job.id);
+  }
+  return ids.filter((id) => accepted.has(id));
+}
+export async function candidateIds(userId: string, where: Filter, roles: string[]) {
+  const rows = await db().job.findMany({
+    where,
+    select: priorityFields,
+    orderBy: [{ postedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }],
+  });
+  return (await rankJobs(userId, rows, roles, {}, true)).slice(0, 500);
 }
 export async function search(userId: string, query: JobSearchQuery) {
   const { page, limit, q, sort } = query;
@@ -156,7 +217,18 @@ export async function search(userId: string, query: JobSearchQuery) {
       AND.push({
         NOT: {
           AND: [
-            { NOT: { OR: [title('engineer'), title('developer'), title('architect'), title('scientist'), title('sde'), title('swe')] } },
+            {
+              NOT: {
+                OR: [
+                  title('engineer'),
+                  title('developer'),
+                  title('architect'),
+                  title('scientist'),
+                  title('sde'),
+                  title('swe'),
+                ],
+              },
+            },
             {
               OR: [
                 title('sales'),
@@ -190,20 +262,20 @@ export async function search(userId: string, query: JobSearchQuery) {
   orderBy.push({ postedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' });
   const where = { AND };
   const client = db();
-  const [total, rows] = await client.$transaction(
-    [
-      client.job.count({ where }),
-      client.job.findMany({
-        where,
-        orderBy,
-        include: include(userId),
-        skip: (page - 1) * limit,
-        take: limit,
-      }),
-    ],
-    { isolationLevel: 'RepeatableRead' },
-  );
-  return { total, page, limit, items: rows.map((row) => present(userId, row)) };
+  const roles = query.role
+    ? [query.role]
+    : q && parseRoleQuery(q).isTech
+      ? [q]
+      : (await preferences(userId)).jobTitles;
+  const pool = await client.job.findMany({ where, orderBy, select: priorityFields });
+  const ids = await rankJobs(userId, pool, roles, query, sort === 'RELEVANCE');
+  const slice = ids.slice((page - 1) * limit, page * limit);
+  const rows = await client.job.findMany({
+    where: { ...where, id: { in: slice } },
+    include: include(userId),
+  });
+  rows.sort((a, b) => slice.indexOf(a.id) - slice.indexOf(b.id));
+  return { total: ids.length, page, limit, items: rows.map((row) => present(userId, row)) };
 }
 const missing = () => new AppError(404, 'JOB_NOT_FOUND', 'Job not found');
 export async function detail(userId: string, id: string) {

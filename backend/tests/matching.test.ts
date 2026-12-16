@@ -68,47 +68,64 @@ it('uses inclusive bands, distinguishes related tokens, and handles regex chars,
   expect(mentioned('C++', 'C')).toBe(false);
   expect(mentioned('using c{helper', 'c{')).toBe(false);
   expect(mentioned('c{', 'c{')).toBe(true);
-  const synResult = evaluate(
-    {
-      skills: ['Node', 'Postgres', 'Go', 'K8s', 'Next.js', 'FastAPI', 'LLM', 'RAG'],
-      evidence: [],
-      titles: ['Backend Engineer'],
-      years: 3,
-      profileLocation: 'Bengaluru, India',
-      resumeVersionId: null,
-      preference: {
-        jobTitles: ['Backend Engineer'],
-        locations: [],
-        preferredCountries: ['India'],
-        remotePreference: 'REMOTE',
-        employmentTypes: [],
-        experienceLevels: [],
-        minMatchScore: 70,
+  const byYears = (description: string) =>
+    evaluate(
+      {
+        skills: ['Node', 'Postgres', 'Go', 'K8s', 'Next.js', 'FastAPI', 'LLM', 'RAG'],
+        evidence: [],
+        titles: ['Backend Engineer'],
+        years: 3,
+        profileLocation: 'Bengaluru, India',
+        resumeVersionId: null,
+        preference: {
+          jobTitles: ['Backend Engineer'],
+          locations: [],
+          preferredCountries: ['India'],
+          remotePreference: 'REMOTE',
+          employmentTypes: [],
+          experienceLevels: [],
+          minMatchScore: 70,
+          salaryMin: null,
+          salaryMax: null,
+          salaryCurrency: null,
+          includedCompanies: [],
+          excludedCompanies: [],
+          includedKeywords: [],
+          excludedKeywords: [],
+          maxApplicationsPerDay: 10,
+          searchSchedule: 'MANUAL',
+          defaultResumeId: null,
+          submissionMode: 'SEARCH_ONLY',
+          automationState: 'STOPPED',
+        },
+      },
+      {
+        title: 'Backend Engineer',
+        description:
+          description +
+          ' Required: Node.js, PostgreSQL, Golang, Kubernetes, Next.js, FastAPI, LLM, RAG',
+        location: 'Remote - US only',
+        skills: [
+          'Node.js',
+          'PostgreSQL',
+          'Golang',
+          'Kubernetes',
+          'Next.js',
+          'FastAPI',
+          'LLM',
+          'RAG',
+        ],
+        requirements: [],
+        salaryCurrency: null,
         salaryMin: null,
         salaryMax: null,
-        salaryCurrency: null,
-        includedCompanies: [],
-        excludedCompanies: [],
-        includedKeywords: [],
-        excludedKeywords: [],
-        maxApplicationsPerDay: 10,
-        searchSchedule: 'MANUAL',
-        defaultResumeId: null,
-        submissionMode: 'SEARCH_ONLY',
-        automationState: 'STOPPED',
       },
-    },
-    {
-      title: 'Backend Engineer',
-      description: 'Required: Node.js, PostgreSQL, Golang, Kubernetes, Next.js, FastAPI, LLM, RAG',
-      location: 'Remote - US only',
-      skills: ['Node.js', 'PostgreSQL', 'Golang', 'Kubernetes', 'Next.js', 'FastAPI', 'LLM', 'RAG'],
-      requirements: [],
-      salaryCurrency: null,
-      salaryMin: null,
-      salaryMax: null,
-    },
-  );
+    );
+  const synResult = byYears('');
+  const aligned = byYears('3–5 yrs of experience.');
+  const senior = byYears('7-8+ yrs experience.');
+  expect(aligned.score).toBeGreaterThan(senior.score);
+  expect(senior.scoreBreakdown.experience).toBe(0);
   expect(synResult.skillMatchPct).toBe(100);
   expect(synResult.locationMatch).toBe(false);
 

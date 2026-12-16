@@ -7,6 +7,7 @@ export enum JobSourceHealth {
   UNCHECKED = 'UNCHECKED',
 }
 export enum JobSortOption {
+  RELEVANCE = 'RELEVANCE',
   NEWEST = 'NEWEST',
   SALARY_HIGH = 'SALARY_HIGH',
   TITLE_ASC = 'TITLE_ASC',
@@ -173,7 +174,13 @@ export const PublicFeedItemSchema = listing
   })
   .strict();
 export const JobListingSchema = listing
-  .extend({ id, isExpired: z.boolean(), isSaved: z.boolean(), companyWebsite: https.nullable() })
+  .extend({
+    experienceLabel: z.string().optional(),
+    id,
+    isExpired: z.boolean(),
+    isSaved: z.boolean(),
+    companyWebsite: https.nullable(),
+  })
   .strict();
 export type JobListingDto = z.infer<typeof JobListingSchema>;
 const flag = z
@@ -185,6 +192,9 @@ export const JobSearchQuerySchema = z
     page: z.coerce.number().int().min(1).max(100000).default(1),
     limit: z.coerce.number().int().min(1).max(50).default(12),
     q: term,
+    role: term,
+    indiaOnly: flag.optional(),
+    experienceBand: z.enum(['FRESHER', 'JUNIOR', 'MID', 'SENIOR']).optional(),
     location: term,
     employmentType: z.enum(EmploymentType).optional(),
     experienceLevel: z.enum(ExperienceLevel).optional(),
@@ -193,7 +203,7 @@ export const JobSearchQuerySchema = z
     includeExpired: flag,
     savedOnly: flag,
     useMyPreferences: flag,
-    sort: z.enum(JobSortOption).default(JobSortOption.NEWEST),
+    sort: z.enum(JobSortOption).default(JobSortOption.RELEVANCE),
   })
   .strict();
 export type JobSearchQuery = z.infer<typeof JobSearchQuerySchema>;

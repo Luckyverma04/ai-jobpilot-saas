@@ -1,3 +1,4 @@
+import { QuickFilters } from '@/components/QuickFilters';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -80,7 +81,11 @@ export function JobInfo({ job }: { job: JobListingDto }) {
           </Badge>
         )}
         {job.employmentType && <Badge variant="info">{display(job.employmentType)}</Badge>}
-        {job.experienceLevel && <Badge variant="violet">{display(job.experienceLevel)}</Badge>}
+        <Badge variant="violet" className="border-violet-200 bg-violet-50 text-violet-900">
+          Experience ·{' '}
+          {job.experienceLabel ||
+            (job.experienceLevel ? display(job.experienceLevel) : 'Not listed')}
+        </Badge>
         {job.postedAt && (
           <time className="text-xs text-muted-foreground" dateTime={job.postedAt}>
             {new Date(job.postedAt).toLocaleDateString()}
@@ -198,7 +203,7 @@ function Details({ id, close }: { id: string; close: () => void }) {
 
 const choices = {
   employmentType: ['Employment type', Object.values(EmploymentType)],
-  experienceLevel: ['Experience level', Object.values(ExperienceLevel)],
+  experienceLevel: ['Source seniority level', Object.values(ExperienceLevel)],
   sourcePlatform: ['Source platform', [...DiscoveryPlatform.options, 'MANUAL_IMPORT']],
   sort: ['Sort by', Object.values(JobSortOption)],
 } as const;
@@ -247,7 +252,7 @@ export function JobsPage() {
   function search() {
     const params = new URLSearchParams();
     new FormData(form.current!).forEach((value, key) => {
-      if (typeof value === 'string' && value.trim() && !(key === 'sort' && value === 'NEWEST'))
+      if (typeof value === 'string' && value.trim() && !(key === 'sort' && value === 'RELEVANCE'))
         params.set(key, value.trim());
     });
     setPage(1);
@@ -320,6 +325,7 @@ export function JobsPage() {
             search();
           }}
         >
+          <QuickFilters change={search} />
           <div className="grid items-end gap-3 md:grid-cols-[2fr_1fr_auto]">
             <label className="text-sm font-medium text-slate-800">
               Search jobs

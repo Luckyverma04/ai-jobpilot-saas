@@ -14,6 +14,9 @@ import { AppError } from '../../utils/AppError.js';
 import { db, lock } from '../auth/session.js';
 import {
   catalog,
+  candidateIds,
+  priorityFields,
+  rankJobs,
   contains,
   remote,
   keyword,
@@ -22,6 +25,7 @@ import {
   include,
   present,
 } from '../jobs/jobs.service.js';
+import { ranking } from '../jobs/priority.js';
 import { evaluateRoleRelevance, roleSearchWhere } from '../jobs/relevance.js';
 import { preferences } from '../job-preferences/preferences.service.js';
 import { snapshot, hasEvidence } from './candidate.js';
@@ -125,7 +129,8 @@ function dto(userId: string, row: Prisma.JobMatchGetPayload<{ include: ReturnTyp
 }
 
 export async function feed(userId: string, q: MatchFeedQuery) {
-  const minScore = q.minScore ?? (await preferences(userId)).minMatchScore;
+  const pref = await preferences(userId);
+  const minScore = q.minScore ?? pref.minMatchScore;
   const filters: Prisma.JobWhereInput[] = [activeJobs(userId)];
   if (q.remoteOnly) filters.push(remote);
   if (q.savedOnly) filters.push({ saves: { some: { userId } } });
@@ -142,16 +147,25 @@ export async function feed(userId: string, q: MatchFeedQuery) {
   if (q.sort === 'SALARY_DESC')
     orderBy.push({ job: { salaryMax: desc } }, { job: { salaryMin: desc } });
   orderBy.push({ score: 'desc' }, { id: 'asc' });
-  const [total, rows] = await Promise.all([
-    db().jobMatch.count({ where }),
-    db().jobMatch.findMany({
-      where,
-      include: join(userId),
-      orderBy,
-      take: q.limit,
-      skip: (q.page - 1) * q.limit,
-    }),
-  ]);
+  const pool = await db().jobMatch.findMany({
+    where,
+    orderBy,
+    select: { job: { select: priorityFields } },
+  });
+  const ids = await rankJobs(
+    userId,
+    pool.map((m) => m.job),
+    pref.jobTitles,
+    q,
+    q.sort === 'RELEVANCE',
+  );
+  const total = ids.length,
+    slice = ids.slice((q.page - 1) * q.limit, q.page * q.limit);
+  const rows = await db().jobMatch.findMany({
+    where: { ...where, jobId: { in: slice } },
+    include: join(userId),
+  });
+  rows.sort((a, b) => slice.indexOf(a.jobId) - slice.indexOf(b.jobId));
   return {
     items: rows.map((row) => dto(userId, row)),
     total,
@@ -186,7 +200,18 @@ async function balance(userId: string) {
 export async function summary(userId: string): Promise<MatchSummaryDto> {
   const candidate = await snapshot(userId);
   const activeJobFilter = activeJobs(userId);
-  const where: Prisma.JobMatchWhereInput = { userId, job: activeJobFilter };
+  const existing = await db().jobMatch.findMany({
+    where: { userId, job: activeJobFilter },
+    select: { job: { select: priorityFields } },
+  });
+  const visible = await rankJobs(
+    userId,
+    existing.map((m) => m.job),
+    candidate.preference.jobTitles,
+    {},
+    false,
+  );
+  const where: Prisma.JobMatchWhereInput = { userId, job: activeJobFilter, jobId: { in: visible } };
   const [stats, strongMatchCount, goodMatchCount, availableJobs, creditsRemaining] =
     await Promise.all([
       db().jobMatch.aggregate({
@@ -242,12 +267,14 @@ async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchR
   const targetTitles = q.roleQuery?.trim()
     ? [q.roleQuery.trim()]
     : candidate.titles.filter((t) => t.trim());
+  const rank = ranking(targetTitles);
   if (q.roleQuery && !q.jobIds) {
+    const scope = {
+      ...activeJobs(userId),
+      OR: roleSearchWhere(q.roleQuery, (t) => ({ title: contains(t) }), keyword),
+    };
     const candidates = await db().job.findMany({
-      where: {
-        ...activeJobs(userId),
-        OR: roleSearchWhere(q.roleQuery, (t) => ({ title: contains(t) }), keyword),
-      },
+      where: { ...activeJobs(userId), id: { in: await candidateIds(userId, scope, targetTitles) } },
       take: 500,
       orderBy: [
         { postedAt: { sort: 'desc', nulls: 'last' } },
@@ -258,12 +285,15 @@ async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchR
     jobs = candidates
       .map((row) => ({ row, rel: evaluateRoleRelevance(row, q.roleQuery!) }))
       .filter(({ rel }) => rel.relevant)
-      .sort((a, b) => b.rel.score - a.rel.score)
+      .sort((a, b) => rank(b.row) - rank(a.row) || b.rel.score - a.rel.score)
       .slice(0, take)
       .map(({ row }) => row);
-  } else if (!q.jobIds && targetTitles.length) {
+  } else if (!q.jobIds) {
     const pool = await db().job.findMany({
-      where: activeJobs(userId),
+      where: {
+        ...activeJobs(userId),
+        id: { in: await candidateIds(userId, activeJobs(userId), targetTitles) },
+      },
       take: 500,
       orderBy: [
         { postedAt: { sort: 'desc', nulls: 'last' } },
@@ -273,6 +303,7 @@ async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchR
     });
     const ranked = pool
       .map((row) => {
+        if (!targetTitles.length) return { row, score: 0, relevant: true, offDomain: false };
         const evals = targetTitles.map((t) => evaluateRoleRelevance(row, t));
         const best = evals.reduce((acc, cur) => (cur.score > acc.score ? cur : acc));
         const anyRelevant = evals.some((e) => e.relevant);
@@ -280,7 +311,7 @@ async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchR
         return { row, score: best.score, relevant: anyRelevant, offDomain: allOffDomain };
       })
       .filter((entry) => !entry.offDomain)
-      .sort((a, b) => b.score - a.score);
+      .sort((a, b) => rank(b.row) - rank(a.row) || b.score - a.score);
     const relevant = ranked.filter((entry) => entry.relevant);
     jobs = (relevant.length ? relevant : ranked).slice(0, take).map((entry) => entry.row);
   } else {
@@ -302,7 +333,7 @@ async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchR
   });
   for (const row of existing) assertOwnership(userId, row);
   const digest = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
-  const base = digest(['v3', candidate, model]);
+  const base = digest(['v4', candidate, model]);
   let aboveMinimum = 0;
   const changes = jobs.flatMap((job) => {
     const {
