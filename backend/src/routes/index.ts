@@ -26,6 +26,8 @@ apiV1Router.use(
     '/admin',
     '/billing',
     '/analytics',
+    '/activity',
+    '/coach',
     '/notifications',
     '/applications',
     '/automation',
@@ -46,6 +48,20 @@ apiV1Router.use(
   },
 );
 import { adminRouter } from '../modules/admin/admin.routes.js';
+import { recordActivity, activityReport } from '../modules/admin/activity.js';
+import { coach } from '../modules/ai/coach.js';
+import { requireAuth, requireAdmin, requireVerified, actor } from '../modules/auth/session.js';
+import { endpoint, limit } from '../utils/endpoint.js';
+import { CoachRequest } from '@jobpilot/shared';
+apiV1Router.post('/activity', requireAuth, limit(120), endpoint(recordActivity));
+apiV1Router.get('/admin/activity', requireAuth, requireAdmin, limit(60), endpoint(activityReport));
+apiV1Router.post(
+  '/coach',
+  requireAuth,
+  requireVerified,
+  limit(10),
+  endpoint((req) => coach(actor(req).id, CoachRequest.parse(req.body))),
+);
 apiV1Router.use('/admin', adminRouter);
 apiV1Router.use('/auth', authRouter);
 apiV1Router.use('/profile', profileRouter);

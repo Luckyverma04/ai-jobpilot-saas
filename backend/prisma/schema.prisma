@@ -19,6 +19,7 @@ enum AccountStatus {
 }
 
 model User {
+  activity WorkspaceActivity[]
   imports            Job[]
   curatedBoards      CuratedBoard[]
   jobPreference      JobPreference?
@@ -56,6 +57,19 @@ model User {
   profile UserProfile?
 
   @@index([deletedAt])
+}
+
+model WorkspaceActivity {
+  id String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  route String @db.VarChar(32)
+  action String @db.VarChar(32)
+  device String @db.VarChar(12)
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
 }
 
 model UserProfile {

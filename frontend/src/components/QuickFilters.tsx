@@ -14,9 +14,11 @@ const roles = [
 ];
 type Values = { role: string; indiaOnly: boolean; experienceBand: string };
 export function QuickFilters({
+  initialIndia,
   values,
   change,
 }: {
+  initialIndia?: boolean;
   values?: Values;
   change: (value: Partial<Values>) => void;
 }) {
@@ -58,6 +60,7 @@ export function QuickFilters({
           name="indiaOnly"
           value="true"
           className="size-4 accent-teal-700"
+          defaultChecked={initialIndia}
           checked={values?.indiaOnly}
           onChange={(e) => change({ indiaOnly: e.target.checked })}
         />

@@ -4,7 +4,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation } from '@tanstack/react-query';
-import { Sparkles } from 'lucide-react';
+import { Brand } from '@/components/Brand';
 import {
   AuthSessionSchema,
   AuthUserSchema,
@@ -72,8 +72,7 @@ function AuthForm({ mode, hash }: { mode: Mode; hash: string }) {
     <main className="grid min-h-screen place-items-center bg-gradient-to-br from-cyan-100 via-indigo-50 to-fuchsia-100 px-4 py-10">
       <div className="w-full max-w-md">
         <div className="mb-7 flex items-center justify-center gap-2 font-bold">
-          <Sparkles className="rounded-lg bg-primary p-1.5 text-white" size={34} />
-          AI JobPilot
+          <Brand />
         </div>
         <section className="rounded-2xl border bg-card p-6 shadow-sm sm:p-9">
           <h1 className="mb-5 text-2xl font-semibold tracking-tight">{title}</h1>

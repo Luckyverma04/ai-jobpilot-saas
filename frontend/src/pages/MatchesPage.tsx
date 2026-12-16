@@ -1,3 +1,4 @@
+import { track, useOptions } from '@/components/Workspace';
 import { QuickFilters } from '@/components/QuickFilters';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -21,6 +22,7 @@ import {
   ResumeSchema,
   type JobMatchDto,
 } from '@jobpilot/shared';
+import { CoachResponse } from '@jobpilot/shared';
 import { authorized, useSession } from '@/api/client';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -202,12 +204,106 @@ const initial = {
   savedOnly: false,
 };
 
+function Coach({ resume }: { resume: string }) {
+  const cache = useQueryClient();
+  const [topic, setTopic] = useState('prioritize'),
+    [show, setShow] = useState(false);
+  const result = useMutation({
+    onSuccess: (plan) => {
+      if (plan.mode === 'guided') {
+        void cache.invalidateQueries({ queryKey: ['billing'] });
+        void cache.invalidateQueries({
+          queryKey: ['matches'],
+          predicate: (q) => q.queryKey.includes('summary'),
+        });
+      }
+    },
+    mutationFn: async () => {
+      track('assistant');
+      return CoachResponse.parse(
+        await authorized('/coach', 'POST', { topic, ...(resume ? { resumeId: resume } : {}) }),
+      );
+    },
+  });
+  const plan = result.data;
+  return (
+    <section className="space-y-3 rounded-2xl border border-teal-200 bg-gradient-to-r from-teal-50 via-white to-indigo-50 p-4 text-sm">
+      <h2 className="text-lg font-bold text-teal-950">Career coach</h2>
+      <form
+        className="flex flex-wrap items-end gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!result.isPending) {
+            setShow(false);
+            result.mutate();
+          }
+        }}
+      >
+        <label className="min-w-0 flex-1">
+          What should we work on?
+          <select
+            className="field"
+            value={topic}
+            disabled={result.isPending}
+            onChange={(e) => {
+              result.reset();
+              setTopic(e.target.value);
+            }}
+          >
+            <option value="prioritize">Which match should I review first?</option>
+            <option value="skills">Which skills should I work on?</option>
+            <option value="prepare">How should I prepare for an interview?</option>
+          </select>
+        </label>
+        <Button loading={result.isPending}>
+          {result.isPending ? 'Reviewing matches…' : 'Get my plan'}
+        </Button>
+      </form>
+      <p className="text-xs text-slate-600">
+        Uses your profile, selected resume and recent match evidence. A configured AI provider may
+        receive a short skills and job summary. A successful OpenAI recommendation uses one credit.
+      </p>
+      {result.isError && <p role="alert">{result.error.message}</p>}
+      {plan && (
+        <div aria-live="polite" className="space-y-2 rounded-xl border bg-white p-4">
+          <p className="text-xs font-medium text-teal-800">
+            {plan.mode === 'guided' ? 'AI-guided plan' : plan.reason}
+          </p>
+          <h3 className="font-bold">{plan.title}</h3>
+          <p>{plan.summary}</p>
+          <ol className="list-decimal space-y-1 pl-5">
+            {plan.steps.map((s) => (
+              <li key={s}>{s}</li>
+            ))}
+          </ol>
+          {plan.jobId ? (
+            <>
+              <Button variant="outline" aria-expanded={show} onClick={() => setShow(!show)}>
+                {show ? 'Hide match' : 'Review this match'}
+              </Button>
+              {show && <Detail id={plan.jobId} />}
+            </>
+          ) : (
+            <Link className="font-medium text-indigo-700 underline" to={plan.path}>
+              Continue to {plan.path.slice(1)}
+            </Link>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
 export function MatchesPage() {
   const user = useSession(),
     client = useQueryClient();
   const key = ['matches', user?.id];
   const [page, setPage] = useState(1);
-  const [filters, setFilters] = useState(initial);
+  const { options } = useOptions();
+  const [filters, setFilters] = useState(() => ({
+    ...initial,
+    indiaOnly: options.india,
+    sort: options.priority ? 'RELEVANCE' : 'SCORE_DESC',
+  }));
   const [threshold, setThreshold] = useState<number>();
   const [resume, setResume] = useState('');
   const [role, setRole] = useState('');
@@ -215,6 +311,7 @@ export function MatchesPage() {
   const [open, setOpen] = useState('');
 
   function update(p: Partial<typeof initial>) {
+    track('filter');
     setFilters({ ...filters, ...p });
     setPage(1);
   }
@@ -264,6 +361,10 @@ export function MatchesPage() {
   };
 
   const quick = useMutation({
+    onMutate: () => {
+      track('search');
+      track('match');
+    },
     mutationFn: async () =>
       QuickSearchResultSchema.parse(
         await authorized('/jobs/quick-search', 'POST', {
@@ -281,6 +382,7 @@ export function MatchesPage() {
 
   const run = useMutation({
     mutationFn: async (force: boolean) => {
+      track('match');
       return MatchRunSchema.parse(
         await authorized('/matches/score', 'POST', {
           minScore: min,
@@ -470,6 +572,7 @@ export function MatchesPage() {
           </p>
         )}
       </header>
+      <Coach key={resume} resume={resume} />
 
       {(summary.isError ||
         feed.isError ||
@@ -561,6 +664,7 @@ export function MatchesPage() {
                   min="0"
                   max="100"
                   onChange={(e) => {
+                    track('filter');
                     setThreshold(Number(e.target.value));
                     setPage(1);
                   }}

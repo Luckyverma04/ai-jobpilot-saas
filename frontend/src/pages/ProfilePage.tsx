@@ -1,3 +1,4 @@
+import { WorkspaceSettings } from '@/components/Workspace';
 import { Loader } from '@/components/ui/Loader';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -378,6 +379,7 @@ export function SettingsPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <h1 className="text-2xl font-bold">Account settings</h1>
+      <WorkspaceSettings />
       <Card>
         <CardHeader>
           <CardTitle>Email verification</CardTitle>

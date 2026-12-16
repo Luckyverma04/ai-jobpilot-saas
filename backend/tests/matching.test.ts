@@ -435,6 +435,55 @@ it('filters out off-domain and non-English postings when searching or matching F
     await db.job.deleteMany({ where: { sourceId: source.id, externalId: { startsWith: 'mix-' } } });
   }
 }, 60000);
+it('stores only allowlisted footprints under the authenticated user and restricts reports', async () => {
+  const owner = await signup('activity@example.org');
+  const token = 'Bearer ' + owner.body.data.accessToken;
+  const url = '/api/v1/activity',
+    report = '/api/v1/admin/activity';
+  const event = { action: 'visit', route: '/jobs' };
+  await api.post(url).send(event).expect(401);
+  await api
+    .post(url)
+    .set('Authorization', token)
+    .send({ ...event, token: 'redacted' })
+    .expect(400);
+  await api
+    .post(url)
+    .set('Authorization', token)
+    .send({ ...event, route: '/jobs?secret=x' })
+    .expect(400);
+  await api.post(url).set('Authorization', token).send(event).expect(200);
+  await api.get(report).set('Authorization', token).expect(403);
+  const previous = env.ADMIN_EMAILS;
+  try {
+    env.ADMIN_EMAILS = ['activity@example.org'];
+    await api.get(report).set('Authorization', token).expect(403);
+    await db.user.update({ where: { id: owner.body.data.user.id }, data: { emailVerified: true } });
+    const data = (
+      await api
+        .get(report + '?email=activity')
+        .set('Authorization', token)
+        .expect(200)
+    ).body.data;
+    expect(data).toMatchObject({
+      available: true,
+      total: 1,
+      routes: { '/jobs': 1 },
+      actions: { visit: 1 },
+    });
+    expect(data.items[0].email).toBe('activity@example.org');
+    expect(
+      (
+        await api
+          .get(report + '?email=unrelated')
+          .set('Authorization', token)
+          .expect(200)
+      ).body.data.total,
+    ).toBe(0);
+  } finally {
+    env.ADMIN_EMAILS = previous;
+  }
+});
 it('isolates the feed, scores, saved state and verified model charges', async () => {
   const a = await signup('a@example.org');
   const userId = a.body.data.user.id;
@@ -470,6 +519,8 @@ it('isolates the feed, scores, saved state and verified model charges', async ()
     JobMatchSchema.parse((await api.get(item).set('Authorization', A).expect(200)).body.data);
   await api.get(path).expect(401);
   await score().expect(403);
+  const coach = () => api.post('/api/v1/coach').set('Authorization', A).send({ topic: 'skills' });
+  await coach().expect(403);
   await db.user.update({ where: { id: userId }, data: { emailVerified: true } });
   expect((await score({ userId })).status).toBeGreaterThanOrEqual(400);
   expect((await score().expect(200)).body.data.computed).toBe(1);
@@ -483,6 +534,7 @@ it('isolates the feed, scores, saved state and verified model charges', async ()
     engineMode: 'DETERMINISTIC_FALLBACK',
   });
   expect(completion).not.toHaveBeenCalled();
+  expect((await coach().expect(200)).body.data).toMatchObject({ mode: 'local', jobId: job.id });
   expect((await score().expect(200)).body.data.reused).toBe(1);
   await api.get(item).set('Authorization', B).expect(404);
   await api.delete(item).set('Authorization', B).expect(404);
@@ -524,6 +576,18 @@ it('isolates the feed, scores, saved state and verified model charges', async ()
     expect((await score({ forceRecalculate: true }).expect(200)).body.data.creditsUsed).toBe(1);
     expect(await detail()).toMatchObject({ engineMode: 'AI_STRUCTURED', score: 50 });
     expect((await summary(A)).creditsRemaining).toBe(credits - 1);
+    completion.mockRejectedValueOnce(new Error('quota'));
+    expect((await coach().expect(200)).body.data.mode).toBe('local');
+    expect((await summary(A)).creditsRemaining).toBe(credits - 1);
+    completion.mockResolvedValueOnce({
+      choices: [
+        { finish_reason: 'stop', message: { content: JSON.stringify({ index: 0, focus: 'gap' }) } },
+      ],
+    });
+    const plan = (await coach().expect(200)).body.data;
+    expect(plan.mode).toBe('guided');
+    expect(plan.steps.join(' ')).toContain('Java');
+    expect((await summary(A)).creditsRemaining).toBe(credits - 2);
     expect(await summary(B)).toEqual({ ...before, aiEnabled: true });
   } finally {
     env.OPENAI_API_KEY = key;

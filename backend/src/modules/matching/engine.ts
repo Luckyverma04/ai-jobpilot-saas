@@ -1,5 +1,5 @@
 import type { Job } from '@prisma/client';
-import { experienceInfo } from '../jobs/priority.js';
+import { experienceInfo, fitsRole, indiaBased } from '../jobs/priority.js';
 import { MatchEngineMode, MatchRecommendation, type ScoreBreakdownDto } from '@jobpilot/shared';
 import type { Candidate } from './candidate.js';
 import {
@@ -229,18 +229,21 @@ export function targets(job: Posting) {
     }
   }
 
-  const reqText = lines.length
-    ? lines
-    : job.description
-        .slice(0, 40000)
-        .split(/\n|[.;]\s+/)
-        .filter((s) =>
-          /\b(required?|skills?|experience|proficien\w*|knowledge|expertise|familiarity|stack|technologies)\b/i.test(
-            s,
-          ),
-        );
+  const reqText = [
+    ...lines,
+    ...job.description
+      .slice(0, 40000)
+      .split(/\n|[.;]\s+/)
+      .filter((s) =>
+        /\b(required?|skills?|experience|proficien\w*|knowledge|expertise|familiarity|stack|technologies)\b/i.test(
+          s,
+        ),
+      ),
+  ];
   const text = reqText
-    .filter((s) => !/\b(not required|no experience|optional|nice to have|bonus)\b/i.test(s))
+    .filter(
+      (s) => !/\b(not required|no experience|optional|nice to have|bonus|preferred)\b/i.test(s),
+    )
     .join('\n');
   for (const term of terms) {
     if (mentioned(text, term) && !labels.has(canonicalSkillKey(term))) add(term);
@@ -290,10 +293,12 @@ function location(
   ];
   if (restricted) {
     if (candidatePlaces.length) {
-      const allowed = candidatePlaces.some((cp) =>
-        restricted.aliases.some(
-          (alias) => locationMatches(cp, alias) || locationMatches(alias, cp),
-        ),
+      const allowed = candidatePlaces.some(
+        (cp) =>
+          (restricted.key === 'IN' && indiaBased(cp)) ||
+          restricted.aliases.some(
+            (alias) => locationMatches(cp, alias) || locationMatches(alias, cp),
+          ),
       );
       if (!allowed) return { aligned: false, score: 0 };
     } else if (mode === 'REMOTE') {
@@ -309,11 +314,20 @@ function location(
       /^\s*remote\s*$/i.test(place));
 
   const locHit =
-    !locations.length || globalRemote || locations.some((s) => locationMatches(place, s));
+    !locations.length ||
+    globalRemote ||
+    locations.some(
+      (s) =>
+        locationMatches(place, s) ||
+        (s.toLowerCase() === 'india' && indiaBased(place)) ||
+        (indiaBased(s) && isRemotePlace(place) && /\bindia\b/i.test(place)),
+    );
   const countryHit =
     !preferredCountries.length ||
     globalRemote ||
-    preferredCountries.some((s) => locationMatches(place, s));
+    preferredCountries.some(
+      (s) => locationMatches(place, s) || (s.toLowerCase() === 'india' && indiaBased(place)),
+    );
 
   if (locations.length && preferredCountries.length) {
     if (!locHit && !countryHit) return { aligned: false, score: 0 };
@@ -385,7 +399,7 @@ function roleFit(
   let bestRatio = 0;
   let bestTitle: string | null = null;
   for (const targetTitle of candidate.titles) {
-    if (roleAligned(job.title, targetTitle)) {
+    if (fitsRole(job.title, targetTitle) || roleAligned(job.title, targetTitle)) {
       return { aligned: true, ratio: 1, score: 100, matchedTitle: targetTitle };
     }
     const plan = parseRoleQuery(targetTitle);
@@ -453,18 +467,18 @@ export function evaluate(candidate: Candidate, job: Posting) {
     ratio: number | null;
     points: number;
   }[] = [
-    { label: 'Role', aligned: roleRes.aligned, ratio: roleRes.ratio, points: 20 },
+    { label: 'Role', aligned: roleRes.aligned, ratio: roleRes.ratio, points: 28 },
     {
       label: 'Experience',
       aligned: expRes.aligned,
       ratio: expRes.score != null ? expRes.score / 100 : null,
-      points: expRes.score == null ? 10 : 25,
+      points: expRes.score == null ? 10 : 28,
     },
     {
       label: 'Location',
       aligned: locRes.aligned,
       ratio: locRes.score != null ? locRes.score / 100 : null,
-      points: 10,
+      points: 16,
     },
     {
       label: 'Salary',
@@ -476,12 +490,12 @@ export function evaluate(candidate: Candidate, job: Posting) {
       label: 'Recency',
       aligned: recRes.ratio != null ? recRes.ratio >= 0.5 : null,
       ratio: recRes.ratio,
-      points: 8,
+      points: 10,
     },
   ];
 
   // If no explicit skill targets were found on the job, avoid over-penalizing missing job metadata.
-  const skillWeight = total > 0 ? 52 : 20;
+  const skillWeight = total > 0 ? 56 : 20;
   let earned = (skillWeight * skillMatchPct) / 100;
   let weight = skillWeight;
   for (const dim of dimensions) {
@@ -500,7 +514,13 @@ export function evaluate(candidate: Candidate, job: Posting) {
     0,
     Math.min(
       expRes.score != null && expRes.score <= 10 ? 55 : 100,
-      offDomain ? Math.min(25, rawScore) : rawScore,
+      offDomain
+        ? Math.min(25, rawScore)
+        : Math.min(
+            rawScore,
+            locRes.score === 0 ? 60 : 100,
+            roleRes.score != null && roleRes.score <= 40 ? 64 : 100,
+          ),
     ),
   );
 

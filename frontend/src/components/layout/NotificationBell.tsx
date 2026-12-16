@@ -1,3 +1,4 @@
+import { useOptions } from '@/components/Workspace';
 import { useNavigate } from 'react-router-dom';
 import { Loader } from '@/components/ui/Loader';
 import { useRef, useState } from 'react';
@@ -7,6 +8,7 @@ import { NotificationListResponseSchema } from '@jobpilot/shared';
 import { authorized, useSession } from '@/api/client';
 import { Button } from '@/components/ui/button';
 export function NotificationBell() {
+  const { options } = useOptions();
   const navigate = useNavigate();
   function openMatches() {
     dialog.current?.close();
@@ -21,7 +23,7 @@ export function NotificationBell() {
   const { data, isError, isLoading, refetch } = useQuery({
     queryKey: [...key, page, unread],
     enabled: !!user,
-    refetchInterval: 20000,
+    refetchInterval: options.alerts ? 20000 : false,
     queryFn: async ({ signal }) =>
       NotificationListResponseSchema.parse(
         await authorized(
@@ -58,7 +60,7 @@ export function NotificationBell() {
         }}
       >
         <Bell size={19} />
-        {!!data?.unreadCount && (
+        {options.alerts && !!data?.unreadCount && (
           <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-primary px-1 text-xs leading-5 text-white">
             {data.unreadCount}
           </span>

@@ -1,3 +1,4 @@
+import { track, useOptions } from '@/components/Workspace';
 import { QuickFilters } from '@/components/QuickFilters';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -218,7 +219,12 @@ export function JobsPage() {
   const user = useSession();
   const client = useQueryClient();
   const [sourcesTab, setSourcesTab] = useState(false);
-  const [filters, setFilters] = useState('');
+  const { options } = useOptions();
+  const [filters, setFilters] = useState(() =>
+    [options.india ? 'indiaOnly=true' : '', options.priority ? '' : 'sort=NEWEST']
+      .filter(Boolean)
+      .join('&'),
+  );
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string>();
   const form = useRef<HTMLFormElement>(null);
@@ -249,7 +255,8 @@ export function JobsPage() {
     },
   });
 
-  function search() {
+  function search(event?: unknown) {
+    if (event) track('filter');
     const params = new URLSearchParams();
     new FormData(form.current!).forEach((value, key) => {
       if (typeof value === 'string' && value.trim() && !(key === 'sort' && value === 'RELEVANCE'))
@@ -322,10 +329,11 @@ export function JobsPage() {
           className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
           onSubmit={(e) => {
             e.preventDefault();
+            track('search');
             search();
           }}
         >
-          <QuickFilters change={search} />
+          <QuickFilters initialIndia={options.india} change={search} />
           <div className="grid items-end gap-3 md:grid-cols-[2fr_1fr_auto]">
             <label className="text-sm font-medium text-slate-800">
               Search jobs
@@ -354,7 +362,12 @@ export function JobsPage() {
             {Object.entries(choices).map(([name, [label, values]]) => (
               <label key={name} className="min-w-0 text-sm font-medium text-slate-800">
                 {label}
-                <select className="field" name={name} onChange={search}>
+                <select
+                  className="field"
+                  name={name}
+                  defaultValue={name === 'sort' && !options.priority ? 'NEWEST' : undefined}
+                  onChange={search}
+                >
                   {name !== 'sort' && <option value="">All</option>}
                   {values.map((v) => (
                     <option value={v} key={v}>
@@ -391,8 +404,9 @@ export function JobsPage() {
               variant="ghost"
               className="text-indigo-600 hover:bg-indigo-50 sm:ml-auto"
               onClick={() => {
+                track('filter');
                 form.current?.reset();
-                setFilters('');
+                search();
                 setPage(1);
               }}
             >
@@ -453,9 +467,11 @@ export function JobsPage() {
               className="space-y-4 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm transition hover:border-indigo-200 hover:shadow-md"
             >
               <JobInfo job={job} />
-              <p className="line-clamp-2 break-words text-sm leading-relaxed text-muted-foreground">
-                {job.description}
-              </p>
+              {!options.compact && (
+                <p className="line-clamp-2 break-words text-sm leading-relaxed text-muted-foreground">
+                  {job.description}
+                </p>
+              )}
               {job.skills.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                   {job.skills.slice(0, 6).map((skill, idx) => (

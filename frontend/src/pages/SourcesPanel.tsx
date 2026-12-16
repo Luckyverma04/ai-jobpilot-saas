@@ -1,3 +1,4 @@
+import { track } from '@/components/Workspace';
 import { Loader } from '@/components/ui/Loader';
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -51,6 +52,7 @@ export function SourcesPanel({ sources }: { sources: JobSourceDto[] }) {
   });
 
   function sync(id?: string) {
+    track('sync');
     setResults([]);
     action.mutate(async () => {
       const response = await authorized('/job-sources/' + (id ? id + '/sync' : 'sync-all'), 'POST');

@@ -1,4 +1,6 @@
-import { useLocation } from 'react-router-dom';
+import { Brand } from '@/components/Brand';
+import { ActivityTracker } from '@/components/Workspace';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { Spinner } from '@/components/ui/Loader';
 import { NotificationBell } from './NotificationBell';
 import {
@@ -10,7 +12,6 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import {
-  Activity,
   SlidersHorizontal,
   Bot,
   Briefcase,
@@ -19,7 +20,7 @@ import {
   Menu,
   Send,
   Settings,
-  Sparkles,
+  LogOut,
   X,
 } from 'lucide-react';
 import { logout, useSession } from '@/api/client';
@@ -58,8 +59,14 @@ export function AppShell({ children }: { children: ReactNode }) {
     user?.isAdmin === true
       ? [...commonItems, { to: '/admin', label: 'Admin', icon: ShieldCheck } as NavItem]
       : commonItems;
-  const signout = useMutation({ mutationFn: logout });
-  const [expanded, setExpanded] = useState(false);
+  const navigate = useNavigate();
+  const signout = useMutation({
+    mutationFn: logout,
+    onSuccess: () => navigate('/login', { replace: true }),
+  });
+  const [pinned, setPinned] = useState(false),
+    [hover, setHover] = useState(false);
+  const expanded = pinned || hover;
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const onAutomation = useLocation().pathname === '/automation';
   const { data: health, isLoading, isError } = useHealthQuery();
@@ -82,92 +89,85 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className={'flex min-h-screen bg-background ' + (onAutomation ? '' : 'pilot-workspace')}>
       {/* Desktop Sidebar */}
-      <aside
-        className={cn(
-          'hidden shrink-0 border-r bg-card lg:flex lg:flex-col motion-safe:transition-[width]',
-          expanded ? 'w-64' : 'w-20',
-        )}
-      >
-        <div
-          title="AI JobPilot"
+      {!onAutomation && <ActivityTracker />}
+      <div className="sticky top-0 z-30 hidden h-dvh w-16 shrink-0 lg:block">
+        <aside
           className={cn(
-            'flex h-16 shrink-0 items-center gap-3 border-b bg-gradient-to-r from-indigo-50 via-white to-violet-50',
-            expanded ? 'px-5' : 'justify-center',
+            'absolute inset-y-0 left-0 flex flex-col overflow-hidden border-r bg-white motion-safe:transition-[width] motion-safe:duration-150',
+            expanded ? 'w-56 shadow-xl shadow-indigo-950/10' : 'w-16',
           )}
+          onPointerEnter={(e) => {
+            if (e.pointerType === 'mouse') setHover(true);
+          }}
+          onPointerLeave={() => setHover(false)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              setPinned(false);
+              setHover(false);
+            }
+          }}
         >
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-sm">
-            <Sparkles className="h-5 w-5" />
+          <div className="flex h-16 shrink-0 items-center pl-3.5" title="AI JobPilot">
+            <Brand compact={!expanded} />
           </div>
-          <div className={expanded ? '' : 'sr-only'}>
-            <p className="text-sm font-bold tracking-tight text-slate-900">AI JobPilot</p>
-            <p className="text-xs text-indigo-600/80 font-medium">Job search workspace</p>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          className="mx-auto my-2 flex items-center gap-2 rounded-lg p-2 text-sm font-medium text-indigo-700 hover:bg-indigo-100"
-          aria-expanded={expanded}
-          aria-label={expanded ? 'Collapse sidebar' : 'Expand sidebar'}
-          title={expanded ? 'Collapse sidebar' : 'Expand sidebar'}
-          onClick={() => setExpanded(!expanded)}
-        >
-          {expanded ? (
-            <>
-              <PanelLeftClose size={20} />
-              Collapse
-            </>
-          ) : (
-            <PanelLeftOpen size={20} />
-          )}
-        </button>
-        <nav
-          className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 pb-3"
-          aria-label="Main navigation"
-        >
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                title={item.label}
-                aria-label={item.label}
-                end={item.to === '/'}
-                className={({ isActive }) =>
-                  cn(
-                    'flex items-center rounded-lg px-2 py-2.5 text-sm font-medium transition-all',
-                    !expanded && 'justify-center',
-                    isActive
-                      ? 'bg-gradient-to-r from-indigo-50 to-violet-50/70 text-indigo-700 font-semibold ring-1 ring-indigo-200/80'
-                      : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900',
-                  )
-                }
-              >
-                <span className="flex items-center gap-2.5">
-                  <Icon className="h-5 w-5 shrink-0" />
-                  {expanded && item.label}
-                </span>
-                {item.phaseBadge ? (
-                  <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                    {item.phaseBadge}
+          <button
+            type="button"
+            className="ml-3 mb-2 grid size-10 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-indigo-50 hover:text-indigo-800"
+            aria-expanded={expanded}
+            aria-pressed={pinned}
+            aria-label={pinned ? 'Collapse sidebar' : 'Expand sidebar'}
+            title={pinned ? 'Collapse sidebar' : 'Keep sidebar open'}
+            onClick={() => {
+              setPinned(!pinned);
+              setHover(false);
+            }}
+          >
+            {pinned ? <PanelLeftClose size={19} /> : <PanelLeftOpen size={19} />}
+          </button>
+          <nav
+            className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-3"
+            aria-label="Main navigation"
+          >
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  title={item.label}
+                  aria-label={item.label}
+                  end={item.to === '/'}
+                  className={({ isActive }) =>
+                    cn(
+                      'flex items-center rounded-lg px-2 py-2.5 text-sm font-medium transition-all',
+                      'whitespace-nowrap pl-3.5',
+                      isActive
+                        ? 'bg-gradient-to-r from-indigo-50 to-violet-50/70 text-indigo-700 font-semibold ring-1 ring-indigo-200/80'
+                        : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900',
+                    )
+                  }
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon className="h-5 w-5 shrink-0" />
+                    {expanded && item.label}
                   </span>
-                ) : null}
-              </NavLink>
-            );
-          })}
-        </nav>
+                  {item.phaseBadge ? (
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                      {item.phaseBadge}
+                    </span>
+                  ) : null}
+                </NavLink>
+              );
+            })}
+          </nav>
 
-        <div className={expanded ? 'border-t p-4' : 'hidden'}>
-          <div className="rounded-xl border border-indigo-100 bg-gradient-to-br from-indigo-50/70 to-slate-50 p-3">
-            <div className="flex items-center gap-2 text-xs font-semibold text-indigo-900">
-              <Activity className="h-3.5 w-3.5 text-indigo-600" />
-              Your account
+          {expanded && (
+            <div className="truncate border-t p-4 text-xs text-slate-600" title={user?.email}>
+              {user?.email}
             </div>
-            <p className="mt-1 break-all text-xs text-slate-600">{user?.email}</p>
-          </div>
-        </div>
-      </aside>
+          )}
+        </aside>
+      </div>
 
       {/* Mobile Drawer */}
       {mobileNavOpen ? (
@@ -178,7 +178,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           />
           <aside className="relative z-10 flex w-64 flex-col border-r bg-card">
             <div className="flex h-16 items-center justify-between border-b px-4">
-              <span className="font-bold">AI JobPilot</span>
+              <Brand />
               <Button
                 variant="ghost"
                 size="icon"
@@ -245,7 +245,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1 sm:gap-3">
             <span className="hidden sm:block">{statusBadge}</span>
             <NotificationBell />
             <Button
@@ -254,6 +254,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               loading={signout.isPending}
               onClick={() => signout.mutate()}
             >
+              {!signout.isPending && <LogOut size={15} />}
               {signout.isError ? 'Retry logout' : 'Logout'}
             </Button>
           </div>

@@ -1,4 +1,6 @@
 import OpenAI from 'openai';
+import { logger } from '../../config/logger.js';
+const unavailableUntil = new Map<string, number>();
 import { env } from '../../config/env.js';
 const SHUTDOWN_GEMINI_MODELS = new Set([
   'gemini-2.0-flash',
@@ -29,6 +31,8 @@ export async function structured(
   const choice = selected();
   if (!choice) return null;
   const { vendor, key, model } = choice;
+  const keyId = vendor + ':' + model;
+  if ((unavailableUntil.get(keyId) ?? 0) > Date.now()) return null;
   try {
     if (vendor === 'openai') {
       const client = new OpenAI({ apiKey: key, timeout, maxRetries: 0 });
@@ -49,7 +53,7 @@ export async function structured(
         headers: { 'Content-Type': 'application/json', ...headers },
         body: JSON.stringify(body),
       });
-      if (!r.ok) throw Error();
+      if (!r.ok) throw Object.assign(new Error('Provider request failed'), { status: r.status });
       return r.json();
     };
     if (vendor === 'gemini') {
@@ -101,7 +105,13 @@ export async function structured(
       { model, messages, stream: false, format: schema, options: { temperature: 0 } },
     );
     return data.done === false || data.done_reason === 'length' ? null : data.message.content;
-  } catch {
+  } catch (error) {
+    const status =
+      error instanceof Error && 'status' in error && typeof error.status === 'number'
+        ? error.status
+        : undefined;
+    if (status === 404 || status === 410) unavailableUntil.set(keyId, Date.now() + 15 * 60_000);
+    logger.warn({ vendor, status }, 'AI provider call failed. Using fallback.');
     return null;
   }
 }

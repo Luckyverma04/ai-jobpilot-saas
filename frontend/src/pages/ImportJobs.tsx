@@ -1,3 +1,4 @@
+import { track } from '@/components/Workspace';
 import { Loader } from '@/components/ui/Loader';
 import { useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -143,6 +144,7 @@ export function ImportJobs() {
           disabled={run.isPending || quick.isPending || preview.isPending}
           onClick={() => {
             setProgress('');
+            track('sync');
             run.mutate(null);
           }}
         >
@@ -156,6 +158,8 @@ export function ImportJobs() {
         onSubmit={(e) => {
           e.preventDefault();
           if (preview.isPending || run.isPending || quick.isPending) return;
+          track('search');
+          track('match');
           quick.mutate(new FormData(e.currentTarget));
         }}
       >
@@ -224,6 +228,7 @@ export function ImportJobs() {
           onSubmit={(e) => {
             e.preventDefault();
             if (preview.isPending || run.isPending || quick.isPending) return;
+            track('import');
             run.mutate(new FormData(e.currentTarget));
           }}
         >

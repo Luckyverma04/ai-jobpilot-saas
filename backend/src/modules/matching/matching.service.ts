@@ -71,6 +71,12 @@ function deriveInsights(row: Prisma.JobMatchGetPayload<{ include: ReturnType<typ
   }
   const roleScore = parseDimScore(explanation, 'role');
   if (roleScore === 100) whyMatched.push(`Role title aligns with your target profile`);
+  if (roleScore != null && roleScore >= 65 && roleScore < 100)
+    whyMatched.push('Related title · ' + roleScore + '% role fit');
+  if (missingSkills.length)
+    whyMatched.push('Check evidence for ' + missingSkills.slice(0, 3).join(', '));
+  if (parseDimScore(explanation, 'experience') === 0)
+    whyMatched.push('Required experience exceeds your recorded experience.');
   if (locationMatch) whyMatched.push(`Location & work mode aligned (${job.location || 'Remote'})`);
   if (experienceMatch) whyMatched.push('Experience level matches your background');
   if (salaryMatch) whyMatched.push('Compensation aligns with your salary target');
@@ -150,7 +156,7 @@ export async function feed(userId: string, q: MatchFeedQuery) {
   const pool = await db().jobMatch.findMany({
     where,
     orderBy,
-    select: { job: { select: priorityFields } },
+    select: { score: true, job: { select: priorityFields } },
   });
   const ids = await rankJobs(
     userId,
@@ -159,6 +165,11 @@ export async function feed(userId: string, q: MatchFeedQuery) {
     q,
     q.sort === 'RELEVANCE',
   );
+  if (q.sort === 'RELEVANCE') {
+    // Preserve role and India priority within each score tier.
+    const tiers = new Map(pool.map((m) => [m.job.id, Math.floor(m.score / 10)]));
+    ids.sort((a, b) => tiers.get(b)! - tiers.get(a)!);
+  }
   const total = ids.length,
     slice = ids.slice((q.page - 1) * q.limit, q.page * q.limit);
   const rows = await db().jobMatch.findMany({
@@ -333,7 +344,7 @@ async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchR
   });
   for (const row of existing) assertOwnership(userId, row);
   const digest = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
-  const base = digest(['v4', candidate, model]);
+  const base = digest(['v5', candidate, model]);
   let aboveMinimum = 0;
   const changes = jobs.flatMap((job) => {
     const {
