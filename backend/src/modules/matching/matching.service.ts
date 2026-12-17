@@ -137,7 +137,7 @@ function dto(userId: string, row: Prisma.JobMatchGetPayload<{ include: ReturnTyp
 
 export async function feed(userId: string, q: MatchFeedQuery) {
   const pref = await preferences(userId);
-  const minScore = q.minScore ?? pref.minMatchScore;
+  const minScore = q.minScore ?? 0;
   const filters: Prisma.JobWhereInput[] = [activeJobs(userId)];
   if (q.remoteOnly) filters.push(remote);
   if (q.savedOnly) filters.push({ saves: { some: { userId } } });
@@ -163,7 +163,7 @@ export async function feed(userId: string, q: MatchFeedQuery) {
     userId,
     pool.map((m) => m.job),
     pref.jobTitles,
-    q,
+    { ...q, includeAllRanks: true },
     q.sort === 'RELEVANCE',
   );
   if (q.sort === 'RELEVANCE') {
@@ -212,18 +212,7 @@ async function balance(userId: string) {
 export async function summary(userId: string): Promise<MatchSummaryDto> {
   const candidate = await snapshot(userId);
   const activeJobFilter = activeJobs(userId);
-  const existing = await db().jobMatch.findMany({
-    where: { userId, job: activeJobFilter },
-    select: { job: { select: priorityFields } },
-  });
-  const visible = await rankJobs(
-    userId,
-    existing.map((m) => m.job),
-    candidate.preference.jobTitles,
-    {},
-    false,
-  );
-  const where: Prisma.JobMatchWhereInput = { userId, job: activeJobFilter, jobId: { in: visible } };
+  const where: Prisma.JobMatchWhereInput = { userId, job: activeJobFilter };
   const [stats, strongMatchCount, goodMatchCount, availableJobs, creditsRemaining] =
     await Promise.all([
       db().jobMatch.aggregate({
@@ -260,7 +249,11 @@ const running = new Set<string>();
 export async function score(
   userId: string,
   q: MatchCandidateJobsRequest,
-  internalOptions?: { skipRunCount?: boolean; requireScheduled?: boolean; operationId?: string },
+  internalOptions?: {
+    skipRunCount?: boolean;
+    requireScheduled?: boolean;
+    operationId?: string;
+  },
 ) {
   if (running.has(userId)) throw new AppError(409, 'MATCH_BUSY', 'Scoring is already running.');
   running.add(userId);
@@ -279,7 +272,11 @@ function toPersistenceFields(result: Evaluation) {
 async function run(
   userId: string,
   q: MatchCandidateJobsRequest,
-  internalOptions?: { skipRunCount?: boolean; requireScheduled?: boolean; operationId?: string },
+  internalOptions?: {
+    skipRunCount?: boolean;
+    requireScheduled?: boolean;
+    operationId?: string;
+  },
 ): Promise<MatchRunDto> {
   const quota = await consumeMatchRunQuota(userId, {
     skipRunCount: internalOptions?.skipRunCount,
@@ -359,7 +356,7 @@ async function run(
   });
   for (const row of existing) assertOwnership(userId, row);
   const digest = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
-  const base = digest(['v6', candidate, model]);
+  const base = digest(['v7', candidate, model]);
   let aboveMinimum = 0;
   const changes = jobs.flatMap((job) => {
     const {

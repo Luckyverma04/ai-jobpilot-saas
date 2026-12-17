@@ -30,7 +30,7 @@ const listing = {
   isExpired: false,
   isSaved: false,
 };
-function mount() {
+function mount(many = false) {
   setSession({
     user: {
       id,
@@ -51,9 +51,9 @@ function mount() {
     let data: unknown;
     if (url.endsWith('/summary'))
       data = {
-        totalMatched: 0,
-        strongMatchCount: 0,
-        goodMatchCount: 0,
+        totalMatched: many ? 45 : 0,
+        strongMatchCount: many ? 2 : 0,
+        goodMatchCount: many ? 7 : 0,
         averageScore: 0,
         lastComputedAt: null,
         preferredMinimum: 65,
@@ -101,6 +101,30 @@ function mount() {
           },
         ],
       };
+    if (many && url.includes('/matches?')) {
+      const params = new URL(url, 'http://localhost').searchParams;
+      const page = Number(params.get('page')),
+        limit = Number(params.get('limit'));
+      const rec = params.get('recommendation');
+      const total = rec === 'GOOD_MATCH' ? 7 : rec === 'STRONG_MATCH' ? 2 : 45;
+      const [sample] = (data as { items: Record<string, unknown>[] }).items;
+      data = {
+        page,
+        limit,
+        minScore: 0,
+        total,
+        items: Array.from({ length: Math.min(limit, total - (page - 1) * limit) }, (_, index) => {
+          const key = id.slice(0, -2) + String((page - 1) * limit + index).padStart(2, '0');
+          return {
+            ...sample,
+            id: key,
+            jobId: key,
+            recommendation: rec ?? 'PARTIAL_MATCH',
+            job: { ...listing, id: key },
+          };
+        }),
+      };
+    }
     return { status: 200, json: async () => ({ success: true, data }) };
   });
   vi.stubGlobal('fetch', mock);
@@ -140,8 +164,11 @@ it('disables repeated scoring while running', async () => {
   await waitFor(() => expect(screen.getByText('Run matches')).toBeEnabled());
   fireEvent.click(screen.getByText('Run matches'));
   expect(await screen.findByText('Scoring jobs…')).toBeDisabled();
+  const status = await screen.findByText(/Matching your resume to available jobs/);
+  expect(status.querySelectorAll('.match-bubbles i')).toHaveLength(4);
   finish();
   await screen.findByText(/1 calculated/);
+  expect(status).not.toBeInTheDocument();
 });
 it('keeps matching enabled at 0 jobs and pre-fills target role from resume title', async () => {
   setSession({
@@ -198,8 +225,7 @@ it('keeps matching enabled at 0 jobs and pre-fills target role from resume title
         matchedIds: [id],
         syncWarnings: [],
       };
-    } else
-      data = { page: 1, limit: 12, total: 0, minScore: 65, items: [] };
+    } else data = { page: 1, limit: 12, total: 0, minScore: 65, items: [] };
     return { status: 200, json: async () => ({ success: true, data }) };
   });
   vi.stubGlobal('fetch', mock);
@@ -217,4 +243,97 @@ it('keeps matching enabled at 0 jobs and pre-fills target role from resume title
   expect(quickBtn).toBeEnabled();
   fireEvent.click(quickBtn);
   expect(await screen.findByText(/2 matching jobs found · 2 matched/)).toBeInTheDocument();
+});
+
+it('paginates the entire feed and resets the page and restrictive filters on group selection', async () => {
+  const { mock } = mount(true);
+  await screen.findByText('Showing 1–6 of 45');
+  expect(screen.getAllByRole('article')).toHaveLength(6);
+  fireEvent.click(screen.getByText('Next'));
+  await screen.findByText('Showing 7–12 of 45');
+  fireEvent.click(screen.getByText('Strong matches'));
+  await screen.findByText('Showing 1–2 of 2');
+  expect(screen.getByRole('button', { name: /Strong matches/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  expect(screen.getAllByRole('article')).toHaveLength(2);
+  fireEvent.click(screen.getByText('Good matches'));
+  await screen.findByText('Showing 1–6 of 7');
+  fireEvent.click(screen.getByText('Next'));
+  await screen.findByText('Showing 7–7 of 7');
+  fireEvent.click(screen.getByLabelText('Saved only'));
+  fireEvent.click(screen.getByText('Matched jobs'));
+  await screen.findByText('Showing 1–6 of 45');
+  expect(screen.getByLabelText('Saved only')).not.toBeChecked();
+  expect(
+    mock.mock.calls.some(([url]) => url.includes('minScore=0') && url.includes('limit=6')),
+  ).toBe(true);
+  fireEvent.click(screen.getByText('8'));
+  await screen.findByText('Showing 43–45 of 45');
+  fireEvent.change(screen.getByLabelText('Target role or keyword'), {
+    target: { value: 'Developer' },
+  });
+  await screen.findByText('Showing 1–6 of 45');
+});
+it('keeps apply destinations and save/remove requests on collapsed cards', async () => {
+  const { mock } = mount();
+  await screen.findByText('Test Engineer');
+  expect(screen.queryByText('Missing skills')).toBeNull();
+  expect(screen.getByText('Direct apply')).toHaveAttribute('href', listing.applyUrl);
+  expect(screen.getByText('Prepare Application')).toHaveAttribute(
+    'href',
+    '/applications?job=' + id,
+  );
+  fireEvent.click(screen.getByText('View details'));
+  expect(screen.getByText('Missing skills')).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Save'));
+  await waitFor(() =>
+    expect(mock).toHaveBeenCalledWith(
+      expect.stringContaining('/jobs/' + id + '/save'),
+      expect.objectContaining({ method: 'POST' }),
+    ),
+  );
+  await waitFor(() => expect(screen.getByText('Remove match')).toBeEnabled());
+  fireEvent.click(screen.getByText('Remove match'));
+  await waitFor(() =>
+    expect(mock).toHaveBeenCalledWith(
+      expect.stringContaining('/matches/' + id),
+      expect.objectContaining({ method: 'DELETE' }),
+    ),
+  );
+});
+
+it('clears the animated status after a failed job search', async () => {
+  const { mock } = mount();
+  let finishSearch!: () => void;
+  await screen.findByText('Test Engineer');
+  const gate = new Promise<void>((resolve) => {
+    finishSearch = resolve;
+  });
+
+  mock.mockImplementationOnce(async () => {
+    await gate;
+    throw new Error('Search unavailable');
+  });
+  fireEvent.click(screen.getByText('Find & Match Jobs'));
+  const status = await screen.findByText(/Searching jobs & matching your resume/);
+  expect(status).toHaveAttribute('role', 'status');
+  finishSearch();
+  await screen.findByRole('alert');
+  expect(status).not.toBeInTheDocument();
+  expect(screen.getByText('Find & Match Jobs')).toBeEnabled();
+});
+
+it.each([
+  ['Refresh matches', /Refreshing matches against/],
+  ['Force recalculation', /Recalculating your match scores/],
+] as const)('shows progress during %s', async (label, message) => {
+  const { finish } = mount(true);
+  await screen.findByText('Showing 1–6 of 45');
+  fireEvent.click(screen.getByText(label));
+  const status = await screen.findByText(message);
+  finish();
+  await screen.findByText(/1 calculated/);
+  expect(status).not.toBeInTheDocument();
 });

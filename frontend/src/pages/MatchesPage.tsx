@@ -1,3 +1,4 @@
+import './MatchesPage.css';
 import { track, useOptions } from '@/components/Workspace';
 import { QuickFilters } from '@/components/QuickFilters';
 import { useEffect, useState } from 'react';
@@ -27,14 +28,114 @@ import { authorized, useSession } from '@/api/client';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Loader, LoadingCards } from '@/components/ui/Loader';
-import { Apply, JobInfo } from './JobsPage';
+import { Apply } from './JobsPage';
 import { display } from './SourcesPanel';
 
-function scoreBadgeStyle(score: number) {
-  if (score >= 80) return 'bg-gradient-to-br from-emerald-700 to-teal-800 text-white shadow-sm';
-  if (score >= 65) return 'bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-sm';
-  if (score >= 45) return 'bg-amber-100 text-amber-900 border border-amber-300';
-  return 'bg-rose-50 text-rose-800 border border-rose-200';
+const tones = {
+  STRONG_MATCH: 'from-emerald-600 to-teal-800 text-white shadow-emerald-200/60',
+  GOOD_MATCH: 'from-indigo-600 to-blue-700 text-white shadow-blue-200/60',
+  PARTIAL_MATCH: 'from-amber-100 to-orange-100 text-amber-900',
+  LOW_MATCH: 'from-rose-100 to-pink-50 text-rose-900',
+};
+
+function MatchBadge({ level }: { level: MatchRecommendation }) {
+  return (
+    <Badge className={'bg-gradient-to-r border-transparent shadow-sm ' + tones[level]}>
+      {display(level)}
+    </Badge>
+  );
+}
+
+function MatchProgress({ message }: { message: string }) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      className="flex items-center gap-3 rounded-xl border border-indigo-100 bg-gradient-to-r from-blue-50 via-violet-50 to-fuchsia-50 px-4 py-3 text-sm font-semibold text-indigo-950"
+    >
+      <span aria-hidden="true" className="match-bubbles">
+        <i />
+        <i />
+        <i />
+        <i />
+      </span>
+      {message}
+    </div>
+  );
+}
+
+function Experience({ match: m }: { match: JobMatchDto }) {
+  const duration = m.explanation.match(/Work history: ([^.]+)\./)?.[1];
+  const requirement =
+    m.job.experienceLabel || (m.job.experienceLevel && display(m.job.experienceLevel));
+  const verdict = m.experienceMatch
+    ? 'Aligned'
+    : m.scoreBreakdown?.experience != null
+      ? 'Not aligned'
+      : null;
+  return (
+    <span className="text-xs text-slate-600">
+      {[
+        'Experience',
+        duration,
+        requirement ? 'Job: ' + requirement : 'Requirement not listed',
+        verdict,
+      ]
+        .filter(Boolean)
+        .join(' · ')}
+    </span>
+  );
+}
+
+function Highlights({ match: m }: { match: JobMatchDto }) {
+  const [expanded, setExpanded] = useState(false);
+  const chips = [
+    ...m.matchedSkills.map((name) => ({ name, gap: false })),
+    ...m.missingSkills.map((name) => ({ name, gap: true })),
+  ];
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <MatchBadge level={m.recommendation} />
+        <Experience match={m} />
+      </div>
+      <p className="truncate text-sm text-slate-600">
+        {chips.length
+          ? m.matchedSkills.length +
+            ' of ' +
+            chips.length +
+            ' skills matched' +
+            (m.missingSkills.length ? ' · Missing ' + m.missingSkills.slice(0, 3).join(', ') : '')
+          : m.whyMatched?.[0] || 'No skills listed'}
+      </p>
+      {chips.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {chips.slice(0, expanded ? chips.length : 4).map(({ name, gap }) => (
+            <span
+              key={String(gap) + name}
+              className={
+                'rounded px-2 py-0.5 text-xs ' +
+                (gap ? 'bg-amber-50 text-amber-900' : 'bg-emerald-50 text-emerald-900')
+              }
+            >
+              {gap && <span className="sr-only">Missing </span>}
+              {name}
+            </span>
+          ))}
+          {chips.length > 4 && (
+            <button
+              className="text-xs font-semibold text-indigo-700"
+              aria-expanded={expanded}
+              onClick={() => setExpanded(!expanded)}
+            >
+              {expanded ? 'Show less' : '+' + (chips.length - 4) + ' more'}
+            </button>
+          )}
+        </div>
+      )}
+    </>
+  );
 }
 
 function Breakdown({ match: m }: { match: JobMatchDto }) {
@@ -52,19 +153,7 @@ function Breakdown({ match: m }: { match: JobMatchDto }) {
   return (
     <div className="space-y-4 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge
-          variant={
-            m.recommendation === 'STRONG_MATCH'
-              ? 'success'
-              : m.recommendation === 'GOOD_MATCH'
-                ? 'secondary'
-                : m.recommendation === 'PARTIAL_MATCH'
-                  ? 'warning'
-                  : 'outline'
-          }
-        >
-          {display(m.recommendation)}
-        </Badge>
+        <MatchBadge level={m.recommendation} />
         <Badge variant={m.engineMode === 'AI_STRUCTURED' ? 'violet' : 'outline'}>
           {m.engineMode === 'AI_STRUCTURED' ? 'AI reviewed' : 'Rule based'}
         </Badge>
@@ -144,7 +233,8 @@ function Breakdown({ match: m }: { match: JobMatchDto }) {
       </div>
 
       <div className="flex flex-wrap gap-2">
-        {(['experience', 'location', 'salary'] as const).map((k) => {
+        <Experience match={m} />
+        {(['location', 'salary'] as const).map((k) => {
           const aligned = m[(k + 'Match') as 'experienceMatch' | 'locationMatch' | 'salaryMatch'];
           const unknown = m.explanation.toLowerCase().includes(k + ': unknown');
           return (
@@ -301,10 +391,9 @@ export function MatchesPage() {
   const { options } = useOptions();
   const [filters, setFilters] = useState(() => ({
     ...initial,
-    indiaOnly: options.india,
     sort: options.priority ? 'RELEVANCE' : 'SCORE_DESC',
   }));
-  const [threshold, setThreshold] = useState<number>();
+  const [min, setThreshold] = useState(0);
   const [resume, setResume] = useState('');
   const [role, setRole] = useState('');
   const [roleTouched, setRoleTouched] = useState(false);
@@ -312,6 +401,7 @@ export function MatchesPage() {
 
   function update(p: Partial<typeof initial>) {
     track('filter');
+    setOpen('');
     setFilters({ ...filters, ...p });
     setPage(1);
   }
@@ -335,12 +425,22 @@ export function MatchesPage() {
     .trim();
 
   useEffect(() => {
-    if (!roleTouched && defaultRole && role !== defaultRole) setRole(defaultRole);
+    if (!roleTouched && role !== defaultRole) {
+      setRole(defaultRole);
+      setPage(1);
+    }
   }, [defaultRole, role, roleTouched]);
 
   const s = summary.data;
-  const min = threshold ?? s?.preferredMinimum ?? 0;
-  const params = new URLSearchParams({ page: String(page), minScore: String(min) });
+  function showGroup(recommendation: string) {
+    setThreshold(0);
+    update({ ...initial, sort: filters.sort, recommendation });
+  }
+  const params = new URLSearchParams({
+    page: String(page),
+    limit: '6',
+    minScore: String(min),
+  });
   for (const [k, v] of Object.entries(filters))
     if (String(v).trim()) params.set(k, String(v).trim());
 
@@ -374,8 +474,7 @@ export function MatchesPage() {
         }),
       ),
     onSuccess: async () => {
-      setPage(1);
-      setOpen('');
+      showGroup('');
       await refresh();
     },
   });
@@ -394,8 +493,7 @@ export function MatchesPage() {
       );
     },
     onSuccess: async () => {
-      setPage(1);
-      setOpen('');
+      showGroup('');
       await refresh();
     },
   });
@@ -418,11 +516,46 @@ export function MatchesPage() {
   useEffect(() => {
     if (resume && resumes.data && !resumes.data.some((r) => r.id === resume)) setResume('');
   }, [resume, resumes.data]);
+  const pages = data ? Math.ceil(data.total / data.limit) : 0;
+  const progress = quick.isPending
+    ? 'Searching jobs & matching your resume…'
+    : run.isPending
+      ? run.variables
+        ? 'Recalculating your match scores…'
+        : s?.totalMatched
+          ? 'Refreshing matches against your resume…'
+          : 'Matching your resume to available jobs…'
+      : null;
+  const busy = feed.isFetching
+    ? 'Loading matches…'
+    : summary.isFetching
+      ? 'Updating counts…'
+      : null;
   const statCards = [
-    ['Matched jobs', s?.totalMatched, 'border-t-indigo-500'],
-    ['Strong matches', s?.strongMatchCount, 'border-t-emerald-500'],
-    ['Good matches', s?.goodMatchCount, 'border-t-violet-500'],
-    ['Average score', s?.totalMatched ? s.averageScore + '%' : undefined, 'border-t-sky-500'],
+    [
+      'Matched jobs',
+      s?.totalMatched,
+      'border-violet-200 from-violet-50 via-white to-violet-50 text-violet-800 ring-violet-500',
+      '',
+    ],
+    [
+      'Strong matches',
+      s?.strongMatchCount,
+      'border-emerald-200 from-emerald-50 via-white to-emerald-50 text-emerald-800 ring-emerald-500',
+      'STRONG_MATCH',
+    ],
+    [
+      'Good matches',
+      s?.goodMatchCount,
+      'border-blue-200 from-blue-50 via-white to-blue-50 text-blue-800 ring-blue-500',
+      'GOOD_MATCH',
+    ],
+    [
+      'Average score',
+      s?.totalMatched ? s.averageScore + '%' : undefined,
+      'border-sky-200 from-sky-50 via-white to-sky-50 text-sky-800 ring-sky-500',
+      null,
+    ],
   ] as const;
 
   return (
@@ -431,7 +564,10 @@ export function MatchesPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-3xl font-bold tracking-tight text-slate-900">
-              Job Matches &amp; Skill Gap
+              Job Matches{' '}
+              <span className="bg-gradient-to-r from-indigo-700 via-violet-700 to-fuchsia-700 bg-clip-text text-transparent">
+                &amp; Skill Gap
+              </span>
             </h1>
             <p className="mt-1 text-sm text-muted-foreground">
               Compare your resume and preferences against up to 500 active catalog jobs.
@@ -448,19 +584,40 @@ export function MatchesPage() {
           <LoadingCards kind="stats" label="Loading match summary…" />
         ) : (
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {statCards.map(([label, value, tone]) => (
-              <div
-                key={label}
-                className={`rounded-2xl border border-t-4 bg-card p-4 shadow-sm ${tone}`}
-              >
-                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  {label}
-                </p>
-                <strong className="mt-1 block text-2xl font-bold tabular-nums text-slate-900">
-                  {value ?? '—'}
-                </strong>
-              </div>
-            ))}
+            {statCards.map(([label, value, tone, group]) => {
+              const active = group === filters.recommendation;
+              const style =
+                'rounded-2xl border bg-gradient-to-br p-4 text-left shadow-sm transition-shadow ' +
+                tone;
+              const content = (
+                <>
+                  <span className="block text-xs font-semibold uppercase tracking-wider text-slate-600">
+                    {label}
+                  </span>
+                  <strong className="mt-1 block text-3xl font-bold tracking-tight tabular-nums">
+                    {value ?? '–'}
+                  </strong>
+                </>
+              );
+              return group === null ? (
+                <div key={label} className={style}>
+                  {content}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  key={label}
+                  aria-pressed={active}
+                  onClick={() => showGroup(group)}
+                  className={
+                    style +
+                    (active ? ' ring-2 ring-offset-2 shadow-md' : ' hover:shadow-md hover:ring-1')
+                  }
+                >
+                  {content}
+                </button>
+              );
+            })}
           </div>
         )}
 
@@ -471,6 +628,7 @@ export function MatchesPage() {
               className="field max-w-xs"
               value={resume}
               onChange={(e) => {
+                setPage(1);
                 setResume(e.target.value);
                 setRoleTouched(false);
               }}
@@ -491,12 +649,13 @@ export function MatchesPage() {
               maxLength={160}
               value={role}
               onChange={(e) => {
+                setPage(1);
                 setRoleTouched(true);
                 setRole(e.target.value);
               }}
             />
             <Button
-              className="bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm hover:from-indigo-500 hover:to-violet-500"
+              className="bg-gradient-to-r from-blue-700 via-indigo-600 to-violet-700 text-white shadow-md shadow-indigo-200/60 hover:shadow-lg"
               disabled={summary.isLoading || resumes.isLoading || run.isPending || quick.isPending}
               loading={quick.isPending}
               onClick={() => {
@@ -550,6 +709,7 @@ export function MatchesPage() {
           </p>
         </section>
 
+        {progress && <MatchProgress message={progress} />}
         {quick.data && (
           <p
             role="status"
@@ -627,6 +787,9 @@ export function MatchesPage() {
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600">
               <SlidersHorizontal size={14} className="text-indigo-600" />
               Filter &amp; sort matches
+              <Button size="sm" variant="ghost" className="ml-auto" onClick={() => showGroup('')}>
+                Clear filters
+              </Button>
             </div>
             <QuickFilters values={filters} change={update} />
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -699,9 +862,13 @@ export function MatchesPage() {
             </div>
           </section>
 
-          {feed.isLoading && <LoadingCards kind="matches" label="Loading matches…" />}
+          {feed.isLoading ? (
+            <LoadingCards kind="matches" label={busy ?? 'Loading matches…'} />
+          ) : (
+            !progress && busy && <Loader label={busy} />
+          )}
 
-          {data && !data.items.length && (
+          {!progress && !busy && data && !data.items.length && (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-muted-foreground">
               {s?.totalMatched
                 ? 'No results match your current threshold. Lower the minimum score or clear filters.'
@@ -709,22 +876,43 @@ export function MatchesPage() {
             </div>
           )}
 
-          <div className="space-y-4">
+          {data && data.total > 0 && (
+            <p aria-live="polite" className="text-sm font-medium text-slate-600">
+              Showing {(page - 1) * data.limit + 1}–{Math.min(page * data.limit, data.total)} of{' '}
+              {data.total}
+            </p>
+          )}
+          <div className="space-y-3">
             {data?.items.map((m) => (
               <article
                 key={m.id}
-                className="space-y-5 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm transition hover:border-indigo-200 hover:shadow-md [overflow-wrap:anywhere]"
+                className="space-y-2 rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm transition hover:border-indigo-300 hover:shadow-lg hover:shadow-indigo-100/60 focus-within:border-indigo-300 [overflow-wrap:anywhere]"
               >
                 <div className="flex items-start justify-between gap-4">
-                  <JobInfo job={m.job} />
+                  <div className="min-w-0">
+                    <h2 className="font-semibold text-slate-900">{m.job.title}</h2>
+                    <p className="text-sm text-slate-600">
+                      {[m.job.companyName, m.job.location].filter(Boolean).join(' · ')}
+                      {m.job.sourcePlatform === 'REMOTIVE' && (
+                        <a
+                          className="ml-2 underline"
+                          href={m.job.jobUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Via Remotive
+                        </a>
+                      )}
+                    </p>
+                  </div>
                   <strong
-                    className={`shrink-0 self-start rounded-2xl px-3.5 py-2 text-xl font-bold tabular-nums ${scoreBadgeStyle(m.score)}`}
+                    className={`shrink-0 self-start bg-gradient-to-br shadow-sm rounded-xl px-3 py-1 text-lg font-bold tabular-nums ${tones[m.recommendation]}`}
                   >
                     {m.score}%
                   </strong>
                 </div>
-                <Breakdown match={m} />
-                <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+                <Highlights match={m} />
+                <div className="flex flex-wrap items-center gap-2 border-t pt-2">
                   <Button
                     size="sm"
                     variant="outline"
@@ -772,25 +960,53 @@ export function MatchesPage() {
                     </Button>
                   </div>
                 </div>
-                {open === m.jobId && <Detail id={open} />}
+                {open === m.jobId && (
+                  <>
+                    <Breakdown match={m} />
+                    <Detail id={open} />
+                  </>
+                )}
               </article>
             ))}
           </div>
 
           {data && (page > 1 || data.total > data.limit) && (
-            <div className="flex items-center justify-center gap-4 pt-2">
-              <Button variant="outline" disabled={page === 1} onClick={() => setPage(page - 1)}>
+            <nav
+              aria-label="Match pages"
+              className="flex flex-wrap items-center justify-center gap-1.5"
+            >
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={page === 1}
+                onClick={() => setPage(page - 1)}
+              >
                 Previous
               </Button>
-              <span className="text-sm text-muted-foreground">Page {page}</span>
+              {Array.from(new Set([1, page - 1, page, page + 1, pages]))
+                .filter((n) => n >= 1 && n <= pages)
+                .map((n, i, list) => (
+                  <span key={n}>
+                    {i > 0 && n - list[i - 1]! > 1 && ' … '}
+                    <Button
+                      size="sm"
+                      aria-current={page === n ? 'page' : undefined}
+                      variant={page === n ? 'default' : 'outline'}
+                      onClick={() => setPage(n)}
+                    >
+                      {n}
+                    </Button>
+                  </span>
+                ))}
               <Button
+                size="sm"
                 variant="outline"
-                disabled={page * data.limit >= data.total}
+                disabled={page >= pages}
                 onClick={() => setPage(page + 1)}
               >
                 Next
               </Button>
-            </div>
+            </nav>
           )}
         </>
       )}

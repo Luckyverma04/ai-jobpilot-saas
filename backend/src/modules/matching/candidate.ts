@@ -1,3 +1,4 @@
+import { literalRoles, tenure, statedYears } from './tenure.js';
 import { ParsedResumeContentSchema, type JobPreferenceDto } from '@jobpilot/shared';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { db, active, denied } from '../auth/session.js';
@@ -7,6 +8,7 @@ export interface Candidate {
   skills: string[];
   evidence: string[];
   titles: string[];
+  workHistory?: ReturnType<typeof tenure>['history'];
   years: number | null;
   profileLocation?: string | null;
   emailVerified?: boolean;
@@ -84,11 +86,10 @@ export async function snapshot(
   if (record) assertOwnership(userId, record);
   const parsed = ParsedResumeContentSchema.safeParse(record?.structuredData).data;
   const resumeTitles = [cleanTitle(resume?.targetRole), cleanTitle(resume?.title)].filter(Boolean);
-  const priorTitles = [
-    ...experience.map((e) => e.title),
-    ...(parsed?.experience.map((e) => e.title) ?? []),
-    ...resumeTitles,
-  ];
+  const raw = record?.userEdited ? '' : (version?.extractedText ?? '');
+  const resumeRoles = parsed?.experience.length ? parsed.experience : literalRoles(raw);
+  const { history, months } = tenure([...experience, ...resumeRoles]);
+  const priorTitles = [...history.map((e) => e.title), ...resumeTitles];
   const baseTitles = preference.jobTitles.length ? preference.jobTitles : priorTitles;
   const titles = [...new Set([...(roleQuery?.trim() ? [roleQuery.trim()] : []), ...baseTitles])];
   const evidence = [
@@ -108,7 +109,15 @@ export async function snapshot(
     skills: [...skills.map((s) => s.name), ...(parsed?.skills.map((s) => s.name) ?? [])],
     evidence,
     titles,
-    years: profile?.yearsOfExperience ?? parsed?.totalYearsExperience ?? null,
+    workHistory: history,
+    years:
+      months == null
+        ? (profile?.yearsOfExperience ??
+          parsed?.totalYearsExperience ??
+          statedYears(parsed?.basics.summary ?? '') ??
+          statedYears(profile?.summary ?? '') ??
+          statedYears(raw))
+        : months / 12,
     profileLocation: profile?.location ?? null,
     emailVerified: person.emailVerified,
     resumeVersionId: version?.id ?? null,

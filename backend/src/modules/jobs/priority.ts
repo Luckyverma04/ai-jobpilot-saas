@@ -49,8 +49,9 @@ export function ranking(roles: string[]) {
 const levels: Record<string, number> = { ENTRY: 0, MID: 3, SENIOR: 5, LEAD: 6, EXECUTIVE: 8 };
 export function experienceInfo(job: Listing) {
   const text = [job.title, ...(job.requirements ?? []), job.description ?? ''].join('\n');
-  const pattern = /\b(\d{1,2})\s*(?:(?:-|–|—|to)\s*(\d{1,2}))?\s*(\+)?\s*(?:years?|yrs?)\b/gi;
-  let best: { min: number; max: number | undefined; plus: boolean } | undefined;
+  const pattern =
+    /\b(\d{1,3}(?:\.\d+)?)\s*(?:(?:[-–—]|to)\s*(\d{1,3}(?:\.\d+)?))?\s*(\+)?\s*(years?|yrs?|months?|mos?)\b/gi;
+  let best: { min: number; max: number | undefined; literal: string } | undefined;
   for (const match of text.matchAll(pattern)) {
     const start = match.index!,
       before = text.slice(Math.max(0, start - 30), start),
@@ -71,10 +72,11 @@ export function experienceInfo(job: Listing) {
       !/^\s+(?:in|with)\s+/i.test(after)
     )
       continue;
-    const min = Number(match[1]),
-      max = match[2] ? Number(match[2]) : undefined;
+    const divisor = /^m/i.test(match[4]!) ? 12 : 1;
+    const min = Number(match[1]) / divisor,
+      max = match[2] ? Number(match[2]) / divisor : undefined;
     if (min > 40 || (max != null && (max < min || max > 45))) continue;
-    if (!best || min > best.min) best = { min, max, plus: !!match[3] };
+    if (!best || min > best.min) best = { min, max, literal: match[0] };
     if (start < job.title.length) break;
   }
   const t = job.title;
@@ -92,14 +94,12 @@ export function experienceInfo(job: Listing) {
             : levels[job.experienceLevel ?? '']);
   if (min == null) return null;
   const band = min < 1 ? 'FRESHER' : min < 3 ? 'JUNIOR' : min < 5 ? 'MID' : 'SENIOR';
-  const name = { FRESHER: 'Fresher', JUNIOR: 'Junior', MID: 'Mid', SENIOR: 'Senior' }[band];
-  const label = best
-    ? name +
-      ' · ' +
-      min +
-      (best.max == null ? '' : '–' + best.max) +
-      (best.plus ? '+' : '') +
-      ' yrs'
-    : name;
+  const name = {
+    FRESHER: 'Fresher',
+    JUNIOR: 'Junior',
+    MID: 'Mid',
+    SENIOR: 'Senior',
+  }[band];
+  const label = best ? name + ' · ' + best.literal : name;
   return { min, max: best?.max, band, label };
 }
