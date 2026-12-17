@@ -255,9 +255,8 @@ type Alignment = boolean | null;
 
 function experience(
   candidate: Candidate,
-  job: Posting,
+  info: ReturnType<typeof experienceInfo>,
 ): { aligned: Alignment; score: number | null } {
-  const info = experienceInfo(job);
   if (!info) return { aligned: null, score: null };
   const years = candidate.years,
     levels = candidate.preference.experienceLevels;
@@ -389,7 +388,12 @@ export function recency(job: Posting): {
 function roleFit(
   candidate: Candidate,
   job: Posting,
-): { aligned: Alignment; ratio: number | null; score: number | null; matchedTitle: string | null } {
+): {
+  aligned: Alignment;
+  ratio: number | null;
+  score: number | null;
+  matchedTitle: string | null;
+} {
   if (!candidate.titles.length)
     return { aligned: null, ratio: null, score: null, matchedTitle: null };
   const offDomain =
@@ -450,7 +454,20 @@ export function evaluate(candidate: Candidate, job: Posting) {
   const offDomain =
     candidate.titles.length > 0 && candidate.titles.every((t) => isOffDomainTitle(job.title, t));
   const roleRes = roleFit(candidate, job);
-  const expRes = experience(candidate, job);
+  const requirement = experienceInfo(job);
+  const expRes = experience(candidate, requirement);
+  const months = candidate.years == null ? null : Math.round(candidate.years * 12);
+  const duration =
+    months == null
+      ? null
+      : [
+          months >= 12 ? Math.floor(months / 12) + ' yr' : '',
+          months % 12 || !months ? (months % 12) + ' mo' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+  const background =
+    duration ?? (candidate.workHistory?.length ? 'Dates unavailable' : 'No duration recorded');
   const locRes = location(candidate, job);
   const payRes = salary(candidate, job);
   const recRes = recency(job);
@@ -567,7 +584,10 @@ export function evaluate(candidate: Candidate, job: Posting) {
     total
       ? matchedSkills.length + ' of ' + total + ' listed skills or requirements evidenced.'
       : 'No explicit skill comparison available.',
+    'Work history: ' + background + '.',
+    ...(requirement ? [] : ['Experience requirement not listed.']),
     ...dimensions
+      .filter((d) => d.label !== 'Experience' || d.aligned !== null)
       .filter((d) => d.label !== 'Recency' || d.aligned !== null)
       .map(
         (d) =>

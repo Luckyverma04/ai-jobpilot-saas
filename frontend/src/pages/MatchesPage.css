@@ -1,0 +1,51 @@
+/* Decorative only. The live region carries the status without motion. */
+.match-bubbles {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 5px;
+  height: 22px;
+}
+.match-bubbles i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  color: #2563eb;
+  background: radial-gradient(circle at 30% 20%, #ffffffaa, transparent 50%), currentColor;
+  box-shadow: 0 0 10px currentColor;
+  animation: match-thinking 1.25s ease-in-out infinite;
+}
+.match-bubbles i:nth-child(2) {
+  color: #635bff;
+  animation-delay: 0.14s;
+}
+.match-bubbles i:nth-child(3) {
+  color: #9333ea;
+  animation-delay: 0.28s;
+}
+.match-bubbles i:nth-child(4) {
+  color: #db2777;
+  animation-delay: 0.42s;
+}
+@keyframes match-thinking {
+  0%,
+  65%,
+  100% {
+    transform: translateY(2px) scale(0.82);
+    opacity: 0.65;
+  }
+  32% {
+    transform: translateY(-5px) scale(1.15);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .match-bubbles i {
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  .match-bubbles i {
+    background: CanvasText;
+  }
+}

@@ -123,6 +123,9 @@ it('uses inclusive bands, distinguishes related tokens, and handles regex chars,
     );
   const synResult = byYears('');
   const aligned = byYears('3–5 yrs of experience.');
+  expect(byYears('18–36 months of experience').scoreBreakdown.experience).toBe(100);
+  expect(byYears('5–7 years of experience').scoreBreakdown.experience).toBe(0);
+  expect(aligned.explanation).toContain('Work history: 3 yr.');
   const senior = byYears('7-8+ yrs experience.');
   expect(aligned.score).toBeGreaterThan(senior.score);
   expect(senior.scoreBreakdown.experience).toBe(0);
@@ -256,6 +259,15 @@ it('returns 200 summary with 0 jobs/preferences after resume upload and supports
       applyUrl: 'https://example.org/quick/' + i + '/apply',
     })),
   });
+  await db.experience.create({
+    data: {
+      userId: fresh.body.data.user.id,
+      company: 'Fixture',
+      title: 'Full Stack Developer',
+      startDate: new Date('2023-01-01'),
+      endDate: new Date('2024-06-30'),
+    },
+  });
   const searched = QuickSearchResultSchema.parse(
     (
       await api
@@ -272,6 +284,13 @@ it('returns 200 summary with 0 jobs/preferences after resume upload and supports
     (await api.get('/api/v1/matches/summary').set('Authorization', token).expect(200)).body.data,
   );
   expect(afterSummary.totalMatched).toBeGreaterThanOrEqual(1);
+  const page = MatchPageSchema.parse(
+    (await api.get('/api/v1/matches?limit=6').set('Authorization', token).expect(200)).body.data,
+  );
+  expect(page.total).toBe(afterSummary.totalMatched);
+  expect(page.minScore).toBe(0);
+  expect(page.items[0]?.explanation).toContain('Work history: 1 yr 6 mo.');
+  expect(page.items[0]?.scoreBreakdown?.experience).toBe(0);
   await api
     .delete('/api/v1/resumes/' + resumeId)
     .set('Authorization', token)

@@ -140,6 +140,7 @@ export function present(
   };
 }
 type QuickFilters = {
+  includeAllRanks?: boolean;
   role?: string;
   experienceBand?: string;
   indiaOnly?: boolean;
@@ -158,7 +159,7 @@ export async function rankJobs<T extends { title: string; location: string | nul
     .map((row) => ({ row, priority: rank(row) }))
     .filter(
       ({ row, priority }) =>
-        (query.savedOnly || priority >= 0) &&
+        (query.includeAllRanks || query.savedOnly || priority >= 0) &&
         (!query.indiaOnly || indiaBased(row.location)) &&
         (!query.role || fitsRole(row.title, query.role)),
     )
