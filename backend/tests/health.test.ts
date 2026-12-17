@@ -1,9 +1,24 @@
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { env } from '../src/config/env.js';
+import * as redis from '../src/queues/redis.js';
+import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 
 describe('Health and core API middleware', () => {
   const app = createApp();
+  it('does not probe Redis from Render readiness with workers off', async () => {
+    const previous = { ...env };
+    const probe = vi.spyOn(redis, 'health').mockResolvedValue({ redisConnected: false, workersEnabled: false });
+    try {
+      Object.assign(env, { REDIS_URL: 'rediss://example.invalid', ENABLE_BULLMQ_WORKERS: false, ENABLE_JOB_SYNC_WORKER: false });
+      const response = await request(app).get('/ready');
+      expect([200, 503]).toContain(response.status);
+      expect(probe).not.toHaveBeenCalled();
+    } finally {
+      Object.assign(env, previous);
+      probe.mockRestore();
+    }
+  });
 
   it('GET /api/v1/health returns structured health status', async () => {
     const response = await request(app).get('/api/v1/health');

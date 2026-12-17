@@ -5,15 +5,19 @@ import { evaluate } from '../matching/engine.js';
 import { catalog } from '../jobs/jobs.service.js';
 import { ranking, experienceInfo } from '../jobs/priority.js';
 import { db, lock } from '../auth/session.js';
-import { debit } from '../billing/ledger.js';
-import { selected, structured } from './provider.js';
+import { AI_CREDIT_COSTS, debit } from '../billing/ledger.js';
+import { getPoolForUser } from '../billing/entitlements.js';
+import { selectedAsync, structuredWithMeta } from './provider.js';
+
 const decision = z.strictObject({
   index: z.number().int().min(0),
   focus: z.enum(['strength', 'gap', 'experience', 'location']),
 });
 const clean = (s: string) =>
   s.replace(/\S+@\S+|https?:\/\/\S+|\d[\d ()+-]{7,}\d/gi, '').slice(0, 72);
-export async function coach(userId: string, input: z.infer<typeof CoachRequest>) {
+
+export async function coach(userId: string, input: z.infer<typeof CoachRequest>, requestKey?: string) {
+  const idempotencyKey = requestKey ? 'coach:' + z.uuid().parse(requestKey) : undefined;
   const c = await snapshot(userId, input.resumeId);
   if (!hasEvidence(c))
     return CoachResponse.parse({
@@ -48,19 +52,24 @@ export async function coach(userId: string, input: z.infer<typeof CoachRequest>)
       ],
       path: '/jobs',
     });
-  const provider = selected(),
-    paid = provider?.vendor === 'openai';
-  let reason = 'No model configured. Using local match evidence.',
+
+  const replay = idempotencyKey && await db().aiOperationLedger.findUnique({
+    where: { userId_idempotencyKey: { userId, idempotencyKey } },
+  });
+  const provider = replay ? undefined : await selectedAsync();
+  let reason = replay ? 'Already charged for this request. Showing local evidence.' : 'No AI model available. Using local match evidence.',
     index = 0,
     focus = 'strength';
+
   if (provider) {
-    const credit = paid ? await db().usageCredit.findUnique({ where: { userId } }) : null;
-    if (paid && (!credit || credit.aiCreditsRemaining < 1))
+    const credit = await db().usageCredit.findUnique({ where: { userId } });
+    if (!credit || credit.aiCreditsRemaining < AI_CREDIT_COSTS.AI_CAREER_COACH) {
       reason = 'No AI credits remaining. Using local match evidence.';
-    else {
+    } else {
       reason = 'Model unavailable or response invalid. Using local match evidence.';
       try {
-        const raw = await structured(
+        const pool = await getPoolForUser(userId);
+        const aiResult = await structuredWithMeta(
           'job_coach',
           {
             type: 'object',
@@ -98,28 +107,43 @@ export async function coach(userId: string, input: z.infer<typeof CoachRequest>)
               }),
             },
           ],
-          10000,
+          {
+            timeout: 10000,
+            maxDeadlineMs: 18000,
+            userId,
+            pool,
+            operation: 'CAREER_COACH',
+          },
         );
-        const pick = decision.parse(JSON.parse(raw ?? 'null'));
-        const item = options[pick.index];
-        if (item && item.fit.score >= options[0]!.fit.score - 10) {
-          const ok =
-            !paid ||
-            (await db().$transaction(async (tx) => {
+
+        if (aiResult) {
+          const pick = decision.parse(JSON.parse(aiResult.content));
+          const item = options[pick.index];
+          if (item && item.fit.score >= options[0]!.fit.score - 10) {
+            const ok = await db().$transaction(async (tx) => {
               await lock(tx, userId);
-              return debit(tx, userId, 1, 'Career coach');
-            }));
-          if (ok) {
-            index = pick.index;
-            focus = pick.focus;
-            reason = '';
-          } else reason = 'No credits remaining. Using local match evidence.';
+              return debit(tx, userId, AI_CREDIT_COSTS.AI_CAREER_COACH, 'Career coach', {
+                idempotencyKey,
+                operation: 'CAREER_COACH',
+                vendor: aiResult.vendor,
+                model: aiResult.model,
+              });
+            });
+            if (ok) {
+              index = pick.index;
+              focus = pick.focus;
+              reason = '';
+            } else {
+              reason = 'No AI credits remaining. Using local match evidence.';
+            }
+          }
         }
       } catch {
-        /* A failed model request leaves the deterministic plan available. */
+        /* A failed or unvalidated model request leaves the deterministic plan available without charging credits. */
       }
     }
   }
+
   const { job, fit } = options[index]!,
     skill = fit.matchedSkills[0],
     gap = fit.missingSkills[0];

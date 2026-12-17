@@ -23,7 +23,11 @@ export function fingerprint(job: NormalizedJobInput) {
     )
     .digest('hex');
 }
-export async function ingest(source: JobSource, jobs: NormalizedJobInput[]) {
+export async function ingest(
+  source: JobSource,
+  jobs: NormalizedJobInput[],
+  options?: { allowExpiration?: boolean; invalidCount?: number },
+) {
   const sourceId = source.id;
   const unique = new Map<string, NormalizedJobInput>();
   const external = new Map<string, string>();
@@ -43,10 +47,21 @@ export async function ingest(source: JobSource, jobs: NormalizedJobInput[]) {
   return db().$transaction(
     async (tx) => {
       const now = new Date();
+      const dedupCount = Math.max(0, jobs.length - unique.size);
       // Abort instead of committing results from an outdated source configuration.
       const claim = await tx.jobSource.updateMany({
         where: { id: sourceId, isActive: true, updatedAt: source.updatedAt },
-        data: { healthStatus: 'HEALTHY', lastSyncedAt: now, lastError: null },
+        data: {
+          healthStatus: 'HEALTHY',
+          lastSyncedAt: now,
+          lastSuccessAt: now,
+          lastError: null,
+          missingCredentialState: null,
+          successfulSyncCount: { increment: 1 },
+          lastFetchedCount: jobs.length,
+          lastInvalidCount: options?.invalidCount ?? 0,
+          lastDuplicateCount: dedupCount,
+        },
       });
       if (!claim.count) throw new FeedError('Source changed during sync');
       const names = new Map<string, string>();
@@ -124,30 +139,42 @@ export async function ingest(source: JobSource, jobs: NormalizedJobInput[]) {
  "sourcePlatform"=EXCLUDED."sourcePlatform","atsIdentifier"=EXCLUDED."atsIdentifier",
  "fingerprint"=EXCLUDED."fingerprint","isExpired"=false,"expiresAt"=NULL,"updatedAt"=EXCLUDED."updatedAt"`;
       }
-      const expired = await tx.job.updateMany({
-        // Aggregators show a moving first page, not a complete company snapshot.
-        where: {
-          sourceId,
-          isExpired: false,
-          id: { notIn: [...keep] },
-          ...([
-            'ADZUNA_IN',
-            'ARBEITNOW',
-            'HIMALAYAS',
-            'JOBICY',
-            'REMOTEOK',
-            'WEWORKREMOTELY',
-            'HN_HIRING',
-          ].includes(source.type) ||
-          (source.type === 'PUBLIC_FEED' &&
-            ['www.themuse.com', 'themuse.com', 'jooble.org', 'jsearch.p.rapidapi.com'].includes(
-              new URL(source.baseUrl).hostname,
-            ))
-            ? { updatedAt: { lt: new Date(now.getTime() - 7 * 86400000) } }
-            : {}),
-        },
-        data: { isExpired: true, expiresAt: now },
-      });
+      const allowExpire = options?.allowExpiration !== false;
+      const expired = allowExpire
+        ? await tx.job.updateMany({
+            // Aggregators show a moving first page, not a complete company snapshot.
+            where: {
+              sourceId,
+              isExpired: false,
+              id: { notIn: [...keep] },
+              ...([
+                'ADZUNA_IN',
+                'JOOBLE',
+                'JSEARCH',
+                'CAREERJET_IN',
+                'THE_MUSE',
+                'ARBEITNOW',
+                'HIMALAYAS',
+                'JOBICY',
+                'REMOTEOK',
+                'WEWORKREMOTELY',
+                'HN_HIRING',
+              ].includes(source.type) ||
+              (source.type === 'PUBLIC_FEED' &&
+                [
+                  'www.themuse.com',
+                  'themuse.com',
+                  'jooble.org',
+                  'in.jooble.org',
+                  'jsearch.p.rapidapi.com',
+                  'api.openwebninja.com',
+                ].includes(new URL(source.baseUrl).hostname))
+                ? { updatedAt: { lt: new Date(now.getTime() - 7 * 86400000) } }
+                : {}),
+            },
+            data: { isExpired: true, expiresAt: now },
+          })
+        : { count: 0 };
       return {
         createdCount,
         updatedCount,

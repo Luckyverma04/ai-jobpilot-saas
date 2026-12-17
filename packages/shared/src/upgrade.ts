@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PlanCode } from './billing.js';
+import { EntitlementOverridesSchema, PlanCode } from './billing.js';
 import { JobListingSchema } from './discovery.js';
 import { AccountStatus } from './enums.js';
 const id = z.string().uuid(),
@@ -18,6 +18,11 @@ export const AccessSchema = z
     aiCreditsRemaining: count.max(1000000).optional(),
     maxApplicationsPerDay: count.min(1).max(1000).nullable().optional(),
     accountStatus: z.enum(AccountStatus).optional(),
+    complimentary: z.boolean().optional(),
+    currentPeriodEnd: z.string().datetime().nullable().optional(),
+    durationDays: z.number().int().min(1).max(3650).optional(),
+    adminNote: z.string().trim().max(240).nullable().optional(),
+    entitlementOverrides: EntitlementOverridesSchema.nullable().optional(),
   })
   .refine(
     (x) =>
@@ -43,6 +48,11 @@ export const AdminUserSchema = z.strictObject({
   dailyApplicationsUsed: count,
   maxApplicationsPerDay: count,
   applicationCount: count,
+  currentPeriodEnd: z.string().datetime().nullable().optional(),
+  dailySearchesUsed: count.optional(),
+  dailyMatchRunsUsed: count.optional(),
+  adminNote: z.string().nullable().optional(),
+  entitlementOverrides: EntitlementOverridesSchema.nullable().optional(),
 });
 export const AdminPageSchema = z.strictObject({
   items: z.array(AdminUserSchema),

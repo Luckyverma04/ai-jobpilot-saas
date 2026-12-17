@@ -1,4 +1,5 @@
 import { Brand } from '@/components/Brand';
+import { UsageMeter } from '@/components/UsageMeter';
 import { ActivityTracker } from '@/components/Workspace';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Spinner } from '@/components/ui/Loader';
@@ -162,9 +163,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           </nav>
 
           {expanded && (
-            <div className="truncate border-t p-4 text-xs text-slate-600" title={user?.email}>
-              {user?.email}
-            </div>
+            <>
+              <UsageMeter compact />
+              <div className="truncate border-t p-4 text-xs text-slate-600" title={user?.email}>
+                {user?.email}
+              </div>
+            </>
           )}
         </aside>
       </div>
@@ -221,6 +225,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 );
               })}
             </nav>
+            <UsageMeter compact />
           </aside>
         </div>
       ) : null}

@@ -4,7 +4,9 @@ import {
   type AnalyticsQuery,
   type DashboardAnalyticsDto,
 } from '@jobpilot/shared';
-import { db } from '../auth/session.js';
+import { db, lock } from '../auth/session.js';
+import { getUserEntitlementsAndPool } from '../billing/entitlements.js';
+import { AppError } from '../../utils/AppError.js';
 import { catalog } from '../jobs/jobs.service.js';
 import { preferences } from '../job-preferences/preferences.service.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
@@ -140,4 +142,43 @@ export async function dashboard(
       };
     }),
   });
+}
+
+export async function advancedAnalytics(userId: string) {
+  const client = db();
+  const { entitlements, planCode } = await client.$transaction(async (tx) => {
+    await lock(tx, userId);
+    return getUserEntitlementsAndPool(tx, userId);
+  });
+  if (!entitlements.advancedAnalytics) {
+    throw new AppError(
+      403,
+      'PLAN_LIMIT',
+      'Advanced analytics is available on Pro and Scale plans. Upgrade to unlock source conversion and score distribution insights.',
+    );
+  }
+  const [byPlatform, matchDistribution] = await Promise.all([
+    client.$queryRaw<{ platform: string; total: number; avgScore: number }[]>`
+      SELECT j."sourcePlatform"::text AS platform, count(*)::int AS total, round(avg(m.score))::int AS "avgScore"
+      FROM "JobMatch" m
+      JOIN "Job" j ON j.id = m."jobId"
+      WHERE m."userId" = ${userId}::uuid
+      GROUP BY j."sourcePlatform"
+      ORDER BY total DESC
+      LIMIT 10
+    `,
+    client.jobMatch.groupBy({
+      by: ['recommendation'],
+      where: { userId },
+      _count: true,
+    }),
+  ]);
+  return {
+    planCode,
+    byPlatform,
+    matchDistribution: matchDistribution.map((r) => ({
+      recommendation: r.recommendation,
+      count: r._count,
+    })),
+  };
 }

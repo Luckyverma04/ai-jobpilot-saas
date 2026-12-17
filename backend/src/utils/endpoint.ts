@@ -14,7 +14,7 @@ let lastProbe = 0;
 function getRateLimitRedis(): Redis | null {
   if (
     env.NODE_ENV === 'test' ||
-    (!env.REDIS_URL && !process.env.REDIS_HOST && !process.env.REDIS_PORT)
+    (!env.REDIS_URL && !process.env.REDIS_HOST)
   )
     return null;
   if (!sharedClient) {
@@ -129,13 +129,13 @@ export function endpoint(fn: (req: Request, res: Response) => Promise<unknown>, 
   });
 }
 
-export const limit = (n: number) =>
+export const limit = (n: number, localOnly = false) =>
   rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: n,
     standardHeaders: 'draft-7',
     legacyHeaders: false,
-    store: new ResilientRateLimitStore(n + '-' + sequence++),
+    store: new ResilientRateLimitStore(n + '-' + sequence++, localOnly ? () => null : getRateLimitRedis),
     handler: (_req, _res, next) =>
       next(new AppError(429, 'RATE_LIMIT', 'Too many attempts. Try again later.')),
   });

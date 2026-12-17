@@ -51,6 +51,8 @@ it('requires a key and checks the model response against the source', async () =
   const source = 'Example Applicant London TypeScript';
   expect((await parseResume(source)).model).toBe('DETERMINISTIC_FALLBACK');
   env.OPENAI_API_KEY = 'test-only';
+  env.ENABLE_PAID_AI_PROVIDERS = true;
+  env.OPENAI_DAILY_BUDGET = 20;
   try {
     create.mockResolvedValue({
       choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(sample) } }],
@@ -70,6 +72,8 @@ it('requires a key and checks the model response against the source', async () =
     expect(() => checkEvidence({ ...sample, extra: 'bad' }, source)).toThrow();
   } finally {
     env.OPENAI_API_KEY = '';
+    env.ENABLE_PAID_AI_PROVIDERS = false;
+    env.OPENAI_DAILY_BUDGET = 0;
   }
 });
 it('matches punctuation in literal skill names', () => {

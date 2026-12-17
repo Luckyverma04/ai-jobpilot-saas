@@ -125,6 +125,8 @@ export async function authorized(
 ): Promise<unknown> {
   const current = session;
   if (!current) throw new Error('Please sign in');
+  const operationId = method === 'POST' && (path === '/coach' || path === '/matches/score')
+    ? globalThis.crypto?.randomUUID?.() : undefined;
   const run = (token: string) =>
     apiFetch<unknown>(
       path,
@@ -134,6 +136,7 @@ export async function authorized(
         signal,
         headers: {
           Authorization: 'Bearer ' + token,
+          ...(operationId ? { 'Idempotency-Key': operationId } : {}),
           ...(body !== undefined && !(body instanceof FormData)
             ? { 'Content-Type': 'application/json' }
             : {}),

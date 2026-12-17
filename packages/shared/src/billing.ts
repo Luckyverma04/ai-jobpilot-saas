@@ -14,13 +14,39 @@ export enum SubscriptionStatus {
 const count = z.number().int().nonnegative();
 const date = z.string().datetime();
 const planCode = z.enum(PlanCode);
+
+export const PlanEntitlementsSchema = z.strictObject({
+  quickSearchesPerDay: count.min(1).max(1000),
+  matchRunsPerDay: count.min(1).max(1000),
+  maxJobsPerMatchRun: count.min(1).max(1000),
+  maxResumes: count.min(1).max(100),
+  monthlyAiCredits: count.max(100000),
+  maxSavedJobs: count.min(1).max(100000).nullable(),
+  advancedAnalytics: z.boolean(),
+  scheduledMatching: z.boolean(),
+  maxDailyApplications: count.min(1).max(1000),
+});
+export type PlanEntitlementsDto = z.infer<typeof PlanEntitlementsSchema>;
+
+export const EntitlementOverridesSchema = PlanEntitlementsSchema.partial();
+export type EntitlementOverridesDto = z.infer<typeof EntitlementOverridesSchema>;
+
 export const PlanTierSchema = z.strictObject({
   planCode,
   name: z.string(),
   tagline: z.string(),
   monthlyPriceUsd: count,
+  draftMonthlyPriceInr: count.optional(),
+  pricingStatus: z.enum(['ACTIVE', 'DRAFT_INACTIVE']).optional(),
   monthlyAiCredits: count,
   maxDailyApplications: count,
+  quickSearchesPerDay: count.optional(),
+  matchRunsPerDay: count.optional(),
+  maxJobsPerMatchRun: count.optional(),
+  maxResumes: count.optional(),
+  maxSavedJobs: count.nullable().optional(),
+  advancedAnalytics: z.boolean().optional(),
+  scheduledMatching: z.boolean().optional(),
   features: z.array(z.string()),
 });
 export const ChangePlanSchema = z.strictObject({ planCode });
@@ -62,6 +88,8 @@ export const BillingOverviewSchema = z.strictObject({
     .strictObject({
       razorpayEnabled: z.boolean(),
       stripeEnabled: z.boolean(),
+      livePaymentsEnabled: z.boolean().optional(),
+      modeLabel: z.string().optional(),
     })
     .optional(),
   subscription: z.strictObject({
@@ -70,6 +98,7 @@ export const BillingOverviewSchema = z.strictObject({
     planCode,
     status: z.enum(SubscriptionStatus),
     currentPeriodEnd: date,
+    adminNote: z.string().nullable().optional(),
   }),
   usage: z.strictObject({
     aiCreditsRemaining: count,
@@ -78,10 +107,52 @@ export const BillingOverviewSchema = z.strictObject({
     maxApplicationsPerDay: count,
     monthlyUsed: count,
     bonusRemaining: count,
+    monthlyAllowance: count.optional(),
+    dailySearchesUsed: count.optional(),
+    maxSearchesPerDay: count.optional(),
+    dailyMatchRunsUsed: count.optional(),
+    maxMatchRunsPerDay: count.optional(),
+    maxJobsPerMatchRun: count.optional(),
+    resumesUsed: count.optional(),
+    maxResumes: count.optional(),
+    savedJobsUsed: count.optional(),
+    maxSavedJobs: count.nullable().optional(),
+    advancedAnalytics: z.boolean().optional(),
+    scheduledMatching: z.boolean().optional(),
+    resetTimezone: z.string().optional(),
+    creditCosts: z.record(z.string(), count).optional(),
   }),
   availablePlans: z.array(PlanTierSchema),
   recentCreditEvents: z.array(BillingEventSchema),
 });
+
+export const UsageMeterSchema = z.strictObject({
+  planCode,
+  complimentary: z.boolean(),
+  status: z.enum(SubscriptionStatus),
+  aiCreditsRemaining: count,
+  monthlyAllowance: count,
+  monthlyUsed: count,
+  bonusRemaining: count,
+  dailySearchesUsed: count,
+  maxSearchesPerDay: count,
+  dailyMatchRunsUsed: count,
+  maxMatchRunsPerDay: count,
+  maxJobsPerMatchRun: count,
+  resumesUsed: count,
+  maxResumes: count,
+  savedJobsUsed: count,
+  maxSavedJobs: count.nullable(),
+  dailyApplicationsUsed: count,
+  maxApplicationsPerDay: count,
+  advancedAnalytics: z.boolean(),
+  scheduledMatching: z.boolean(),
+  dailyResetAt: date,
+  currentPeriodEnd: date,
+  resetTimezone: z.string(),
+});
+export type UsageMeterDto = z.infer<typeof UsageMeterSchema>;
+
 export const DeploymentReadinessSchema = z.strictObject({
   environment: z.enum(['development', 'test', 'production']),
   databaseConfigured: z.boolean(),

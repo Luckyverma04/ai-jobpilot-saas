@@ -64,7 +64,12 @@ export function createApp(): express.Express {
     next();
   });
 
-  app.use(limit(1800));
+  const globalLimit = limit(1800);
+  const probeLimit = limit(600, true);
+  app.use((req, res, next) => {
+    const probe = /^(?:\/api(?:\/v1)?)?\/(?:ready|health)\/?$/i.test(req.path);
+    return (probe ? probeLimit : globalLimit)(req, res, next);
+  });
   app.use(
     express.json({
       limit: '1mb',
@@ -80,7 +85,7 @@ export function createApp(): express.Express {
   );
   app.use(cookieParser());
   app.use('/health', healthRouter);
-  app.get(['/ready', '/api/ready', '/api/v1/ready'], limit(600), getReadiness);
+  app.get(['/ready', '/api/ready', '/api/v1/ready'], getReadiness);
   app.use('/api/health', healthRouter);
   app.use('/api/v1', apiV1Router);
 

@@ -26,21 +26,41 @@ const optionalPostgresUrl = z
     message: 'Must be a valid PostgreSQL connection string (postgresql:// or postgres://)',
   });
 
+const optionalString = z
+  .string()
+  .trim()
+  .optional()
+  .transform((val) => (val === '' ? undefined : val));
+
+const boolFlag = (defaultValue: 'true' | 'false') =>
+  z
+    .enum(['true', 'false'])
+    .default(defaultValue)
+    .transform((v) => v === 'true');
+
+function isValidEncryptionKey(val: string): boolean {
+  if (/^[0-9a-fA-F]{64}$/.test(val)) return true;
+  try {
+    const buf = Buffer.from(val, 'base64');
+    return buf.length === 32 && val.length >= 43;
+  } catch {
+    return false;
+  }
+}
+
 const envSchema = z
   .object({
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
     SESSION_COOKIE_SECURE: z.enum(['auto', 'true', 'false']).default('auto'),
-    ENABLE_BILLING_SANDBOX: z
-      .enum(['true', 'false'])
-      .default('false')
-      .transform((v) => v === 'true'),
-    STRIPE_SECRET_KEY: z.string().trim().optional(),
-    STRIPE_WEBHOOK_SECRET: z.string().trim().optional(),
-    STRIPE_PRICE_PRO: z.string().trim().optional(),
-    STRIPE_PRICE_SCALE: z.string().trim().optional(),
-    RAZORPAY_KEY_ID: z.string().trim().optional(),
-    RAZORPAY_KEY_SECRET: z.string().trim().optional(),
-    RAZORPAY_WEBHOOK_SECRET: z.string().trim().optional(),
+    ENABLE_BILLING_SANDBOX: boolFlag('false'),
+    ENABLE_LIVE_PAYMENTS: boolFlag('false'),
+    STRIPE_SECRET_KEY: optionalString,
+    STRIPE_WEBHOOK_SECRET: optionalString,
+    STRIPE_PRICE_PRO: optionalString,
+    STRIPE_PRICE_SCALE: optionalString,
+    RAZORPAY_KEY_ID: optionalString,
+    RAZORPAY_KEY_SECRET: optionalString,
+    RAZORPAY_WEBHOOK_SECRET: optionalString,
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     APP_NAME: z.string().trim().min(1).default('AI JobPilot API'),
@@ -150,22 +170,79 @@ const envSchema = z
           .filter(Boolean),
       )
       .pipe(z.array(z.email())),
-    ADZUNA_APP_ID: z.string().trim().optional(),
-    ADZUNA_APP_KEY: z.string().trim().optional(),
-    JOOBLE_API_KEY: z.string().trim().optional(),
-    JSEARCH_API_KEY: z.string().trim().optional(),
+    ADZUNA_APP_ID: optionalString,
+    ADZUNA_APP_KEY: optionalString,
+    ADZUNA_DAILY_BUDGET: z.coerce.number().int().min(0).max(1000).default(2),
+    ADZUNA_MAX_PAGES: z.coerce.number().int().min(1).max(3).default(1),
+    JOOBLE_API_KEY: optionalString,
+    JOOBLE_IN_API_KEY: optionalString,
+    JOOBLE_DAILY_BUDGET: z.coerce.number().int().min(0).max(1000).default(10),
+    JSEARCH_API_KEY: optionalString,
+    OPENWEBNINJA_API_KEY: optionalString,
+    JSEARCH_DAILY_BUDGET: z.coerce.number().int().min(0).max(1000).default(5),
+    JSEARCH_MONTHLY_BUDGET: z.coerce.number().int().min(0).max(10000).default(180),
+    HIMALAYAS_API_KEY: optionalString,
+    CAREERJET_API_KEY: optionalString,
+    CAREERJET_REFERER: optionalString,
+    ENABLE_REMOTIVE: boolFlag('false'),
+    USAGE_RESET_TIMEZONE: z.string().trim().min(1).default('UTC'),
     AI_PROVIDER: z
-      .enum(['auto', 'openai', 'gemini', 'groq', 'ollama', 'deterministic'])
+      .enum([
+        'auto',
+        'gemini',
+        'groq',
+        'openrouter',
+        'mistral',
+        'deepseek',
+        'together',
+        'openai',
+        'ollama',
+        'deterministic',
+      ])
       .default('auto'),
-    GEMINI_API_KEY: z.string().trim().optional(),
+    AI_PROVIDER_PRIORITY: z
+      .string()
+      .trim()
+      .default('gemini,groq,openrouter,mistral,deepseek,together,openai,ollama')
+      .transform((s) =>
+        s
+          .split(',')
+          .map((v) => v.trim().toLowerCase())
+          .filter(Boolean),
+      ),
+    AI_CONFIG_ENCRYPTION_KEY: optionalString.refine(
+      (val) => val === undefined || isValidEncryptionKey(val),
+      {
+        message:
+          'AI_CONFIG_ENCRYPTION_KEY must be a 64-character hex string or base64-encoded 32-byte key',
+      },
+    ),
+    ENABLE_AI_FAILOVER: boolFlag('true'),
+    ENABLE_PAID_AI_PROVIDERS: boolFlag('false'),
+    GEMINI_API_KEY: optionalString,
     GEMINI_MODEL: z
       .string()
       .regex(/^[\w.-]+$/)
       .default('gemini-3.6-flash'),
-    GROQ_API_KEY: z.string().trim().optional(),
+    GEMINI_DAILY_BUDGET: z.coerce.number().int().min(0).max(100000).default(20),
+    GROQ_API_KEY: optionalString,
     GROQ_MODEL: z.string().trim().min(1).default('llama-3.3-70b-versatile'),
-    OPENAI_API_KEY: z.string().trim().optional(),
+    GROQ_DAILY_BUDGET: z.coerce.number().int().min(0).max(100000).default(100),
+    OPENROUTER_API_KEY: optionalString,
+    OPENROUTER_MODEL: z.string().trim().min(1).default('meta-llama/llama-3.3-70b-instruct:free'),
+    OPENROUTER_DAILY_BUDGET: z.coerce.number().int().min(0).max(100000).default(50),
+    MISTRAL_API_KEY: optionalString,
+    MISTRAL_MODEL: z.string().trim().min(1).default('mistral-small-latest'),
+    MISTRAL_DAILY_BUDGET: z.coerce.number().int().min(0).max(100000).default(50),
+    DEEPSEEK_API_KEY: optionalString,
+    DEEPSEEK_MODEL: z.string().trim().min(1).default('deepseek-chat'),
+    DEEPSEEK_DAILY_BUDGET: z.coerce.number().int().min(0).max(100000).default(0),
+    TOGETHER_API_KEY: optionalString,
+    TOGETHER_MODEL: z.string().trim().min(1).default('meta-llama/Llama-3.3-70B-Instruct-Turbo'),
+    TOGETHER_DAILY_BUDGET: z.coerce.number().int().min(0).max(100000).default(0),
+    OPENAI_API_KEY: optionalString,
     OPENAI_MODEL: z.string().trim().min(1).default('gpt-4o-mini'),
+    OPENAI_DAILY_BUDGET: z.coerce.number().int().min(0).max(100000).default(0),
     DATABASE_URL: optionalPostgresUrl,
     DIRECT_URL: optionalPostgresUrl,
   })

@@ -300,9 +300,14 @@ enum AutomationState {
 enum JobSourceType {
   SMARTRECRUITERS
   WORKABLE
+  RECRUITEE
   REMOTIVE
   ARBEITNOW
   ADZUNA_IN
+  JOOBLE
+  JSEARCH
+  CAREERJET_IN
+  THE_MUSE
   HIMALAYAS
   JOBICY
   REMOTEOK
@@ -394,16 +399,25 @@ model JobSource {
   curatedBy CuratedBoard[]
   id        String         @id @default(uuid()) @db.Uuid
 
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
-  name         String
-  type         JobSourceType
-  baseUrl      String
-  isActive     Boolean       @default(true)
-  healthStatus String        @default("UNKNOWN")
-  lastSyncedAt DateTime?
-  lastError    String?
-  jobs         Job[]
+  createdAt              DateTime      @default(now())
+  updatedAt              DateTime      @updatedAt
+  name                   String
+  type                   JobSourceType
+  baseUrl                String
+  isActive               Boolean       @default(true)
+  healthStatus           String        @default("UNKNOWN")
+  lastSyncedAt           DateTime?
+  lastSuccessAt          DateTime?
+  lastError              String?
+  successfulSyncCount    Int           @default(0)
+  failedSyncCount        Int           @default(0)
+  lastFetchedCount       Int           @default(0)
+  lastInvalidCount       Int           @default(0)
+  lastDuplicateCount     Int           @default(0)
+  quotaUsedToday         Int           @default(0)
+  quotaResetAt           DateTime?
+  missingCredentialState String?
+  jobs                   Job[]
 
   @@unique([type, baseUrl])
   @@index([isActive, lastSyncedAt])
@@ -600,6 +614,9 @@ model Notification {
 model Subscription {
   complimentary          Boolean @default(false)
   dailyOverride          Int?
+  entitlementOverrides   Json?
+  grantedByAdminId       String? @db.Uuid
+  adminNote              String?
   provider               String?
   providerCustomerId     String?
   providerSubscriptionId String? @unique
@@ -637,9 +654,123 @@ model UsageCredit {
   userId         String @unique @db.Uuid
   user           User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt
-  aiCreditsRemaining    Int      @default(25)
-  dailyApplicationsUsed Int      @default(0)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  aiCreditsRemaining    Int       @default(3)
+  dailyApplicationsUsed Int       @default(0)
+  dailySearchesUsed     Int       @default(0)
+  dailyMatchRunsUsed    Int       @default(0)
   dailyResetAt          DateTime
+  monthlyResetAt        DateTime?
+}
+
+model AiProviderConfig {
+  id                     String    @id @default(uuid()) @db.Uuid
+  vendor                 String    @unique
+  enabled                Boolean   @default(true)
+  priority               Int       @default(100)
+  selectedModel          String
+  encryptedApiKey        String?   @db.Text
+  keyMask                String?
+  keyFingerprint         String?
+  baseUrl                String?
+  dailyRequestBudget     Int       @default(20)
+  freePoolDailyBudget    Int?
+  premiumPoolDailyBudget Int?
+  monthlySpendLimitUsd   Float     @default(0)
+  isPaid                 Boolean   @default(false)
+  healthStatus           String    @default("UNCONFIGURED")
+  cooldownUntil          DateTime?
+  lastSuccessAt          DateTime?
+  lastFailureAt          DateTime?
+  lastError              String?
+  lastErrorKind          String?
+  configVersion          Int       @default(1)
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+}
+
+model AiGlobalSettings {
+  id                         String   @id @default("default")
+  failoverEnabled            Boolean  @default(true)
+  paidProvidersEnabled       Boolean  @default(false)
+  emergencyDisableExternalAi Boolean  @default(false)
+  allowlistFreeModels        Json?
+  planAllowances             Json?
+  configVersion              Int      @default(1)
+  updatedAt                  DateTime @updatedAt
+}
+
+model AiProviderUsage {
+  id               String   @id @default(uuid()) @db.Uuid
+  vendor           String
+  dateKey          String
+  monthKey         String
+  pool             String   @default("ALL")
+  reservedCount    Int      @default(0)
+  requestCount     Int      @default(0)
+  successCount     Int      @default(0)
+  failureCount     Int      @default(0)
+  inputTokens      Int      @default(0)
+  outputTokens     Int      @default(0)
+  totalLatencyMs   Int      @default(0)
+  estimatedCostUsd Float    @default(0)
+  alert50Sent      Boolean  @default(false)
+  alert80Sent      Boolean  @default(false)
+  alert90Sent      Boolean  @default(false)
+  alert100Sent     Boolean  @default(false)
+  updatedAt        DateTime @updatedAt
+
+  @@unique([vendor, dateKey, pool])
+  @@index([monthKey, vendor])
+}
+
+model AiRequestLog {
+  id               String   @id @default(uuid()) @db.Uuid
+  userId           String?  @db.Uuid
+  operation        String
+  vendor           String
+  model            String
+  pool             String   @default("FREE")
+  success          Boolean
+  errorKind        String?
+  httpStatus       Int?
+  latencyMs        Int
+  inputTokens      Int?
+  outputTokens     Int?
+  estimatedCostUsd Float    @default(0)
+  fallbackUsed     Boolean  @default(false)
+  createdAt        DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([vendor, createdAt])
+  @@index([success, createdAt])
+}
+
+model AdminAuditEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  adminUserId String   @db.Uuid
+  action      String
+  targetType  String
+  targetId    String
+  summary     String
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([adminUserId, createdAt])
+}
+
+model AiOperationLedger {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @db.Uuid
+  idempotencyKey String
+  operation      String
+  creditsCharged Int
+  vendor         String
+  model          String
+  createdAt      DateTime @default(now())
+
+  @@unique([userId, idempotencyKey])
+  @@index([createdAt])
 }

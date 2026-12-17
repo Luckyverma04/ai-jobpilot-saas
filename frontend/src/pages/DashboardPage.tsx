@@ -21,6 +21,7 @@ import { useSession, authorized } from '@/api/client';
 import { useHealthQuery } from '@/hooks/useHealthQuery';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { UsageMeter, useUsageMeter } from '@/components/UsageMeter';
 import { display } from './SourcesPanel';
 
 const series = [
@@ -448,6 +449,79 @@ function Overview({ data }: { data: DashboardAnalyticsDto }) {
   );
 }
 
+function AdvancedAnalyticsSection() {
+  const user = useSession();
+  const meter = useUsageMeter();
+  const adv = useQuery({
+    queryKey: ['advanced-analytics', user?.id],
+    enabled: Boolean(user?.id && meter.data?.advancedAnalytics),
+    queryFn: async ({ signal }) =>
+      (await authorized('/analytics/advanced', 'GET', undefined, signal)) as {
+        planCode: string;
+        byPlatform: { platform: string; total: number; avgScore: number }[];
+        matchDistribution: { recommendation: string; count: number }[];
+      },
+  });
+  if (!user || !meter.data) return null;
+  if (!meter.data.advancedAnalytics) {
+    return (
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/50 p-4 text-sm">
+        <div>
+          <strong className="text-slate-900">Advanced Analytics</strong>
+          <p className="text-xs text-slate-600">
+            Source-level match scores and recommendation breakdowns are unlocked on Pro and Scale plans.
+          </p>
+        </div>
+        <Link
+          to="/billing"
+          className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+        >
+          Upgrade to Pro
+        </Link>
+      </section>
+    );
+  }
+  if (!adv.data) return null;
+  return (
+    <Panel title="Advanced match insights" accent="bg-teal-500" to="/matches">
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className="space-y-2 text-sm">
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Match score by source platform
+          </p>
+          {adv.data.byPlatform.length ? (
+            adv.data.byPlatform.map((row) => (
+              <div key={row.platform} className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2">
+                <span>{display(row.platform)}</span>
+                <span className="tabular-nums font-medium">
+                  {row.total} jobs · {row.avgScore}% avg
+                </span>
+              </div>
+            ))
+          ) : (
+            <p className="text-xs text-muted-foreground">Run matching to populate platform insights.</p>
+          )}
+        </div>
+        <div className="space-y-2 text-sm">
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Recommendation distribution
+          </p>
+          {adv.data.matchDistribution.length ? (
+            adv.data.matchDistribution.map((row) => (
+              <div key={row.recommendation} className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2">
+                <span>{display(row.recommendation)}</span>
+                <strong className="tabular-nums">{row.count}</strong>
+              </div>
+            ))
+          ) : (
+            <p className="text-xs text-muted-foreground">No recommendation tiers yet.</p>
+          )}
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
 export function DashboardPage() {
   const user = useSession();
   const [range, setRange] = useState(30);
@@ -510,7 +584,9 @@ export function DashboardPage() {
           Could not refresh analytics. Please retry.
         </p>
       )}
+      {user && <UsageMeter />}
       {query.data && <Overview data={query.data} />}
+      <AdvancedAnalyticsSection />
       {health.data && (
         <footer className="flex flex-wrap items-center gap-3 border-t pt-4 text-xs text-muted-foreground">
           <span>Express API Server</span>

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import {
@@ -5,20 +6,38 @@ import {
   AdminQuerySchema,
   AdminPageSchema,
   AdminOverviewSchema,
+  SetAiProviderKeySchema,
+  UpdateAiGlobalSettingsSchema,
+  UpdateAiProviderSchema,
+  UpdatePlanAllowancesSchema,
   type AccessDto,
   type AdminQuery,
 } from '@jobpilot/shared';
+import { Prisma } from '@prisma/client';
 import { actor, db, isAdmin, lock, requireAdmin, requireAuth } from '../auth/session.js';
-import { event, plans, tier } from '../billing/ledger.js';
+import { event, getConfiguredPlans, resolvePlanTier } from '../billing/ledger.js';
 import { initialize } from '../job-preferences/preferences.service.js';
 import { contains } from '../jobs/jobs.service.js';
+import {
+  getAiControlCenterOverview,
+  recordAdminAudit,
+  setProviderApiKey,
+  testProviderConnection,
+  updateGlobalAiSettings,
+  updatePlanAllowances,
+  updateProviderConfig,
+} from '../ai/controlCenter.js';
+import { checkSystemHealth } from '../health/health.service.js';
+import { health as redisHealth } from '../../queues/redis.js';
 import { endpoint } from '../../utils/endpoint.js';
 import { AppError } from '../../utils/AppError.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
+
 export { requireAdmin };
 const forbidden = () => new AppError(403, 'ADMIN_ONLY', 'Administrator access required');
 export const adminRouter = Router();
 adminRouter.use(requireAuth, requireAdmin);
+
 adminRouter.get(
   '/overview',
   endpoint(async () => {
@@ -41,6 +60,7 @@ adminRouter.get(
     });
   }),
 );
+
 async function users({ page, limit, search, planCode }: AdminQuery) {
   const c = db(),
     where = {
@@ -59,7 +79,7 @@ async function users({ page, limit, search, planCode }: AdminQuery) {
           : []),
       ],
     };
-  const [total, rows] = await c.$transaction([
+  const [total, rows, catalog] = await Promise.all([
     c.user.count({ where }),
     c.user.findMany({
       where,
@@ -77,6 +97,7 @@ async function users({ page, limit, search, planCode }: AdminQuery) {
         _count: { select: { applications: true } },
       },
     }),
+    getConfiguredPlans(c),
   ]);
   const items = rows.map(
     ({
@@ -90,8 +111,27 @@ async function users({ page, limit, search, planCode }: AdminQuery) {
       _count,
     }) => {
       for (const owned of [p, u, j]) if (owned) assertOwnership(id, owned);
-      const plan = p ? tier(p) : plans.FREE;
+      const plan = p ? resolvePlanTier(p, catalog) : resolvePlanTier({
+        id: '',
+        userId: id,
+        planCode: 'FREE',
+        status: 'ACTIVE',
+        complimentary: false,
+        dailyOverride: null,
+        entitlementOverrides: null,
+        grantedByAdminId: null,
+        adminNote: null,
+        provider: null,
+        providerCustomerId: null,
+        providerSubscriptionId: null,
+        providerOrderId: null,
+        providerPaymentId: null,
+        currentPeriodEnd: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }, catalog);
       const expired = p?.currentPeriodEnd && p.currentPeriodEnd <= new Date();
+      const activeDay = u && u.dailyResetAt > new Date();
       return {
         id,
         fullName,
@@ -102,21 +142,31 @@ async function users({ page, limit, search, planCode }: AdminQuery) {
         aiCreditsRemaining: expired
           ? plan.monthlyAiCredits + (u?.bonusRemaining ?? 0)
           : (u?.aiCreditsRemaining ?? plan.monthlyAiCredits),
-        dailyApplicationsUsed: u && u.dailyResetAt > new Date() ? u.dailyApplicationsUsed : 0,
+        dailyApplicationsUsed: activeDay ? u.dailyApplicationsUsed : 0,
         maxApplicationsPerDay: Math.min(
           j?.maxApplicationsPerDay ?? plan.maxDailyApplications,
           plan.maxDailyApplications,
         ),
         applicationCount: _count.applications,
+        currentPeriodEnd: p?.currentPeriodEnd?.toISOString() ?? null,
+        dailySearchesUsed: activeDay ? u.dailySearchesUsed : 0,
+        dailyMatchRunsUsed: activeDay ? u.dailyMatchRunsUsed : 0,
+        adminNote: p?.adminNote ?? null,
+        entitlementOverrides:
+          p?.entitlementOverrides && typeof p.entitlementOverrides === 'object'
+            ? p.entitlementOverrides
+            : null,
       };
     },
   );
   return AdminPageSchema.parse({ total, page, limit, items });
 }
+
 adminRouter.get(
   '/users',
   endpoint(async (req) => users(AdminQuerySchema.parse(req.query))),
 );
+
 async function access(admin: string, userId: string, q: AccessDto) {
   if (admin === userId && q.accountStatus === 'SUSPENDED')
     throw new AppError(400, 'SELF_SUSPEND', 'You cannot suspend yourself');
@@ -128,6 +178,17 @@ async function access(admin: string, userId: string, q: AccessDto) {
       }
       const where = { userId };
       await initialize(tx, userId);
+      const catalog = await getConfiguredPlans(tx);
+
+      const resolvedExpiry =
+        q.durationDays !== undefined
+          ? new Date(Date.now() + q.durationDays * 86400000)
+          : q.currentPeriodEnd !== undefined
+            ? q.currentPeriodEnd
+              ? new Date(q.currentPeriodEnd)
+              : null
+            : undefined;
+
       const p = await tx.subscription.update({
         where,
         data: {
@@ -139,9 +200,23 @@ async function access(admin: string, userId: string, q: AccessDto) {
                 providerCustomerId: null,
                 providerPaymentId: null,
                 providerOrderId: null,
-                complimentary: q.planCode !== 'FREE',
+                complimentary: q.complimentary ?? q.planCode !== 'FREE',
                 status: 'ACTIVE',
                 dailyOverride: null,
+                grantedByAdminId: admin,
+              }
+            : {}),
+          ...(q.complimentary !== undefined && !q.planCode
+            ? { complimentary: q.complimentary, grantedByAdminId: admin }
+            : {}),
+          ...(resolvedExpiry !== undefined ? { currentPeriodEnd: resolvedExpiry } : {}),
+          ...(q.adminNote !== undefined ? { adminNote: q.adminNote } : {}),
+          ...(q.entitlementOverrides !== undefined
+            ? {
+                entitlementOverrides:
+                  q.entitlementOverrides === null
+                    ? Prisma.DbNull
+                    : (q.entitlementOverrides as Prisma.InputJsonObject),
               }
             : {}),
           ...(q.maxApplicationsPerDay !== undefined
@@ -150,7 +225,7 @@ async function access(admin: string, userId: string, q: AccessDto) {
         },
       });
       assertOwnership(userId, p);
-      const plan = tier(p);
+      const plan = resolvePlanTier(p, catalog);
       const u = await tx.usageCredit.findUniqueOrThrow({ where });
       assertOwnership(userId, u);
       let monthlyUsed = u.monthlyUsed,
@@ -165,7 +240,7 @@ async function access(admin: string, userId: string, q: AccessDto) {
         where,
         data: { monthlyUsed, bonusRemaining, aiCreditsRemaining: balance },
       });
-      if (q.planCode || q.maxApplicationsPerDay !== undefined)
+      if (q.planCode || q.maxApplicationsPerDay !== undefined || q.entitlementOverrides !== undefined)
         await tx.jobPreference.update({
           where,
           data: { maxApplicationsPerDay: plan.maxDailyApplications },
@@ -177,14 +252,25 @@ async function access(admin: string, userId: string, q: AccessDto) {
           where: { userId, revokedAt: null },
           data: { revokedAt: new Date() },
         });
+      const sanitizedPatch = { ...q, adminNote: q.adminNote ? '[updated]' : q.adminNote };
       await event(
         tx,
         userId,
         'ADMIN_ACCESS',
-        admin + ' ' + JSON.stringify(q),
+        admin + ' ' + JSON.stringify(sanitizedPatch),
         balance - u.aiCreditsRemaining,
         balance,
       );
+      await tx.adminAuditEvent.create({
+        data: {
+          id: randomUUID(),
+          adminUserId: admin,
+          action: 'USER_ACCESS_UPDATE',
+          targetType: 'USER',
+          targetId: userId,
+          summary: `Updated user access (${Object.keys(q).join(', ')})`,
+        },
+      });
       await tx.notification.create({
         data: {
           userId,
@@ -206,6 +292,7 @@ async function access(admin: string, userId: string, q: AccessDto) {
     { timeout: 15000 },
   );
 }
+
 adminRouter.patch(
   '/users/:targetUserId/access',
   endpoint(async (req) =>
@@ -215,4 +302,103 @@ adminRouter.patch(
       AccessSchema.parse(req.body),
     ),
   ),
+);
+
+adminRouter.get(
+  '/ai/overview',
+  endpoint(async () => getAiControlCenterOverview()),
+);
+
+adminRouter.post(
+  '/ai/providers/:vendor/key',
+  endpoint(async (req) =>
+    setProviderApiKey(
+      req,
+      actor(req).id,
+      req.params.vendor ?? '',
+      SetAiProviderKeySchema.parse(req.body),
+    ),
+  ),
+);
+
+adminRouter.patch(
+  '/ai/providers/:vendor',
+  endpoint(async (req) =>
+    updateProviderConfig(
+      req,
+      actor(req).id,
+      req.params.vendor ?? '',
+      UpdateAiProviderSchema.parse(req.body),
+    ),
+  ),
+);
+
+adminRouter.post(
+  '/ai/providers/:vendor/test',
+  endpoint(async (req) => {
+    const body = z
+      .strictObject({ model: z.string().trim().min(1).max(200).optional() })
+      .parse(req.body ?? {});
+    return testProviderConnection(actor(req).id, req.params.vendor ?? '', body.model);
+  }),
+);
+
+adminRouter.patch(
+  '/ai/settings',
+  endpoint(async (req) =>
+    updateGlobalAiSettings(req, actor(req).id, UpdateAiGlobalSettingsSchema.parse(req.body)),
+  ),
+);
+
+adminRouter.patch(
+  '/ai/plan-allowances',
+  endpoint(async (req) =>
+    updatePlanAllowances(actor(req).id, UpdatePlanAllowancesSchema.parse(req.body)),
+  ),
+);
+
+adminRouter.get(
+  '/system-analytics',
+  endpoint(async () => {
+    const client = db();
+    const [recentBillingEvents, sysHealth, redis, sourceHealth] = await Promise.all([
+      client.billingEvent.findMany({
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 30,
+        select: {
+          id: true,
+          kind: true,
+          description: true,
+          delta: true,
+          balance: true,
+          createdAt: true,
+          user: { select: { email: true, subscription: { select: { planCode: true } } } },
+        },
+      }),
+      checkSystemHealth(),
+      redisHealth().catch(() => ({ redisConnected: false, workersEnabled: false })),
+      client.jobSource.groupBy({ by: ['healthStatus'], _count: true }),
+    ]);
+
+    return {
+      systemHealth: {
+        api: sysHealth.payload.checks.api.status,
+        database: sysHealth.payload.checks.database.status,
+        redisConnected: Boolean(redis.redisConnected),
+        workersEnabled: Boolean(redis.workersEnabled),
+      },
+      sourceHealthSummary: Object.fromEntries(sourceHealth.map((s) => [s.healthStatus, s._count])),
+      recentBillingEvents: recentBillingEvents.map((e) => ({
+        id: e.id,
+        email: e.user.email,
+        planCode: e.user.subscription?.planCode ?? 'FREE',
+        kind: e.kind,
+        description:
+          e.kind === 'ADMIN_ACCESS' ? 'Administrator access adjustment' : e.description,
+        delta: e.delta,
+        balance: e.balance,
+        createdAt: e.createdAt.toISOString(),
+      })),
+    };
+  }),
 );

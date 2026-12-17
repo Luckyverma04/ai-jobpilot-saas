@@ -1,47 +1,218 @@
-import { PlanCode, type PlanTierDto } from '@jobpilot/shared';
+import { randomUUID } from 'node:crypto';
+import {
+  PlanCode,
+  PlanEntitlementsSchema,
+  type PlanEntitlementsDto,
+  type PlanTierDto,
+} from '@jobpilot/shared';
 import type { Prisma, Subscription, UsageCredit } from '@prisma/client';
+import { env } from '../../config/env.js';
+import { getPrismaClient } from '../../config/prisma.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { AppError } from '../../utils/AppError.js';
+
 export type Tx = Prisma.TransactionClient;
+
+export const AI_CREDIT_COSTS = {
+  BASIC_JOB_DISCOVERY: 0,
+  DETERMINISTIC_MATCHING: 0,
+  BASIC_RESUME_EXTRACTION: 0,
+  AI_RESUME_ANALYSIS: 2,
+  AI_MATCH_REVIEW_BATCH: 1,
+  AI_CAREER_COACH: 1,
+  AI_COVER_LETTER: 1,
+  AI_APPLICATION_PACKAGE: 2,
+} as const;
+
+export const DEFAULT_PLAN_ENTITLEMENTS: Record<PlanCode, PlanEntitlementsDto> = {
+  FREE: {
+    quickSearchesPerDay: 3,
+    matchRunsPerDay: 3,
+    maxJobsPerMatchRun: 30,
+    maxResumes: 1,
+    monthlyAiCredits: 3,
+    maxSavedJobs: 20,
+    advancedAnalytics: false,
+    scheduledMatching: false,
+    maxDailyApplications: 10,
+  },
+  PRO: {
+    quickSearchesPerDay: 20,
+    matchRunsPerDay: 15,
+    maxJobsPerMatchRun: 200,
+    maxResumes: 5,
+    monthlyAiCredits: 100,
+    maxSavedJobs: 200,
+    advancedAnalytics: true,
+    scheduledMatching: true,
+    maxDailyApplications: 30,
+  },
+  SCALE: {
+    quickSearchesPerDay: 50,
+    matchRunsPerDay: 30,
+    maxJobsPerMatchRun: 500,
+    maxResumes: 15,
+    monthlyAiCredits: 300,
+    maxSavedJobs: null,
+    advancedAnalytics: true,
+    scheduledMatching: true,
+    maxDailyApplications: 75,
+  },
+};
+
 export const plans: Record<PlanCode, PlanTierDto> = {
   FREE: {
     planCode: PlanCode.FREE,
     name: 'Free',
     tagline: 'Start your search',
     monthlyPriceUsd: 0,
-    monthlyAiCredits: 25,
-    maxDailyApplications: 10,
-    features: ['Job discovery and tracking', 'Manual review and automation'],
+    draftMonthlyPriceInr: 0,
+    pricingStatus: 'DRAFT_INACTIVE',
+    ...DEFAULT_PLAN_ENTITLEMENTS.FREE,
+    features: [
+      'Unlimited job browsing & deterministic matching',
+      '3 quick searches & 3 match runs per day (up to 30 jobs)',
+      '1 resume & up to 20 saved jobs',
+    ],
   },
   PRO: {
     planCode: PlanCode.PRO,
     name: 'Pro',
     tagline: 'For an active job search',
     monthlyPriceUsd: 19,
-    monthlyAiCredits: 250,
-    maxDailyApplications: 30,
-    features: ['All Free tools', 'More AI reviews and drafts'],
+    draftMonthlyPriceInr: 199,
+    pricingStatus: 'DRAFT_INACTIVE',
+    ...DEFAULT_PLAN_ENTITLEMENTS.PRO,
+    features: [
+      '20 quick searches & 15 match runs per day (up to 200 jobs)',
+      '5 resumes, 200 saved jobs & scheduled matching',
+      'Advanced analytics & 100 monthly AI credits',
+    ],
   },
   SCALE: {
     planCode: PlanCode.SCALE,
     name: 'Scale',
     tagline: 'For higher volume searches',
     monthlyPriceUsd: 49,
-    monthlyAiCredits: 1000,
-    maxDailyApplications: 75,
-    features: ['All Pro tools', 'Highest daily submission limit'],
+    draftMonthlyPriceInr: 499,
+    pricingStatus: 'DRAFT_INACTIVE',
+    ...DEFAULT_PLAN_ENTITLEMENTS.SCALE,
+    features: [
+      '50 quick searches & 30 match runs per day (up to 500 jobs)',
+      '15 resumes, unlimited saved jobs & scheduled matching',
+      'Advanced analytics & 300 monthly AI credits',
+    ],
   },
 };
+
+export async function getConfiguredPlanAllowances(
+  client?: Prisma.TransactionClient | ReturnType<typeof getPrismaClient>,
+): Promise<Record<PlanCode, PlanEntitlementsDto>> {
+  const dbClient = client ?? getPrismaClient();
+  if (!dbClient) return { ...DEFAULT_PLAN_ENTITLEMENTS };
+  try {
+    const row = await dbClient.aiGlobalSettings.findUnique({ where: { id: 'default' } });
+    const raw = row?.planAllowances;
+    if (!raw || typeof raw !== 'object') return { ...DEFAULT_PLAN_ENTITLEMENTS };
+    const record = raw as Record<string, unknown>;
+    const merge = (code: PlanCode): PlanEntitlementsDto => {
+      const candidate = { ...DEFAULT_PLAN_ENTITLEMENTS[code], ...(record[code] as object | undefined) };
+      const parsed = PlanEntitlementsSchema.safeParse(candidate);
+      return parsed.success ? parsed.data : DEFAULT_PLAN_ENTITLEMENTS[code];
+    };
+    return {
+      FREE: merge(PlanCode.FREE),
+      PRO: merge(PlanCode.PRO),
+      SCALE: merge(PlanCode.SCALE),
+    };
+  } catch {
+    return { ...DEFAULT_PLAN_ENTITLEMENTS };
+  }
+}
+
+export async function getConfiguredPlans(
+  client?: Prisma.TransactionClient | ReturnType<typeof getPrismaClient>,
+): Promise<Record<PlanCode, PlanTierDto>> {
+  const allowances = await getConfiguredPlanAllowances(client);
+  return {
+    FREE: { ...plans.FREE, ...allowances.FREE },
+    PRO: { ...plans.PRO, ...allowances.PRO },
+    SCALE: { ...plans.SCALE, ...allowances.SCALE },
+  };
+}
+
+export function resolvePlanTier(
+  plan: Subscription,
+  catalog: Record<PlanCode, PlanTierDto> = plans,
+): PlanTierDto & { effectiveEntitlements: PlanEntitlementsDto } {
+  const activeStatus = ['ACTIVE', 'TRIALING'].includes(plan.status);
+  const base = activeStatus
+    ? (Object.values(catalog).find((p) => p.planCode === plan.planCode) ?? catalog.FREE)
+    : catalog.FREE;
+
+  const overrideParsed =
+    plan.entitlementOverrides && typeof plan.entitlementOverrides === 'object'
+      ? PlanEntitlementsSchema.partial().safeParse(plan.entitlementOverrides)
+      : null;
+  const overrides = overrideParsed?.success ? overrideParsed.data : {};
+
+  const effectiveEntitlements: PlanEntitlementsDto = {
+    quickSearchesPerDay: overrides.quickSearchesPerDay ?? base.quickSearchesPerDay ?? DEFAULT_PLAN_ENTITLEMENTS[base.planCode].quickSearchesPerDay,
+    matchRunsPerDay: overrides.matchRunsPerDay ?? base.matchRunsPerDay ?? DEFAULT_PLAN_ENTITLEMENTS[base.planCode].matchRunsPerDay,
+    maxJobsPerMatchRun: overrides.maxJobsPerMatchRun ?? base.maxJobsPerMatchRun ?? DEFAULT_PLAN_ENTITLEMENTS[base.planCode].maxJobsPerMatchRun,
+    maxResumes: overrides.maxResumes ?? base.maxResumes ?? DEFAULT_PLAN_ENTITLEMENTS[base.planCode].maxResumes,
+    monthlyAiCredits: overrides.monthlyAiCredits ?? base.monthlyAiCredits,
+    maxSavedJobs:
+      overrides.maxSavedJobs !== undefined
+        ? overrides.maxSavedJobs
+        : (base.maxSavedJobs ?? DEFAULT_PLAN_ENTITLEMENTS[base.planCode].maxSavedJobs),
+    advancedAnalytics: overrides.advancedAnalytics ?? base.advancedAnalytics ?? DEFAULT_PLAN_ENTITLEMENTS[base.planCode].advancedAnalytics,
+    scheduledMatching: overrides.scheduledMatching ?? base.scheduledMatching ?? DEFAULT_PLAN_ENTITLEMENTS[base.planCode].scheduledMatching,
+    maxDailyApplications: plan.dailyOverride ?? overrides.maxDailyApplications ?? base.maxDailyApplications,
+  };
+
+  return {
+    ...base,
+    ...effectiveEntitlements,
+    effectiveEntitlements,
+  };
+}
+
 export function tier(plan: Subscription) {
-  if (!['ACTIVE', 'TRIALING'].includes(plan.status)) return plans.FREE;
-  const base = Object.values(plans).find((p) => p.planCode === plan.planCode) ?? plans.FREE;
-  return { ...base, maxDailyApplications: plan.dailyOverride ?? base.maxDailyApplications };
+  return resolvePlanTier(plan, plans);
 }
-export function tomorrow() {
-  const d = new Date();
-  d.setUTCHours(24, 0, 0, 0);
-  return d;
+
+export function tomorrow(now = new Date(), tz = env.USAGE_RESET_TIMEZONE): Date {
+  if (tz.toUpperCase() === 'UTC') {
+    const d = new Date(now);
+    d.setUTCHours(24, 0, 0, 0);
+    return d;
+  }
+  try {
+    // Compute next local midnight in documented timezone
+    const formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    });
+    const parts = formatter.formatToParts(now);
+    const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+    const localUtcMs = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour') % 24, get('minute'), get('second'));
+    const offsetMs = localUtcMs - now.getTime();
+    const nextLocalMidnight = Date.UTC(get('year'), get('month') - 1, get('day') + 1, 0, 0, 0);
+    return new Date(nextLocalMidnight - offsetMs);
+  } catch {
+    const d = new Date(now);
+    d.setUTCHours(24, 0, 0, 0);
+    return d;
+  }
 }
+
 export async function event(
   tx: Tx,
   userId: string,
@@ -56,12 +227,15 @@ export async function event(
   });
   assertOwnership(userId, row);
 }
+
 // Caller holds the account row lock. Preserve existing balances when first adopting the ledger.
 export async function refresh(tx: Tx, userId: string, plan: Subscription, credit: UsageCredit) {
   assertOwnership(userId, plan);
   assertOwnership(userId, credit);
-  const where = { userId },
-    now = new Date();
+  const where = { userId };
+  const now = new Date();
+  const catalog = await getConfiguredPlans(tx);
+
   // Paid access is renewed by a captured payment, never by a calendar reset.
   if (
     plan.provider &&
@@ -77,19 +251,44 @@ export async function refresh(tx: Tx, userId: string, plan: Subscription, credit
         data: { planCode: 'FREE', status: 'PAST_DUE', dailyOverride: null },
       }),
     );
+  } else if (
+    plan.complimentary &&
+    plan.planCode !== 'FREE' &&
+    plan.currentPeriodEnd &&
+    plan.currentPeriodEnd <= now
+  ) {
+    // Complimentary premium grants with an explicit expiry revert to FREE upon expiry.
+    Object.assign(
+      plan,
+      await tx.subscription.update({
+        where,
+        data: {
+          planCode: 'FREE',
+          status: 'ACTIVE',
+          complimentary: false,
+          dailyOverride: null,
+        },
+      }),
+    );
   }
-  const allowance = tier(plan).monthlyAiCredits;
+
+  const allowance = resolvePlanTier(plan, catalog).monthlyAiCredits;
   if (!plan.currentPeriodEnd || plan.currentPeriodEnd <= now) {
     const first = !plan.currentPeriodEnd;
     const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
     const before = credit.aiCreditsRemaining;
     const monthlyUsed = first ? Math.max(0, allowance - before) : 0;
     const bonusRemaining = first ? Math.max(0, before - allowance) : credit.bonusRemaining;
-    const balance = allowance - monthlyUsed + bonusRemaining;
+    const balance = Math.max(0, allowance - monthlyUsed) + bonusRemaining;
     await tx.subscription.update({ where, data: { currentPeriodEnd: end } });
     credit = await tx.usageCredit.update({
       where,
-      data: { aiCreditsRemaining: balance, monthlyUsed, bonusRemaining },
+      data: {
+        aiCreditsRemaining: balance,
+        monthlyUsed,
+        bonusRemaining,
+        monthlyResetAt: end,
+      },
     });
     await event(
       tx,
@@ -100,21 +299,60 @@ export async function refresh(tx: Tx, userId: string, plan: Subscription, credit
       balance,
     );
   }
+
   if (credit.dailyResetAt <= now) {
+    const nextReset = tomorrow(now);
     credit = await tx.usageCredit.update({
       where,
-      data: { dailyApplicationsUsed: 0, dailyResetAt: tomorrow() },
+      data: {
+        dailyApplicationsUsed: 0,
+        dailySearchesUsed: 0,
+        dailyMatchRunsUsed: 0,
+        dailyResetAt: nextReset,
+      },
     });
-    await event(tx, userId, 'DAILY_RESET', 'New UTC day', 0, credit.aiCreditsRemaining);
+    await event(
+      tx,
+      userId,
+      'DAILY_RESET',
+      `New ${env.USAGE_RESET_TIMEZONE} day`,
+      0,
+      credit.aiCreditsRemaining,
+    );
   }
   return credit;
 }
-export async function debit(tx: Tx, userId: string, amount: number, description: string) {
+
+export async function debit(
+  tx: Tx,
+  userId: string,
+  amount: number,
+  description: string,
+  options?: {
+    idempotencyKey?: string;
+    operation?: string;
+    vendor?: string;
+    model?: string;
+  },
+): Promise<boolean> {
   if (!Number.isSafeInteger(amount) || amount < 1)
     throw new AppError(400, 'INVALID_DEBIT', 'Invalid credit amount');
   const where = { userId };
-  const plan = await tx.subscription.findUnique({ where }),
-    current = await tx.usageCredit.findUnique({ where });
+
+  if (options?.idempotencyKey) {
+    const existing = await tx.aiOperationLedger.findUnique({
+      where: {
+        userId_idempotencyKey: { userId, idempotencyKey: options.idempotencyKey },
+      },
+    });
+    if (existing) {
+      assertOwnership(userId, existing);
+      return true;
+    }
+  }
+
+  const plan = await tx.subscription.findUnique({ where });
+  const current = await tx.usageCredit.findUnique({ where });
   assertOwnership(userId, plan);
   assertOwnership(userId, current);
   const credit = await refresh(tx, userId, plan, current);
@@ -130,5 +368,19 @@ export async function debit(tx: Tx, userId: string, amount: number, description:
   });
   assertOwnership(userId, updated);
   await event(tx, userId, 'AI_USAGE', description, -amount, updated.aiCreditsRemaining);
+
+  if (options?.idempotencyKey) {
+    await tx.aiOperationLedger.create({
+      data: {
+        id: randomUUID(),
+        userId,
+        idempotencyKey: options.idempotencyKey,
+        operation: options.operation ?? 'AI_USAGE',
+        creditsCharged: amount,
+        vendor: options.vendor ?? 'unknown',
+        model: options.model ?? 'unknown',
+      },
+    });
+  }
   return true;
 }

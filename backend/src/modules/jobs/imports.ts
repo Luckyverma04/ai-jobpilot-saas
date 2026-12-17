@@ -26,6 +26,7 @@ import {
 } from './jobs.service.js';
 import { ranking } from './priority.js';
 import { score } from '../matching/matching.service.js';
+import { consumeQuickSearchQuota } from '../billing/entitlements.js';
 import {
   evaluateRoleRelevance,
   isNonEnglishPosting,
@@ -38,43 +39,59 @@ import { owned } from '../resumes/resume.service.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { AppError } from '../../utils/AppError.js';
 const boards = [
+  // Verified India-focused & India-hiring technology employers
+  ['Razorpay', 'GREENHOUSE', 'razorpaysoftwareprivatelimited'],
+  ['Groww', 'GREENHOUSE', 'groww'],
+  ['Druva', 'GREENHOUSE', 'druva'],
+  ['CRED', 'LEVER', 'cred'],
+  ['Meesho', 'LEVER', 'meesho'],
+  ['Paytm', 'LEVER', 'paytm'],
+  ['Hevo Data', 'LEVER', 'hevodata'],
+  ['Zeta', 'LEVER', 'zeta'],
+  ['Freshworks', 'SMARTRECRUITERS', 'Freshworks'],
+  ['Swiggy', 'SMARTRECRUITERS', 'Swiggy'],
+  ['Bosch', 'SMARTRECRUITERS', 'BoschGroup'],
+  ['NielsenIQ', 'SMARTRECRUITERS', 'NielsenIQ'],
+  ['ServiceNow', 'SMARTRECRUITERS', 'ServiceNow'],
+  ['Zifo', 'WORKABLE', 'zifo'],
+  // Verified global & remote-friendly tech employers
+  ['Vercel', 'GREENHOUSE', 'vercel'],
   ['GitLab', 'GREENHOUSE', 'gitlab'],
   ['Stripe', 'GREENHOUSE', 'stripe'],
   ['Cloudflare', 'GREENHOUSE', 'cloudflare'],
   ['Datadog', 'GREENHOUSE', 'datadog'],
   ['Figma', 'GREENHOUSE', 'figma'],
   ['Airbnb', 'GREENHOUSE', 'airbnb'],
+  ['Databricks', 'GREENHOUSE', 'databricks'],
+  ['Coinbase', 'GREENHOUSE', 'coinbase'],
+  ['MongoDB', 'GREENHOUSE', 'mongodb'],
+  ['Elastic', 'GREENHOUSE', 'elastic'],
+  ['Grafana Labs', 'GREENHOUSE', 'grafanalabs'],
+  ['Rubrik', 'GREENHOUSE', 'rubrik'],
+  ['Twilio', 'GREENHOUSE', 'twilio'],
+  ['Dropbox', 'GREENHOUSE', 'dropbox'],
+  ['Coursera', 'GREENHOUSE', 'coursera'],
+  ['Deliveroo', 'GREENHOUSE', 'deliveroo'],
   ['JumpCloud', 'LEVER', 'jumpcloud'],
-  ['Spotify', 'LEVER', 'spotify'],
-  ['CRED', 'LEVER', 'cred'],
-  ['Meesho', 'LEVER', 'meesho'],
   ['Linear', 'ASHBY', 'linear'],
-  ['Vercel', 'ASHBY', 'vercel'],
   ['Supabase', 'ASHBY', 'supabase'],
   ['Notion', 'ASHBY', 'notion'],
   ['PostHog', 'ASHBY', 'posthog'],
   ['Ramp', 'ASHBY', 'ramp'],
-  ['Freshworks', 'SMARTRECRUITERS', 'Freshworks'],
-  ['SAP', 'SMARTRECRUITERS', 'SAP'],
-  ['Zifo', 'WORKABLE', 'zifo'],
-  ['Remotive Remote Tech', 'REMOTIVE', ''],
+  ['Sentry', 'ASHBY', 'sentry'],
+  // Public & optional-key job discovery feeds
   ['Arbeitnow Tech Board', 'ARBEITNOW', ''],
   ['Himalayas Remote Tech', 'HIMALAYAS', ''],
   ['Jobicy Remote Dev', 'JOBICY', ''],
   ['RemoteOK Tech', 'REMOTEOK', ''],
   ['We Work Remotely', 'WEWORKREMOTELY', ''],
   ['HN Who Is Hiring', 'HN_HIRING', ''],
-  [
-    'The Muse Engineering',
-    'PUBLIC_FEED',
-    'https://www.themuse.com/api/public/jobs?category=Software%20Engineering&page=0',
-  ],
-  ['Jooble Tech (API Key)', 'PUBLIC_FEED', 'https://jooble.org/api'],
-  [
-    'JSearch Tech (API Key)',
-    'PUBLIC_FEED',
-    'https://jsearch.p.rapidapi.com/search?num_pages=1&query=software%20engineer%20india%20remote',
-  ],
+  ['The Muse Engineering', 'THE_MUSE', ''],
+  ['Adzuna India (API Key)', 'ADZUNA_IN', ''],
+  ['Jooble India (API Key)', 'JOOBLE', ''],
+  ['JSearch India & Remote (API Key)', 'JSEARCH', ''],
+  ['Careerjet India (API Key)', 'CAREERJET_IN', ''],
+  ['Remotive Remote Tech (Gated)', 'REMOTIVE', ''],
 ] as const;
 const curatedTypes = [
   'GREENHOUSE',
@@ -82,6 +99,7 @@ const curatedTypes = [
   'ASHBY',
   'SMARTRECRUITERS',
   'WORKABLE',
+  'RECRUITEE',
   'ARBEITNOW',
   'REMOTIVE',
   'HIMALAYAS',
@@ -89,6 +107,11 @@ const curatedTypes = [
   'REMOTEOK',
   'WEWORKREMOTELY',
   'HN_HIRING',
+  'THE_MUSE',
+  'ADZUNA_IN',
+  'JOOBLE',
+  'JSEARCH',
+  'CAREERJET_IN',
   'PUBLIC_FEED',
 ] as const;
 export function seed(userId: string) {
@@ -245,6 +268,7 @@ function syncCuratedInBackground(sourceIds: string[]) {
 }
 export async function quickSearch(userId: string, input: QuickSearchJobsDto) {
   if (input.resumeId) await owned(db(), userId, input.resumeId);
+  const quota = await consumeQuickSearchQuota(userId);
   const activeFilter = { ...catalog(userId), isExpired: false };
   const activeCount = await db().job.count({ where: activeFilter });
   let syncedSources = 0;
@@ -341,13 +365,17 @@ export async function quickSearch(userId: string, input: QuickSearchJobsDto) {
   let topRows = relevant;
   let matchedIds: string[] = [];
   if (input.autoMatch && relevant.length) {
-    await score(userId, {
-      jobIds: relevant.map((r) => r.id),
-      resumeId: input.resumeId,
-      roleQuery: input.role,
-      minScore: 0,
-      forceRecalculate: false,
-    });
+    await score(
+      userId,
+      {
+        jobIds: relevant.map((r) => r.id).slice(0, quota.entitlements.maxJobsPerMatchRun),
+        resumeId: input.resumeId,
+        roleQuery: input.role,
+        minScore: 0,
+        forceRecalculate: false,
+      },
+      { skipRunCount: true },
+    );
     const matched = await db().jobMatch.findMany({
       where: { userId, jobId: { in: relevant.map((r) => r.id) } },
       select: { userId: true, jobId: true },

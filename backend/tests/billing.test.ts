@@ -80,7 +80,7 @@ it('isolates grants, debits, daily resets and monthly allowances', async () => {
     data: { emailVerified: true },
   });
   expect((await overview()).usage).toMatchObject({
-    aiCreditsRemaining: 25,
+    aiCreditsRemaining: 3,
     maxApplicationsPerDay: 10,
   });
   const other = await overview(b);
@@ -99,11 +99,11 @@ it('isolates grants, debits, daily resets and monthly allowances', async () => {
     .send({ maxApplicationsPerDay: 11 })
     .expect(400);
   expect((await plan('PRO').expect(200)).body.data.usage).toMatchObject({
-    aiCreditsRemaining: 250,
+    aiCreditsRemaining: 100,
     maxApplicationsPerDay: 30,
   });
   await Promise.all([grant(5).expect(200), grant(6).expect(200)]);
-  expect(await serial(userId, (tx) => debit(tx, userId, 252, 'Test usage'))).toBe(true);
+  expect(await serial(userId, (tx) => debit(tx, userId, 102, 'Test usage'))).toBe(true);
   expect(await serial(userId, (tx) => debit(tx, userId, 10, 'Unavailable'))).toBe(false);
   expect((await plan('FREE').expect(200)).body.data.usage.aiCreditsRemaining).toBe(9);
   expect((await plan('PRO').expect(200)).body.data.usage.aiCreditsRemaining).toBe(9);
@@ -113,8 +113,8 @@ it('isolates grants, debits, daily resets and monthly allowances', async () => {
   );
   await db.subscription.update({ where, data: { currentPeriodEnd: new Date(0) } });
   const renewed = await overview();
-  expect(renewed.usage.aiCreditsRemaining).toBe(259);
-  expect(renewed.recentCreditEvents.some((e) => e.kind === 'AI_USAGE' && e.delta === -252)).toBe(
+  expect(renewed.usage.aiCreditsRemaining).toBe(109);
+  expect(renewed.recentCreditEvents.some((e) => e.kind === 'AI_USAGE' && e.delta === -102)).toBe(
     true,
   );
   expect(await overview(b)).toEqual(other);
@@ -255,7 +255,7 @@ it('verifies Stripe and Razorpay webhook signatures and applies plan updates ide
     );
     expect(overviewAfterStripe.subscription.planCode).toBe('PRO');
     expect(overviewAfterStripe.subscription.provider).toBe('STRIPE');
-    expect(overviewAfterStripe.usage.aiCreditsRemaining).toBe(250);
+    expect(overviewAfterStripe.usage.aiCreditsRemaining).toBe(100);
 
     const invoice = JSON.stringify({
       type: 'invoice.paid',
@@ -337,7 +337,7 @@ it('verifies Stripe and Razorpay webhook signatures and applies plan updates ide
     );
     expect(afterRp.subscription.planCode).toBe('SCALE');
     expect(afterRp.subscription.provider).toBe('RAZORPAY');
-    expect(afterRp.usage.aiCreditsRemaining).toBe(1000);
+    expect(afterRp.usage.aiCreditsRemaining).toBe(300);
 
     await db.subscription.update({ where: { userId }, data: { currentPeriodEnd: new Date(0) } });
     const expired = BillingOverviewSchema.parse(
@@ -349,7 +349,7 @@ it('verifies Stripe and Razorpay webhook signatures and applies plan updates ide
       ).body.data,
     );
     expect(expired.subscription).toMatchObject({ planCode: 'FREE', status: 'PAST_DUE' });
-    expect(expired.usage.aiCreditsRemaining).toBe(25);
+    expect(expired.usage.aiCreditsRemaining).toBe(3);
     const rpOrderSig = createHmac('sha256', env.RAZORPAY_KEY_SECRET)
       .update('order_rp_2|pay_rp_2')
       .digest('hex');

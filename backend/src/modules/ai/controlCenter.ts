@@ -1,0 +1,703 @@
+import { randomUUID } from 'node:crypto';
+import bcrypt from 'bcrypt';
+import type { Request } from 'express';
+import {
+  AiControlCenterOverviewSchema,
+  AiVendorSchema,
+  TestAiProviderResultSchema,
+  type AiVendor,
+  type SetAiProviderKeyDto,
+  type UpdateAiGlobalSettingsDto,
+  type UpdateAiProviderDto,
+  type UpdatePlanAllowancesDto,
+} from '@jobpilot/shared';
+import { env } from '../../config/env.js';
+import { AppError } from '../../utils/AppError.js';
+import { health as redisHealth } from '../../queues/redis.js';
+import { db } from '../auth/session.js';
+import { getConfiguredPlanAllowances } from '../billing/ledger.js';
+import {
+  ALL_AI_VENDORS,
+  VENDOR_SPECS,
+  envDailyBudgetForVendor,
+  envKeyForVendor,
+  envModelForVendor,
+  isApprovedFreeOpenRouterModel,
+} from './catalog.js';
+import {
+  encryptSecret,
+  fingerprintSecret,
+  isEncryptionConfigured,
+  maskSecret,
+} from './crypto.js';
+import {
+  getDateKeyForVendor,
+  publishConfigVersionBump,
+} from './budget.js';
+import { invalidateAiConfigCache, loadRuntimeAiConfig } from './provider.js';
+
+const RECENT_AUTH_WINDOW_SECONDS = 900; // 15 minutes
+
+export async function verifyAdminSensitiveAction(
+  req: Request,
+  adminUserId: string,
+  confirmPassword?: string,
+) {
+  if (confirmPassword) {
+    const user = await db().user.findUniqueOrThrow({
+      where: { id: adminUserId },
+      select: { passwordHash: true },
+    });
+    const ok = await bcrypt.compare(confirmPassword, user.passwordHash);
+    if (!ok) {
+      throw new AppError(401, 'INVALID_PASSWORD', 'Password confirmation failed.');
+    }
+    return;
+  }
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (req.tokenIssuedAt && nowSec - req.tokenIssuedAt <= RECENT_AUTH_WINDOW_SECONDS) {
+    return;
+  }
+  throw new AppError(
+    403,
+    'RECENT_AUTH_REQUIRED',
+    'Confirm your administrator password to change sensitive AI provider credentials.',
+  );
+}
+
+export async function recordAdminAudit(params: {
+  adminUserId: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  summary: string;
+  metadata?: Record<string, unknown>;
+}) {
+  await db().adminAuditEvent.create({
+    data: {
+      id: randomUUID(),
+      adminUserId: params.adminUserId,
+      action: params.action,
+      targetType: params.targetType,
+      targetId: params.targetId,
+      summary: params.summary.slice(0, 300),
+      metadata: (params.metadata as object) ?? undefined,
+    },
+  });
+}
+
+async function bumpConfigVersion(): Promise<number> {
+  const row = await db().aiGlobalSettings.upsert({
+    where: { id: 'default' },
+    create: {
+      id: 'default',
+      failoverEnabled: env.ENABLE_AI_FAILOVER,
+      paidProvidersEnabled: env.ENABLE_PAID_AI_PROVIDERS,
+      emergencyDisableExternalAi: false,
+      configVersion: 2,
+    },
+    update: { configVersion: { increment: 1 } },
+  });
+  invalidateAiConfigCache();
+  await publishConfigVersionBump(row.configVersion);
+  return row.configVersion;
+}
+
+function validateOllamaLoopbackUrl(raw: string): string {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new AppError(400, 'INVALID_URL', 'Provide a valid loopback Ollama URL.');
+  }
+  if (
+    !['http:', 'https:'].includes(url.protocol) ||
+    !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+  ) {
+    throw new AppError(400, 'INVALID_URL', 'Ollama URL must use localhost or 127.0.0.1.');
+  }
+  return url.origin;
+}
+
+// Validates provider credentials with zero-token read-only metadata endpoints before activation.
+export async function probeProviderCredentials(params: {
+  vendor: AiVendor;
+  apiKey?: string;
+  model?: string;
+  baseUrl?: string;
+}): Promise<{ ok: boolean; latencyMs: number; healthStatus: string; message: string; model: string }> {
+  const { vendor } = params;
+  const runtime = await loadRuntimeAiConfig(true);
+  const existing = runtime.providers.find((p) => p.vendor === vendor);
+  const model = params.model || existing?.model || envModelForVendor(vendor);
+  if (vendor === 'openrouter' && !isApprovedFreeOpenRouterModel(model))
+    throw new AppError(400, 'PAID_MODEL_BLOCKED', 'Select an approved :free model before testing credentials.');
+  const credential =
+    vendor === 'ollama'
+      ? params.baseUrl?.trim() || existing?.key || env.OLLAMA_BASE_URL || ''
+      : params.apiKey?.trim() || existing?.key || envKeyForVendor(vendor) || '';
+
+  if (!credential) {
+    return {
+      ok: false,
+      latencyMs: 0,
+      healthStatus: 'UNCONFIGURED',
+      message: 'No credential or endpoint configured for this provider.',
+      model,
+    };
+  }
+
+  const start = performance.now();
+  try {
+    let url = '';
+    let headers: Record<string, string> = {};
+    if (vendor === 'gemini') {
+      url =
+        'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model);
+      headers = { 'x-goog-api-key': credential };
+    } else if (vendor === 'groq') {
+      url = 'https://api.groq.com/openai/v1/models';
+      headers = { Authorization: 'Bearer ' + credential };
+    } else if (vendor === 'openrouter') {
+      url = 'https://openrouter.ai/api/v1/auth/key';
+      headers = { Authorization: 'Bearer ' + credential };
+    } else if (vendor === 'mistral') {
+      url = 'https://api.mistral.ai/v1/models';
+      headers = { Authorization: 'Bearer ' + credential };
+    } else if (vendor === 'deepseek') {
+      url = 'https://api.deepseek.com/models';
+      headers = { Authorization: 'Bearer ' + credential };
+    } else if (vendor === 'together') {
+      url = 'https://api.together.xyz/v1/models';
+      headers = { Authorization: 'Bearer ' + credential };
+    } else if (vendor === 'openai') {
+      url = 'https://api.openai.com/v1/models';
+      headers = { Authorization: 'Bearer ' + credential };
+    } else {
+      const origin = validateOllamaLoopbackUrl(credential);
+      url = origin + '/api/tags';
+    }
+
+    const res = await fetch(url, {
+      method: 'GET',
+      redirect: 'error',
+      signal: AbortSignal.timeout(10_000),
+      headers,
+    });
+    const latencyMs = Math.round(performance.now() - start);
+
+    if (res.status === 401 || res.status === 403) {
+      return {
+        ok: false,
+        latencyMs,
+        healthStatus: 'INVALID_CREDENTIALS',
+        message: 'Provider rejected the API key (HTTP ' + res.status + ').',
+        model,
+      };
+    }
+    if (res.status === 404 || res.status === 410) {
+      return {
+        ok: false,
+        latencyMs,
+        healthStatus: 'DEGRADED',
+        message: 'Selected model or endpoint returned HTTP ' + res.status + '.',
+        model,
+      };
+    }
+    if (res.status === 429) {
+      return {
+        ok: false,
+        latencyMs,
+        healthStatus: 'QUOTA_EXHAUSTED',
+        message: 'Provider rate limit or quota reached (HTTP 429).',
+        model,
+      };
+    }
+    if (!res.ok) {
+      return {
+        ok: false,
+        latencyMs,
+        healthStatus: 'DEGRADED',
+        message: 'Provider health check returned HTTP ' + res.status + '.',
+        model,
+      };
+    }
+
+    return {
+      ok: true,
+      latencyMs,
+      healthStatus: 'HEALTHY',
+      message: 'Verified connection without consuming generation quota.',
+      model,
+    };
+  } catch {
+    return {
+      ok: false,
+      latencyMs: Math.round(performance.now() - start),
+      healthStatus: 'DEGRADED',
+      message: 'Could not reach provider endpoint within 10s.',
+      model,
+    };
+  }
+}
+
+export async function getAiControlCenterOverview() {
+  const client = db();
+  const [runtime, dbConfigs, globalSettings, recentFailures, auditEvents, planAllowances, redis] =
+    await Promise.all([
+      loadRuntimeAiConfig(true),
+      client.aiProviderConfig.findMany(),
+      client.aiGlobalSettings.findUnique({ where: { id: 'default' } }),
+      client.aiRequestLog.findMany({
+        where: { success: false },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 25,
+      }),
+      client.adminAuditEvent.findMany({
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 30,
+      }),
+      getConfiguredPlanAllowances(client),
+      !env.REDIS_URL && !process.env.REDIS_HOST ? { redisConnected: false, workersEnabled: false } : redisHealth().catch(() => ({ redisConnected: false, workersEnabled: false })),
+    ]);
+
+  const dateKeys = [...new Set(ALL_AI_VENDORS.map((v) => getDateKeyForVendor(v)))];
+  const [dailyRows, monthlyAgg] = await Promise.all([
+    client.aiProviderUsage.findMany({
+      where: { pool: 'ALL', dateKey: { in: dateKeys } },
+    }),
+    client.aiProviderUsage.groupBy({
+      by: ['vendor'],
+      where: { pool: 'ALL', OR: ALL_AI_VENDORS.map(vendor => ({
+        vendor, monthKey: getDateKeyForVendor(vendor).slice(0, 7),
+      })) },
+      _sum: { estimatedCostUsd: true },
+    }),
+  ]);
+
+  const dbByVendor = new Map(dbConfigs.map((c) => [c.vendor, c]));
+  const monthlyByVendor = new Map(
+    monthlyAgg.map((m) => [m.vendor, Number((m._sum.estimatedCostUsd ?? 0).toFixed(6))]),
+  );
+
+  // Determine active primary provider among enabled, configured, eligible candidates
+  const primaryVendor =
+    !runtime.emergencyDisableExternalAi
+      ? runtime.providers.find(
+          (p) =>
+            p.enabled &&
+            (env.AI_PROVIDER === 'auto' || env.AI_PROVIDER === p.vendor) &&
+            (p.vendor !== 'openrouter' || isApprovedFreeOpenRouterModel(p.model)) &&
+            p.cooldownUntil <= Date.now() &&
+            Boolean(p.key) &&
+            p.dailyRequestBudget > 0 &&
+            (!p.isPaid || runtime.paidProvidersEnabled),
+        )?.vendor
+      : undefined;
+
+  let overallDailyRequests = 0;
+  let overallMonthlyEstimatedCostUsd = 0;
+
+  const providers = runtime.providers.map((p) => {
+    const spec = VENDOR_SPECS[p.vendor];
+    const row = dbByVendor.get(p.vendor);
+    const dateKey = getDateKeyForVendor(p.vendor);
+    const usage = dailyRows.find((u) => u.vendor === p.vendor && u.dateKey === dateKey);
+    const hasKey = Boolean(p.key);
+    const keyMask =
+      p.vendor === 'ollama'
+        ? hasKey
+          ? p.key
+          : null
+        : row?.keyMask ?? (envKeyForVendor(p.vendor) ? maskSecret(envKeyForVendor(p.vendor)!) : null);
+    const keySource: 'DATABASE' | 'ENV' | 'NONE' = !hasKey ? 'NONE' : p.keySource;
+
+    const observedRequestsToday = usage?.reservedCount ?? 0;
+    const successfulCallsToday = usage?.successCount ?? 0;
+    const failedCallsToday = usage?.failureCount ?? 0;
+    const completed = successfulCallsToday + failedCallsToday;
+    const avgLatencyMs =
+      completed > 0 ? Math.round((usage?.totalLatencyMs ?? 0) / completed) : 0;
+    const estimatedCostTodayUsd = Number((usage?.estimatedCostUsd ?? 0).toFixed(6));
+    const estimatedCostMonthUsd = monthlyByVendor.get(p.vendor) ?? 0;
+    overallDailyRequests += observedRequestsToday;
+    overallMonthlyEstimatedCostUsd += estimatedCostMonthUsd;
+
+    const healthStatus = !p.enabled
+      ? 'DISABLED'
+      : !hasKey
+        ? 'UNCONFIGURED'
+        : (row?.healthStatus as
+            | 'HEALTHY'
+            | 'DEGRADED'
+            | 'OPEN_CIRCUIT'
+            | 'INVALID_CREDENTIALS'
+            | 'QUOTA_EXHAUSTED'
+            | 'UNCONFIGURED'
+            | 'DISABLED') ?? 'HEALTHY';
+
+    const role = !p.enabled
+      ? ('DISABLED' as const)
+      : p.vendor === primaryVendor
+        ? ('PRIMARY' as const)
+        : ('BACKUP' as const);
+
+    return {
+      vendor: p.vendor,
+      name: spec.name,
+      enabled: p.enabled,
+      role,
+      priority: p.priority,
+      selectedModel: p.model,
+      availableModels: spec.availableModels,
+      hasApiKey: hasKey,
+      keySource,
+      keyMask,
+      baseUrl: p.vendor === 'ollama' ? p.key || null : null,
+      healthStatus,
+      isPaid: p.isPaid,
+      observedRequestsToday,
+      dailyRequestBudget: p.dailyRequestBudget,
+      remainingAppBudget: Math.max(0, p.dailyRequestBudget - observedRequestsToday),
+      freePoolDailyBudget: p.freePoolDailyBudget,
+      premiumPoolDailyBudget: p.premiumPoolDailyBudget,
+      monthlySpendLimitUsd: p.monthlySpendLimitUsd,
+      estimatedCostTodayUsd,
+      estimatedCostMonthUsd,
+      successfulCallsToday,
+      failedCallsToday,
+      inputTokensToday: usage?.inputTokens ?? 0,
+      outputTokensToday: usage?.outputTokens ?? 0,
+      avgLatencyMs,
+      lastSuccessAt: row?.lastSuccessAt?.toISOString() ?? null,
+      lastFailureAt: row?.lastFailureAt?.toISOString() ?? null,
+      lastError: row?.lastError ?? null,
+      lastErrorKind: row?.lastErrorKind ?? null,
+      cooldownUntil:
+        p.cooldownUntil > Date.now() ? new Date(p.cooldownUntil).toISOString() : null,
+      quotaWindowNote: spec.quotaWindowNote,
+    };
+  });
+
+  return AiControlCenterOverviewSchema.parse({
+    settings: {
+      failoverEnabled: runtime.failoverEnabled,
+      paidProvidersEnabled: runtime.paidProvidersEnabled,
+      emergencyDisableExternalAi: runtime.emergencyDisableExternalAi,
+      configVersion: runtime.configVersion,
+      updatedAt: globalSettings?.updatedAt?.toISOString() ?? null,
+    },
+    encryptionConfigured: isEncryptionConfigured(),
+    redisAvailable: Boolean(redis.redisConnected),
+    overallDailyRequests,
+    overallMonthlyEstimatedCostUsd: Number(overallMonthlyEstimatedCostUsd.toFixed(6)),
+    providers,
+    recentFailures: recentFailures.map((f) => ({
+      id: f.id,
+      operation: f.operation,
+      vendor: f.vendor,
+      model: f.model,
+      pool: f.pool,
+      errorKind: f.errorKind,
+      httpStatus: f.httpStatus,
+      latencyMs: f.latencyMs,
+      fallbackUsed: f.fallbackUsed,
+      createdAt: f.createdAt.toISOString(),
+    })),
+    auditEvents: auditEvents.map((a) => ({
+      id: a.id,
+      adminUserId: a.adminUserId,
+      action: a.action,
+      targetType: a.targetType,
+      targetId: a.targetId,
+      summary: a.summary,
+      createdAt: a.createdAt.toISOString(),
+    })),
+    planAllowances,
+  });
+}
+
+export async function setProviderApiKey(
+  req: Request,
+  adminUserId: string,
+  rawVendor: string,
+  input: SetAiProviderKeyDto,
+) {
+  const vendor = AiVendorSchema.parse(rawVendor);
+  await verifyAdminSensitiveAction(req, adminUserId, input.confirmPassword);
+
+  if (vendor !== 'ollama' && !isEncryptionConfigured()) {
+    throw new AppError(
+      503,
+      'ENCRYPTION_UNCONFIGURED',
+      'AI_CONFIG_ENCRYPTION_KEY is not configured. Database secret storage is disabled safely; environment variables remain active.',
+    );
+  }
+
+  const probe = await probeProviderCredentials({
+    vendor,
+    apiKey: vendor === 'ollama' ? undefined : input.apiKey,
+    baseUrl: vendor === 'ollama' ? input.baseUrl || input.apiKey : undefined,
+  });
+
+  if (!probe.ok) {
+    // Preserve previous working configuration when validation fails.
+    throw new AppError(
+      400,
+      'PROVIDER_VALIDATION_FAILED',
+      `Credential validation failed (${probe.healthStatus}): ${probe.message} Previous configuration preserved.`,
+    );
+  }
+
+  const spec = VENDOR_SPECS[vendor];
+  const mask = vendor === 'ollama' ? validateOllamaLoopbackUrl(input.baseUrl || input.apiKey) : maskSecret(input.apiKey);
+  const encryptedApiKey = vendor === 'ollama' ? null : encryptSecret(input.apiKey.trim());
+  const keyFingerprint = vendor === 'ollama' ? null : fingerprintSecret(input.apiKey);
+  const baseUrl = vendor === 'ollama' ? validateOllamaLoopbackUrl(input.baseUrl || input.apiKey) : null;
+
+  await db().aiProviderConfig.upsert({
+    where: { vendor },
+    create: {
+      vendor,
+      enabled: true,
+      priority: spec.defaultPriority,
+      selectedModel: probe.model,
+      encryptedApiKey,
+      keyMask: mask,
+      keyFingerprint,
+      baseUrl,
+      dailyRequestBudget: envDailyBudgetForVendor(vendor),
+      isPaid: spec.isPaid,
+      healthStatus: 'HEALTHY',
+      lastSuccessAt: new Date(),
+    },
+    update: {
+      encryptedApiKey,
+      keyMask: mask,
+      keyFingerprint,
+      baseUrl,
+      healthStatus: 'HEALTHY',
+      cooldownUntil: null,
+      lastError: null,
+      lastErrorKind: null,
+      lastSuccessAt: new Date(),
+      configVersion: { increment: 1 },
+    },
+  });
+
+  await bumpConfigVersion();
+  await recordAdminAudit({
+    adminUserId,
+    action: 'AI_KEY_SET',
+    targetType: 'AI_PROVIDER',
+    targetId: vendor,
+    summary: `Updated encrypted credential (${mask}) for ${spec.name}`,
+  });
+
+  return getAiControlCenterOverview();
+}
+
+export async function updateProviderConfig(
+  req: Request,
+  adminUserId: string,
+  rawVendor: string,
+  input: UpdateAiProviderDto,
+) {
+  const vendor = AiVendorSchema.parse(rawVendor);
+  if (input.enabled !== undefined || input.selectedModel !== undefined || input.baseUrl !== undefined) {
+    await verifyAdminSensitiveAction(req, adminUserId, input.confirmPassword);
+  }
+
+  const spec = VENDOR_SPECS[vendor];
+  if (
+    vendor === 'openrouter' &&
+    input.selectedModel &&
+    !isApprovedFreeOpenRouterModel(input.selectedModel)
+  ) {
+    throw new AppError(
+      400,
+      'PAID_MODEL_BLOCKED',
+      'Unapproved OpenRouter model. Choose an approved :free model.',
+    );
+  }
+
+  const safeBaseUrl =
+    vendor === 'ollama' && input.baseUrl
+      ? validateOllamaLoopbackUrl(input.baseUrl)
+      : input.baseUrl === null
+        ? null
+        : undefined;
+
+  await db().aiProviderConfig.upsert({
+    where: { vendor },
+    create: {
+      vendor,
+      enabled: input.enabled ?? true,
+      priority: input.priority ?? spec.defaultPriority,
+      selectedModel: input.selectedModel ?? envModelForVendor(vendor),
+      dailyRequestBudget: input.dailyRequestBudget ?? envDailyBudgetForVendor(vendor),
+      freePoolDailyBudget: input.freePoolDailyBudget ?? null,
+      premiumPoolDailyBudget: input.premiumPoolDailyBudget ?? null,
+      monthlySpendLimitUsd: input.monthlySpendLimitUsd ?? 0,
+      baseUrl: safeBaseUrl ?? null,
+      isPaid: spec.isPaid,
+    },
+    update: {
+      ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
+      ...(input.priority !== undefined ? { priority: input.priority } : {}),
+      ...(input.selectedModel !== undefined ? { selectedModel: input.selectedModel } : {}),
+      ...(input.dailyRequestBudget !== undefined
+        ? { dailyRequestBudget: input.dailyRequestBudget }
+        : {}),
+      ...(input.freePoolDailyBudget !== undefined
+        ? { freePoolDailyBudget: input.freePoolDailyBudget }
+        : {}),
+      ...(input.premiumPoolDailyBudget !== undefined
+        ? { premiumPoolDailyBudget: input.premiumPoolDailyBudget }
+        : {}),
+      ...(input.monthlySpendLimitUsd !== undefined
+        ? { monthlySpendLimitUsd: input.monthlySpendLimitUsd }
+        : {}),
+      ...(safeBaseUrl !== undefined ? { baseUrl: safeBaseUrl } : {}),
+      configVersion: { increment: 1 },
+    },
+  });
+
+  await bumpConfigVersion();
+  const changedFields = Object.keys(input).filter((k) => k !== 'confirmPassword').join(', ');
+  await recordAdminAudit({
+    adminUserId,
+    action: 'AI_PROVIDER_UPDATE',
+    targetType: 'AI_PROVIDER',
+    targetId: vendor,
+    summary: `Updated ${spec.name} (${changedFields})`,
+  });
+
+  return getAiControlCenterOverview();
+}
+
+export async function updateGlobalAiSettings(
+  req: Request,
+  adminUserId: string,
+  input: UpdateAiGlobalSettingsDto,
+) {
+  await verifyAdminSensitiveAction(req, adminUserId, input.confirmPassword);
+  if (input.paidProvidersEnabled && !env.ENABLE_PAID_AI_PROVIDERS)
+    throw new AppError(400, 'PAID_PROVIDER_BLOCKED', 'Paid providers are disabled on this server.');
+
+  await db().aiGlobalSettings.upsert({
+    where: { id: 'default' },
+    create: {
+      id: 'default',
+      failoverEnabled: input.failoverEnabled ?? env.ENABLE_AI_FAILOVER,
+      paidProvidersEnabled: input.paidProvidersEnabled ?? env.ENABLE_PAID_AI_PROVIDERS,
+      emergencyDisableExternalAi: input.emergencyDisableExternalAi ?? false,
+      configVersion: 2,
+    },
+    update: {
+      ...(input.failoverEnabled !== undefined ? { failoverEnabled: input.failoverEnabled } : {}),
+      ...(input.paidProvidersEnabled !== undefined
+        ? { paidProvidersEnabled: input.paidProvidersEnabled }
+        : {}),
+      ...(input.emergencyDisableExternalAi !== undefined
+        ? { emergencyDisableExternalAi: input.emergencyDisableExternalAi }
+        : {}),
+      configVersion: { increment: 1 },
+    },
+  });
+
+  invalidateAiConfigCache();
+  const latest = await db().aiGlobalSettings.findUnique({ where: { id: 'default' } });
+  if (latest) await publishConfigVersionBump(latest.configVersion);
+
+  await recordAdminAudit({
+    adminUserId,
+    action: input.emergencyDisableExternalAi !== undefined ? 'AI_EMERGENCY_SWITCH' : 'AI_SETTINGS_UPDATE',
+    targetType: 'AI_SETTINGS',
+    targetId: 'default',
+    summary: `Updated global AI controls (${Object.keys(input).filter((k) => k !== 'confirmPassword').join(', ')})`,
+  });
+
+  return getAiControlCenterOverview();
+}
+
+export async function updatePlanAllowances(
+  adminUserId: string,
+  input: UpdatePlanAllowancesDto,
+) {
+  const current = await getConfiguredPlanAllowances(db());
+  const next = {
+    ...current,
+    [input.planCode]: {
+      ...current[input.planCode],
+      ...input.entitlements,
+    },
+  };
+
+  await db().aiGlobalSettings.upsert({
+    where: { id: 'default' },
+    create: {
+      id: 'default',
+      failoverEnabled: env.ENABLE_AI_FAILOVER,
+      paidProvidersEnabled: env.ENABLE_PAID_AI_PROVIDERS,
+      emergencyDisableExternalAi: false,
+      planAllowances: next,
+      configVersion: 2,
+    },
+    update: {
+      planAllowances: next,
+      configVersion: { increment: 1 },
+    },
+  });
+
+  await bumpConfigVersion();
+  await recordAdminAudit({
+    adminUserId,
+    action: 'PLAN_ENTITLEMENTS_UPDATE',
+    targetType: 'BILLING_PLANS',
+    targetId: input.planCode,
+    summary: `Updated ${input.planCode} default entitlements (${Object.keys(input.entitlements).join(', ')})`,
+  });
+
+  return getAiControlCenterOverview();
+}
+
+export async function testProviderConnection(
+  adminUserId: string,
+  rawVendor: string,
+  model?: string,
+) {
+  const vendor = AiVendorSchema.parse(rawVendor);
+  const res = await probeProviderCredentials({ vendor, model });
+  await db().aiProviderConfig.upsert({
+    where: { vendor },
+    create: {
+      vendor,
+      selectedModel: res.model,
+      isPaid: VENDOR_SPECS[vendor].isPaid,
+      priority: VENDOR_SPECS[vendor].defaultPriority,
+      dailyRequestBudget: envDailyBudgetForVendor(vendor),
+      healthStatus: res.healthStatus,
+      ...(res.ok ? { lastSuccessAt: new Date() } : { lastFailureAt: new Date(), lastError: res.message }),
+    },
+    update: {
+      healthStatus: res.healthStatus,
+      ...(res.ok
+        ? { lastSuccessAt: new Date(), lastError: null, lastErrorKind: null, cooldownUntil: null }
+        : { lastFailureAt: new Date(), lastError: res.message }),
+    },
+  });
+
+  await recordAdminAudit({
+    adminUserId,
+    action: 'AI_PROVIDER_TEST',
+    targetType: 'AI_PROVIDER',
+    targetId: vendor,
+    summary: `Connection test for ${VENDOR_SPECS[vendor].name}: ${res.healthStatus}`,
+  });
+
+  return TestAiProviderResultSchema.parse({
+    vendor,
+    ...res,
+  });
+}

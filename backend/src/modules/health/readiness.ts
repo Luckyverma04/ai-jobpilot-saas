@@ -8,10 +8,10 @@ import { buildSuccessResponse } from '../../utils/apiResponse.js';
 import { checkSystemHealth } from './health.service.js';
 import { health } from '../../queues/redis.js';
 export const getReadiness = asyncHandler(async (req, res) => {
-  const redisConfigured = !!(env.REDIS_URL || process.env.REDIS_HOST || env.ENABLE_BULLMQ_WORKERS);
+  const redisConfigured = !!(env.REDIS_URL || process.env.REDIS_HOST || env.ENABLE_BULLMQ_WORKERS || env.ENABLE_JOB_SYNC_WORKER);
   const [system, redis, playwrightAvailable] = await Promise.all([
     checkSystemHealth(),
-    redisConfigured ? health() : null,
+    (env.ENABLE_BULLMQ_WORKERS || env.ENABLE_JOB_SYNC_WORKER) ? health() : null,
     access(chromium.executablePath(), constants.X_OK).then(
       () => true,
       () => false,
@@ -38,7 +38,7 @@ export const getReadiness = asyncHandler(async (req, res) => {
         system.payload.checks.database.status === 'up',
         true,
       ),
-      check('redis', redisConfigured, !!redis?.redisConnected, env.ENABLE_BULLMQ_WORKERS),
+      ...(redis ? [check('redis', redisConfigured, redis.redisConnected, true)] : []),
       check(
         'workers',
         env.ENABLE_BULLMQ_WORKERS || !!redis?.workersEnabled,

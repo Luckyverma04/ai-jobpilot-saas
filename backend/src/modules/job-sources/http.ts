@@ -293,9 +293,11 @@ export async function readJson(
     headers?: Record<string, string>;
     rejectPaginated?: boolean;
     followRedirects?: boolean;
+    beforeRequest?: () => Promise<void>;
     retries?: number;
   },
 ): Promise<unknown> {
+  await extra?.beforeRequest?.();
   const body = await readRaw(raw, signal, {
     accept: 'application/json',
     contentType: /^application\/(?:[\w.-]+\+)?json\b/i,

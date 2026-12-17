@@ -580,12 +580,20 @@ export function MatchesPage() {
         run.isError ||
         quick.isError ||
         resumes.isError) && (
-        <p
+        <div
           role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"
         >
-          Could not complete the request. Please try again.
-        </p>
+          <span>
+            {run.error?.message ||
+              quick.error?.message ||
+              action.error?.message ||
+              'Could not complete the request. Please try again.'}
+          </span>
+          <Link to="/billing" className="font-semibold text-indigo-700 underline">
+            View usage &amp; upgrade
+          </Link>
+        </div>
       )}
 
       {s && !s.hasCandidateEvidence && (

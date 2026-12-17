@@ -1,4 +1,5 @@
-import { debit } from '../billing/ledger.js';
+import { AI_CREDIT_COSTS, debit } from '../billing/ledger.js';
+import { getPoolForUser } from '../billing/entitlements.js';
 import { notify } from '../notifications/notifications.service.js';
 import { previewUrl } from '../automation/screenshots.js';
 import { Prisma, type Application } from '@prisma/client';
@@ -16,7 +17,6 @@ import { owned } from '../resumes/resume.service.js';
 import { compose } from './generator.js';
 import { discard } from '../automation/screenshots.js';
 import { ParsedResumeContentSchema } from '@jobpilot/shared';
-import { freeDraft } from '../ai/provider.js';
 export const conflict = (message: string) => new AppError(409, 'APPLICATION_CONFLICT', message);
 export const serial = <T>(userId: string, fn: (tx: Prisma.TransactionClient) => Promise<T>) =>
   db().$transaction(
@@ -205,20 +205,32 @@ export async function generate(userId: string, q: GenerateApplicationPackage) {
   }
   const credit = await db().usageCredit.findUnique({ where: { userId } });
   assertOwnership(userId, credit);
+  const pool = await getPoolForUser(userId);
+  const canUseAI = credit.aiCreditsRemaining >= AI_CREDIT_COSTS.AI_APPLICATION_PACKAGE;
   const draft = await compose(
     job,
     candidate,
     profile,
     facts,
     q,
-    freeDraft() || credit.aiCreditsRemaining > 0,
+    canUseAI,
+    { userId, pool },
   );
+  const idempotencyKey = `app-pkg:${userId}:${jobId}:${prior?.updatedAt.getTime() ?? 'new'}`;
   const id = await serial(userId, async (tx) => {
     const current = await tx.application.findFirst({ where: { userId, jobId } });
     if (current) assertOwnership(userId, current);
     if (current?.updatedAt.getTime() !== prior?.updatedAt.getTime())
       throw conflict('Draft changed. Reload before generating.');
-    if (draft.ai && !freeDraft() && !(await debit(tx, userId, 1, 'Application package')))
+    if (
+      draft.ai &&
+      !(await debit(tx, userId, AI_CREDIT_COSTS.AI_APPLICATION_PACKAGE, 'Application package', {
+        idempotencyKey,
+        operation: 'APPLICATION_DRAFT',
+        vendor: draft.vendor ?? 'ai',
+        model: draft.model ?? 'unknown',
+      }))
+    )
       throw conflict('Credit balance changed. Please retry.');
     const data = {
       ...clear,

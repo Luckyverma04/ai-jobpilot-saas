@@ -5,7 +5,7 @@ import { BillingOverviewSchema, CheckoutSessionSchema, type PlanTierDto } from '
 import { authorized, useSession } from '@/api/client';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Check, WalletCards } from 'lucide-react';
+import { Check, Coins, Gauge, WalletCards } from 'lucide-react';
 import { Link } from 'react-router-dom';
 type PaymentResult = {
   razorpay_payment_id: string;
@@ -55,6 +55,26 @@ function Plan({
   razorpayEnabled?: boolean;
   checkoutPending?: boolean;
 }) {
+  const featureLines = [
+    plan.monthlyAiCredits + ' AI credits per month',
+    ...(plan.quickSearchesPerDay !== undefined
+      ? [plan.quickSearchesPerDay + ' quick searches per day']
+      : []),
+    ...(plan.matchRunsPerDay !== undefined
+      ? [
+          plan.matchRunsPerDay +
+            ' match runs per day' +
+            (plan.maxJobsPerMatchRun ? ` (up to ${plan.maxJobsPerMatchRun} jobs)` : ''),
+        ]
+      : []),
+    ...(plan.maxResumes !== undefined ? [plan.maxResumes + ' stored resumes'] : []),
+    ...(plan.maxSavedJobs !== undefined
+      ? [plan.maxSavedJobs === null ? 'Unlimited saved jobs' : plan.maxSavedJobs + ' saved jobs']
+      : []),
+    'Up to ' + plan.maxDailyApplications + ' applications per day',
+    ...plan.features,
+  ];
+
   return (
     <article
       className={
@@ -70,16 +90,17 @@ function Plan({
       <div>
         <strong className="text-3xl">${plan.monthlyPriceUsd}</strong>
         <span className="text-sm text-muted-foreground"> / month</span>
+        {plan.draftMonthlyPriceInr !== undefined && plan.draftMonthlyPriceInr > 0 && (
+          <p className="mt-1 text-xs text-muted-foreground">
+            Proposed INR draft: ₹{plan.draftMonthlyPriceInr}/month (inactive)
+          </p>
+        )}
       </div>
-      <ul className="flex-1 space-y-3 border-t pt-4 text-sm">
-        {[
-          plan.monthlyAiCredits + ' AI credits per month',
-          'Up to ' + plan.maxDailyApplications + ' applications per day',
-          ...plan.features,
-        ].map((f) => (
+      <ul className="flex-1 space-y-2.5 border-t pt-4 text-sm">
+        {[...new Set(featureLines)].map((f) => (
           <li key={f} className="flex gap-2">
-            <Check size={16} className="shrink-0 text-emerald-600" />
-            {f}
+            <Check size={16} className="mt-0.5 shrink-0 text-emerald-600" />
+            <span>{f}</span>
           </li>
         ))}
       </ul>
@@ -133,7 +154,7 @@ export default function BillingPage() {
       dialog.current?.close();
       setPending(undefined);
       await Promise.all(
-        ['dashboard', 'automation', 'matches', 'job-preferences'].map((k) =>
+        ['dashboard', 'automation', 'matches', 'job-preferences', 'usage-meter'].map((k) =>
           client.invalidateQueries({ queryKey: [k, user?.id] }),
         ),
       );
@@ -199,22 +220,29 @@ export default function BillingPage() {
   const { subscription: s, usage: u, sandbox, providers } = data;
   const enabled = sandbox && !mutation.isPending;
   const gatewayActive = Boolean(providers?.stripeEnabled || providers?.razorpayEnabled);
+  const modeBadge = sandbox
+    ? 'Development sandbox'
+    : gatewayActive
+      ? providers?.livePaymentsEnabled
+        ? 'Live billing'
+        : 'Test gateway mode'
+      : 'Read only';
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       {checkout.isPending && <Loader label="Opening secure checkout…" />}
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-2xl font-bold tracking-tight">Plans, credits &amp; usage</h2>
-        <Badge variant="outline">
-          {sandbox ? 'Development sandbox' : gatewayActive ? 'Live billing' : 'Read only'}
-        </Badge>
+        <Badge variant="outline">{modeBadge}</Badge>
       </header>
       <p className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950">
         {sandbox
           ? 'Test changes update your account balance. No payment will be taken.'
           : gatewayActive
-            ? 'Upgrade securely via Stripe or Razorpay. Credits activate automatically on confirmation.'
+            ? providers?.livePaymentsEnabled
+              ? 'Upgrade securely via Stripe or Razorpay. Credits activate automatically on confirmation.'
+              : 'Payment gateways are running in test/sandbox mode (ENABLE_LIVE_PAYMENTS=false). Razorpay orders grant 30-day access; Stripe manages recurring subscriptions.'
             : 'Plan changes and test grants are disabled. No payment gateway is connected.'}{' '}
-        Prices shown are illustrative USD amounts.
+        Prices shown are illustrative USD amounts; INR draft pricing (₹199 Pro / ₹499 Scale) is inactive pending approval.
       </p>
       {checkout.isError && <p role="alert">{checkout.error.message}</p>}
       {checkout.data && <p role="status">Payment verified. Your plan is updated.</p>}
@@ -233,6 +261,7 @@ export default function BillingPage() {
             {s.complimentary ? ' · Complimentary' : ''}
           </strong>
           <p className="text-xs">Allowance renews {date(s.currentPeriodEnd)}</p>
+          {s.adminNote && <p className="text-xs text-slate-300">{s.adminNote}</p>}
         </div>
         <div className="space-y-3 rounded-xl border bg-card p-5">
           <h3 className="text-sm text-muted-foreground">AI credits remaining</h3>
@@ -240,6 +269,14 @@ export default function BillingPage() {
           <p className="text-sm">
             {u.monthlyUsed} monthly credits used · {u.bonusRemaining} bonus remaining
           </p>
+          {u.monthlyAllowance !== undefined && (
+            <progress
+              aria-label="AI credit usage"
+              value={Math.min(u.monthlyUsed, Math.max(u.monthlyAllowance, 1))}
+              max={Math.max(u.monthlyAllowance, 1)}
+              className="h-2 w-full accent-indigo-600"
+            />
+          )}
           {sandbox && (
             <form
               className="flex flex-wrap items-end gap-2"
@@ -284,7 +321,7 @@ export default function BillingPage() {
             className="h-2 w-full accent-blue-600"
           />
           <p className="text-xs">
-            Resets {date(u.dailyResetAt)} ·{' '}
+            Resets {date(u.dailyResetAt)} ({u.resetTimezone ?? 'UTC'}) ·{' '}
             <Link className="underline" to="/preferences">
               Edit cap
             </Link>
@@ -308,6 +345,54 @@ export default function BillingPage() {
           )}
         </div>
       </section>
+
+      {u.maxSearchesPerDay !== undefined && (
+        <section className="rounded-xl border bg-card p-5 space-y-3">
+          <div className="flex items-center gap-2">
+            <Gauge size={18} className="text-indigo-600" />
+            <h2 className="text-lg font-semibold">Feature usage &amp; allowances</h2>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-sm">
+            <div className="rounded-lg border bg-slate-50 p-3">
+              <span className="text-xs text-muted-foreground">Daily quick searches</span>
+              <strong className="mt-1 block text-lg">
+                {u.dailySearchesUsed ?? 0} / {u.maxSearchesPerDay}
+              </strong>
+              <progress
+                value={u.dailySearchesUsed ?? 0}
+                max={u.maxSearchesPerDay || 1}
+                className="mt-1 h-1.5 w-full accent-indigo-600"
+              />
+            </div>
+            <div className="rounded-lg border bg-slate-50 p-3">
+              <span className="text-xs text-muted-foreground">Daily match runs</span>
+              <strong className="mt-1 block text-lg">
+                {u.dailyMatchRunsUsed ?? 0} / {u.maxMatchRunsPerDay ?? 3}
+              </strong>
+              <p className="text-xs text-muted-foreground">
+                Up to {u.maxJobsPerMatchRun ?? 30} jobs/run
+              </p>
+            </div>
+            <div className="rounded-lg border bg-slate-50 p-3">
+              <span className="text-xs text-muted-foreground">Saved jobs</span>
+              <strong className="mt-1 block text-lg">
+                {u.savedJobsUsed ?? 0} / {u.maxSavedJobs === null ? 'Unlimited' : (u.maxSavedJobs ?? 20)}
+              </strong>
+            </div>
+            <div className="rounded-lg border bg-slate-50 p-3">
+              <span className="text-xs text-muted-foreground">Stored resumes</span>
+              <strong className="mt-1 block text-lg">
+                {u.resumesUsed ?? 0} / {u.maxResumes ?? 1}
+              </strong>
+              <p className="text-xs text-muted-foreground">
+                {u.advancedAnalytics ? 'Advanced analytics ON' : 'Basic analytics'} ·{' '}
+                {u.scheduledMatching ? 'Scheduled matching ON' : 'Manual matching'}
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
       <h2 className="text-lg font-semibold">Compare plans</h2>
       <section className="grid gap-4 lg:grid-cols-3">
         {data.availablePlans.map((plan) => (
@@ -338,6 +423,34 @@ export default function BillingPage() {
           />
         ))}
       </section>
+
+      <section className="rounded-xl border bg-card p-5 space-y-2">
+        <div className="flex items-center gap-2">
+          <Coins size={18} className="text-indigo-600" />
+          <h2 className="text-lg font-semibold">AI credit accounting rules</h2>
+        </div>
+        <p className="text-sm text-muted-foreground">
+          Credits are provider-independent and only charged on validated, successful AI responses.
+          Failed AI calls and deterministic fallbacks never deduct credits.
+        </p>
+        <div className="grid gap-2 pt-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
+          {[
+            ['Basic job discovery & deterministic match', '0 credits'],
+            ['Basic resume extraction', '0 credits'],
+            ['AI match review batch', '1 credit'],
+            ['Career Coach recommendation', '1 credit'],
+            ['AI cover letter', '1 credit'],
+            ['AI resume analysis', '2 credits'],
+            ['Personalized application package', '2 credits'],
+          ].map(([op, cost]) => (
+            <div key={op} className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2">
+              <span className="text-slate-700">{op}</span>
+              <strong className="text-slate-900">{cost}</strong>
+            </div>
+          ))}
+        </div>
+      </section>
+
       <section className="rounded-xl border bg-card p-5">
         <h2 className="text-lg font-semibold">Recent account activity</h2>
         {!data.recentCreditEvents.length && (

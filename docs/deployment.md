@@ -27,7 +27,7 @@ npx prisma migrate status
 
 Inspect pending migrations before applying them. Never run migrate dev or reset against production. The billing migration adds two usage columns and an account-owned event table. Existing accounts adopt their opening balance on first access. Verify migrations before accepting traffic. If a release fails, drain workers, roll back the application to a compatible build and reconcile account events before re-enabling writes. Restore a backup only after assessing later writes.
 
-Check migration 20261215080000_phase2abc_sources_payments before enabling the new API. After deployment run `npx prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --exit-code` in backend. Require exit code 0. The CI migration check independently replays all SQL on disposable PostgreSQL.
+Check migration 20261215080000_phase2abc_sources_payments and 20261216210000_ai_control_entitlements_discovery before enabling the new API. After deployment run `npx prisma migrate diff --from-schema-datasource prisma/schema.prisma --to-schema-datamodel prisma/schema.prisma --exit-code` in backend. Require exit code 0. The CI migration check independently replays all SQL on disposable PostgreSQL.
 
 Run the Docker health check only for API containers. Disable the HTTP health check for dedicated workers and monitor the Redis heartbeat. When Redis is unavailable rate limits and locks are local to a process. Keep scheduling on one instance. For a gateway test use fresh orders created by this release and confirm one payment credit event after duplicate delivery. Stripe requires a paid checkout or invoice. Razorpay grants 30 days after capture. Reconcile outstanding orders from the previous build separately.
 
@@ -43,8 +43,8 @@ Put secrets in the host secret manager. For local development copy backend/.env.
 | Storage | S3_BUCKET, S3_REGION, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, optional HTTPS S3_ENDPOINT and S3_FORCE_PATH_STYLE. Use private objects, least-privilege access, and test upload, download and deletion. MAX_RESUME_SIZE_MB controls multipart uploads separately from JSON limits. |
 | Email | SMTP_HOST, SMTP_PORT, SMTP_FROM and paired SMTP_USER / SMTP_PASS. Verify TLS and test links with a staging mailbox. |
 | Queues | REDIS_URL with rediss:// or REDIS_HOST, REDIS_PORT, REDIS_PASSWORD and REDIS_TLS=true. Use the same isolated Redis instance and NODE_ENV across API and consumers. Set ENABLE_BULLMQ_WORKERS=true only where consumers should run. Run the optional ENABLE_JOB_SYNC_SCHEDULER on a single instance. |
-| AI and browser | OPENAI_API_KEY, OPENAI_MODEL, ENABLE_MATCH_AI and optional loopback OLLAMA_BASE_URL / OLLAMA_MODEL. Review provider data handling. Limit ATS_ALLOWED_HOSTS to approved employers. Install Chromium in the runtime image with npx playwright install --with-deps chromium from backend. Run as a non-root account with sandbox support and restricted egress. |
-| Billing | Keep ENABLE_BILLING_SANDBOX=false. Configure Stripe (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, optional `STRIPE_PRICE_PRO`/`STRIPE_PRICE_SCALE`) and/or Razorpay (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`). Webhooks (`/api/v1/billing/webhooks/stripe` and `/api/v1/billing/webhooks/razorpay`) verify HMAC signatures on raw JSON bodies and deduplicate events idempotently via `BillingEvent.externalEventId`. |
+| AI and browser | `AI_PROVIDER=auto`, `AI_PROVIDER_PRIORITY=gemini,groq,openrouter,mistral,deepseek,together,openai,ollama`, `ENABLE_AI_FAILOVER=true`, `ENABLE_PAID_AI_PROVIDERS=false`, `GEMINI_DAILY_BUDGET=20`, `AI_CONFIG_ENCRYPTION_KEY` (64 hex chars or 32-byte base64 for encrypted Admin AI Control Center secrets), plus optional provider keys (`GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `MISTRAL_API_KEY`, `DEEPSEEK_API_KEY`, `TOGETHER_API_KEY`, `OPENAI_API_KEY`, loopback `OLLAMA_BASE_URL`). Keep `ENABLE_BULLMQ_WORKERS=false` unless running a dedicated worker. |
+| Billing | Keep `ENABLE_BILLING_SANDBOX=false` and `ENABLE_LIVE_PAYMENTS=false` in test mode. Configure Stripe test keys (`STRIPE_SECRET_KEY=sk_test_...`, `STRIPE_WEBHOOK_SECRET`, optional `STRIPE_PRICE_PRO`/`STRIPE_PRICE_SCALE`) and/or Razorpay test keys (`RAZORPAY_KEY_ID=rzp_test_...`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`). Webhooks (`/api/v1/billing/webhooks/stripe` and `/api/v1/billing/webhooks/razorpay`) verify HMAC signatures on raw JSON bodies, validate amounts/currencies, and deduplicate idempotently via `BillingEvent.externalEventId`. Razorpay Checkout creates 30-day one-time orders (not auto-recurring subscriptions); Razorpay recurring subscriptions use separate `subscription.charged` / `subscription.cancelled` / `subscription.halted` webhooks. |
 | Proxy & Cookies | TRUST_PROXY_HOPS defaults to 0. Configure a positive count only for a fixed trusted path with direct access blocked and forwarded headers overwritten. Keep `SESSION_COOKIE_SECURE=auto` (or `true`) behind HTTPS. Rate limiting uses Redis when `REDIS_URL` is connected and falls back cleanly to memory. Check client IP attribution before relying on rate limits. See [Express proxy guidance](https://expressjs.com/en/guide/behind-proxies.html). |
 
 ## Docker & Dedicated Worker Containers
@@ -61,8 +61,47 @@ The root `Dockerfile` builds `@jobpilot/shared`, `@jobpilot/backend`, and `@jobp
 3. For a single instance with browser automation use a sandbox-capable runtime with durable private storage at backend/storage/private/screenshots. For a [separate worker](https://render.com/docs/background-workers) start `npm run worker:start -w backend` with the same runtime dependencies and secrets. Browser workers and the API must see the same private screenshot files. Independent local disks will not provide this. Use shared protected storage or keep browser work and the API together on one persistent instance. A private S3 resume bucket alone does not store screenshots.
 4. Allow the shutdown window for browser work and set proxy request timeouts for synchronous runs. Rate limiting is process-local. Enforce aggregate limits at the edge when scaling. Avoid recording request bodies, cookies, query strings, auth headers or sensitive path values in upstream access logs. The app generates a fresh request ID and logs the route template, status, method and duration. Follow [OWASP logging guidance](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html).
 
+## Job Discovery Providers — Compliance, Attribution & Limits
+
+| Source | Auth & Env Vars | Commercial Use | Attribution & Links | Rate Limits & Caching |
+| --- | --- | --- | --- | --- |
+| Greenhouse / Lever / Ashby / SmartRecruiters / Workable / Recruitee | None (public ATS boards) | Permitted for job discovery routing | Direct `jobUrl` & `applyUrl` preserved | Sequential 350–750ms polite delays, SSRF/DNS pinned |
+| Himalayas (`HIMALAYAS`) | Optional `HIMALAYAS_API_KEY` | Permitted with attribution | Visible source link & exact `applicationLink`; no onward aggregator redistribution | Paginated 20/page; 14-day stale expiration |
+| Arbeitnow (`ARBEITNOW`) | None | Public job board API | Direct `url` preserved | Paginated up to 6 pages; 350ms delay |
+| Jobicy (`JOBICY`) | None | Public remote feed | Direct `url` preserved | Bounded single pull (`count=100`); 6h+ sync interval recommended |
+| RemoteOK (`REMOTEOK`) | None | Public JSON feed with attribution | Link back to RemoteOK `url` / `apply_url` | Respectful polling (60m+); 14-day stale expiration |
+| We Work Remotely (`WEWORKREMOTELY`) | None (public RSS) | RSS feed routing | Direct RSS `link` preserved | Bounded XML size & 150 items |
+| HN Who Is Hiring (`HN_HIRING`) | None (Firebase API) | Public thread comments | Link to HN item & employer `applyUrl` | Bounded 60 comments in chunks of 8 |
+| The Muse (`THE_MUSE`) | None | Public jobs API | Link to `refs.landing_page` | Paginated 5 pages max |
+| Remotive (`REMOTIVE`) | None (`ENABLE_REMOTIVE=false` in prod by default) | Public API prohibits commercial aggregation/resale without paid plan | Mandatory `"Via Remotive"` link to `jobUrl` | Minimum 6-hour sync throttle enforced |
+| Jooble / Jooble India (`JOOBLE`) | `JOOBLE_IN_API_KEY` (India `in.jooble.org`), `JOOBLE_API_KEY` | Traffic-routing widget/portal use; do not strip tracking links | Preserve `link` redirect verbatim | ~100 req/day; bounded to 3 India/Remote queries |
+| JSearch (`JSEARCH`) | `OPENWEBNINJA_API_KEY` (`x-api-key`) or `JSEARCH_API_KEY` (RapidAPI) | Subject to OpenWebNinja/RapidAPI tier & upstream terms | Preserve `job_apply_link` / `job_google_link` | Hard `JSEARCH_DAILY_BUDGET` (default 5/day) & `JSEARCH_MONTHLY_BUDGET` (default 180/mo inside 200/mo free cap) |
+| Adzuna India (`ADZUNA_IN`) | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | Free tier is 14-day evaluation / personal use; commercial requires license | Attribute Adzuna & preserve `redirect_url` | `ADZUNA_MAX_PAGES=1` (50 jobs/call) & `ADZUNA_DAILY_BUDGET=2` to protect low test-call allowances |
+| Careerjet India (`CAREERJET_IN`) | `CAREERJET_API_KEY`, `CAREERJET_REFERER` | Permitted via Careerjet Publisher Program (`en_IN`) | Preserve `url`, send `Referer`, `user_ip`, `user_agent` | Bounded 2 India queries (`page_size=50`) |
+
+## Payment Test-Mode Matrix
+
+With `ENABLE_LIVE_PAYMENTS=false` (default):
+- **Checkout creation**: Rejects `sk_live_` and `rzp_live_` keys; accepts Stripe/Razorpay test keys only.
+- **Successful payment**: Stripe (`checkout.session.completed` / `invoice.paid`) activates subscription & monthly credits; Razorpay (`verify` or `payment.captured` / `order.paid`) activates 30-day one-time access.
+- **Failed payment**: `invoice.payment_failed` (Stripe) sets subscription `PAST_DUE` and logs `PAYMENT_FAILED`; `payment.failed` (Razorpay) logs `PAYMENT_FAILED` without granting credits.
+- **Duplicate webhooks**: Deduplicated atomically via `BillingEvent.externalEventId` (`duplicate: true`, 0 extra credits).
+- **Subscription renewal**: Stripe `invoice.paid` renews `currentPeriodEnd` and resets `monthlyUsed` while preserving bonus credits; Razorpay recurring subscriptions use `subscription.charged`.
+- **Cancellation**: `customer.subscription.deleted` (Stripe) or `subscription.cancelled` / `subscription.halted` (Razorpay) downgrades non-complimentary plans to `FREE` (`CANCELED`).
+- **Refund handling**: `charge.refunded` (Stripe) and `refund.processed` / `payment.refunded` (Razorpay) record `PAYMENT_REFUNDED` idempotently and revert active non-complimentary paid tiers to `FREE`.
+- **Expired subscriptions**: Automatically downgraded on access via `ledger.refresh()` (`PAST_DUE` for paid, `ACTIVE` `FREE` for timed complimentary grants).
+- **Verification failures**: Timing-safe HMAC verification (`timingSafeEqual`) rejects invalid/expired signatures with HTTP `400` and rejects cross-user/amount mismatches with `403`/`409`.
+
 ## Probes and acceptance
 
 - GET /health, /api/health or /api/v1/health reports API health and a bounded database query. A failed database probe returns 503. An unconfigured local database preserves the legacy degraded response.
 - GET /ready, /api/ready or /api/v1/ready returns 503 for any failed required check. PostgreSQL is mandatory. Embedded workers require Redis and a fresh heartbeat. SMTP and private storage are required configuration in production. Provider flags report configuration only. Chromium detection checks the executable path, not a browser launch. Validate email delivery, storage permissions, worker execution and sandbox launch separately in staging.
 - Confirm cross-account denial, trial sandbox controls disabled, secure cookie rotation, malformed JSON rejection, rate limiting and safe logs. Exercise browser flows only against permitted fixtures. Do not enable real submissions for smoke testing.
+
+### Render web service with background processing off
+
+Keep ENABLE_BULLMQ_WORKERS, ENABLE_JOB_SYNC_WORKER and ENABLE_JOB_SYNC_SCHEDULER false on the web service. Check separate worker services too. Health probes use process-local limits and skip Redis when both consumers are off. With REDIS_URL configured, normal API rate limiting, control center status, configuration version checks and distributed locks still use Redis.
+
+Keep ENABLE_PAID_AI_PROVIDERS and ENABLE_LIVE_PAYMENTS false during validation. Use test webhook secrets only. The server switch takes precedence over paid AI preferences. Use free-tier credentials and provider-side spending controls. Monthly AI costs are estimates recorded after completion. Parallel calls can exceed an estimate. If upgrading from openrouter/free, select an approved explicit :free model in both Render and any saved provider configuration. Preserve the same AI_CONFIG_ENCRYPTION_KEY across deployments.
+
+Jooble reserves one unit per query (up to three per sync). Adzuna reserves one per page. JSearch reserves one per request. These metered requests have automatic HTTP retries disabled. Reuse the same UUID Idempotency-Key header when retrying a coach or match POST. A new user action receives a new UUID.

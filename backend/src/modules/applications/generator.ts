@@ -1,8 +1,8 @@
-import { selected, structured } from '../ai/provider.js';
 import { z } from 'zod';
 import type { Job, UserProfile } from '@prisma/client';
 import type { GenerateApplicationPackage } from '@jobpilot/shared';
-
+import { selectedAsync, structuredWithMeta } from '../ai/provider.js';
+import type { BudgetPool } from '../ai/budget.js';
 import { evaluate, mentioned } from '../matching/engine.js';
 import type { Candidate } from '../matching/candidate.js';
 
@@ -10,8 +10,14 @@ const structure = z.strictObject({
   highlights: z.array(z.number().int()),
   opening: z.enum(['role', 'interest']),
 });
-async function select(job: Job, facts: string[], tone: string) {
-  if (!facts.length || !selected()) return;
+
+async function select(
+  job: Job,
+  facts: string[],
+  tone: string,
+  options?: { userId?: string; pool?: BudgetPool },
+) {
+  if (!facts.length || !(await selectedAsync())) return;
   const schema = z.toJSONSchema(structure);
   const messages = [
     {
@@ -30,9 +36,15 @@ async function select(job: Job, facts: string[], tone: string) {
     },
   ];
   try {
-    const content = await structured('application', schema, messages, 18000);
-    if (!content) return;
-    const result = structure.parse(JSON.parse(content));
+    const res = await structuredWithMeta('application', schema, messages, {
+      timeout: 18000,
+      maxDeadlineMs: 28000,
+      userId: options?.userId,
+      pool: options?.pool ?? 'FREE',
+      operation: 'APPLICATION_DRAFT',
+    });
+    if (!res) return;
+    const result = structure.parse(JSON.parse(res.content));
     const ids = result.highlights;
     if (
       !ids.length ||
@@ -41,11 +53,12 @@ async function select(job: Job, facts: string[], tone: string) {
       ids.some((i) => !facts[i])
     )
       return;
-    return result;
+    return { ...result, vendor: res.vendor, model: res.model };
   } catch {
     return;
   }
 }
+
 export async function compose(
   job: Job,
   c: Candidate,
@@ -53,6 +66,7 @@ export async function compose(
   bullets: string[],
   q: GenerateApplicationPackage,
   allowAI: boolean,
+  options?: { userId?: string; pool?: BudgetPool },
 ) {
   const pref = c.preference;
   const tone = q.tone ?? 'PROFESSIONAL';
@@ -68,7 +82,7 @@ export async function compose(
       ...lines.sort((a, b) => relevance(b) - relevance(a)),
     ]),
   ].slice(0, 12);
-  const plan = allowAI ? await select(job, facts, tone) : undefined;
+  const plan = allowAI ? await select(job, facts, tone, options) : undefined;
   const highlights = plan ? plan.highlights.map((i) => facts[i]!) : facts.slice(0, 3);
   const intro =
     tone === 'ENTHUSIASTIC'
@@ -111,5 +125,12 @@ export async function compose(
         Object.entries(fields).find(([k]) => k.toLowerCase() === question.toLowerCase())?.[1] ?? '',
     }),
   );
-  return { coverLetter, tailoredSummary: highlights.join('\n'), answers, ai: !!plan };
+  return {
+    coverLetter,
+    tailoredSummary: highlights.join('\n'),
+    answers,
+    ai: !!plan,
+    vendor: plan?.vendor ?? null,
+    model: plan?.model ?? null,
+  };
 }

@@ -48,7 +48,7 @@ export function preferenceTests(database: () => PrismaClient) {
       searchSchedule: 'MANUAL',
     });
     expect(await db.subscription.findUnique({ where })).toMatchObject({ planCode: 'FREE' });
-    expect(await db.usageCredit.findUnique({ where })).toMatchObject({ aiCreditsRemaining: 25 });
+    expect(await db.usageCredit.findUnique({ where })).toMatchObject({ aiCreditsRemaining: 3 });
     await db.usageCredit.update({ where, data: { aiCreditsRemaining: 17 } });
     const resume = await db.resume.create({ data: { ...where, title: 'A private resume' } });
     const patch = {

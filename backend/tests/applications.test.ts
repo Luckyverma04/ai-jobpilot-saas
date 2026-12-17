@@ -136,8 +136,12 @@ it('creates grounded drafts and protects answers, logs and screenshots', async (
     .expect(404);
   expect(ApplicationPageSchema.parse((await get(path).expect(200)).body.data).total).toBe(1);
   const key = env.OPENAI_API_KEY;
+  const prevPaid = env.ENABLE_PAID_AI_PROVIDERS;
+  const prevBudget = env.OPENAI_DAILY_BUDGET;
   try {
     env.OPENAI_API_KEY = 'mock';
+    env.ENABLE_PAID_AI_PROVIDERS = true;
+    env.OPENAI_DAILY_BUDGET = 20;
     for (const i of [88, 0]) {
       completion.mockResolvedValueOnce({
         choices: [
@@ -151,10 +155,12 @@ it('creates grounded drafts and protects answers, logs and screenshots', async (
       expect(result.body.data.engineMode).toBe(i ? 'DETERMINISTIC_FALLBACK' : 'AI_STRUCTURED');
     }
     expect((await db.usageCredit.findUniqueOrThrow({ where: { userId } })).aiCreditsRemaining).toBe(
-      24,
+      1,
     );
   } finally {
     env.OPENAI_API_KEY = key;
+    env.ENABLE_PAID_AI_PROVIDERS = prevPaid;
+    env.OPENAI_DAILY_BUDGET = prevBudget;
   }
   await post(item + '/automate').expect(409);
   await db.jobPreference.update({

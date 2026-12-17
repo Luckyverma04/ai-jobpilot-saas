@@ -26,9 +26,15 @@ import { Badge } from '@/components/ui/badge';
 export const display = (value: string) =>
   value === 'ADZUNA_IN'
     ? 'Adzuna India'
-    : value === 'SMARTRECRUITERS'
-      ? 'SmartRecruiters'
-      : value[0] + value.slice(1).replace(/_/g, ' ').toLowerCase();
+    : value === 'CAREERJET_IN'
+      ? 'Careerjet India'
+      : value === 'JSEARCH'
+        ? 'JSearch'
+        : value === 'THE_MUSE'
+          ? 'The Muse'
+          : value === 'SMARTRECRUITERS'
+            ? 'SmartRecruiters'
+            : value[0] + value.slice(1).replace(/_/g, ' ').toLowerCase();
 
 export function SourcesPanel({ sources }: { sources: JobSourceDto[] }) {
   const canManage = useSession()?.isAdmin === true;
@@ -284,7 +290,21 @@ export function SourcesPanel({ sources }: { sources: JobSourceDto[] }) {
                 <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   <Clock size={12} />
                   Last sync · {s.lastSyncedAt ? new Date(s.lastSyncedAt).toLocaleString() : 'Never'}
+                  {s.lastSuccessAt ? ` (OK ${new Date(s.lastSuccessAt).toLocaleTimeString()})` : ''}
                 </p>
+                {(s.successfulSyncCount !== undefined || s.failedSyncCount !== undefined) && (
+                  <p className="text-[11px] text-slate-600 tabular-nums">
+                    Syncs: {s.successfulSyncCount ?? 0} ok / {s.failedSyncCount ?? 0} failed · Last batch:{' '}
+                    {s.lastFetchedCount ?? 0} fetched, {s.lastInvalidCount ?? 0} invalid,{' '}
+                    {s.lastDuplicateCount ?? 0} duplicates
+                    {s.quotaUsedToday ? ` · Quota today: ${s.quotaUsedToday}` : ''}
+                  </p>
+                )}
+                {s.missingCredentialState && (
+                  <p className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
+                    {s.missingCredentialState}
+                  </p>
+                )}
                 {s.lastError && (
                   <p className="flex items-start gap-1.5 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs text-rose-800">
                     <AlertTriangle size={14} className="mt-0.5 shrink-0" />

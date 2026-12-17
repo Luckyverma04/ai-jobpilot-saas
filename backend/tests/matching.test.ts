@@ -559,8 +559,12 @@ it('isolates the feed, scores, saved state and verified model charges', async ()
     .expect(200);
   expect(MatchPageSchema.parse(page.body.data).items[0]?.isSaved).toBe(true);
   const key = env.OPENAI_API_KEY;
+  const prevPaid = env.ENABLE_PAID_AI_PROVIDERS;
+  const prevBudget = env.OPENAI_DAILY_BUDGET;
   try {
     env.OPENAI_API_KEY = 'mock';
+    env.ENABLE_PAID_AI_PROVIDERS = true;
+    env.OPENAI_DAILY_BUDGET = 20;
     const response = (strength: string) => ({
       choices: [
         {
@@ -572,6 +576,8 @@ it('isolates the feed, scores, saved state and verified model charges', async ()
     completion.mockResolvedValueOnce(response('Python')).mockResolvedValueOnce(response('SQL'));
     expect((await score().expect(200)).body.data.creditsUsed).toBe(0);
     expect((await detail()).explanation).not.toContain('Python');
+    await score({ forceRecalculate: true }).expect(429); // FREE limit: 3 match runs/day
+    await db.subscription.update({ where: { userId }, data: { planCode: 'PRO' } });
     const credits = (await summary(A)).creditsRemaining;
     expect((await score({ forceRecalculate: true }).expect(200)).body.data.creditsUsed).toBe(1);
     expect(await detail()).toMatchObject({ engineMode: 'AI_STRUCTURED', score: 50 });
@@ -591,6 +597,8 @@ it('isolates the feed, scores, saved state and verified model charges', async ()
     expect(await summary(B)).toEqual({ ...before, aiEnabled: true });
   } finally {
     env.OPENAI_API_KEY = key;
+    env.ENABLE_PAID_AI_PROVIDERS = prevPaid;
+    env.OPENAI_DAILY_BUDGET = prevBudget;
   }
   await db.job.update({
     where: { id: job.id },

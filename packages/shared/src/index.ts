@@ -12,3 +12,4 @@ export * from './queues.js';
 export * from './analytics.js';
 export * from './billing.js';
 export * from './upgrade.js';
+export * from './aiControl.js';

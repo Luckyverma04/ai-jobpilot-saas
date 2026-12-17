@@ -1,4 +1,5 @@
-import { debit } from '../billing/ledger.js';
+import { AI_CREDIT_COSTS, debit } from '../billing/ledger.js';
+import { consumeMatchRunQuota } from '../billing/entitlements.js';
 import { notify } from '../notifications/notifications.service.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { MatchSummarySchema, type ScoreBreakdownDto } from '@jobpilot/shared';
@@ -30,7 +31,7 @@ import { evaluateRoleRelevance, roleSearchWhere } from '../jobs/relevance.js';
 import { preferences } from '../job-preferences/preferences.service.js';
 import { snapshot, hasEvidence } from './candidate.js';
 import { evaluate, recency, type Evaluation } from './engine.js';
-import { provider, reviewBatch } from './review.js';
+import { providerAsync, reviewBatchWithMeta } from './review.js';
 
 const activeJobs = (userId: string) => ({ ...catalog(userId), isExpired: false });
 const join = (userId: string) => ({ job: { include: include(userId) } });
@@ -241,6 +242,7 @@ export async function summary(userId: string): Promise<MatchSummaryDto> {
     typeof stats._avg?.score === 'number' && Number.isFinite(stats._avg.score)
       ? Math.round(stats._avg.score)
       : 0;
+  const aiEnabled = !!(await providerAsync());
   return MatchSummarySchema.parse({
     totalMatched,
     strongMatchCount,
@@ -250,16 +252,20 @@ export async function summary(userId: string): Promise<MatchSummaryDto> {
     availableJobs,
     preferredMinimum: candidate.preference.minMatchScore,
     hasCandidateEvidence: hasEvidence(candidate),
-    aiEnabled: !!provider(),
+    aiEnabled,
     creditsRemaining,
   });
 }
 const running = new Set<string>();
-export async function score(userId: string, q: MatchCandidateJobsRequest) {
+export async function score(
+  userId: string,
+  q: MatchCandidateJobsRequest,
+  internalOptions?: { skipRunCount?: boolean; requireScheduled?: boolean; operationId?: string },
+) {
   if (running.has(userId)) throw new AppError(409, 'MATCH_BUSY', 'Scoring is already running.');
   running.add(userId);
   try {
-    return await run(userId, q);
+    return await run(userId, q, internalOptions);
   } finally {
     running.delete(userId);
   }
@@ -270,10 +276,19 @@ function toPersistenceFields(result: Evaluation) {
   return persisted;
 }
 
-async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchRunDto> {
+async function run(
+  userId: string,
+  q: MatchCandidateJobsRequest,
+  internalOptions?: { skipRunCount?: boolean; requireScheduled?: boolean; operationId?: string },
+): Promise<MatchRunDto> {
+  const quota = await consumeMatchRunQuota(userId, {
+    skipRunCount: internalOptions?.skipRunCount,
+    requireScheduled: internalOptions?.requireScheduled,
+  });
   const candidate = await snapshot(userId, q.resumeId, q.roleQuery);
   const min = q.minScore ?? candidate.preference.minMatchScore;
-  const take = q.limit ?? q.jobIds?.length ?? 500;
+  const maxAllowedJobs = quota.entitlements.maxJobsPerMatchRun;
+  const take = Math.min(q.limit ?? q.jobIds?.length ?? maxAllowedJobs, maxAllowedJobs);
   let jobs = [];
   const targetTitles = q.roleQuery?.trim()
     ? [q.roleQuery.trim()]
@@ -336,15 +351,15 @@ async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchR
       ],
     });
   }
-  const model = candidate.emailVerified === false ? null : provider();
-  const paid = !!model?.startsWith('openai:') && candidate.emailVerified !== false;
-  const quota = !model ? 0 : paid ? await balance(userId) : jobs.length;
+  const model = candidate.emailVerified === false ? null : await providerAsync();
+  const creditsAvailable = model ? await balance(userId) : 0;
+  const canChargeAiBatch = !!model && creditsAvailable >= AI_CREDIT_COSTS.AI_MATCH_REVIEW_BATCH;
   const existing = await db().jobMatch.findMany({
     where: { userId, jobId: { in: jobs.map((j) => j.id) } },
   });
   for (const row of existing) assertOwnership(userId, row);
   const digest = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
-  const base = digest(['v5', candidate, model]);
+  const base = digest(['v6', candidate, model]);
   let aboveMinimum = 0;
   const changes = jobs.flatMap((job) => {
     const {
@@ -386,7 +401,7 @@ async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchR
     if (result.score >= min) aboveMinimum++;
     return [{ jobId: id, title, result, inputHash }];
   });
-  const aiCap = Math.min(quota, 20);
+  const aiCap = canChargeAiBatch ? 20 : 0;
   const eligible = changes
     .filter(
       ({ result: r }) =>
@@ -396,20 +411,39 @@ async function run(userId: string, q: MatchCandidateJobsRequest): Promise<MatchR
     )
     .sort((a, b) => b.result.score - a.result.score)
     .slice(0, aiCap);
-  const rawReviews = await reviewBatch(eligible);
+  const idempotencyKey = 'match-batch:' + (internalOptions?.operationId ?? randomUUID());
+  const replay = internalOptions?.operationId && await db().aiOperationLedger.findUnique({
+    where: { userId_idempotencyKey: { userId, idempotencyKey } },
+  });
+  if (replay) throw new AppError(409, 'MATCH_ALREADY_COMPLETED', 'This batch was already charged. Refresh matches.');
+  const reviewOutcome = eligible.length
+    ? await reviewBatchWithMeta(eligible, { userId, pool: quota.pool })
+    : { accepted: new Map<number, Evaluation>(), vendor: null, model: null };
   const reviewByJobId = new Map<string, Evaluation>();
-  for (const [idx, reviewed] of rawReviews.entries()) {
+  for (const [idx, reviewed] of reviewOutcome.accepted.entries()) {
     const target = eligible[idx];
     if (target) reviewByJobId.set(target.jobId, reviewed);
   }
+  let creditsUsed = 0;
   if (changes.length)
     await db().$transaction(
       async (tx) => {
         await lock(tx, userId);
-        if (paid && reviewByJobId.size) {
-          if (!(await debit(tx, userId, reviewByJobId.size, 'Verified match reviews'))) {
-            reviewByJobId.clear();
-          }
+        if (reviewByJobId.size) {
+          const ok = await debit(
+            tx,
+            userId,
+            AI_CREDIT_COSTS.AI_MATCH_REVIEW_BATCH,
+            'AI match review batch',
+            {
+              idempotencyKey,
+              operation: 'MATCH_REVIEW',
+              vendor: reviewOutcome.vendor ?? 'ai',
+              model: reviewOutcome.model ?? model ?? 'unknown',
+            },
+          );
+          if (ok) creditsUsed = AI_CREDIT_COSTS.AI_MATCH_REVIEW_BATCH;
+          else reviewByJobId.clear();
         }
         // One parameterized write keeps large match runs within the transaction deadline.
         const now = new Date();
@@ -451,7 +485,7 @@ ON CONFLICT ("userId","jobId") DO UPDATE SET
     computed: changes.length,
     reused: jobs.length - changes.length,
     aboveMinimum,
-    creditsUsed: paid ? reviewByJobId.size : 0,
+    creditsUsed,
     aiEvaluated: reviewByJobId.size,
     guidance: !jobs.length
       ? q.roleQuery

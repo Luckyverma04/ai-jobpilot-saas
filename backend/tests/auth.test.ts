@@ -204,7 +204,8 @@ it('checks current password, revokes sessions and blocks suspended accounts', as
 import { sample, docx } from './resumeFixtures.js';
 import { resumeMime, ResumeDetailSchema } from '@jobpilot/shared';
 it('isolates private resumes, versions, edits, defaults, sync and signed downloads', async () => {
-  const a = 'Bearer ' + (await signup('resume-a@example.org')).body.data.accessToken;
+  const signupA = (await signup('resume-a@example.org')).body.data;
+  const a = 'Bearer ' + signupA.accessToken;
   const b = 'Bearer ' + (await signup('resume-b@example.org')).body.data.accessToken;
   const base = '/api/v1/resumes';
   const file = await docx();
@@ -284,6 +285,14 @@ it('isolates private resumes, versions, edits, defaults, sync and signed downloa
       .expect(201)
   ).body.data;
   expect(second.versions.map((v: { versionNumber: number }) => v.versionNumber)).toEqual([2, 1]);
+  await api
+    .post(base)
+    .set('Authorization', a)
+    .field('title', 'Second Resume Blocked On Free')
+    .field('isDefault', 'true')
+    .attach('file', file, opts)
+    .expect(403);
+  await db.subscription.update({ where: { userId: signupA.user.id }, data: { planCode: 'PRO' } });
   const other = (await upload()).body.data;
   expect((await api.get(root).set('Authorization', a)).body.data.isDefault).toBe(false);
   await api

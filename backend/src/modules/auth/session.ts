@@ -14,6 +14,7 @@ declare global {
   namespace Express {
     interface Request {
       user?: AuthUserDto;
+      tokenIssuedAt?: number;
     }
   }
 }
@@ -45,6 +46,7 @@ const claims = z.object({
   sub: z.string().uuid(),
   family: z.string().uuid(),
   jti: z.string().uuid(),
+  iat: z.number().optional(),
   exp: z.number(),
 });
 function verify(raw: unknown, kind: keyof typeof keys) {
@@ -71,7 +73,10 @@ export const requireAdmin: RequestHandler = (req, _res, next) =>
     : next(new AppError(403, 'ADMIN_ONLY', 'Administrator access required'));
 export const requireAuth = asyncHandler(async (req, _res, next) => {
   const header = req.get('authorization');
-  const { sub, family } = verify(header?.startsWith('Bearer ') ? header.slice(7) : null, 'access');
+  const { sub, family, iat } = verify(
+    header?.startsWith('Bearer ') ? header.slice(7) : null,
+    'access',
+  );
   const user = await db().user.findFirst({
     where: {
       id: sub,
@@ -83,6 +88,7 @@ export const requireAuth = asyncHandler(async (req, _res, next) => {
   });
   if (!user) throw denied();
   req.user = sessionUser(user);
+  req.tokenIssuedAt = iat;
   next();
 });
 export const isAdmin = (user: User) =>

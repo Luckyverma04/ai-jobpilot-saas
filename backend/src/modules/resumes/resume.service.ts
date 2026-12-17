@@ -7,6 +7,7 @@ import { AppError } from '../../utils/AppError.js';
 import { storage, storageKey, eraseFiles } from '../../services/storage/index.js';
 import { parseResume } from '../ai/resumeParser.service.js';
 import { db, lock } from '../auth/session.js';
+import { assertResumeStorageQuota } from '../billing/entitlements.js';
 import { extract } from './upload.js';
 
 export type VersionKey = { userId: string; resumeId: string; id: string };
@@ -169,7 +170,10 @@ export async function reparse(key: VersionKey, allowAI = true) {
       },
     });
   });
-  const result = await parseResume(row.extractedText, allowAI);
+  const result = await parseResume(row.extractedText, allowAI, {
+    userId: key.userId,
+    idempotencyKey: `resume-parse:${key.id}:${row.updatedAt.getTime()}`,
+  });
   await serialized(key.userId, async (tx) => {
     const changed = await tx.resumeVersion.updateMany({
       where: { ...key, updatedAt: row.updatedAt, parseStatus: 'PROCESSING' },
@@ -207,6 +211,7 @@ export async function create(
     await serialized(userId, async (tx) => {
       if ('resumeId' in params) await owned(tx, userId, resumeId);
       else {
+        await assertResumeStorageQuota(tx, userId);
         if (params.isDefault) await unset(tx, userId);
         await tx.resume.create({
           data: {

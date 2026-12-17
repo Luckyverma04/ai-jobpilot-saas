@@ -12,7 +12,8 @@ import { AppError } from '../../utils/AppError.js';
 import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
 import { db } from '../auth/session.js';
-import { registry, boardOf, adzunaMissing } from './connectors.js';
+import { registry, boardOf, adzunaMissing, careerjetMissing, getBatchStats } from './connectors.js';
+import { reserveExternalApiQuota } from '../ai/budget.js';
 import { destination, FeedError, publicUrl } from './http.js';
 import { ingest } from './ingest.js';
 import { withDistributedLock } from '../../queues/locks.js';
@@ -47,6 +48,29 @@ function canonical(type: DiscoveryPlatform, input: { baseUrl?: string; boardIden
     throw invalid();
   return expected.href;
 }
+function missingCredentialFor(type: string, baseUrl: string): string | null {
+  if (type === 'ADZUNA_IN' && (!env.ADZUNA_APP_ID || !env.ADZUNA_APP_KEY)) return adzunaMissing;
+  if (type === 'CAREERJET_IN' && !env.CAREERJET_API_KEY) return careerjetMissing;
+  if (
+    (type === 'JOOBLE' || (type === 'PUBLIC_FEED' && /jooble\.org/i.test(baseUrl))) &&
+    !env.JOOBLE_IN_API_KEY &&
+    !env.JOOBLE_API_KEY
+  ) {
+    return 'Jooble requires JOOBLE_IN_API_KEY (India) or JOOBLE_API_KEY.';
+  }
+  if (
+    (type === 'JSEARCH' || (type === 'PUBLIC_FEED' && /(?:jsearch\.p\.rapidapi\.com|api\.openwebninja\.com\/jsearch)/i.test(baseUrl))) &&
+    !env.OPENWEBNINJA_API_KEY &&
+    !env.JSEARCH_API_KEY
+  ) {
+    return 'JSearch requires OPENWEBNINJA_API_KEY or JSEARCH_API_KEY.';
+  }
+  if (type === 'REMOTIVE' && env.NODE_ENV === 'production' && !env.ENABLE_REMOTIVE) {
+    return 'Disabled in production unless ENABLE_REMOTIVE=true under an authorized agreement.';
+  }
+  return null;
+}
+
 function dto(row: {
   id: string;
   name: string;
@@ -55,10 +79,36 @@ function dto(row: {
   isActive: boolean;
   healthStatus: string;
   lastSyncedAt: Date | null;
+  lastSuccessAt?: Date | null;
   lastError: string | null;
+  successfulSyncCount?: number;
+  failedSyncCount?: number;
+  lastFetchedCount?: number;
+  lastInvalidCount?: number;
+  lastDuplicateCount?: number;
+  quotaUsedToday?: number;
+  missingCredentialState?: string | null;
   _count: { jobs: number };
 }) {
-  const { _count, id, name, type, baseUrl, isActive, lastSyncedAt, lastError } = row;
+  const {
+    _count,
+    id,
+    name,
+    type,
+    baseUrl,
+    isActive,
+    lastSyncedAt,
+    lastSuccessAt,
+    lastError,
+    successfulSyncCount,
+    failedSyncCount,
+    lastFetchedCount,
+    lastInvalidCount,
+    lastDuplicateCount,
+    quotaUsedToday,
+    missingCredentialState,
+  } = row;
+  const credState = missingCredentialFor(type, baseUrl) ?? missingCredentialState ?? null;
   return {
     id,
     name,
@@ -66,13 +116,18 @@ function dto(row: {
     baseUrl,
     isActive,
     lastSyncedAt,
-    lastError:
-      type === 'ADZUNA_IN' && (!env.ADZUNA_APP_ID || !env.ADZUNA_APP_KEY)
-        ? adzunaMissing
-        : lastError,
+    lastSuccessAt: lastSuccessAt ?? null,
+    lastError: credState ?? lastError,
     healthStatus:
       z.enum(JobSourceHealth).safeParse(row.healthStatus).data ?? JobSourceHealth.UNCHECKED,
     activeJobCount: _count.jobs,
+    successfulSyncCount: successfulSyncCount ?? 0,
+    failedSyncCount: failedSyncCount ?? 0,
+    lastFetchedCount: lastFetchedCount ?? 0,
+    lastInvalidCount: lastInvalidCount ?? 0,
+    lastDuplicateCount: lastDuplicateCount ?? 0,
+    quotaUsedToday: quotaUsedToday ?? 0,
+    missingCredentialState: credState,
   };
 }
 export async function sources() {
@@ -153,26 +208,61 @@ export async function syncOne(id: string): Promise<JobSyncSummaryDto> {
   try {
     const type = DiscoveryPlatform.parse(row.type);
     const baseUrl = canonical(type, { baseUrl: row.baseUrl });
-    if (type === 'PUBLIC_FEED') {
-      const missingOptional =
-        (/jooble\.org/i.test(baseUrl) && !env.JOOBLE_API_KEY) ||
-        (/jsearch\.p\.rapidapi\.com/i.test(baseUrl) && !env.JSEARCH_API_KEY);
-      if (missingOptional) {
-        logger.info(
-          { sourceId: id, name: row.name },
-          'Optional API key not configured; skipping sync',
-        );
-        summary.errors.push(
-          'Optional search provider key is missing. Configure the provider to sync this board.',
-        );
-        summary.durationMs = Date.now() - start;
-        return summary;
-      }
+    const missingCred = missingCredentialFor(type, baseUrl);
+    if (missingCred && ['PUBLIC_FEED', 'JOOBLE', 'JSEARCH', 'REMOTIVE'].includes(type)) {
+      logger.info({ sourceId: id, name: row.name }, 'Optional API key or compliance gate inactive; skipping sync');
+      await db().jobSource.updateMany({
+        where: { id, updatedAt: row.updatedAt },
+        data: { missingCredentialState: missingCred },
+      });
+      summary.errors.push(missingCred);
+      summary.durationMs = Date.now() - start;
+      return summary;
     }
-    const jobs = await registry[type].fetch({ ...row, type, baseUrl });
+    const isJSearch =
+      type === 'JSEARCH' ||
+      (type === 'PUBLIC_FEED' &&
+        /(?:jsearch\.p\.rapidapi\.com|api\.openwebninja\.com\/jsearch)/i.test(baseUrl));
+    const isAdzuna = type === 'ADZUNA_IN';
+    const isJooble = type === 'JOOBLE' || (type === 'PUBLIC_FEED' && /jooble\.org/i.test(baseUrl));
+
+    const reserveRequest = async () => {
+      if (!isJSearch && !isJooble && !isAdzuna) throw new FeedError('Unknown metered source');
+      const now = new Date();
+      const quota = await reserveExternalApiQuota({
+        sourceKey: isJSearch ? 'jsearch' : isAdzuna ? 'adzuna_in' : 'jooble_in',
+        units: 1,
+        dailyLimit: isJSearch ? env.JSEARCH_DAILY_BUDGET : isAdzuna ? env.ADZUNA_DAILY_BUDGET : env.JOOBLE_DAILY_BUDGET,
+        monthlyLimit: isJSearch ? env.JSEARCH_MONTHLY_BUDGET : null,
+        now,
+      });
+      if (!quota.allowed) {
+        const source = isJSearch ? 'JSearch' : isAdzuna ? 'Adzuna India' : 'Jooble India';
+        const period = quota.reason === 'MONTHLY_LIMIT' ? 'monthly' : 'daily';
+        throw new FeedError(source + ' ' + period + ' quota reached. Existing jobs preserved.');
+      }
+      // Keep the source version used by ingest's optimistic concurrency check.
+      const updated = await db().jobSource.updateMany({
+        where: { id, updatedAt: row.updatedAt, isActive: true },
+        data: {
+          quotaUsedToday: quota.dailyUsed,
+          quotaResetAt: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)),
+          updatedAt: row.updatedAt,
+        },
+      });
+      if (!updated.count) throw new FeedError('Source changed during sync');
+    };
+    const jobs = await registry[type].fetch({ ...row, type, baseUrl, reserveRequest });
     if (jobs.length > 10000) throw new FeedError('Source exceeds 10,000 job snapshot limit');
+    const batchStats = getBatchStats(jobs);
     summary.fetchedCount = jobs.length;
-    Object.assign(summary, await ingest(row, jobs));
+    Object.assign(
+      summary,
+      await ingest(row, jobs, {
+        allowExpiration: !batchStats.partial,
+        invalidCount: batchStats.invalidCount,
+      }),
+    );
   } catch (error) {
     const message =
       error instanceof FeedError || error instanceof AppError
@@ -187,6 +277,7 @@ export async function syncOne(id: string): Promise<JobSyncSummaryDto> {
         healthStatus: row.healthStatus === 'HEALTHY' ? 'DEGRADED' : 'FAILING',
         lastError: message,
         lastSyncedAt: new Date(),
+        failedSyncCount: { increment: 1 },
       },
     });
   } finally {
@@ -234,6 +325,10 @@ export async function syncAll(dueOnly = false) {
 }
 const MOVING_AGGREGATORS = [
   'ADZUNA_IN',
+  'JOOBLE',
+  'JSEARCH',
+  'CAREERJET_IN',
+  'THE_MUSE',
   'ARBEITNOW',
   'HIMALAYAS',
   'JOBICY',
@@ -296,10 +391,10 @@ export async function runScheduledUserMatching(now = new Date()) {
       });
       if (latest && now.getTime() - latest.updatedAt.getTime() < interval) continue;
       try {
-        await score(pref.userId, { limit: 250, forceRecalculate: false });
+        await score(pref.userId, { limit: 500, forceRecalculate: false }, { skipRunCount: true, requireScheduled: true });
         processed++;
       } catch {
-        logger.warn({ userId: pref.userId }, 'Scheduled user match failed');
+        logger.warn({ userId: pref.userId }, 'Scheduled user match skipped or failed');
       }
     }
     if (prefs.length < 25) break;

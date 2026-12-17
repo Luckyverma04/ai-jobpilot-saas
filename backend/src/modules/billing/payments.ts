@@ -14,8 +14,27 @@ import { serial } from '../applications/applications.service.js';
 import { initialize } from '../job-preferences/preferences.service.js';
 import { event, plans, tier } from './ledger.js';
 
+export const livePaymentsEnabled = () => env.ENABLE_LIVE_PAYMENTS;
 export const stripeConfigured = () => Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET);
 export const razorpayConfigured = () => Boolean(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET);
+
+function assertPaymentModeSafe(provider: 'STRIPE' | 'RAZORPAY') {
+  if (env.ENABLE_LIVE_PAYMENTS) return;
+  if (provider === 'STRIPE' && !/^(?:sk|rk)_test_/.test(env.STRIPE_SECRET_KEY ?? '')) {
+    throw new AppError(
+      503,
+      'LIVE_PAYMENTS_DISABLED',
+      'Live Stripe keys are blocked while ENABLE_LIVE_PAYMENTS=false. Use test-mode keys.',
+    );
+  }
+  if (provider === 'RAZORPAY' && !env.RAZORPAY_KEY_ID?.startsWith('rzp_test_')) {
+    throw new AppError(
+      503,
+      'LIVE_PAYMENTS_DISABLED',
+      'Live Razorpay keys are blocked while ENABLE_LIVE_PAYMENTS=false. Use test-mode keys.',
+    );
+  }
+}
 
 const INR_AMOUNTS_PAISE: Record<'PRO' | 'SCALE', number> = {
   PRO: 149900,
@@ -67,6 +86,7 @@ export async function createCheckout(userId: string, input: CheckoutRequestDto) 
     if (!stripeConfigured()) {
       throw new AppError(503, 'PROVIDER_UNCONFIGURED', 'Stripe checkout is not configured');
     }
+    assertPaymentModeSafe('STRIPE');
     const priceId = input.planCode === PlanCode.PRO ? env.STRIPE_PRICE_PRO : env.STRIPE_PRICE_SCALE;
     const params = new URLSearchParams({
       mode: 'subscription',
@@ -117,6 +137,7 @@ export async function createCheckout(userId: string, input: CheckoutRequestDto) 
   if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
     throw new AppError(503, 'PROVIDER_UNCONFIGURED', 'Razorpay checkout is not configured');
   }
+  assertPaymentModeSafe('RAZORPAY');
   const amount = INR_AMOUNTS_PAISE[input.planCode];
   const auth = Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString('base64');
   const response = await fetch('https://api.razorpay.com/v1/orders', {
@@ -149,7 +170,7 @@ export async function createCheckout(userId: string, input: CheckoutRequestDto) 
       tx,
       userId,
       'CHECKOUT_CREATED',
-      'Razorpay order · ' + input.planCode,
+      'Razorpay 30-day one-time order · ' + input.planCode,
       0,
       credit.aiCreditsRemaining,
       'razorpay:order:' + order.id + ':' + input.planCode,
@@ -368,6 +389,15 @@ export async function verifyRazorpayCheckout(userId: string, input: VerifyRazorp
   return { verified: true };
 }
 
+async function paymentOwner(provider: 'STRIPE' | 'RAZORPAY', providerPaymentId: string) {
+  const rows = await db().subscription.findMany({
+    where: { provider, providerPaymentId },
+    select: { userId: true },
+    take: 2,
+  });
+  return rows.length === 1 ? rows[0]!.userId : null;
+}
+
 export async function handleStripeWebhook(
   rawBody: Buffer | undefined,
   signature: string | undefined,
@@ -381,11 +411,13 @@ export async function handleStripeWebhook(
   const payload = z
     .object({
       id: z.string().min(1),
+      livemode: z.boolean().optional(),
       type: z.string().min(1),
       data: z.object({ object: z.record(z.string(), z.unknown()) }),
     })
     .parse(JSON.parse(rawBody.toString('utf8')));
 
+  if (payload.livemode && !env.ENABLE_LIVE_PAYMENTS) return { received: true, ignored: true };
   const obj = payload.data.object;
   const details = (
     obj.parent as
@@ -410,6 +442,12 @@ export async function handleStripeWebhook(
   const customerId = typeof obj.customer === 'string' ? obj.customer : null;
 
   let userId = userIdFromMeta;
+  if (payload.type === 'charge.refunded') {
+    if (typeof obj.payment_intent !== 'string' || !obj.payment_intent) return { received: true, ignored: true };
+    const owner = await paymentOwner('STRIPE', obj.payment_intent);
+    if (!owner || (userId && userId !== owner)) return { received: true, ignored: true };
+    userId = owner;
+  }
   if (!userId && subscriptionId) {
     const row = await db().subscription.findUnique({
       where: { providerSubscriptionId: subscriptionId },
@@ -465,6 +503,74 @@ export async function handleStripeWebhook(
     );
     return { received: true, ...res };
   }
+  if (payload.type === 'invoice.payment_failed') {
+    const res = await serial(userId, async (tx) => {
+      const existingEvent = await tx.billingEvent.findUnique({
+        where: { externalEventId },
+        select: { id: true, userId: true },
+      });
+      if (existingEvent) {
+        assertOwnership(userId, existingEvent);
+        return { applied: false, duplicate: true };
+      }
+      const current = await tx.subscription.findUnique({ where: { userId } });
+      if (current?.provider === 'STRIPE' && current.providerSubscriptionId === subscriptionId && !current.complimentary) {
+        await tx.subscription.update({ where: { userId }, data: { status: 'PAST_DUE' } });
+      }
+      const credit = await tx.usageCredit.findUniqueOrThrow({ where: { userId } });
+      await event(
+        tx,
+        userId,
+        'PAYMENT_FAILED',
+        'Stripe invoice payment failed',
+        0,
+        credit.aiCreditsRemaining,
+        externalEventId,
+      );
+      return { applied: true, duplicate: false };
+    });
+    return { received: true, ...res };
+  }
+  if (payload.type === 'charge.refunded') {
+    const paymentIntent = typeof obj.payment_intent === 'string' ? obj.payment_intent : null;
+    const res = await serial(userId, async (tx) => {
+      const existingEvent = await tx.billingEvent.findUnique({
+        where: { externalEventId },
+        select: { id: true, userId: true },
+      });
+      if (existingEvent) {
+        assertOwnership(userId, existingEvent);
+        return { applied: false, duplicate: true };
+      }
+      const current = await tx.subscription.findUnique({ where: { userId } });
+      const usage = await tx.usageCredit.findUniqueOrThrow({ where: { userId } });
+      const free = plans.FREE;
+      let balance = usage.aiCreditsRemaining;
+      if (
+        current?.provider === 'STRIPE' &&
+        !current.complimentary &&
+        paymentIntent && current.providerPaymentId === paymentIntent
+      ) {
+        balance = Math.max(0, free.monthlyAiCredits - usage.monthlyUsed) + usage.bonusRemaining;
+        await tx.subscription.update({
+          where: { userId },
+          data: { planCode: PlanCode.FREE, status: 'CANCELED', dailyOverride: null },
+        });
+        await tx.usageCredit.update({ where: { userId }, data: { aiCreditsRemaining: balance } });
+      }
+      await event(
+        tx,
+        userId,
+        'PAYMENT_REFUNDED',
+        'Stripe charge refunded',
+        balance - usage.aiCreditsRemaining,
+        balance,
+        externalEventId,
+      );
+      return { applied: true, duplicate: false };
+    });
+    return { received: true, ...res };
+  }
   return { received: true, ignored: true };
 }
 
@@ -498,7 +604,12 @@ export async function handleRazorpayWebhook(
     ...(orderEntity?.notes as Record<string, unknown>),
     ...(subEntity?.notes as Record<string, unknown>),
   };
-  const paymentId = typeof paymentEntity?.id === 'string' ? paymentEntity.id : null;
+  const refund = parsed.event === 'refund.processed' || parsed.event === 'payment.refunded';
+  const refundEntity = (parsed.payload.refund as { entity?: Record<string, unknown> } | undefined)?.entity;
+  const paymentId = typeof paymentEntity?.id === 'string' ? paymentEntity.id
+    : refund && typeof refundEntity?.payment_id === 'string' ? refundEntity.payment_id : null;
+  if (refund && refundEntity?.payment_id && refundEntity.payment_id !== paymentId)
+    return { received: true, ignored: true };
   const orderId =
     typeof paymentEntity?.order_id === 'string'
       ? paymentEntity.order_id
@@ -517,9 +628,11 @@ export async function handleRazorpayWebhook(
         },
       })
     : null;
-  const userId = receipt?.userId ?? z.string().uuid().safeParse(notes.userId).data;
+  const userId = refund && paymentId ? await paymentOwner('RAZORPAY', paymentId)
+    : receipt?.userId ?? z.string().uuid().safeParse(notes.userId).data;
   if (!userId) return { received: true, ignored: true };
-  const dedupKey = paid ? paymentId : subId && 'cancel:' + subId;
+  const dedupKey = paid || refund || parsed.event === 'payment.failed'
+    ? paymentId : subId && 'cancel:' + subId;
   if (!dedupKey) return { received: true, ignored: true };
   const externalEventId = `razorpay:${dedupKey}`;
 
@@ -538,6 +651,7 @@ export async function handleRazorpayWebhook(
       return { received: true, ignored: true };
     if (!receipt && !subId) return { received: true, ignored: true };
     const planCode = rawPlan === PlanCode.SCALE ? PlanCode.SCALE : PlanCode.PRO;
+    const isRecurringSub = parsed.event === 'subscription.charged' && !!subId;
     const res = await activatePaidPlan({
       userId,
       provider: 'RAZORPAY',
@@ -546,7 +660,77 @@ export async function handleRazorpayWebhook(
       subscriptionId: subId,
       orderId,
       paymentId,
-      description: `Razorpay payment · ${planCode}`,
+      description: isRecurringSub
+        ? `Razorpay subscription renewal · ${planCode}`
+        : `Razorpay 30-day one-time order · ${planCode}`,
+    });
+    return { received: true, ...res };
+  }
+  if (parsed.event === 'payment.failed') {
+    if (!paymentId) return { received: true, ignored: true };
+    const failEventId = `razorpay:failed:${paymentId}`;
+    const res = await serial(userId, async (tx) => {
+      const existingEvent = await tx.billingEvent.findUnique({
+        where: { externalEventId: failEventId },
+        select: { id: true, userId: true },
+      });
+      if (existingEvent) {
+        assertOwnership(userId, existingEvent);
+        return { applied: false, duplicate: true };
+      }
+      const usage = await tx.usageCredit.findUniqueOrThrow({ where: { userId } });
+      await event(
+        tx,
+        userId,
+        'PAYMENT_FAILED',
+        'Razorpay payment failed',
+        0,
+        usage.aiCreditsRemaining,
+        failEventId,
+      );
+      return { applied: true, duplicate: false };
+    });
+    return { received: true, ...res };
+  }
+  if (refund) {
+    const refundId = typeof refundEntity?.id === 'string' ? refundEntity.id : paymentId;
+    if (!refundId) return { received: true, ignored: true };
+    const refundEventId = `razorpay:refund:${refundId}`;
+    const res = await serial(userId, async (tx) => {
+      const existingEvent = await tx.billingEvent.findUnique({
+        where: { externalEventId: refundEventId },
+        select: { id: true, userId: true },
+      });
+      if (existingEvent) {
+        assertOwnership(userId, existingEvent);
+        return { applied: false, duplicate: true };
+      }
+      const current = await tx.subscription.findUnique({ where: { userId } });
+      const usage = await tx.usageCredit.findUniqueOrThrow({ where: { userId } });
+      const free = plans.FREE;
+      let balance = usage.aiCreditsRemaining;
+      if (
+        current?.provider === 'RAZORPAY' &&
+        !current.complimentary &&
+        paymentId && current.providerPaymentId === paymentId
+      ) {
+        balance = Math.max(0, free.monthlyAiCredits - usage.monthlyUsed) + usage.bonusRemaining;
+        await tx.subscription.update({
+          where: { userId },
+          data: { planCode: PlanCode.FREE, status: 'CANCELED', dailyOverride: null },
+        });
+        await tx.usageCredit.update({ where: { userId }, data: { aiCreditsRemaining: balance } });
+      }
+      await event(
+        tx,
+        userId,
+        'PAYMENT_REFUNDED',
+        'Razorpay payment refunded',
+        balance - usage.aiCreditsRemaining,
+        balance,
+        refundEventId,
+      );
+      return { applied: true, duplicate: false };
     });
     return { received: true, ...res };
   }

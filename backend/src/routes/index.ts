@@ -60,7 +60,7 @@ apiV1Router.post(
   requireAuth,
   requireVerified,
   limit(10),
-  endpoint((req) => coach(actor(req).id, CoachRequest.parse(req.body))),
+  endpoint((req) => coach(actor(req).id, CoachRequest.parse(req.body), req.get('Idempotency-Key'))),
 );
 apiV1Router.use('/admin', adminRouter);
 apiV1Router.use('/auth', authRouter);

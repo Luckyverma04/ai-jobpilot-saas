@@ -176,7 +176,7 @@ it('uses provider priority and rejects invented facts without forwarding to anot
     env.GEMINI_API_KEY = 'g';
     env.GROQ_API_KEY = 'q';
     env.OPENAI_API_KEY = 'o';
-    expect(selected()?.vendor).toBe('openai');
+    expect(selected()?.vendor).toBe('gemini');
     env.OPENAI_API_KEY = '';
     expect((await parseResume(text)).data).toEqual(sample);
     expect(mock.mock.calls[0]![0]).toContain('generativelanguage.googleapis.com');

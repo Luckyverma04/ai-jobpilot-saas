@@ -236,6 +236,13 @@ it('cleans up stale jobs, runs scheduled matching, and enforces fallback locks',
     where: { userId: other },
     data: { automationState: 'ACTIVE', searchSchedule: 'DAILY' },
   });
+  // FREE users cannot run scheduled matching
+  expect((await sources.runScheduledUserMatching(now)).processed).toBe(0);
+  await db.subscription.upsert({
+    where: { userId: other },
+    create: { userId: other, planCode: 'PRO', status: 'ACTIVE' },
+    update: { planCode: 'PRO', status: 'ACTIVE' },
+  });
   const matched = await sources.runScheduledUserMatching(now);
   expect(matched.processed).toBeGreaterThanOrEqual(1);
   expect(await db.jobMatch.count({ where: { userId: other } })).toBeGreaterThanOrEqual(1);

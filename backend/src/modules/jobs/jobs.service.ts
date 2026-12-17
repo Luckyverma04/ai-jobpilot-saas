@@ -4,6 +4,7 @@ import type { JobSearchQuery, JobPreferenceDto } from '@jobpilot/shared';
 import { DiscoveryPlatform } from '@jobpilot/shared';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { AppError } from '../../utils/AppError.js';
+import { assertSavedJobQuota } from '../billing/entitlements.js';
 import { db, lock } from '../auth/session.js';
 import { preferences } from '../job-preferences/preferences.service.js';
 import { slug } from '../job-sources/connectors.js';
@@ -299,9 +300,10 @@ export async function bookmark(userId: string, jobId: string, save: boolean) {
         throw missing();
       const key = { userId, jobId };
       const where = { userId_jobId: key };
-      if (save)
+      if (save) {
+        await assertSavedJobQuota(tx, userId, jobId);
         assertOwnership(userId, await tx.savedJob.upsert({ where, create: key, update: {} }));
-      else {
+      } else {
         const current = await tx.savedJob.findUnique({ where });
         if (current) {
           assertOwnership(userId, current);

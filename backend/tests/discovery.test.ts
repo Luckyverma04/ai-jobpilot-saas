@@ -291,9 +291,13 @@ it('isolates bad records, fixes Jobicy/SmartRecruiters mapping, and handles The 
 
   // Optional API-key feeds gracefully no-op when keys are absent.
   const prevJooble = env.JOOBLE_API_KEY;
+  const prevJoobleIn = env.JOOBLE_IN_API_KEY;
   const prevJsearch = env.JSEARCH_API_KEY;
+  const prevOpenWebNinja = env.OPENWEBNINJA_API_KEY;
   env.JOOBLE_API_KEY = '';
+  env.JOOBLE_IN_API_KEY = '';
   env.JSEARCH_API_KEY = '';
+  env.OPENWEBNINJA_API_KEY = '';
   try {
     expect(
       await registry.PUBLIC_FEED.fetch({
@@ -311,7 +315,9 @@ it('isolates bad records, fixes Jobicy/SmartRecruiters mapping, and handles The 
     ).toEqual([]);
   } finally {
     env.JOOBLE_API_KEY = prevJooble;
+    env.JOOBLE_IN_API_KEY = prevJoobleIn;
     env.JSEARCH_API_KEY = prevJsearch;
+    env.OPENWEBNINJA_API_KEY = prevOpenWebNinja;
   }
 });
 it('syncs complete snapshots, preserves bookmarks, and applies only the current user preferences', async () => {

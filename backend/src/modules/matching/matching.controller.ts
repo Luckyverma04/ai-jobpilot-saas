@@ -9,7 +9,9 @@ export const feed = endpoint(async (req) =>
 );
 export const summary = endpoint(async (req) => service.summary(actor(req).id));
 export const score = endpoint(async (req) =>
-  service.score(actor(req).id, MatchCandidateJobsRequestSchema.parse(req.body ?? {})),
+  service.score(actor(req).id, MatchCandidateJobsRequestSchema.parse(req.body ?? {}), {
+    operationId: id.optional().parse(req.get('Idempotency-Key')),
+  }),
 );
 export const detail = endpoint(async (req) =>
   service.detail(actor(req).id, id.parse(req.params.jobId)),

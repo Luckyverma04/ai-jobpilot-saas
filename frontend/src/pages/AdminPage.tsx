@@ -7,13 +7,35 @@ import {
   AdminPageSchema,
   AdminOverviewSchema,
   AccessSchema,
+  AiControlCenterOverviewSchema,
+  JobSourceSchema,
+  PlanCode,
+  TestAiProviderResultSchema,
   type AdminUserDto,
+  type AiProviderCardDto,
+  type PlanEntitlementsDto,
 } from '@jobpilot/shared';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { SourcesPanel } from './SourcesPanel';
+import {
+  Activity,
+  AlertTriangle,
+  Bot,
+  CheckCircle2,
+  Database,
+  KeyRound,
+  Power,
+  ShieldAlert,
+  Sparkles,
+  Users,
+} from 'lucide-react';
+
 function Account({ row }: { row: AdminUserDto }) {
   const user = useSession(),
     client = useQueryClient();
+  const [durationDays, setDurationDays] = useState('30');
+  const [adminNote, setAdminNote] = useState(row.adminNote ?? '');
   const change = useMutation({
     mutationFn: async (value: unknown) =>
       authorized('/admin/users/' + row.id + '/access', 'PATCH', AccessSchema.parse(value)),
@@ -27,11 +49,22 @@ function Account({ row }: { row: AdminUserDto }) {
         <Badge>{row.planCode}</Badge>
         {row.complimentary && <Badge variant="success">Complimentary</Badge>}
         {suspended && <Badge variant="destructive">Suspended</Badge>}
+        {row.currentPeriodEnd && (
+          <Badge variant="outline">
+            Expires {new Date(row.currentPeriodEnd).toLocaleDateString()}
+          </Badge>
+        )}
       </div>
       <p className="text-sm text-slate-700">
-        {row.fullName} · {row.aiCreditsRemaining} AI credits · {row.dailyApplicationsUsed}/
-        {row.maxApplicationsPerDay} today · {row.applicationCount} applications
+        {row.fullName || 'No name'} · {row.aiCreditsRemaining} AI credits · {row.dailyApplicationsUsed}/
+        {row.maxApplicationsPerDay} apps today · {row.dailySearchesUsed ?? 0} searches ·{' '}
+        {row.dailyMatchRunsUsed ?? 0} matches · {row.applicationCount} total applications
       </p>
+      {row.adminNote && (
+        <p className="rounded bg-slate-50 px-2.5 py-1 text-xs text-slate-600">
+          Admin note: {row.adminNote}
+        </p>
+      )}
       <fieldset disabled={change.isPending} className="flex min-w-0 flex-wrap gap-2">
         {['PRO', 'SCALE', 'FREE'].map((planCode) => (
           <Button
@@ -61,49 +94,158 @@ function Account({ row }: { row: AdminUserDto }) {
       </fieldset>
       <details>
         <summary className="cursor-pointer text-sm text-primary">
-          Set credit balance or daily limit
+          Premium validity, credit balance &amp; feature overrides
         </summary>
-        <form
-          className="mt-2 flex flex-wrap items-end gap-2 text-sm"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const data = new FormData(e.currentTarget);
-            const patch = Object.fromEntries(
-              [...data].filter(([, v]) => v !== '').map(([k, v]) => [k, Number(v)]),
-            );
-            if (Object.keys(patch).length) change.mutate(patch);
-          }}
-        >
-          <label>
-            Credits
-            <input
-              className="field"
-              type="number"
-              min="0"
-              max="1000000"
-              name="aiCreditsRemaining"
-            />
-          </label>
-          <label>
-            Applications per day
-            <input
-              className="field"
-              type="number"
-              min="1"
-              max="1000"
-              name="maxApplicationsPerDay"
-            />
-          </label>
-          <Button loading={change.isPending}>Save limits</Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={change.isPending}
-            onClick={() => change.mutate({ maxApplicationsPerDay: null })}
+        <div className="mt-3 space-y-3 rounded-lg border bg-slate-50/70 p-3">
+          <div className="flex flex-wrap items-end gap-2 text-sm">
+            <label>
+              Premium validity (days)
+              <input
+                className="field w-28"
+                type="number"
+                min={1}
+                max={3650}
+                value={durationDays}
+                onChange={(e) => setDurationDays(e.target.value)}
+              />
+            </label>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={change.isPending}
+              onClick={() =>
+                change.mutate({
+                  planCode: 'PRO',
+                  complimentary: true,
+                  durationDays: Number(durationDays) || 30,
+                  adminNote: adminNote.trim() || null,
+                })
+              }
+            >
+              Grant Timed PRO
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={change.isPending}
+              onClick={() =>
+                change.mutate({
+                  planCode: 'SCALE',
+                  complimentary: true,
+                  durationDays: Number(durationDays) || 30,
+                  adminNote: adminNote.trim() || null,
+                })
+              }
+            >
+              Grant Timed SCALE
+            </Button>
+            <label className="min-w-[200px] flex-1">
+              Admin note
+              <input
+                className="field"
+                maxLength={240}
+                value={adminNote}
+                onChange={(e) => setAdminNote(e.target.value)}
+                placeholder="Reason for complimentary access or override"
+              />
+            </label>
+          </div>
+          <form
+            className="flex flex-wrap items-end gap-2 text-sm"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const data = new FormData(e.currentTarget);
+              const patch: Record<string, unknown> = {};
+              const credits = data.get('aiCreditsRemaining');
+              const apps = data.get('maxApplicationsPerDay');
+              const searches = data.get('quickSearchesPerDay');
+              const matchRuns = data.get('matchRunsPerDay');
+              const maxJobs = data.get('maxJobsPerMatchRun');
+              const resumes = data.get('maxResumes');
+              if (credits !== '') patch.aiCreditsRemaining = Number(credits);
+              if (apps !== '') patch.maxApplicationsPerDay = Number(apps);
+              const overrides: Record<string, unknown> = {};
+              if (searches !== '') overrides.quickSearchesPerDay = Number(searches);
+              if (matchRuns !== '') overrides.matchRunsPerDay = Number(matchRuns);
+              if (maxJobs !== '') overrides.maxJobsPerMatchRun = Number(maxJobs);
+              if (resumes !== '') overrides.maxResumes = Number(resumes);
+              if (Object.keys(overrides).length) patch.entitlementOverrides = overrides;
+              if (Object.keys(patch).length) change.mutate(patch);
+            }}
           >
-            Use plan limit
-          </Button>
-        </form>
+            <label>
+              Credits
+              <input
+                className="field w-28"
+                type="number"
+                min="0"
+                max="1000000"
+                name="aiCreditsRemaining"
+              />
+            </label>
+            <label>
+              Applications/day
+              <input
+                className="field w-28"
+                type="number"
+                min="1"
+                max="1000"
+                name="maxApplicationsPerDay"
+              />
+            </label>
+            <label>
+              Searches/day
+              <input
+                className="field w-28"
+                type="number"
+                min="1"
+                max="1000"
+                name="quickSearchesPerDay"
+              />
+            </label>
+            <label>
+              Match runs/day
+              <input
+                className="field w-28"
+                type="number"
+                min="1"
+                max="1000"
+                name="matchRunsPerDay"
+              />
+            </label>
+            <label>
+              Jobs/match run
+              <input
+                className="field w-28"
+                type="number"
+                min="1"
+                max="1000"
+                name="maxJobsPerMatchRun"
+              />
+            </label>
+            <label>
+              Max resumes
+              <input
+                className="field w-24"
+                type="number"
+                min="1"
+                max="100"
+                name="maxResumes"
+              />
+            </label>
+            <Button loading={change.isPending}>Save limits</Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={change.isPending}
+              onClick={() =>
+                change.mutate({ maxApplicationsPerDay: null, entitlementOverrides: null })
+              }
+            >
+              Use plan limit
+            </Button>
+          </form>
+        </div>
       </details>
       {change.isError && <p role="alert">Could not update access. Refresh and try again.</p>}
       {change.isSuccess && (
@@ -114,7 +256,715 @@ function Account({ row }: { row: AdminUserDto }) {
     </article>
   );
 }
+
+function ProviderCard({
+  card,
+  encryptionConfigured,
+  confirmPassword,
+  onUpdated,
+}: {
+  card: AiProviderCardDto;
+  encryptionConfigured: boolean;
+  confirmPassword: string;
+  onUpdated: () => void;
+}) {
+  const [apiKey, setApiKey] = useState('');
+  const [model, setModel] = useState(card.selectedModel);
+  const [priority, setPriority] = useState(String(card.priority));
+  const [dailyBudget, setDailyBudget] = useState(String(card.dailyRequestBudget));
+  const [freeBudget, setFreeBudget] = useState(
+    card.freePoolDailyBudget === null ? '' : String(card.freePoolDailyBudget),
+  );
+  const [premiumBudget, setPremiumBudget] = useState(
+    card.premiumPoolDailyBudget === null ? '' : String(card.premiumPoolDailyBudget),
+  );
+  const [monthlyLimit, setMonthlyLimit] = useState(String(card.monthlySpendLimitUsd));
+  const [testNotice, setTestNotice] = useState<string>('');
+
+  const saveKey = useMutation({
+    mutationFn: async () =>
+      authorized(`/admin/ai/providers/${card.vendor}/key`, 'POST', {
+        apiKey,
+        ...(confirmPassword ? { confirmPassword } : {}),
+      }),
+    onSuccess: () => {
+      setApiKey('');
+      onUpdated();
+    },
+  });
+
+  const updateCfg = useMutation({
+    mutationFn: async (patch: Record<string, unknown>) =>
+      authorized(`/admin/ai/providers/${card.vendor}`, 'PATCH', {
+        ...patch,
+        ...(confirmPassword ? { confirmPassword } : {}),
+      }),
+    onSuccess: onUpdated,
+  });
+
+  const testConn = useMutation({
+    mutationFn: async () =>
+      TestAiProviderResultSchema.parse(
+        await authorized(`/admin/ai/providers/${card.vendor}/test`, 'POST', { model }),
+      ),
+    onSuccess: (res) => {
+      setTestNotice(`${res.healthStatus} (${res.latencyMs}ms): ${res.message}`);
+      onUpdated();
+    },
+  });
+
+  const healthVariant =
+    card.healthStatus === 'HEALTHY'
+      ? 'success'
+      : card.healthStatus === 'DISABLED' || card.healthStatus === 'UNCONFIGURED'
+        ? 'secondary'
+        : card.healthStatus === 'DEGRADED'
+          ? 'warning'
+          : 'destructive';
+
+  const busy = saveKey.isPending || updateCfg.isPending || testConn.isPending;
+
+  return (
+    <article className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-base font-semibold text-slate-900">{card.name}</h3>
+              <Badge variant={card.role === 'PRIMARY' ? 'success' : card.role === 'DISABLED' ? 'secondary' : 'outline'}>
+                {card.role}
+              </Badge>
+              {card.isPaid && <Badge variant="warning">Paid Tier</Badge>}
+            </div>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Priority #{card.priority} · Model: <code>{card.selectedModel}</code>
+            </p>
+          </div>
+          <Badge variant={healthVariant}>{card.healthStatus}</Badge>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 text-xs sm:grid-cols-4">
+          <div>
+            <span className="text-muted-foreground">Credential</span>
+            <strong className="mt-0.5 block font-mono text-slate-800">
+              {card.keyMask ? `${card.keyMask} (${card.keySource})` : 'Not set'}
+            </strong>
+          </div>
+          <div>
+            <span className="text-muted-foreground">Requests today</span>
+            <strong className="mt-0.5 block tabular-nums text-slate-900">
+              {card.observedRequestsToday} / {card.dailyRequestBudget}
+            </strong>
+            <span className="text-[11px] text-muted-foreground">
+              Est. remaining: {card.remainingAppBudget}
+            </span>
+          </div>
+          <div>
+            <span className="text-muted-foreground">Success / Fail</span>
+            <strong className="mt-0.5 block tabular-nums text-slate-900">
+              {card.successfulCallsToday} / {card.failedCallsToday}
+            </strong>
+            <span className="text-[11px] text-muted-foreground">Avg: {card.avgLatencyMs} ms</span>
+          </div>
+          <div>
+            <span className="text-muted-foreground">Tokens &amp; Est. Cost</span>
+            <strong className="mt-0.5 block tabular-nums text-slate-900">
+              ${card.estimatedCostMonthUsd.toFixed(4)} / ${card.monthlySpendLimitUsd}
+            </strong>
+            <span className="text-[11px] text-muted-foreground">
+              {(card.inputTokensToday + card.outputTokensToday).toLocaleString()} tok today
+            </span>
+          </div>
+        </div>
+
+        <div className="space-y-1 text-xs text-muted-foreground">
+          <p>{card.quotaWindowNote}</p>
+          <p>
+            Last success:{' '}
+            {card.lastSuccessAt ? new Date(card.lastSuccessAt).toLocaleString() : 'Never'}
+            {card.cooldownUntil
+              ? ` · Cooldown until ${new Date(card.cooldownUntil).toLocaleTimeString()}`
+              : ''}
+          </p>
+          {card.lastError && (
+            <p className="rounded bg-rose-50 px-2 py-1 text-rose-800">
+              Last error ({card.lastErrorKind ?? 'ERROR'}): {card.lastError}
+            </p>
+          )}
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => updateCfg.mutate({ enabled: !card.enabled })}
+          >
+            <Power size={14} />
+            {card.enabled ? 'Disable' : 'Enable'}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy || !card.hasApiKey}
+            loading={testConn.isPending}
+            onClick={() => testConn.mutate()}
+          >
+            Test connection
+          </Button>
+        </div>
+
+        {testNotice && (
+          <p role="status" className="rounded bg-indigo-50 px-2.5 py-1.5 text-xs text-indigo-900">
+            {testNotice}
+          </p>
+        )}
+
+        <form
+          className="flex flex-wrap items-end gap-2 border-t pt-3 text-xs"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (apiKey.trim()) saveKey.mutate();
+          }}
+        >
+          <label className="min-w-[180px] flex-1 font-medium">
+            {card.vendor === 'ollama' ? 'Loopback Base URL' : card.hasApiKey ? 'Replace API key' : 'Add API key'}
+            <input
+              type={card.vendor === 'ollama' ? 'url' : 'password'}
+              autoComplete="new-password"
+              className="field mt-1"
+              value={apiKey}
+              disabled={busy || (card.vendor !== 'ollama' && !encryptionConfigured)}
+              placeholder={
+                card.vendor === 'ollama'
+                  ? 'http://127.0.0.1:11434'
+                  : encryptionConfigured
+                    ? 'Paste new key (validated before saving)'
+                    : 'Set AI_CONFIG_ENCRYPTION_KEY on server'
+              }
+              onChange={(e) => setApiKey(e.target.value)}
+            />
+          </label>
+          <Button
+            size="sm"
+            loading={saveKey.isPending}
+            disabled={busy || !apiKey.trim() || (card.vendor !== 'ollama' && !encryptionConfigured)}
+          >
+            <KeyRound size={14} />
+            {card.hasApiKey ? 'Replace key' : 'Save key'}
+          </Button>
+        </form>
+
+        <form
+          className="grid grid-cols-2 gap-2 border-t pt-3 text-xs sm:grid-cols-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            updateCfg.mutate({
+              selectedModel: model,
+              priority: Number(priority) || card.priority,
+              dailyRequestBudget: Number(dailyBudget) || 0,
+              freePoolDailyBudget: freeBudget === '' ? null : Number(freeBudget),
+              premiumPoolDailyBudget: premiumBudget === '' ? null : Number(premiumBudget),
+              monthlySpendLimitUsd: Number(monthlyLimit) || 0,
+            });
+          }}
+        >
+          <label className="col-span-2 sm:col-span-3">
+            Model
+            <select
+              className="field mt-1"
+              value={card.availableModels.includes(model) ? model : '__custom'}
+              onChange={(e) => {
+                if (e.target.value !== '__custom') setModel(e.target.value);
+              }}
+            >
+              {card.availableModels.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+              {!card.availableModels.includes(model) && <option value="__custom">{model}</option>}
+            </select>
+          </label>
+          <label>
+            Priority
+            <input
+              type="number"
+              min={1}
+              max={999}
+              className="field mt-1"
+              value={priority}
+              onChange={(e) => setPriority(e.target.value)}
+            />
+          </label>
+          <label>
+            Daily budget
+            <input
+              type="number"
+              min={0}
+              max={100000}
+              className="field mt-1"
+              value={dailyBudget}
+              onChange={(e) => setDailyBudget(e.target.value)}
+            />
+          </label>
+          <label>
+            Monthly $ limit
+            <input
+              type="number"
+              min={0}
+              max={100000}
+              step="0.5"
+              className="field mt-1"
+              value={monthlyLimit}
+              onChange={(e) => setMonthlyLimit(e.target.value)}
+            />
+          </label>
+          <label>
+            Free pool cap
+            <input
+              type="number"
+              min={0}
+              max={100000}
+              placeholder="Shared"
+              className="field mt-1"
+              value={freeBudget}
+              onChange={(e) => setFreeBudget(e.target.value)}
+            />
+          </label>
+          <label>
+            Premium pool cap
+            <input
+              type="number"
+              min={0}
+              max={100000}
+              placeholder="Shared"
+              className="field mt-1"
+              value={premiumBudget}
+              onChange={(e) => setPremiumBudget(e.target.value)}
+            />
+          </label>
+          <div className="flex items-end">
+            <Button size="sm" variant="outline" disabled={busy} loading={updateCfg.isPending}>
+              Save config
+            </Button>
+          </div>
+        </form>
+
+        {(saveKey.error || updateCfg.error || testConn.error) && (
+          <p role="alert" className="text-xs text-rose-700">
+            {(saveKey.error || updateCfg.error || testConn.error)?.message}
+          </p>
+        )}
+      </div>
+    </article>
+  );
+}
+
+function AiControlCenterPanel() {
+  const user = useSession();
+  const client = useQueryClient();
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [selectedPlanEdit, setSelectedPlanEdit] = useState<PlanCode>(PlanCode.FREE);
+
+  const aiQuery = useQuery({
+    queryKey: ['admin-ai-overview', user?.id],
+    queryFn: async () =>
+      AiControlCenterOverviewSchema.parse(await authorized('/admin/ai/overview')),
+  });
+
+  const invalidate = () => {
+    void client.invalidateQueries({ queryKey: ['admin-ai-overview'] });
+    void client.invalidateQueries({ queryKey: ['billing'] });
+    void client.invalidateQueries({ queryKey: ['usage-meter'] });
+  };
+
+  const toggleGlobal = useMutation({
+    mutationFn: async (patch: Record<string, boolean>) =>
+      authorized('/admin/ai/settings', 'PATCH', {
+        ...patch,
+        ...(confirmPassword ? { confirmPassword } : {}),
+      }),
+    onSuccess: invalidate,
+  });
+
+  const savePlanAllowances = useMutation({
+    mutationFn: async (payload: { planCode: PlanCode; entitlements: Partial<PlanEntitlementsDto> }) =>
+      authorized('/admin/ai/plan-allowances', 'PATCH', payload),
+    onSuccess: invalidate,
+  });
+
+  if (aiQuery.isLoading) return <Loader label="Loading AI Control Center…" />;
+  if (aiQuery.isError || !aiQuery.data)
+    return <p role="alert">Could not load AI Control Center.</p>;
+
+  const data = aiQuery.data;
+  const currentPlan = data.planAllowances[selectedPlanEdit];
+
+  return (
+    <div className="space-y-6">
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">AI Cost Protection &amp; Global Controls</h2>
+            <p className="text-xs text-muted-foreground">
+              {data.overallDailyRequests} observed requests today · Est. month spend $
+              {data.overallMonthlyEstimatedCostUsd.toFixed(4)}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant={data.encryptionConfigured ? 'success' : 'warning'}>
+              {data.encryptionConfigured
+                ? 'AES-256-GCM Secret Encryption Ready'
+                : 'DB Secret Writes Disabled (No Encryption Key)'}
+            </Badge>
+            <Badge variant={data.redisAvailable ? 'success' : 'secondary'}>
+              {data.redisAvailable ? 'Redis Connected' : 'PostgreSQL Atomic Mode'}
+            </Badge>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            size="sm"
+            variant={data.settings.emergencyDisableExternalAi ? 'destructive' : 'outline'}
+            disabled={toggleGlobal.isPending}
+            onClick={() => {
+              const next = !data.settings.emergencyDisableExternalAi;
+              if (
+                !next ||
+                window.confirm(
+                  'Emergency disable ALL external AI requests? Deterministic fallback will remain active.',
+                )
+              ) {
+                toggleGlobal.mutate({ emergencyDisableExternalAi: next });
+              }
+            }}
+          >
+            <ShieldAlert size={15} />
+            {data.settings.emergencyDisableExternalAi
+              ? 'External AI Emergency Disabled (Click to Re-enable)'
+              : 'Emergency Disable External AI'}
+          </Button>
+          <Button
+            size="sm"
+            variant={data.settings.failoverEnabled ? 'default' : 'outline'}
+            disabled={toggleGlobal.isPending}
+            onClick={() =>
+              toggleGlobal.mutate({ failoverEnabled: !data.settings.failoverEnabled })
+            }
+          >
+            Automatic Failover: {data.settings.failoverEnabled ? 'ON' : 'OFF'}
+          </Button>
+          <Button
+            size="sm"
+            variant={data.settings.paidProvidersEnabled ? 'default' : 'outline'}
+            disabled={toggleGlobal.isPending}
+            onClick={() =>
+              toggleGlobal.mutate({ paidProvidersEnabled: !data.settings.paidProvidersEnabled })
+            }
+          >
+            Paid Providers Opt-in: {data.settings.paidProvidersEnabled ? 'ENABLED' : 'BLOCKED'}
+          </Button>
+          <label className="ml-auto flex items-center gap-2 text-xs text-slate-600">
+            Re-auth password (optional if recent)
+            <input
+              type="password"
+              autoComplete="current-password"
+              className="field w-44"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="Confirm admin password"
+            />
+          </label>
+        </div>
+        {toggleGlobal.error && (
+          <p role="alert" className="text-xs text-rose-700">
+            {toggleGlobal.error.message}
+          </p>
+        )}
+      </section>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        {data.providers.map((card) => (
+          <ProviderCard
+            key={card.vendor + '-' + card.selectedModel + '-' + card.priority}
+            card={card}
+            encryptionConfigured={data.encryptionConfigured}
+            confirmPassword={confirmPassword}
+            onUpdated={invalidate}
+          />
+        ))}
+      </div>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-semibold text-slate-900">Global Subscription Tier Allowances</h3>
+          <select
+            aria-label="Plan tier to configure"
+            className="field w-36"
+            value={selectedPlanEdit}
+            onChange={(e) => setSelectedPlanEdit(e.target.value as PlanCode)}
+          >
+            <option value="FREE">FREE</option>
+            <option value="PRO">PRO</option>
+            <option value="SCALE">SCALE</option>
+          </select>
+        </div>
+        <form
+          key={selectedPlanEdit + JSON.stringify(currentPlan)}
+          className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const fd = new FormData(e.currentTarget);
+            savePlanAllowances.mutate({
+              planCode: selectedPlanEdit,
+              entitlements: {
+                quickSearchesPerDay: Number(fd.get('quickSearchesPerDay')),
+                matchRunsPerDay: Number(fd.get('matchRunsPerDay')),
+                maxJobsPerMatchRun: Number(fd.get('maxJobsPerMatchRun')),
+                maxResumes: Number(fd.get('maxResumes')),
+                monthlyAiCredits: Number(fd.get('monthlyAiCredits')),
+                maxSavedJobs:
+                  fd.get('maxSavedJobs') === '' ? null : Number(fd.get('maxSavedJobs')),
+                advancedAnalytics: fd.get('advancedAnalytics') === 'true',
+                scheduledMatching: fd.get('scheduledMatching') === 'true',
+              },
+            });
+          }}
+        >
+          <label>
+            Quick searches/day
+            <input
+              className="field mt-1"
+              type="number"
+              name="quickSearchesPerDay"
+              defaultValue={currentPlan.quickSearchesPerDay}
+            />
+          </label>
+          <label>
+            Match runs/day
+            <input
+              className="field mt-1"
+              type="number"
+              name="matchRunsPerDay"
+              defaultValue={currentPlan.matchRunsPerDay}
+            />
+          </label>
+          <label>
+            Max jobs/match run
+            <input
+              className="field mt-1"
+              type="number"
+              name="maxJobsPerMatchRun"
+              defaultValue={currentPlan.maxJobsPerMatchRun}
+            />
+          </label>
+          <label>
+            Max resumes
+            <input
+              className="field mt-1"
+              type="number"
+              name="maxResumes"
+              defaultValue={currentPlan.maxResumes}
+            />
+          </label>
+          <label>
+            Monthly AI credits
+            <input
+              className="field mt-1"
+              type="number"
+              name="monthlyAiCredits"
+              defaultValue={currentPlan.monthlyAiCredits}
+            />
+          </label>
+          <label>
+            Max saved jobs (blank=∞)
+            <input
+              className="field mt-1"
+              type="number"
+              name="maxSavedJobs"
+              defaultValue={currentPlan.maxSavedJobs ?? ''}
+            />
+          </label>
+          <label>
+            Advanced analytics
+            <select
+              className="field mt-1"
+              name="advancedAnalytics"
+              defaultValue={String(currentPlan.advancedAnalytics)}
+            >
+              <option value="true">Enabled</option>
+              <option value="false">Disabled</option>
+            </select>
+          </label>
+          <label>
+            Scheduled matching
+            <select
+              className="field mt-1"
+              name="scheduledMatching"
+              defaultValue={String(currentPlan.scheduledMatching)}
+            >
+              <option value="true">Enabled</option>
+              <option value="false">Disabled</option>
+            </select>
+          </label>
+          <div className="col-span-2 sm:col-span-4 flex items-center gap-3">
+            <Button size="sm" loading={savePlanAllowances.isPending}>
+              Update {selectedPlanEdit} allowances
+            </Button>
+            {savePlanAllowances.isSuccess && (
+              <span role="status" className="text-emerald-700">
+                Allowances saved
+              </span>
+            )}
+          </div>
+        </form>
+      </section>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="rounded-2xl border bg-white p-5 shadow-sm space-y-3">
+          <h3 className="font-semibold text-slate-900">Recent AI Failures</h3>
+          {!data.recentFailures.length ? (
+            <p className="text-sm text-muted-foreground">No failed AI requests logged.</p>
+          ) : (
+            <ul className="divide-y text-xs">
+              {data.recentFailures.map((f) => (
+                <li key={f.id} className="flex items-center justify-between gap-2 py-2">
+                  <div>
+                    <strong className="text-slate-800">
+                      {f.vendor}:{f.model}
+                    </strong>{' '}
+                    · {f.operation} · {f.errorKind ?? 'ERROR'}
+                    {f.httpStatus ? ` (HTTP ${f.httpStatus})` : ''}
+                  </div>
+                  <span className="text-muted-foreground">
+                    {f.latencyMs}ms · {new Date(f.createdAt).toLocaleTimeString()}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="rounded-2xl border bg-white p-5 shadow-sm space-y-3">
+          <h3 className="font-semibold text-slate-900">Sanitized Admin Audit Log</h3>
+          {!data.auditEvents.length ? (
+            <p className="text-sm text-muted-foreground">No administrative changes recorded yet.</p>
+          ) : (
+            <ul className="divide-y text-xs">
+              {data.auditEvents.map((a) => (
+                <li key={a.id} className="py-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <strong className="text-slate-800">{a.action}</strong>
+                    <span className="text-muted-foreground">
+                      {new Date(a.createdAt).toLocaleString()}
+                    </span>
+                  </div>
+                  <p className="text-slate-600">{a.summary}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function SystemAndSourcesPanel() {
+  const user = useSession();
+  const sysQuery = useQuery({
+    queryKey: ['admin-system-analytics', user?.id],
+    queryFn: async () =>
+      (await authorized('/admin/system-analytics')) as {
+        systemHealth: {
+          api: string;
+          database: string;
+          redisConnected: boolean;
+          workersEnabled: boolean;
+        };
+        sourceHealthSummary: Record<string, number>;
+        recentBillingEvents: {
+          id: string;
+          email: string;
+          planCode: string;
+          kind: string;
+          description: string;
+          delta: number;
+          balance: number;
+          createdAt: string;
+        }[];
+      },
+  });
+  const sourcesQuery = useQuery({
+    queryKey: ['job-sources', user?.id],
+    queryFn: async () =>
+      JobSourceSchema.array().parse(await authorized('/job-sources')),
+  });
+
+  return (
+    <div className="space-y-6">
+      {sysQuery.data && (
+        <>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-xl border bg-white p-4 text-sm">
+              <span className="text-xs text-muted-foreground">API Server</span>
+              <strong className="mt-1 flex items-center gap-1.5 text-base">
+                <CheckCircle2 size={15} className="text-emerald-600" />
+                {sysQuery.data.systemHealth.api.toUpperCase()}
+              </strong>
+            </div>
+            <div className="rounded-xl border bg-white p-4 text-sm">
+              <span className="text-xs text-muted-foreground">PostgreSQL</span>
+              <strong className="mt-1 flex items-center gap-1.5 text-base">
+                <Database size={15} className="text-indigo-600" />
+                {sysQuery.data.systemHealth.database.toUpperCase()}
+              </strong>
+            </div>
+            <div className="rounded-xl border bg-white p-4 text-sm">
+              <span className="text-xs text-muted-foreground">Redis Cache</span>
+              <strong className="mt-1 block text-base">
+                {sysQuery.data.systemHealth.redisConnected ? 'CONNECTED' : 'LOCAL / DB FALLBACK'}
+              </strong>
+            </div>
+            <div className="rounded-xl border bg-white p-4 text-sm">
+              <span className="text-xs text-muted-foreground">General Workers</span>
+              <strong className="mt-1 block text-base">
+                {sysQuery.data.systemHealth.workersEnabled ? 'ACTIVE' : 'DISABLED (SAFE)'}
+              </strong>
+            </div>
+          </div>
+
+          <section className="rounded-2xl border bg-white p-5 shadow-sm space-y-3">
+            <h3 className="font-semibold text-slate-900">Recent Plan &amp; Credit Events</h3>
+            <ul className="divide-y text-xs">
+              {sysQuery.data.recentBillingEvents.map((e) => (
+                <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <div>
+                    <strong className="text-slate-900">{e.email}</strong> ({e.planCode}) ·{' '}
+                    {e.description}
+                  </div>
+                  <div className="tabular-nums">
+                    <span className="font-semibold">
+                      {e.delta > 0 ? `+${e.delta}` : e.delta}
+                    </span>{' '}
+                    (bal {e.balance}) · {new Date(e.createdAt).toLocaleString()}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </>
+      )}
+
+      {sourcesQuery.data && <SourcesPanel sources={sourcesQuery.data} />}
+    </div>
+  );
+}
+
 export default function AdminPage() {
+  const [tab, setTab] = useState<'users' | 'ai' | 'system' | 'activity'>('users');
   const [search, setSearch] = useState(''),
     [plan, setPlan] = useState(''),
     [page, setPage] = useState(1);
@@ -141,75 +991,107 @@ export default function AdminPage() {
   const o = overview.data,
     d = list.data;
   return (
-    <div className="mx-auto max-w-6xl space-y-4">
-      <h1 className="text-2xl font-bold">Manage access</h1>
-      {o && (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-          {Object.entries({
-            Users: o.totalUsers,
-            Pro: o.proUsers,
-            Scale: o.scaleUsers,
-            Complimentary: o.complimentaryUsers,
-            Applications: o.totalApplications,
-          }).map(([label, value]) => (
-            <div className="rounded-xl border bg-white p-3 text-sm" key={label}>
+    <div className="mx-auto max-w-6xl space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">Manage access &amp; AI control</h1>
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Admin sections">
+          {(
+            [
+              ['users', 'Users & Plans', Users],
+              ['ai', 'AI Control Center', Bot],
+              ['system', 'Sources & Billing', Sparkles],
+              ['activity', 'Activity', Activity],
+            ] as const
+          ).map(([id, label, Icon]) => (
+            <Button
+              key={id}
+              role="tab"
+              aria-selected={tab === id}
+              size="sm"
+              variant={tab === id ? 'default' : 'outline'}
+              onClick={() => setTab(id)}
+            >
+              <Icon size={15} />
               {label}
-              <strong className="block text-xl">{value}</strong>
-            </div>
+            </Button>
           ))}
         </div>
+      </div>
+
+      {tab === 'users' && (
+        <div className="space-y-4">
+          {o && (
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+              {Object.entries({
+                Users: o.totalUsers,
+                Pro: o.proUsers,
+                Scale: o.scaleUsers,
+                Complimentary: o.complimentaryUsers,
+                Applications: o.totalApplications,
+              }).map(([label, value]) => (
+                <div className="rounded-xl border bg-white p-3 text-sm" key={label}>
+                  {label}
+                  <strong className="block text-xl">{value}</strong>
+                </div>
+              ))}
+            </div>
+          )}
+          <form
+            className="flex flex-wrap items-end gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setSearch(String(new FormData(e.currentTarget).get('search')));
+              setPage(1);
+            }}
+          >
+            <label className="min-w-0 flex-1">
+              Name or email
+              <input className="field" name="search" maxLength={160} />
+            </label>
+            <select
+              aria-label="Filter by plan"
+              className="field sm:w-36"
+              value={plan}
+              onChange={(e) => {
+                setPlan(e.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="">All plans</option>
+              {['FREE', 'PRO', 'SCALE'].map((p) => (
+                <option key={p}>{p}</option>
+              ))}
+            </select>
+            <Button>Search</Button>
+          </form>
+          {overview.isLoading && <Loader label="Loading account overview…" />}
+          {(overview.isError || list.isError) && (
+            <p role="alert">Could not load account data. Refresh and try again.</p>
+          )}
+          {list.isPending && <Loader label="Loading users…" />}
+          {d && (
+            <>
+              {!d.total && <p>No users found. Try another name or plan.</p>}
+              {d.items.map((row) => (
+                <Account key={row.id} row={row} />
+              ))}
+              <div className="flex items-center gap-3">
+                <Button disabled={page === 1} onClick={() => setPage(page - 1)}>
+                  Previous
+                </Button>
+                Page {page}
+                <Button disabled={page * d.limit >= d.total} onClick={() => setPage(page + 1)}>
+                  Next
+                </Button>
+              </div>
+            </>
+          )}
+        </div>
       )}
-      <form
-        className="flex flex-wrap items-end gap-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setSearch(String(new FormData(e.currentTarget).get('search')));
-          setPage(1);
-        }}
-      >
-        <label className="min-w-0 flex-1">
-          Name or email
-          <input className="field" name="search" maxLength={160} />
-        </label>
-        <select
-          aria-label="Filter by plan"
-          className="field sm:w-36"
-          value={plan}
-          onChange={(e) => {
-            setPlan(e.target.value);
-            setPage(1);
-          }}
-        >
-          <option value="">All plans</option>
-          {['FREE', 'PRO', 'SCALE'].map((p) => (
-            <option key={p}>{p}</option>
-          ))}
-        </select>
-        <Button>Search</Button>
-      </form>
-      {overview.isLoading && <Loader label="Loading account overview…" />}
-      {(overview.isError || list.isError) && (
-        <p role="alert">Could not load account data. Refresh and try again.</p>
-      )}
-      {list.isPending && <Loader label="Loading users…" />}
-      {d && (
-        <>
-          {!d.total && <p>No users found. Try another name or plan.</p>}
-          {d.items.map((row) => (
-            <Account key={row.id} row={row} />
-          ))}
-          <div className="flex items-center gap-3">
-            <Button disabled={page === 1} onClick={() => setPage(page - 1)}>
-              Previous
-            </Button>
-            Page {page}
-            <Button disabled={page * d.limit >= d.total} onClick={() => setPage(page + 1)}>
-              Next
-            </Button>
-          </div>
-        </>
-      )}
-      <ActivityPanel />
+
+      {tab === 'ai' && <AiControlCenterPanel />}
+      {tab === 'system' && <SystemAndSourcesPanel />}
+      {tab === 'activity' && <ActivityPanel />}
     </div>
   );
 }

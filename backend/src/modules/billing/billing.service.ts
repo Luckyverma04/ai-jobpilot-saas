@@ -4,13 +4,20 @@ import { AppError } from '../../utils/AppError.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { serial } from '../applications/applications.service.js';
 import { initialize } from '../job-preferences/preferences.service.js';
-import { plans, tier, event, tomorrow } from './ledger.js';
-import { razorpayConfigured, stripeConfigured } from './payments.js';
+import {
+  AI_CREDIT_COSTS,
+  event,
+  getConfiguredPlans,
+  resolvePlanTier,
+  tomorrow,
+} from './ledger.js';
+import { livePaymentsEnabled, razorpayConfigured, stripeConfigured } from './payments.js';
 
 type Action =
   | { kind: 'PLAN'; planCode: PlanCode }
   | { kind: 'GRANT'; grant: GrantCreditsDto }
   | { kind: 'QUOTA_RESET' };
+
 export async function billing(userId: string, action?: Action) {
   const sandbox = env.NODE_ENV !== 'production' && env.ENABLE_BILLING_SANDBOX;
   if (action && !sandbox)
@@ -20,14 +27,16 @@ export async function billing(userId: string, action?: Action) {
     let pref = await initialize(tx, userId);
     let plan = await tx.subscription.findUniqueOrThrow({ where });
     let usage = await tx.usageCredit.findUniqueOrThrow({ where });
+    const catalog = await getConfiguredPlans(tx);
     assertOwnership(userId, plan);
     assertOwnership(userId, pref);
     assertOwnership(userId, usage);
     const before = usage.aiCreditsRemaining;
     if (action?.kind === 'PLAN' && plan.planCode !== action.planCode) {
-      const target = plans[action.planCode];
+      const target = catalog[action.planCode];
+      const currentTier = resolvePlanTier(plan, catalog);
       const limit =
-        pref.maxApplicationsPerDay === tier(plan).maxDailyApplications
+        pref.maxApplicationsPerDay === currentTier.maxDailyApplications
           ? target.maxDailyApplications
           : Math.min(pref.maxApplicationsPerDay, target.maxDailyApplications);
       const balance =
@@ -78,22 +87,45 @@ export async function billing(userId: string, action?: Action) {
         throw new AppError(409, 'RUN_ACTIVE', 'Wait for the browser run to finish.');
       usage = await tx.usageCredit.update({
         where,
-        data: { dailyApplicationsUsed: 0, dailyResetAt: tomorrow() },
+        data: {
+          dailyApplicationsUsed: 0,
+          dailySearchesUsed: 0,
+          dailyMatchRunsUsed: 0,
+          dailyResetAt: tomorrow(),
+        },
       });
       await event(tx, userId, action.kind, 'Sandbox daily usage reset', 0, before);
     }
-    const recent = await tx.billingEvent.findMany({
-      where,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: 20,
-    });
-    const { monthlyUsed, bonusRemaining, aiCreditsRemaining, dailyApplicationsUsed, dailyResetAt } =
-      usage;
+
+    const [recent, resumesUsed, savedJobsUsed] = await Promise.all([
+      tx.billingEvent.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 25,
+      }),
+      tx.resume.count({ where: { userId, deletedAt: null } }),
+      tx.savedJob.count({ where: { userId } }),
+    ]);
+
+    const resolvedTier = resolvePlanTier(plan, catalog);
+    const entitlements = resolvedTier.effectiveEntitlements;
+    const {
+      monthlyUsed,
+      bonusRemaining,
+      aiCreditsRemaining,
+      dailyApplicationsUsed,
+      dailySearchesUsed,
+      dailyMatchRunsUsed,
+      dailyResetAt,
+    } = usage;
+
     return BillingOverviewSchema.parse({
       sandbox,
       providers: {
         razorpayEnabled: razorpayConfigured(),
         stripeEnabled: stripeConfigured(),
+        livePaymentsEnabled: livePaymentsEnabled(),
+        modeLabel: livePaymentsEnabled() ? 'LIVE' : 'TEST_SANDBOX',
       },
       subscription: {
         planCode: plan.planCode,
@@ -101,19 +133,34 @@ export async function billing(userId: string, action?: Action) {
         provider: plan.provider,
         status: plan.status,
         currentPeriodEnd: plan.currentPeriodEnd?.toISOString(),
+        adminNote: plan.adminNote ?? null,
       },
       usage: {
         monthlyUsed,
         bonusRemaining,
         aiCreditsRemaining,
+        monthlyAllowance: entitlements.monthlyAiCredits,
         dailyApplicationsUsed,
         dailyResetAt: dailyResetAt.toISOString(),
         maxApplicationsPerDay: Math.min(
           pref.maxApplicationsPerDay,
-          tier(plan).maxDailyApplications,
+          entitlements.maxDailyApplications,
         ),
+        dailySearchesUsed,
+        maxSearchesPerDay: entitlements.quickSearchesPerDay,
+        dailyMatchRunsUsed,
+        maxMatchRunsPerDay: entitlements.matchRunsPerDay,
+        maxJobsPerMatchRun: entitlements.maxJobsPerMatchRun,
+        resumesUsed,
+        maxResumes: entitlements.maxResumes,
+        savedJobsUsed,
+        maxSavedJobs: entitlements.maxSavedJobs,
+        advancedAnalytics: entitlements.advancedAnalytics,
+        scheduledMatching: entitlements.scheduledMatching,
+        resetTimezone: env.USAGE_RESET_TIMEZONE,
+        creditCosts: AI_CREDIT_COSTS,
       },
-      availablePlans: Object.values(plans),
+      availablePlans: Object.values(catalog),
       recentCreditEvents: recent.map((row) => {
         assertOwnership(userId, row);
         const { userId: owner, createdAt, externalEventId, ...data } = row;

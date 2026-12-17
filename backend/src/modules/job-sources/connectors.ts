@@ -14,7 +14,7 @@ import { logger } from '../../config/logger.js';
 import { AppError } from '../../utils/AppError.js';
 import { DEFAULT_MAX_JSON_BYTES, readJson, readText, publicUrl, FeedError } from './http.js';
 
-export type Source = { name: string; baseUrl: string; type: DiscoveryPlatform };
+export type Source = { reserveRequest?: () => Promise<void>; name: string; baseUrl: string; type: DiscoveryPlatform };
 export interface JobSourceConnector {
   url(board: string): string;
   normalize(payload: unknown, source: Source): NormalizedJobInput[];
@@ -242,6 +242,10 @@ export function normalize(s: Source, row: Posting) {
       'REMOTIVE',
       'ARBEITNOW',
       'ADZUNA_IN',
+      'JOOBLE',
+      'JSEARCH',
+      'CAREERJET_IN',
+      'THE_MUSE',
       'HIMALAYAS',
       'JOBICY',
       'REMOTEOK',
@@ -251,6 +255,22 @@ export function normalize(s: Source, row: Posting) {
       ? null
       : boardOf(s),
   });
+}
+
+const batchInvalidCounts = new WeakMap<NormalizedJobInput[], number>();
+const partialBatchSet = new WeakSet<NormalizedJobInput[]>();
+
+export function getBatchStats(jobs: NormalizedJobInput[]) {
+  return {
+    invalidCount: batchInvalidCounts.get(jobs) ?? 0,
+    partial: partialBatchSet.has(jobs),
+  };
+}
+
+function markBatchMeta(out: NormalizedJobInput[], invalidCount: number, partial = false) {
+  batchInvalidCounts.set(out, invalidCount);
+  if (partial) partialBatchSet.add(out);
+  return out;
 }
 
 function collectValid<T>(
@@ -290,7 +310,7 @@ function collectValid<T>(
   }
   if (items.length && !out.length)
     throw new FeedError('No valid listings in source response. Existing jobs preserved.');
-  return out;
+  return markBatchMeta(out, skipped);
 }
 
 abstract class Connector implements JobSourceConnector {
@@ -583,7 +603,7 @@ export class PublicJsonFeedConnector extends Connector {
     return /^https:\/\/(?:[a-z]{2}\.)?jooble\.org\/api/i.test(baseUrl);
   }
   private isJSearchUrl(baseUrl: string) {
-    return /^https:\/\/jsearch\.p\.rapidapi\.com\//i.test(baseUrl);
+    return /^https:\/\/(?:jsearch\.p\.rapidapi\.com|api\.openwebninja\.com\/jsearch)\//i.test(baseUrl);
   }
   private normalizeMuse(input: unknown, s: Source): NormalizedJobInput[] {
     const { results } = z.object({ results: z.array(z.unknown()) }).parse(input);
@@ -712,57 +732,77 @@ export class PublicJsonFeedConnector extends Connector {
     }
 
     if (this.isJoobleUrl(s.baseUrl)) {
-      if (!env.JOOBLE_API_KEY) {
-        logger.info({ source: s.name }, 'JOOBLE_API_KEY not configured; skipping Jooble sync');
+      const inKey = env.JOOBLE_IN_API_KEY;
+      const globalKey = env.JOOBLE_API_KEY;
+      const useIndiaPortal = /^https:\/\/in\.jooble\.org\//i.test(s.baseUrl)
+        ? Boolean(inKey || globalKey)
+        : Boolean(inKey && !globalKey);
+      const apiKey = useIndiaPortal ? (inKey || globalKey) : (globalKey || inKey);
+      if (!apiKey) {
+        logger.info({ source: s.name }, 'JOOBLE_IN_API_KEY / JOOBLE_API_KEY not configured; skipping Jooble sync');
         return [];
       }
       const signal = AbortSignal.timeout(25000);
       const budget = { remaining: DEFAULT_MAX_JSON_BYTES };
-      const endpoint = 'https://jooble.org/api/' + encodeURIComponent(env.JOOBLE_API_KEY);
+      const host = inKey ? 'in.jooble.org' : 'jooble.org';
+      const endpoint = `https://${host}/api/` + encodeURIComponent(apiKey);
       const queries = [
         { keywords: 'software engineer', location: 'India' },
-        { keywords: 'full stack developer', location: 'remote' },
+        { keywords: 'full stack developer', location: 'Bengaluru' },
+        { keywords: 'backend engineer', location: 'Remote' },
       ];
       const out: NormalizedJobInput[] = [];
       const seen = new Set<string>();
+      let partial = false;
+      let totalInvalid = 0;
       for (const q of queries) {
-        for (let page = 1; page <= 2; page++) {
-          if (out.length) await delay(300, undefined, { signal });
-          try {
-            const payload = await readJson(endpoint, signal, budget, {
-              method: 'POST',
-              body: JSON.stringify({ ...q, page, ResultOnPage: 50 }),
-            });
-            const batch = this.normalizeJooble(payload, s);
-            for (const item of batch) {
-              if (!seen.has(item.externalId)) {
-                seen.add(item.externalId);
-                out.push(item);
-              }
+        if (out.length) await delay(300, undefined, { signal });
+        try {
+          const payload = await readJson(endpoint, signal, budget, {
+            retries: 0,
+            beforeRequest: s.reserveRequest,
+            method: 'POST',
+            body: JSON.stringify({ ...q, page: 1, ResultOnPage: 50 }),
+          });
+          const batch = this.normalizeJooble(payload, s);
+          totalInvalid += getBatchStats(batch).invalidCount;
+          for (const item of batch) {
+            if (!seen.has(item.externalId)) {
+              seen.add(item.externalId);
+              out.push(item);
             }
-            if (batch.length < 20) break;
-          } catch (err) {
-            if (out.length > 0) break;
-            throw err;
           }
+        } catch (err) {
+          if (out.length > 0) {
+            partial = true;
+            break;
+          }
+          throw err;
         }
       }
-      return out;
+      return markBatchMeta(out, totalInvalid, partial);
     }
 
     if (this.isJSearchUrl(s.baseUrl)) {
-      if (!env.JSEARCH_API_KEY) {
-        logger.info({ source: s.name }, 'JSEARCH_API_KEY not configured; skipping JSearch sync');
+      const directKey =
+        env.OPENWEBNINJA_API_KEY ||
+        (env.JSEARCH_API_KEY?.startsWith('ak_') ? env.JSEARCH_API_KEY : undefined);
+      const rapidKey = directKey ? undefined : env.JSEARCH_API_KEY;
+      if (!directKey && !rapidKey) {
+        logger.info({ source: s.name }, 'JSEARCH_API_KEY / OPENWEBNINJA_API_KEY not configured; skipping JSearch sync');
         return [];
       }
       const signal = AbortSignal.timeout(25000);
       const budget = { remaining: DEFAULT_MAX_JSON_BYTES };
-      const payload = await readJson(s.baseUrl, signal, budget, {
-        headers: {
-          'x-rapidapi-key': env.JSEARCH_API_KEY,
-          'x-rapidapi-host': 'jsearch.p.rapidapi.com',
-        },
-      });
+      const targetUrl = directKey
+        ? s.baseUrl.replace('https://jsearch.p.rapidapi.com/search', 'https://api.openwebninja.com/jsearch/search-v2')
+        : s.baseUrl;
+      if (new URL(targetUrl).hostname !== (directKey ? 'api.openwebninja.com' : 'jsearch.p.rapidapi.com'))
+        throw new FeedError('JSearch credential and endpoint do not match');
+      const headers: Record<string, string> = directKey
+        ? { 'x-api-key': directKey }
+        : { 'x-rapidapi-key': rapidKey!, 'x-rapidapi-host': 'jsearch.p.rapidapi.com' };
+      const payload = await readJson(targetUrl, signal, budget, { headers, retries: 0, beforeRequest: s.reserveRequest });
       return this.normalizeJSearch(payload, s);
     }
 
@@ -1085,7 +1125,8 @@ export class AdzunaIndiaConnector extends Connector {
     const budget = { remaining: DEFAULT_MAX_JSON_BYTES };
     const out: NormalizedJobInput[] = [];
     const seen = new Set<string>();
-    for (let page = 1; page <= 3; page++) {
+    const maxPages = Math.max(1, Math.min(3, env.ADZUNA_MAX_PAGES));
+    for (let page = 1; page <= maxPages; page++) {
       if (page > 1) await delay(300, undefined, { signal });
       const url = new URL('https://api.adzuna.com/v1/api/jobs/in/search/' + page);
       url.search = new URLSearchParams({
@@ -1095,7 +1136,7 @@ export class AdzunaIndiaConnector extends Connector {
         results_per_page: '50',
       }).toString();
       try {
-        const batch = this.normalize(await readJson(url.href, signal, budget), s);
+        const batch = this.normalize(await readJson(url.href, signal, budget, { retries: 0, beforeRequest: s.reserveRequest }), s);
         for (const item of batch) {
           if (!seen.has(item.externalId)) {
             seen.add(item.externalId);
@@ -1205,6 +1246,11 @@ export class HimalayasConnector extends Connector {
     const base = new URL(s.baseUrl);
     const pageSize = 20;
     let offset = 0;
+    let totalInvalid = 0;
+    let partial = false;
+    const headers = env.HIMALAYAS_API_KEY
+      ? { Authorization: `Bearer ${env.HIMALAYAS_API_KEY}` }
+      : undefined;
     for (let page = 0; page < 12; page++) {
       if (page) await delay(300, undefined, { signal });
       const pageUrl = new URL(base.href);
@@ -1212,9 +1258,12 @@ export class HimalayasConnector extends Connector {
       pageUrl.searchParams.set('offset', String(offset));
       let payload: unknown;
       try {
-        payload = await readJson(pageUrl.href, signal, budget);
+        payload = await readJson(pageUrl.href, signal, budget, headers ? { headers } : undefined);
       } catch (err) {
-        if (out.length > 0) break;
+        if (out.length > 0) {
+          partial = true;
+          break;
+        }
         throw err;
       }
       const envelope = z
@@ -1224,6 +1273,7 @@ export class HimalayasConnector extends Connector {
         })
         .parse(payload);
       const batch = this.normalize(envelope, s);
+      totalInvalid += getBatchStats(batch).invalidCount;
       let added = 0;
       for (const item of batch) {
         if (!seen.has(item.externalId)) {
@@ -1240,7 +1290,7 @@ export class HimalayasConnector extends Connector {
       )
         break;
     }
-    return out;
+    return markBatchMeta(out, totalInvalid, partial);
   }
 }
 
@@ -1501,12 +1551,190 @@ export class HackerNewsHiringConnector extends Connector {
   }
 }
 
+const recruiteeLocation = z.object({ city: str, country: str });
+const recruiteeItem = z.object({
+  id: identifier,
+  title: z.string(),
+  description: str,
+  requirements: str,
+  location: z.union([recruiteeLocation, z.string()]).nullish(),
+  city: str,
+  country: str,
+  remote: z.union([z.boolean(), z.string()]).nullish(),
+  employment_type_code: str,
+  experience_code: str,
+  url: str,
+  apply_url: str,
+  careers_url: str,
+  published_at: str,
+  tags,
+});
+export class RecruiteeConnector extends Connector {
+  url(board: string) {
+    return 'https://' + board + '.recruitee.com/api/offers/';
+  }
+  normalize(p: unknown, s: Source) {
+    const parsedEnvelope = z
+      .object({
+        company: z.object({ name: str }).nullish(),
+        offers: z.array(z.unknown()),
+      })
+      .parse(p);
+    return collectValid(parsedEnvelope.offers, s, (raw) => {
+      const parsed = recruiteeItem.safeParse(raw);
+      if (!parsed.success) return null;
+      const j = parsed.data;
+      const jobUrl = j.url || j.careers_url || j.apply_url;
+      if (!jobUrl) return null;
+      const loc =
+        typeof j.location === 'string'
+          ? j.location
+          : [j.location?.city ?? j.city, j.location?.country ?? j.country].filter(Boolean).join(', ') || null;
+      const remoteFlag =
+        j.remote === true || (typeof j.remote === 'string' && /^(true|yes|remote|hybrid)$/i.test(j.remote));
+      const reqText = plain(j.requirements);
+      return normalize(s, {
+        externalId: j.id,
+        title: plain(j.title),
+        companyName: parsedEnvelope.company?.name || s.name,
+        description: [plain(j.description), reqText ? 'Requirements:\n' + reqText : '']
+          .filter(Boolean)
+          .join('\n\n') || plain(j.title),
+        requirements: reqText ? lines(reqText) : undefined,
+        skills: j.tags ?? undefined,
+        location: loc,
+        workplace: remoteFlag ? 'remote' : null,
+        employmentType: work(j.employment_type_code),
+        experienceLevel: levelFromLabel(j.experience_code) ?? level(j.title),
+        jobUrl,
+        applyUrl: j.apply_url || jobUrl,
+        postedAt: date(j.published_at),
+      });
+    });
+  }
+}
+
+export class TheMuseConnector extends PublicJsonFeedConnector {
+  override url() {
+    return 'https://www.themuse.com/api/public/jobs?category=Software%20Engineering&page=0';
+  }
+}
+
+export class JoobleConnector extends PublicJsonFeedConnector {
+  override url() {
+    return 'https://in.jooble.org/api';
+  }
+}
+
+export class JSearchConnector extends PublicJsonFeedConnector {
+  override url() {
+    return 'https://jsearch.p.rapidapi.com/search?num_pages=1&country=in&query=software%20engineer%20India%20OR%20Bengaluru%20OR%20Hyderabad%20OR%20Pune%20OR%20Remote';
+  }
+}
+
+export const careerjetMissing = 'Careerjet India needs CAREERJET_API_KEY.';
+const careerjetItem = z.object({
+  title: z.string(),
+  url: z.string(),
+  company: str,
+  locations: str,
+  description: str,
+  date: str,
+  salary: str,
+  salary_min: number,
+  salary_max: number,
+  salary_currency_code: str,
+});
+export class CareerjetIndiaConnector extends Connector {
+  url() {
+    return 'https://search.api.careerjet.net/v4/query?locale_code=en_IN&keywords=software%20engineer&location=India';
+  }
+  override async fetch(s: Source) {
+    if (!env.CAREERJET_API_KEY) throw new FeedError(careerjetMissing);
+    const signal = AbortSignal.timeout(25000);
+    const budget = { remaining: DEFAULT_MAX_JSON_BYTES };
+    const auth = Buffer.from(`${env.CAREERJET_API_KEY}:`).toString('base64');
+    const queries = [
+      { keywords: 'software engineer', location: 'India' },
+      { keywords: 'full stack developer', location: 'Bengaluru' },
+    ];
+    const out: NormalizedJobInput[] = [];
+    const seen = new Set<string>();
+    let totalInvalid = 0;
+    let partial = false;
+    for (const q of queries) {
+      if (out.length) await delay(300, undefined, { signal });
+      const u = new URL('https://search.api.careerjet.net/v4/query');
+      u.search = new URLSearchParams({
+        locale_code: 'en_IN',
+        keywords: q.keywords,
+        location: q.location,
+        page: '1',
+        page_size: '50',
+        user_ip: '127.0.0.1',
+        user_agent: 'AI-JobPilot/1.0',
+      }).toString();
+      try {
+        const payload = await readJson(u.href, signal, budget, {
+          headers: {
+            Authorization: `Basic ${auth}`,
+            Referer: env.CAREERJET_REFERER || env.APP_BASE_URL,
+          },
+        });
+        const batch = this.normalize(payload, s);
+        totalInvalid += getBatchStats(batch).invalidCount;
+        for (const item of batch) {
+          if (!seen.has(item.externalId)) {
+            seen.add(item.externalId);
+            out.push(item);
+          }
+        }
+      } catch (err) {
+        if (out.length > 0) {
+          partial = true;
+          break;
+        }
+        throw err;
+      }
+    }
+    return markBatchMeta(out, totalInvalid, partial);
+  }
+  normalize(p: unknown, s: Source) {
+    const { jobs } = z.object({ jobs: z.array(z.unknown()) }).parse(p);
+    return collectValid(jobs, s, (raw) => {
+      const parsed = careerjetItem.safeParse(raw);
+      if (!parsed.success) return null;
+      const j = parsed.data;
+      const pay = parseRangeString(j.salary);
+      return normalize(s, {
+        externalId: j.url,
+        title: plain(j.title),
+        companyName: j.company || s.name,
+        description: plain(j.description || j.title),
+        location: j.locations || 'India',
+        workplace: j.locations && /\bremote\b/i.test(j.locations) ? 'remote' : null,
+        salaryMin: j.salary_min ?? pay.min,
+        salaryMax: j.salary_max ?? pay.max,
+        salaryCurrency: j.salary_currency_code ?? pay.currency ?? (j.salary_min ? 'INR' : null),
+        postedAt: date(j.date),
+        jobUrl: j.url,
+        applyUrl: j.url,
+      });
+    });
+  }
+}
+
 export const registry: Record<DiscoveryPlatform, JobSourceConnector> = {
   SMARTRECRUITERS: new SmartRecruitersConnector(),
   WORKABLE: new WorkableConnector(),
+  RECRUITEE: new RecruiteeConnector(),
   REMOTIVE: new RemotiveConnector(),
   ARBEITNOW: new ArbeitnowConnector(),
   ADZUNA_IN: new AdzunaIndiaConnector(),
+  JOOBLE: new JoobleConnector(),
+  JSEARCH: new JSearchConnector(),
+  CAREERJET_IN: new CareerjetIndiaConnector(),
+  THE_MUSE: new TheMuseConnector(),
   HIMALAYAS: new HimalayasConnector(),
   JOBICY: new JobicyConnector(),
   REMOTEOK: new RemoteOkConnector(),
@@ -1518,6 +1746,9 @@ export const registry: Record<DiscoveryPlatform, JobSourceConnector> = {
   PUBLIC_FEED: new PublicJsonFeedConnector(),
 };
 export function boardOf(s: Source) {
+  if (s.type === 'RECRUITEE') {
+    return new URL(s.baseUrl).hostname.split('.')[0] ?? '';
+  }
   const parts = new URL(s.baseUrl).pathname.split('/').filter(Boolean);
   return parts.at(['GREENHOUSE', 'SMARTRECRUITERS'].includes(s.type) ? -2 : -1) ?? '';
 }

@@ -9,6 +9,7 @@ import {
 import { requireAuth, requireVerified, actor } from '../auth/session.js';
 import { endpoint, limit } from '../../utils/endpoint.js';
 import { billing } from './billing.service.js';
+import { getUsageMeter } from './entitlements.js';
 import {
   createCheckout,
   handleRazorpayWebhook,
@@ -23,6 +24,14 @@ billingRouter.get(
   endpoint(async (req) => {
     empty.parse(req.query);
     return billing(actor(req).id);
+  }),
+);
+billingRouter.get(
+  '/usage-meter',
+  requireAuth,
+  endpoint(async (req) => {
+    empty.parse(req.query);
+    return getUsageMeter(actor(req).id);
   }),
 );
 const throttle = limit(30);
