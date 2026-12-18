@@ -2055,3 +2055,77 @@ it('evaluates mock interview answers, supports Retry Answer, and compares previo
     await screen.findByText(/Previous Attempt Comparison \(Attempt #1: 52\/100 vs Attempt #2: 78\/100\)/),
   ).toBeInTheDocument();
 });
+
+it('hides Workflow bar on /interview routes and opens Interview Prep sub-options inside the sidebar', async () => {
+  signIn(true);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/interview/features')) {
+        return {
+          status: 200,
+          json: async () => ({
+            success: true,
+            data: {
+              prepEnabled: true,
+              aiEnabled: false,
+              ragEnabled: true,
+              voiceEnabled: false,
+              codingEnabled: true,
+              maxQuestions: 5,
+              maxAnswerLength: 4000,
+              maxSessionMinutes: 30,
+            },
+          }),
+        };
+      }
+      if (url.endsWith('/jobs/workflow')) {
+        return {
+          status: 200,
+          json: async () => ({
+            success: true,
+            data: {
+              resume: true,
+              profile: true,
+              jobs: true,
+              matched: true,
+              draft: false,
+              review: false,
+            },
+          }),
+        };
+      }
+      return {
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: { status: 'ok', checks: { api: { status: 'up' }, database: { status: 'up' } } },
+        }),
+      };
+    }),
+  );
+
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <MemoryRouter initialEntries={['/interview']}>
+      <QueryClientProvider client={client}>
+        <AppShell>
+          <div>Interview Body</div>
+        </AppShell>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+
+  expect(await screen.findByRole('link', { name: 'Interview Prep' })).toBeInTheDocument();
+  expect(screen.queryByRole('navigation', { name: 'Job search progress' })).not.toBeInTheDocument();
+
+  // Expanding sidebar reveals nested Interview Prep sections inside the sidebar
+  fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }));
+  const subMenu = await screen.findByLabelText('Interview Prep menu');
+  expect(subMenu).toBeInTheDocument();
+  expect(subMenu).toHaveTextContent('Mock Interview');
+  expect(subMenu).toHaveTextContent('Study Plan');
+  expect(subMenu).toHaveTextContent('Learning Library');
+  expect(subMenu).toHaveTextContent('Coding');
+});

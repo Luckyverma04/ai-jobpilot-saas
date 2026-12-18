@@ -16,10 +16,10 @@ import { Button } from '@/components/ui/button';
 import { InterviewSubNav } from '@/components/interview/InterviewSubNav';
 import { useInterviewDashboard, useInterviewFeatures } from '@/components/interview/useInterview';
 
-const panel = 'rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4';
+const panel = 'rounded-2xl border border-indigo-100/80 bg-white p-5 sm:p-6 shadow-sm space-y-4';
 const field =
-  'block mt-1 w-full rounded-lg bg-white p-2 border border-slate-300 font-normal text-slate-900 focus:ring-2 focus:ring-indigo-400';
-const link = 'font-semibold text-indigo-700 underline underline-offset-4';
+  'block mt-1.5 w-full rounded-lg bg-white px-3 py-2 border border-slate-300 text-sm font-normal text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200';
+const link = 'font-semibold text-indigo-700 hover:text-indigo-900 underline underline-offset-4';
 function Failure({ error, retry }: { error: Error; retry?: () => void }) {
   return (
     <div role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-900">
@@ -652,11 +652,13 @@ export default function PreparationPage() {
       </p>
     );
   return (
-    <div className="mx-auto max-w-5xl space-y-5 pb-10 text-slate-900">
+    <div className="mx-auto max-w-6xl space-y-6 pb-10 text-slate-900">
       <InterviewSubNav />
-      <header className="rounded-2xl bg-gradient-to-r from-indigo-800 to-violet-700 p-6 text-white">
-        <p className="text-xs uppercase tracking-widest">Interview prep</p>
-        <h1 className="text-3xl font-bold">{titles[mode]}</h1>
+      <header className="rounded-2xl border border-indigo-200/70 bg-gradient-to-br from-indigo-700 via-indigo-600 to-violet-700 p-6 text-white shadow-md">
+        <p className="inline-flex rounded-full bg-white/15 px-3 py-1 text-xs font-medium uppercase tracking-wider text-indigo-100">
+          Interview Prep
+        </p>
+        <h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">{titles[mode]}</h1>
       </header>
       {practice ? (
         <Practice key={mode} design={mode === 'system-design'} max={flags.data.maxAnswerLength} />
