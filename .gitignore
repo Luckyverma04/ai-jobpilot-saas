@@ -49,3 +49,5 @@ Thumbs.db
 Desktop.ini
 *.local
 /backend/storage/
+.vercel
+.env*

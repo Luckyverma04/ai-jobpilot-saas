@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { env } from '../src/config/env.js';
+import { env, parseEnv } from '../src/config/env.js';
 import * as redis from '../src/queues/redis.js';
 import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
@@ -51,5 +51,26 @@ describe('Health and core API middleware', () => {
     expect(response.status).toBe(404);
     expect(response.body.success).toBe(false);
     expect(response.body.error.code).toBe('ROUTE_NOT_FOUND');
+  });
+
+  it('normalizes whitespace, casing, and empty optional Vercel environment variables safely', () => {
+    const parsed = parseEnv({
+      JWT_ACCESS_SECRET: 'a-very-long-access-secret-at-least-32-chars',
+      JWT_REFRESH_SECRET: 'b-very-long-refresh-secret-at-least-32-chars',
+      ENABLE_INTERVIEW_PREP: ' TRUE \n',
+      ENABLE_INTERVIEW_AI: '',
+      ENABLE_INTERVIEW_RAG: 'yes',
+      ENABLE_BULLMQ_WORKERS: 'false ',
+      INTERVIEW_MAX_QUESTIONS: ' ',
+      GEMINI_DAILY_BUDGET: '',
+      SESSION_COOKIE_SECURE: ' AUTO ',
+    });
+    expect(parsed.ENABLE_INTERVIEW_PREP).toBe(true);
+    expect(parsed.ENABLE_INTERVIEW_AI).toBe(false);
+    expect(parsed.ENABLE_INTERVIEW_RAG).toBe(true);
+    expect(parsed.ENABLE_BULLMQ_WORKERS).toBe(false);
+    expect(parsed.INTERVIEW_MAX_QUESTIONS).toBe(5);
+    expect(parsed.GEMINI_DAILY_BUDGET).toBe(20);
+    expect(parsed.SESSION_COOKIE_SECURE).toBe('auto');
   });
 });

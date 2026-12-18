@@ -34,9 +34,40 @@ const optionalString = z
 
 const boolFlag = (defaultValue: 'true' | 'false') =>
   z
-    .enum(['true', 'false'])
-    .default(defaultValue)
+    .string()
+    .optional()
+    .transform((raw) => {
+      const normalized = raw?.trim().toLowerCase();
+      if (!normalized) return defaultValue;
+      if (normalized === '1' || normalized === 'yes' || normalized === 'on') return 'true';
+      if (normalized === '0' || normalized === 'no' || normalized === 'off') return 'false';
+      return normalized;
+    })
+    .pipe(z.enum(['true', 'false']))
     .transform((v) => v === 'true');
+
+const trimmedEnum = <T extends readonly [string, ...string[]]>(
+  values: T,
+  defaultValue: T[number],
+) =>
+  z
+    .string()
+    .optional()
+    .transform((raw) => {
+      const normalized = raw?.trim().toLowerCase();
+      return normalized || defaultValue;
+    })
+    .pipe(z.enum(values));
+
+const intFlag = (min: number, max: number, defaultValue: number) =>
+  z.preprocess(
+    (raw) => {
+      if (typeof raw !== 'string') return raw;
+      const trimmed = raw.trim();
+      return trimmed === '' ? undefined : trimmed;
+    },
+    z.coerce.number().int().min(min).max(max).default(defaultValue),
+  );
 
 function isValidEncryptionKey(val: string): boolean {
   if (/^[0-9a-fA-F]{64}$/.test(val)) return true;
@@ -50,8 +81,8 @@ function isValidEncryptionKey(val: string): boolean {
 
 const envSchema = z
   .object({
-    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
-    SESSION_COOKIE_SECURE: z.enum(['auto', 'true', 'false']).default('auto'),
+    TRUST_PROXY_HOPS: intFlag(0, 5, 0),
+    SESSION_COOKIE_SECURE: trimmedEnum(['auto', 'true', 'false'] as const, 'auto'),
     ENABLE_BILLING_SANDBOX: boolFlag('false'),
     ENABLE_LIVE_PAYMENTS: boolFlag('false'),
     STRIPE_SECRET_KEY: optionalString,
@@ -61,8 +92,8 @@ const envSchema = z
     RAZORPAY_KEY_ID: optionalString,
     RAZORPAY_KEY_SECRET: optionalString,
     RAZORPAY_WEBHOOK_SECRET: optionalString,
-    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-    PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+    NODE_ENV: trimmedEnum(['development', 'test', 'production'] as const, 'development'),
+    PORT: intFlag(1, 65535, 4000),
     APP_NAME: z.string().trim().min(1).default('AI JobPilot API'),
     APP_VERSION: z.string().trim().min(1).default('0.1.0'),
     CORS_ORIGIN: z
@@ -93,11 +124,14 @@ const envSchema = z
       .refine((v) => validUrl(v, ['http:', 'https:'], true))
       .default('http://localhost:5173'),
     SMTP_HOST: z.string().min(1).optional(),
-    SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
-    SMTP_USER: z.string().min(1).optional(),
-    SMTP_PASS: z.string().min(1).optional(),
-    SMTP_FROM: z.string().email().optional(),
-    MAX_RESUME_SIZE_MB: z.coerce.number().int().min(1).max(25).default(5),
+    SMTP_PORT: intFlag(1, 65535, 587),
+    SMTP_USER: optionalString,
+    SMTP_PASS: optionalString,
+    SMTP_FROM: z.preprocess(
+      (raw) => (typeof raw === 'string' && raw.trim() === '' ? undefined : typeof raw === 'string' ? raw.trim() : raw),
+      z.string().email().optional(),
+    ),
+    MAX_RESUME_SIZE_MB: intFlag(1, 25, 5),
     S3_ENDPOINT: z
       .string()
       .trim()
@@ -111,37 +145,19 @@ const envSchema = z
         message: 'Use a redis:// or rediss:// URL only. Omit redis-cli and its flags.',
       }),
     REDIS_HOST: z.string().trim().min(1).default('127.0.0.1'),
-    REDIS_PORT: z.coerce.number().int().positive().max(65535).default(6379),
+    REDIS_PORT: intFlag(1, 65535, 6379),
     REDIS_PASSWORD: z.string().optional(),
-    REDIS_TLS: z
-      .enum(['true', 'false'])
-      .default('false')
-      .transform((v) => v === 'true'),
-    ENABLE_BULLMQ_WORKERS: z
-      .enum(['true', 'false'])
-      .default('false')
-      .transform((v) => v === 'true'),
-    ENABLE_JOB_SYNC_SCHEDULER: z
-      .enum(['true', 'false'])
-      .default('false')
-      .transform((v) => v === 'true'),
-    ENABLE_JOB_SYNC_WORKER: z
-      .enum(['true', 'false'])
-      .default('false')
-      .transform((v) => v === 'true'),
-    JOB_SYNC_INTERVAL_MINUTES: z.coerce.number().int().min(1).max(10080).default(60),
+    REDIS_TLS: boolFlag('false'),
+    ENABLE_BULLMQ_WORKERS: boolFlag('false'),
+    ENABLE_JOB_SYNC_SCHEDULER: boolFlag('false'),
+    ENABLE_JOB_SYNC_WORKER: boolFlag('false'),
+    JOB_SYNC_INTERVAL_MINUTES: intFlag(1, 10080, 60),
     S3_REGION: z.string().trim().min(1).default('auto'),
     S3_BUCKET: z.string().trim().optional(),
     S3_ACCESS_KEY_ID: z.string().trim().optional(),
     S3_SECRET_ACCESS_KEY: z.string().trim().optional(),
-    S3_FORCE_PATH_STYLE: z
-      .enum(['true', 'false'])
-      .default('false')
-      .transform((v) => v === 'true'),
-    ENABLE_MATCH_AI: z
-      .enum(['true', 'false'])
-      .default('true')
-      .transform((value) => value === 'true'),
+    S3_FORCE_PATH_STYLE: boolFlag('false'),
+    ENABLE_MATCH_AI: boolFlag('true'),
     OLLAMA_BASE_URL: z
       .string()
       .trim()
@@ -172,22 +188,22 @@ const envSchema = z
       .pipe(z.array(z.email())),
     ADZUNA_APP_ID: optionalString,
     ADZUNA_APP_KEY: optionalString,
-    ADZUNA_DAILY_BUDGET: z.coerce.number().int().min(0).max(1000).default(2),
-    ADZUNA_MAX_PAGES: z.coerce.number().int().min(1).max(3).default(1),
+    ADZUNA_DAILY_BUDGET: intFlag(0, 1000, 2),
+    ADZUNA_MAX_PAGES: intFlag(1, 3, 1),
     JOOBLE_API_KEY: optionalString,
     JOOBLE_IN_API_KEY: optionalString,
-    JOOBLE_DAILY_BUDGET: z.coerce.number().int().min(0).max(1000).default(10),
+    JOOBLE_DAILY_BUDGET: intFlag(0, 1000, 10),
     JSEARCH_API_KEY: optionalString,
     OPENWEBNINJA_API_KEY: optionalString,
-    JSEARCH_DAILY_BUDGET: z.coerce.number().int().min(0).max(1000).default(5),
-    JSEARCH_MONTHLY_BUDGET: z.coerce.number().int().min(0).max(10000).default(180),
+    JSEARCH_DAILY_BUDGET: intFlag(0, 1000, 5),
+    JSEARCH_MONTHLY_BUDGET: intFlag(0, 10000, 180),
     HIMALAYAS_API_KEY: optionalString,
     CAREERJET_API_KEY: optionalString,
     CAREERJET_REFERER: optionalString,
     ENABLE_REMOTIVE: boolFlag('false'),
     USAGE_RESET_TIMEZONE: z.string().trim().min(1).default('UTC'),
-    AI_PROVIDER: z
-      .enum([
+    AI_PROVIDER: trimmedEnum(
+      [
         'auto',
         'gemini',
         'groq',
@@ -198,8 +214,9 @@ const envSchema = z
         'openai',
         'ollama',
         'deterministic',
-      ])
-      .default('auto'),
+      ] as const,
+      'auto',
+    ),
     AI_PROVIDER_PRIORITY: z
       .string()
       .trim()
@@ -224,14 +241,14 @@ const envSchema = z
     ENABLE_INTERVIEW_RAG: boolFlag('false'),
     ENABLE_INTERVIEW_VOICE: boolFlag('false'),
     ENABLE_INTERVIEW_CODING: boolFlag('false'),
-    INTERVIEW_MAX_QUESTIONS: z.coerce.number().int().min(1).max(20).default(5),
-    INTERVIEW_MAX_ANSWER_LENGTH: z.coerce.number().int().min(200).max(12000).default(4000),
-    INTERVIEW_MAX_SESSION_MINUTES: z.coerce.number().int().min(5).max(120).default(30),
-    INTERVIEW_FREE_AI_BATCHES_PER_DAY: z.coerce.number().int().min(0).max(50).default(1),
-    INTERVIEW_FREE_AI_EVALUATIONS_PER_DAY: z.coerce.number().int().min(0).max(100).default(3),
-    KNOWLEDGE_RETRIEVAL_MODE: z.enum(['keyword', 'hybrid', 'contextvault']).default('keyword'),
-    KNOWLEDGE_MAX_RESULTS: z.coerce.number().int().min(1).max(20).default(5),
-    KNOWLEDGE_MAX_FILE_SIZE_MB: z.coerce.number().int().min(1).max(10).default(4),
+    INTERVIEW_MAX_QUESTIONS: intFlag(1, 20, 5),
+    INTERVIEW_MAX_ANSWER_LENGTH: intFlag(200, 12000, 4000),
+    INTERVIEW_MAX_SESSION_MINUTES: intFlag(5, 120, 30),
+    INTERVIEW_FREE_AI_BATCHES_PER_DAY: intFlag(0, 50, 1),
+    INTERVIEW_FREE_AI_EVALUATIONS_PER_DAY: intFlag(0, 100, 3),
+    KNOWLEDGE_RETRIEVAL_MODE: trimmedEnum(['keyword', 'hybrid', 'contextvault'] as const, 'keyword'),
+    KNOWLEDGE_MAX_RESULTS: intFlag(1, 20, 5),
+    KNOWLEDGE_MAX_FILE_SIZE_MB: intFlag(1, 10, 4),
     CONTEXTVAULT_INTERNAL_URL: z
       .string()
       .trim()
@@ -243,27 +260,28 @@ const envSchema = z
     GEMINI_API_KEY: optionalString,
     GEMINI_MODEL: z
       .string()
+      .trim()
       .regex(/^[\w.-]+$/)
       .default('gemini-3.6-flash'),
-    GEMINI_DAILY_BUDGET: z.coerce.number().int().min(0).max(100000).default(20),
+    GEMINI_DAILY_BUDGET: intFlag(0, 100000, 20),
     GROQ_API_KEY: optionalString,
     GROQ_MODEL: z.string().trim().min(1).default('llama-3.3-70b-versatile'),
-    GROQ_DAILY_BUDGET: z.coerce.number().int().min(0).max(100000).default(100),
+    GROQ_DAILY_BUDGET: intFlag(0, 100000, 100),
     OPENROUTER_API_KEY: optionalString,
     OPENROUTER_MODEL: z.string().trim().min(1).default('meta-llama/llama-3.3-70b-instruct:free'),
-    OPENROUTER_DAILY_BUDGET: z.coerce.number().int().min(0).max(100000).default(50),
+    OPENROUTER_DAILY_BUDGET: intFlag(0, 100000, 50),
     MISTRAL_API_KEY: optionalString,
     MISTRAL_MODEL: z.string().trim().min(1).default('mistral-small-latest'),
-    MISTRAL_DAILY_BUDGET: z.coerce.number().int().min(0).max(100000).default(50),
+    MISTRAL_DAILY_BUDGET: intFlag(0, 100000, 50),
     DEEPSEEK_API_KEY: optionalString,
     DEEPSEEK_MODEL: z.string().trim().min(1).default('deepseek-chat'),
-    DEEPSEEK_DAILY_BUDGET: z.coerce.number().int().min(0).max(100000).default(0),
+    DEEPSEEK_DAILY_BUDGET: intFlag(0, 100000, 0),
     TOGETHER_API_KEY: optionalString,
     TOGETHER_MODEL: z.string().trim().min(1).default('meta-llama/Llama-3.3-70B-Instruct-Turbo'),
-    TOGETHER_DAILY_BUDGET: z.coerce.number().int().min(0).max(100000).default(0),
+    TOGETHER_DAILY_BUDGET: intFlag(0, 100000, 0),
     OPENAI_API_KEY: optionalString,
     OPENAI_MODEL: z.string().trim().min(1).default('gpt-4o-mini'),
-    OPENAI_DAILY_BUDGET: z.coerce.number().int().min(0).max(100000).default(0),
+    OPENAI_DAILY_BUDGET: intFlag(0, 100000, 0),
     DATABASE_URL: optionalPostgresUrl,
     DIRECT_URL: optionalPostgresUrl,
   })
@@ -305,17 +323,19 @@ const envSchema = z
     }
   });
 
-const parsed = envSchema.safeParse(process.env);
-
-if (!parsed.success) {
-  const formatted = parsed.error.issues
-    .map((issue) => `${issue.path.join('.') || 'env'}: ${issue.message}`)
-    .join('; ');
-  throw new Error(`Invalid environment configuration: ${formatted}`);
+export function parseEnv(source: Record<string, string | undefined>) {
+  const result = envSchema.safeParse(source);
+  if (!result.success) {
+    const formatted = result.error.issues
+      .map((issue) => `${issue.path.join('.') || 'env'}: ${issue.message}`)
+      .join('; ');
+    throw new Error(`Invalid environment configuration: ${formatted}`);
+  }
+  return {
+    ...result.data,
+    corsOrigins: result.data.CORS_ORIGIN,
+    isDatabaseConfigured: Boolean(result.data.DATABASE_URL),
+  };
 }
 
-export const env = {
-  ...parsed.data,
-  corsOrigins: parsed.data.CORS_ORIGIN,
-  isDatabaseConfigured: Boolean(parsed.data.DATABASE_URL),
-};
+export const env = parseEnv(process.env);
