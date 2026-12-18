@@ -76,7 +76,13 @@ export function experienceInfo(job: Listing) {
     const min = Number(match[1]) / divisor,
       max = match[2] ? Number(match[2]) / divisor : undefined;
     if (min > 40 || (max != null && (max < min || max > 45))) continue;
-    if (!best || min > best.min) best = { min, max, literal: match[0] };
+    if (!best || min > best.min) {
+      const literal =
+        divisor === 1 && match[2]
+          ? match[1] + '–' + match[2] + (match[3] ?? '') + ' yrs'
+          : match[0];
+      best = { min, max, literal };
+    }
     if (start < job.title.length) break;
   }
   const t = job.title;
