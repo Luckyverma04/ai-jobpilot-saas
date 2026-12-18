@@ -1,4 +1,5 @@
 import { billingRouter } from '../modules/billing/billing.routes.js';
+import { interviewRouter } from '../modules/interview/interview.routes.js';
 import { analyticsRouter } from '../modules/analytics/analytics.routes.js';
 import { notificationsRouter } from '../modules/notifications/notifications.routes.js';
 import {
@@ -25,6 +26,7 @@ apiV1Router.use(
   [
     '/admin',
     '/billing',
+    '/interview',
     '/analytics',
     '/activity',
     '/coach',
@@ -73,5 +75,6 @@ apiV1Router.use('/matches', matchingRouter);
 apiV1Router.use('/applications', applicationsRouter);
 apiV1Router.use('/automation', automationRouter);
 apiV1Router.use('/billing', billingRouter);
+apiV1Router.use('/interview', interviewRouter);
 apiV1Router.use('/analytics', analyticsRouter);
 apiV1Router.use('/notifications', notificationsRouter);

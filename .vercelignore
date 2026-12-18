@@ -1,0 +1,14 @@
+.env*
+**/.env*
+**/*.pem
+**/*.key
+**/*.pfx
+**/storage/private/**
+**/node_modules/**
+**/dist/**
+**/coverage/**
+**/.git/**
+**/uploads/**
+**/public/temp/**
+**/test-results/**
+**/playwright-report/**

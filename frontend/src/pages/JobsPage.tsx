@@ -24,6 +24,7 @@ import {
   type JobListingDto,
 } from '@jobpilot/shared';
 import { authorized, useSession } from '@/api/client';
+import { useInterviewFeatures } from '@/components/interview/useInterview';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Loader, LoadingCards } from '@/components/ui/Loader';
@@ -119,7 +120,15 @@ export function JobInfo({ job }: { job: JobListingDto }) {
   );
 }
 
-function Details({ id, close }: { id: string; close: () => void }) {
+function Details({
+  id,
+  close,
+  prepEnabled,
+}: {
+  id: string;
+  close: () => void;
+  prepEnabled: boolean;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const user = useSession();
   useEffect(() => {
@@ -161,6 +170,11 @@ function Details({ id, close }: { id: string; close: () => void }) {
             <JobInfo job={job} />
             <div className="flex flex-wrap items-center gap-3">
               <Apply job={job} />
+              {prepEnabled && !job.isExpired && (
+                <Button size="sm" variant="outline" asChild>
+                  <a href={'/interview/jobs/' + job.id}>Prepare for Interview</a>
+                </Button>
+              )}
               <a
                 target="_blank"
                 rel="noopener noreferrer"
@@ -218,6 +232,8 @@ const flags = {
 export function JobsPage() {
   const user = useSession();
   const client = useQueryClient();
+  const { data: interviewFeatures } = useInterviewFeatures();
+  const prepEnabled = Boolean(user?.emailVerified && interviewFeatures?.prepEnabled);
   const [sourcesTab, setSourcesTab] = useState(false);
   const { options } = useOptions();
   const [filters, setFilters] = useState(() =>
@@ -508,6 +524,11 @@ export function JobsPage() {
                   {job.isSaved ? 'Saved' : 'Save'}
                 </Button>
                 <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+                  {prepEnabled && !job.isExpired && (
+                    <Button asChild variant="outline" size="sm">
+                      <a href={'/interview/jobs/' + job.id}>Prepare for Interview</a>
+                    </Button>
+                  )}
                   {!job.isExpired && (
                     <Button asChild variant="outline" size="sm">
                       <a href={'/applications?job=' + job.id}>Prepare Application</a>
@@ -533,7 +554,9 @@ export function JobsPage() {
             </Button>
           </div>
         )}
-        {selected && <Details id={selected} close={() => setSelected(undefined)} />}
+        {selected && (
+          <Details id={selected} close={() => setSelected(undefined)} prepEnabled={prepEnabled} />
+        )}
       </div>
     </div>
   );

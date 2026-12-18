@@ -219,6 +219,27 @@ const envSchema = z
     ),
     ENABLE_AI_FAILOVER: boolFlag('true'),
     ENABLE_PAID_AI_PROVIDERS: boolFlag('false'),
+    ENABLE_INTERVIEW_PREP: boolFlag('false'),
+    ENABLE_INTERVIEW_AI: boolFlag('false'),
+    ENABLE_INTERVIEW_RAG: boolFlag('false'),
+    ENABLE_INTERVIEW_VOICE: boolFlag('false'),
+    ENABLE_INTERVIEW_CODING: boolFlag('false'),
+    INTERVIEW_MAX_QUESTIONS: z.coerce.number().int().min(1).max(20).default(5),
+    INTERVIEW_MAX_ANSWER_LENGTH: z.coerce.number().int().min(200).max(12000).default(4000),
+    INTERVIEW_MAX_SESSION_MINUTES: z.coerce.number().int().min(5).max(120).default(30),
+    INTERVIEW_FREE_AI_BATCHES_PER_DAY: z.coerce.number().int().min(0).max(50).default(1),
+    INTERVIEW_FREE_AI_EVALUATIONS_PER_DAY: z.coerce.number().int().min(0).max(100).default(3),
+    KNOWLEDGE_RETRIEVAL_MODE: z.enum(['keyword', 'hybrid', 'contextvault']).default('keyword'),
+    KNOWLEDGE_MAX_RESULTS: z.coerce.number().int().min(1).max(20).default(5),
+    KNOWLEDGE_MAX_FILE_SIZE_MB: z.coerce.number().int().min(1).max(10).default(4),
+    CONTEXTVAULT_INTERNAL_URL: z
+      .string()
+      .trim()
+      .optional()
+      .refine((v) => !v || validUrl(v, ['http:', 'https:'], true), {
+        message: 'CONTEXTVAULT_INTERNAL_URL must be an HTTP(S) origin',
+      }),
+    CONTEXTVAULT_INTERNAL_TOKEN: optionalString,
     GEMINI_API_KEY: optionalString,
     GEMINI_MODEL: z
       .string()

@@ -8,6 +8,7 @@ import { AuthPage } from '@/pages/AuthPage';
 import { PreferencesPage } from '@/pages/PreferencesPage';
 import { ProfilePage, SettingsPage } from '@/pages/ProfilePage';
 
+const ProgressPage = lazy(()=>import('@/pages/InterviewProgress'));
 const AdminPage = lazy(() => import('@/pages/AdminPage'));
 const MatchesPage = lazy(async () => ({
   default: (await import('@/pages/MatchesPage')).MatchesPage,
@@ -19,6 +20,13 @@ const DashboardPage = lazy(async () => ({
 const ResumePage = lazy(async () => ({ default: (await import('@/pages/ResumePage')).ResumePage }));
 const Applications = lazy(() => import('@/pages/ApplicationsPage'));
 const Billing = lazy(() => import('@/pages/BillingPage'));
+const PreparationPage = lazy(() => import('@/pages/PreparationPage'));
+const InterviewPage = lazy(() => import('@/pages/InterviewPage'));
+const InterviewQuestionsPage = lazy(() => import('@/pages/InterviewQuestionsPage'));
+const InterviewJobPrepPage = lazy(() => import('@/pages/InterviewJobPrepPage'));
+const InterviewLibraryPage = lazy(() => import('@/pages/InterviewLibraryPage'));
+const InterviewProjectsPage = lazy(() => import('@/pages/InterviewProjectsPage'));
+const InterviewMockPage = lazy(() => import('@/pages/InterviewMockPage'));
 const Automation = lazy(() => import('@/pages/AutomationPage'));
 
 export function ProtectedRoute() {
@@ -131,6 +139,72 @@ export function AppRouter() {
           element={
             <Suspense fallback={<Loader label="Loading billing…" />}>
               <Billing />
+            </Suspense>
+          }
+        />
+        {['analytics','history'].map(section=><Route key={section} path={'/interview/'+section} element={<Suspense fallback={<Loader label="Loading progress…"/>}><ProgressPage/></Suspense>}/>)}
+        {['roadmap','companies','coding','system-design'].map(section=><Route key={section} path={'/interview/'+section} element={<Suspense fallback={<Loader label="Loading preparation…"/>}><PreparationPage/></Suspense>}/>)}
+        <Route
+          path="/interview"
+          element={
+            <Suspense fallback={<Loader label="Loading interview workspace…" />}>
+              <InterviewPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/interview/questions"
+          element={
+            <Suspense fallback={<Loader label="Loading interview questions…" />}>
+              <InterviewQuestionsPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/interview/jobs"
+          element={
+            <Suspense fallback={<Loader label="Loading job preparation…" />}>
+              <InterviewJobPrepPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/interview/jobs/:jobId"
+          element={
+            <Suspense fallback={<Loader label="Loading job preparation report…" />}>
+              <InterviewJobPrepPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/interview/library"
+          element={
+            <Suspense fallback={<Loader label="Loading learning library…" />}>
+              <InterviewLibraryPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/interview/projects"
+          element={
+            <Suspense fallback={<Loader label="Loading project deep dive…" />}>
+              <InterviewProjectsPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/interview/mock"
+          element={
+            <Suspense fallback={<Loader label="Loading mock interview studio…" />}>
+              <InterviewMockPage />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/interview/mock/:sessionId"
+          element={
+            <Suspense fallback={<Loader label="Loading mock interview session…" />}>
+              <InterviewMockPage />
             </Suspense>
           }
         />

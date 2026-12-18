@@ -4,15 +4,17 @@ import { Loader } from '@/components/ui/Loader';
 import { useRef, useState } from 'react';
 import { Bell, X, Trash2 } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { NotificationListResponseSchema } from '@jobpilot/shared';
+import { reminderTitle, NotificationListResponseSchema } from '@jobpilot/shared';
 import { authorized, useSession } from '@/api/client';
 import { Button } from '@/components/ui/button';
 export function NotificationBell() {
   const { options } = useOptions();
   const navigate = useNavigate();
-  function openMatches() {
+  const history = (title: string) =>
+    ['Resume interview practice', 'Review interview feedback'].includes(title);
+  function openNotification(study = false, practice = false) {
     dialog.current?.close();
-    navigate('/matches');
+    navigate(practice ? '/interview/history' : study ? '/interview/roadmap' : '/matches');
   }
   const dialog = useRef<HTMLDialogElement>(null);
   const [page, setPage] = useState(1),
@@ -35,7 +37,16 @@ export function NotificationBell() {
       ),
   });
   const action = useMutation({
-    mutationFn: async ({ id, remove }: { id?: string; remove?: boolean; open?: boolean }) =>
+    mutationFn: async ({
+      id,
+      remove,
+    }: {
+      id?: string;
+      remove?: boolean;
+      open?: boolean;
+      study?: boolean;
+      practice?: boolean;
+    }) =>
       authorized(
         !id ? '/notifications/read-all' : '/notifications/' + id + (remove ? '' : '/read'),
         !id ? 'POST' : remove ? 'DELETE' : 'PATCH',
@@ -43,7 +54,7 @@ export function NotificationBell() {
     onSuccess: async (_, vars) => {
       if (!vars.id) setPage(1);
       else if (page > 1 && data?.items.length === 1 && (vars.remove || unread)) setPage(page - 1);
-      if (vars.open) openMatches();
+      if (vars.open) openNotification(vars.study, vars.practice);
       await client.invalidateQueries({ queryKey: key });
     },
   });
@@ -130,7 +141,16 @@ export function NotificationBell() {
               type="button"
               className="block w-full space-y-2 rounded-xl p-3 text-left transition hover:bg-indigo-100 focus-visible:ring-2 focus-visible:ring-indigo-600"
               disabled={action.isPending}
-              onClick={() => (n.isRead ? openMatches() : action.mutate({ id: n.id, open: true }))}
+              onClick={() =>
+                n.isRead
+                  ? openNotification(n.title === reminderTitle, history(n.title))
+                  : action.mutate({
+                      id: n.id,
+                      open: true,
+                      practice: history(n.title),
+                      study: n.title === reminderTitle,
+                    })
+              }
             >
               <span className="block font-semibold">
                 {!n.isRead && <span className="mr-2 inline-block size-2 rounded-full bg-primary" />}
@@ -141,9 +161,23 @@ export function NotificationBell() {
                 {new Date(n.createdAt).toLocaleString()}
               </time>
               {action.isPending && action.variables.open && action.variables.id === n.id ? (
-                <Loader label="Opening matches…" />
+                <Loader
+                  label={
+                    history(n.title)
+                      ? 'Opening practice…'
+                      : n.title === reminderTitle
+                        ? 'Opening study plan…'
+                        : 'Opening matches…'
+                  }
+                />
               ) : (
-                <span className="block text-xs font-semibold text-indigo-700">View matches →</span>
+                <span className="block text-xs font-semibold text-indigo-700">
+                  {history(n.title)
+                    ? 'Open practice history'
+                    : n.title === reminderTitle
+                      ? 'View study plan →'
+                      : 'View matches →'}
+                </span>
               )}
             </button>
             <div className="flex justify-end gap-2">

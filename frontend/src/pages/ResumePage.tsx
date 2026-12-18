@@ -1,3 +1,4 @@
+import {PrepLink} from '@/components/interview/PracticePreferences';
 import { Loader } from '@/components/ui/Loader';
 import { useState, useRef, useEffect } from 'react';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
@@ -405,7 +406,7 @@ export function ResumePage() {
                   {r.isDefault && <Badge>Default</Badge>}
                   {v && <Status status={v.parseStatus} />}
                 </div>
-                <h2 className="break-words text-lg font-semibold">{r.title}</h2>
+                <h2 className="break-words text-lg font-semibold">{r.title}</h2><PrepLink href={'/interview?resumeId='+r.id} label="Prepare using this resume"/>
                 <p className="break-words text-sm text-muted-foreground">
                   {r.targetRole || 'No target role'} · {r.versionCount} version
                   {r.versionCount === 1 ? '' : 's'}

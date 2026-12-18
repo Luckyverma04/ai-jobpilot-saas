@@ -11,6 +11,13 @@ export default defineConfig({
   },
   build: {
     rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const path = id.replaceAll('\\', '/');
+          if (path.includes('/node_modules/zod/')) return 'validation';
+          if (/\/node_modules\/(react|react-dom|scheduler)\//.test(path)) return 'react-runtime';
+        },
+      },
       onwarn(warning, warn) {
         if (
           warning.code === 'INVALID_ANNOTATION' &&

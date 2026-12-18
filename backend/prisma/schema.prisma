@@ -19,6 +19,8 @@ enum AccountStatus {
 }
 
 model User {
+  interviewOperation InterviewOperation?
+  interviewFailures InterviewFailure[]
   activity WorkspaceActivity[]
   imports            Job[]
   curatedBoards      CuratedBoard[]
@@ -34,9 +36,21 @@ model User {
   subscription       Subscription?
   usageCredit        UsageCredit?
 
-  resumes         Resume[]
-  resumeVersions  ResumeVersion[]
-  parsedResumes   ResumeParsedData[]
+  resumes            Resume[]
+  resumeVersions     ResumeVersion[]
+  parsedResumes      ResumeParsedData[]
+  interviewProfiles  InterviewProfile[]
+  learningPlan InterviewLearningPlan?
+  practiceAttempts InterviewPracticeAttempt[]
+  interviewQuestionSets InterviewQuestionSet[]
+  interviewQuestions InterviewQuestion[]
+  interviewSessions  InterviewSession[]
+  interviewTurns     InterviewTurn[]
+  knowledgeDocuments KnowledgeDocument[]
+  knowledgeChunks    KnowledgeChunk[]
+  resourceSaves      InterviewResourceSave[]
+  projectGuides      InterviewProjectGuide[]
+  interviewEvaluations InterviewEvaluation[]
   id              String              @id @default(uuid()) @db.Uuid
   email           String              @unique
   passwordHash    String
@@ -206,8 +220,11 @@ enum ResumeFileType {
 }
 
 model Resume {
-  preferences     JobPreference[]
-  applications    Application[]
+  preferences           JobPreference[]
+  applications          Application[]
+  interviewProfiles     InterviewProfile[]
+  interviewQuestionSets InterviewQuestionSet[]
+  interviewSessions     InterviewSession[]
   id              String          @id @default(uuid()) @db.Uuid
   userId          String          @db.Uuid
   user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -227,7 +244,9 @@ model Resume {
 }
 
 model ResumeVersion {
-  applications     Application[]
+  applications          Application[]
+  interviewProfiles     InterviewProfile[]
+  interviewQuestionSets InterviewQuestionSet[]
   id               String            @id @default(uuid()) @db.Uuid
   resumeId         String            @db.Uuid
   userId           String            @db.Uuid
@@ -454,9 +473,11 @@ model Job {
   fingerprint     String           @unique
   isExpired       Boolean          @default(false)
   expiresAt       DateTime?
-  matches         JobMatch[]
-  saves           SavedJob[]
-  applications    Application[]
+  matches               JobMatch[]
+  saves                 SavedJob[]
+  applications          Application[]
+  interviewQuestionSets InterviewQuestionSet[]
+  interviewSessions     InterviewSession[]
 
   @@unique([sourceId, externalId])
   @@index([importedById])
@@ -773,4 +794,420 @@ model AiOperationLedger {
 
   @@unique([userId, idempotencyKey])
   @@index([createdAt])
+}
+
+enum InterviewSessionStatus {
+  CREATED
+  IN_PROGRESS
+  PAUSED
+  COMPLETED
+  ABANDONED
+  FAILED
+}
+
+enum InterviewQuestionCategory {
+  RESUME
+  PROJECT
+  TECHNICAL
+  BEHAVIORAL
+  HR
+  SYSTEM_DESIGN
+  CODING
+  SITUATIONAL
+  JOB_SPECIFIC
+}
+
+enum InterviewDifficulty {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum InterviewLanguage {
+  ENGLISH
+  HINDI
+  HINGLISH
+}
+
+enum InterviewType {
+  TECHNICAL
+  HR
+  BEHAVIORAL
+  PROJECT_BASED
+  MIXED
+  SYSTEM_DESIGN
+  RESUME_BASED
+  JOB_SPECIFIC
+}
+
+enum InterviewGenerationMode {
+  DETERMINISTIC
+  AI_BATCHED
+  MANUAL
+}
+
+model InterviewLearningPlan {
+  userId String @id @db.Uuid
+  user User @relation(fields:[userId], references:[id], onDelete:Cascade)
+  profileId String @db.Uuid
+  profile InterviewProfile @relation(fields:[profileId,userId], references:[id,userId], onDelete:Cascade, onUpdate:NoAction)
+  version Int @default(1)
+  tasks Json
+  reminders Boolean @default(false)
+  lastReminder String?
+  targetDate String
+  timezone String
+  updatedAt DateTime @updatedAt
+}
+
+model InterviewFailure {
+  userId String @db.Uuid
+  user User @relation(fields:[userId], references:[id], onDelete:Cascade)
+  fingerprint String
+  attempts Int @default(1)
+  failedAt DateTime @default(now())
+  @@id([userId, fingerprint])
+  @@index([failedAt])
+}
+
+model InterviewOperation {
+  userId String @id @db.Uuid
+  user User @relation(fields:[userId], references:[id], onDelete:Cascade)
+  token String @db.Uuid
+  expires DateTime
+  day String?
+  week String?
+  dailyMocks Int @default(0)
+  weeklyMocks Int @default(0)
+  failures Int @default(0)
+  failedAt DateTime?
+}
+
+model InterviewPracticeAttempt {
+  userId String @db.Uuid
+  user User @relation(fields:[userId], references:[id], onDelete:Cascade)
+  requestId String @db.Uuid
+  exerciseId String
+  answer String @db.Text
+  review Json
+  createdAt DateTime @default(now())
+
+  @@id([userId, requestId])
+  @@index([userId, exerciseId, createdAt])
+}
+
+model InterviewProfile {
+  learningPlans InterviewLearningPlan[]
+  id                  String              @id @default(uuid()) @db.Uuid
+  userId              String              @db.Uuid
+  user                User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resumeId            String?             @db.Uuid
+  resume              Resume?             @relation(fields: [resumeId, userId], references: [id, userId], onDelete: NoAction, onUpdate: NoAction)
+  resumeVersionId     String?             @db.Uuid
+  resumeVersion       ResumeVersion?      @relation(fields: [resumeVersionId, resumeId, userId], references: [id, resumeId, userId], onDelete: NoAction, onUpdate: NoAction)
+  targetRole          String              @db.VarChar(120)
+  preferredLanguage   InterviewLanguage   @default(ENGLISH)
+  preferredDifficulty InterviewDifficulty @default(INTERMEDIATE)
+  experienceLevel     ExperienceLevel?
+  sourceInputHash     String              @db.VarChar(64)
+  analysisVersion     Int                 @default(1)
+  structuredProfile   Json?
+  userCorrections     Json?
+  lastAnalyzedAt      DateTime?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+  questionSets        InterviewQuestionSet[]
+  sessions            InterviewSession[]
+  projectGuides       InterviewProjectGuide[]
+
+  @@unique([id, userId])
+  @@index([userId, updatedAt])
+  @@index([userId, sourceInputHash])
+  @@index([resumeId, userId])
+  @@index([resumeVersionId, resumeId, userId])
+}
+
+model InterviewQuestionSet {
+  id                 String                    @id @default(uuid()) @db.Uuid
+  userId             String                    @db.Uuid
+  user               User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  interviewProfileId String?                   @db.Uuid
+  interviewProfile   InterviewProfile?         @relation(fields: [interviewProfileId, userId], references: [id, userId], onDelete: NoAction, onUpdate: NoAction)
+  jobId              String?                   @db.Uuid
+  job                Job?                      @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  resumeId           String?                   @db.Uuid
+  resume             Resume?                   @relation(fields: [resumeId, userId], references: [id, userId], onDelete: NoAction, onUpdate: NoAction)
+  resumeVersionId    String?                   @db.Uuid
+  resumeVersion      ResumeVersion?            @relation(fields: [resumeVersionId, resumeId, userId], references: [id, resumeId, userId], onDelete: NoAction, onUpdate: NoAction)
+  title              String                    @db.VarChar(180)
+  category           InterviewQuestionCategory
+  difficulty         InterviewDifficulty
+  generationMode     InterviewGenerationMode   @default(DETERMINISTIC)
+  focusGroup         String?                   @db.VarChar(48)
+  projectId          String?                   @db.VarChar(64)
+  inputHash          String                    @db.VarChar(64)
+  schemaVersion      Int                       @default(1)
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+  questions          InterviewQuestion[]
+  sessions           InterviewSession[]
+
+  @@unique([id, userId])
+  @@index([userId, createdAt])
+  @@index([userId, inputHash])
+  @@index([interviewProfileId, userId])
+  @@index([jobId])
+  @@index([resumeId, userId])
+  @@index([resumeVersionId, resumeId, userId])
+}
+
+model InterviewQuestion {
+  id                 String                    @id @default(uuid()) @db.Uuid
+  userId             String                    @db.Uuid
+  user               User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  questionSetId      String                    @db.Uuid
+  questionSet        InterviewQuestionSet      @relation(fields: [questionSetId, userId], references: [id, userId], onDelete: Cascade)
+  questionText       String                    @db.Text
+  category               InterviewQuestionCategory
+  questionGroup          String                    @default("TECHNICAL_FUNDAMENTALS") @db.VarChar(48)
+  topic                  String                    @db.VarChar(120)
+  difficulty             InterviewDifficulty
+  expectedConcepts       String[]                  @default([])
+  followUpQuestions      String[]                  @default([])
+  evidenceReferences     Json?
+  answerGuidance         String[]                  @default([])
+  estimatedAnswerSeconds Int                       @default(90)
+  questionOrder          Int
+  isBookmarked           Boolean                   @default(false)
+  practicedAt            DateTime?
+  practiceCount          Int                       @default(0)
+  createdAt              DateTime                  @default(now())
+  turns                  InterviewTurn[]
+  evaluations            InterviewEvaluation[]
+
+  @@unique([id, userId])
+  @@unique([questionSetId, questionOrder])
+  @@index([userId, questionSetId])
+  @@index([userId, isBookmarked, practicedAt])
+  @@index([userId, category, difficulty])
+}
+
+model InterviewSession {
+  id                      String                 @id @default(uuid()) @db.Uuid
+  userId                  String                 @db.Uuid
+  user                    User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  questionSetId           String?                @db.Uuid
+  questionSet             InterviewQuestionSet?  @relation(fields: [questionSetId, userId], references: [id, userId], onDelete: NoAction, onUpdate: NoAction)
+  interviewProfileId      String?                @db.Uuid
+  interviewProfile        InterviewProfile?      @relation(fields: [interviewProfileId, userId], references: [id, userId], onDelete: NoAction, onUpdate: NoAction)
+  resumeId                String?                @db.Uuid
+  resume                  Resume?                @relation(fields: [resumeId, userId], references: [id, userId], onDelete: NoAction, onUpdate: NoAction)
+  jobId                   String?                @db.Uuid
+  job                     Job?                   @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  status                  InterviewSessionStatus @default(CREATED)
+  interviewType           InterviewType          @default(MIXED)
+  language                InterviewLanguage      @default(ENGLISH)
+  difficulty              InterviewDifficulty    @default(INTERMEDIATE)
+  targetRole              String                 @default("Software Engineer") @db.VarChar(120)
+  companyName             String?                @db.VarChar(160)
+  targetQuestionCount     Int                    @default(5)
+  durationMinutes         Int                    @default(20)
+  currentQuestionPosition Int                    @default(0)
+  sessionVersion          Int                    @default(1)
+  summaryFeedback         String?                @db.Text
+  startedAt               DateTime?
+  completedAt             DateTime?
+  createdAt               DateTime               @default(now())
+  updatedAt               DateTime               @updatedAt
+  turns                   InterviewTurn[]
+  evaluations             InterviewEvaluation[]
+
+  @@unique([id, userId])
+  @@index([userId, status, updatedAt])
+  @@index([userId, createdAt])
+  @@index([interviewProfileId, userId])
+  @@index([questionSetId, userId])
+  @@index([resumeId, userId])
+  @@index([jobId])
+}
+
+model InterviewTurn {
+  id                       String             @id @default(uuid()) @db.Uuid
+  userId                   String             @db.Uuid
+  user                     User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  interviewSessionId       String             @db.Uuid
+  session                  InterviewSession   @relation(fields: [interviewSessionId, userId], references: [id, userId], onDelete: Cascade)
+  questionId               String?            @db.Uuid
+  question                 InterviewQuestion? @relation(fields: [questionId, userId], references: [id, userId], onDelete: NoAction, onUpdate: NoAction)
+  turnNumber               Int
+  turnKind                 String             @default("PRIMARY") @db.VarChar(24)
+  promptText               String?            @db.Text
+  topic                    String?            @db.VarChar(120)
+  expectedConcepts         String[]           @default([])
+  candidateAnswer          String?            @db.Text
+  isSkipped                Boolean            @default(false)
+  feedbackSummary          String?            @db.Text
+  submissionIdempotencyKey String?            @db.VarChar(128)
+  submittedAt              DateTime?
+  createdAt                DateTime           @default(now())
+  updatedAt                DateTime           @updatedAt
+  evaluations              InterviewEvaluation[]
+
+  @@unique([id, userId])
+  @@unique([interviewSessionId, turnNumber])
+  @@unique([interviewSessionId, submissionIdempotencyKey])
+  @@index([userId, interviewSessionId])
+  @@index([questionId, userId])
+}
+
+enum KnowledgeVisibility {
+  PRIVATE
+  ADMIN_APPROVED_SHARED
+}
+
+enum KnowledgeSourceType {
+  NOTES
+  PDF
+  MARKDOWN
+  TEXT
+  TRANSCRIPT
+  PROJECT_DOC
+}
+
+model KnowledgeDocument {
+  id               String                  @id @default(uuid()) @db.Uuid
+  userId           String                  @db.Uuid
+  user             User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  visibility       KnowledgeVisibility     @default(PRIVATE)
+  sourceType       KnowledgeSourceType     @default(NOTES)
+  title            String                  @db.VarChar(200)
+  topic            String                  @db.VarChar(120)
+  originalFileName String?                 @db.VarChar(240)
+  sha256           String                  @db.VarChar(64)
+  videoId          String?                 @db.VarChar(120)
+  contentVersion   Int                     @default(1)
+  chunkCount       Int                     @default(0)
+  embeddingModel   String?                 @db.VarChar(120)
+  embeddingDim     Int?
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
+  chunks           KnowledgeChunk[]
+  saves            InterviewResourceSave[]
+
+  @@unique([id, userId])
+  @@index([userId, visibility, createdAt])
+  @@index([visibility, topic])
+  @@index([userId, sha256])
+}
+
+model KnowledgeChunk {
+  id             String              @id @default(uuid()) @db.Uuid
+  documentId     String              @db.Uuid
+  ownerId        String              @db.Uuid
+  document       KnowledgeDocument   @relation(fields: [documentId, ownerId], references: [id, userId], onDelete: Cascade)
+  owner          User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  visibility     KnowledgeVisibility @default(PRIVATE)
+  chunkIndex     Int
+  content        String              @db.Text
+  pageNumber     Int?
+  startSeconds   Float?
+  endSeconds     Float?
+  sectionTitle   String?             @db.VarChar(200)
+  embeddingModel String?             @db.VarChar(120)
+  embeddingDim   Int?
+  embeddingJson  Json?
+  createdAt      DateTime            @default(now())
+
+  @@unique([documentId, chunkIndex])
+  @@index([ownerId, visibility])
+  @@index([documentId, ownerId])
+}
+
+model InterviewResourceSave {
+  id         String            @id @default(uuid()) @db.Uuid
+  userId     String            @db.Uuid
+  documentId String            @db.Uuid
+  user       User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  document   KnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  createdAt  DateTime          @default(now())
+
+  @@unique([userId, documentId])
+  @@index([userId, createdAt])
+}
+
+model InterviewProjectGuide {
+  id                 String                  @id @default(uuid()) @db.Uuid
+  userId             String                  @db.Uuid
+  user               User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  interviewProfileId String?                 @db.Uuid
+  interviewProfile   InterviewProfile?       @relation(fields: [interviewProfileId, userId], references: [id, userId], onDelete: SetNull, onUpdate: NoAction)
+  projectKey         String                  @db.VarChar(80)
+  projectTitle       String                  @db.VarChar(180)
+  isManual           Boolean                 @default(false)
+  repositoryUrl      String?                 @db.VarChar(512)
+  sourceSnapshot     Json
+  deepDivePayload    Json
+  generationMode     InterviewGenerationMode @default(DETERMINISTIC)
+  inputHash          String                  @db.VarChar(64)
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+
+  @@unique([id, userId])
+  @@unique([userId, projectKey])
+  @@index([userId, updatedAt])
+  @@index([interviewProfileId, userId])
+}
+
+enum InterviewEvaluationMode {
+  LIMITED_DETERMINISTIC
+  AI_ASSISTED
+}
+
+enum InterviewRubricType {
+  TECHNICAL
+  PROJECT
+  BEHAVIORAL
+  HR
+  CODING
+  SYSTEM_DESIGN
+}
+
+model InterviewEvaluation {
+  id                    String                  @id @default(uuid()) @db.Uuid
+  userId                String                  @db.Uuid
+  user                  User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  interviewSessionId    String?                 @db.Uuid
+  session               InterviewSession?       @relation(fields: [interviewSessionId, userId], references: [id, userId], onDelete: NoAction, onUpdate: NoAction)
+  interviewTurnId       String?                 @db.Uuid
+  turn                  InterviewTurn?          @relation(fields: [interviewTurnId, userId], references: [id, userId], onDelete: NoAction, onUpdate: NoAction)
+  questionId            String?                 @db.Uuid
+  question              InterviewQuestion?      @relation(fields: [questionId, userId], references: [id, userId], onDelete: NoAction, onUpdate: NoAction)
+  attemptNumber         Int                     @default(1)
+  questionText          String                  @db.Text
+  answerSnapshot        String                  @db.Text
+  rubricType            InterviewRubricType     @default(TECHNICAL)
+  evaluationMode        InterviewEvaluationMode @default(LIMITED_DETERMINISTIC)
+  score                 Int
+  dimensionScores       Json
+  strengths             String[]                @default([])
+  missingConcepts       String[]                @default([])
+  incorrectClaims       String[]                @default([])
+  suggestedImprovements String[]                @default([])
+  deductionReasons      String[]                @default([])
+  improvedAnswer        String                  @db.Text
+  followUpQuestions     String[]                @default([])
+  recommendedResources  Json                    @default("[]")
+  isUncertain           Boolean                 @default(false)
+  uncertaintyNote       String?                 @db.Text
+  aiVendor              String?                 @db.VarChar(32)
+  aiModel               String?                 @db.VarChar(120)
+  creditCharged         Int                     @default(0)
+  idempotencyKey        String?                 @db.VarChar(128)
+  createdAt             DateTime                @default(now())
+
+  @@unique([id, userId])
+  @@unique([userId, idempotencyKey])
+  @@index([userId, interviewTurnId, attemptNumber])
+  @@index([userId, interviewSessionId, createdAt])
+  @@index([userId, questionId, createdAt])
 }

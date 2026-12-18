@@ -144,6 +144,14 @@ export async function eraseFiles(tx: Prisma.TransactionClient, userId: string, r
       where: { userId, resumeId },
       data: { resumeId: null, resumeVersionId: null },
     });
+    await tx.interviewProfile.updateMany({
+      where: { userId, resumeId },
+      data: { resumeId: null, resumeVersionId: null },
+    });
+    await tx.interviewQuestionSet.updateMany({
+      where: { userId, resumeId },
+      data: { resumeId: null, resumeVersionId: null },
+    });
   }
   for (const v of versions) await storage.remove(userId, v);
   await tx.resume.deleteMany({ where: { userId, id: resumeId } });

@@ -11,6 +11,7 @@ import {
   PanelLeftClose,
   UserRound,
   ShieldCheck,
+  GraduationCap,
 } from 'lucide-react';
 import {
   SlidersHorizontal,
@@ -41,6 +42,7 @@ interface NavItem {
 }
 
 import { Workflow } from './Workflow';
+import { useInterviewFeatures } from '@/components/interview/useInterview';
 const commonItems: NavItem[] = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/preferences', label: 'Job preferences', icon: SlidersHorizontal },
@@ -56,10 +58,18 @@ const commonItems: NavItem[] = [
 
 export function AppShell({ children }: { children: ReactNode }) {
   const user = useSession();
+  const { data: interviewFeatures } = useInterviewFeatures();
+  const baseItems = interviewFeatures?.prepEnabled
+    ? [
+        ...commonItems.slice(0, 6),
+        { to: '/interview', label: 'Interview Prep', icon: GraduationCap } as NavItem,
+        ...commonItems.slice(6),
+      ]
+    : commonItems;
   const navItems =
     user?.isAdmin === true
-      ? [...commonItems, { to: '/admin', label: 'Admin', icon: ShieldCheck } as NavItem]
-      : commonItems;
+      ? [...baseItems, { to: '/admin', label: 'Admin', icon: ShieldCheck } as NavItem]
+      : baseItems;
   const navigate = useNavigate();
   const signout = useMutation({
     mutationFn: logout,

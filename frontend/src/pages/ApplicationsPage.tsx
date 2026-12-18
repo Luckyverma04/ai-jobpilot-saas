@@ -1,3 +1,4 @@
+import {PrepLink} from '@/components/interview/PracticePreferences';
 import { Loader } from '@/components/ui/Loader';
 import { useEffect, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
@@ -498,7 +499,7 @@ export default function ApplicationsPage() {
             className="ml-auto h-full max-w-2xl space-y-5 overflow-y-auto bg-background p-6 text-sm shadow-xl"
           >
             <div className="flex justify-between items-center">
-              <h2 className="text-xl font-semibold">{detail.data?.job.title ?? 'Draft studio'}</h2>
+              <h2 className="text-xl font-semibold">{detail.data?.job.title ?? 'Draft studio'}</h2>{detail.data&&<PrepLink href={'/interview/jobs/'+detail.data.jobId} label="Prepare for interview"/>}
               <Button
                 variant="outline"
                 disabled={action.isPending}

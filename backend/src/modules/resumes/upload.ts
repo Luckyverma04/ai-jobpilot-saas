@@ -1,6 +1,5 @@
 import multer from 'multer';
 import type { RequestHandler } from 'express';
-import { PDFParse } from 'pdf-parse';
 import mammoth from 'mammoth';
 import yauzl from 'yauzl';
 import { resumeMime, ResumeFileType } from '@jobpilot/shared';
@@ -82,6 +81,7 @@ export async function extract(file: Express.Multer.File | undefined) {
   try {
     if (fileType === 'PDF') {
       if (!file.buffer.subarray(-2048).includes('%%EOF')) throw invalid();
+      const { PDFParse } = await import('pdf-parse');
       const pdf = new PDFParse({ data: new Uint8Array(file.buffer) });
       try {
         raw = (await pdf.getText({ pageJoiner: '' })).text;

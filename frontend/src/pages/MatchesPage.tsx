@@ -25,6 +25,7 @@ import {
 } from '@jobpilot/shared';
 import { CoachResponse } from '@jobpilot/shared';
 import { authorized, useSession } from '@/api/client';
+import { useInterviewFeatures } from '@/components/interview/useInterview';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Loader, LoadingCards } from '@/components/ui/Loader';
@@ -249,7 +250,15 @@ function Breakdown({ match: m }: { match: JobMatchDto }) {
   );
 }
 
-function Detail({ id }: { id: string }) {
+function Detail({
+  id,
+  prepEnabled = false,
+  resumeId,
+}: {
+  id: string;
+  prepEnabled?: boolean;
+  resumeId?: string;
+}) {
   const user = useSession();
   const { data, isError } = useQuery({
     queryKey: ['matches', user?.id, 'detail', id],
@@ -262,8 +271,20 @@ function Detail({ id }: { id: string }) {
         {isError ? 'Could not load details.' : <Loader label="Loading details…" />}
       </p>
     );
+  const prepHref =
+    '/interview/jobs/' + data.jobId + (resumeId ? '?resumeId=' + encodeURIComponent(resumeId) : '');
   return (
     <section className="space-y-3 border-t pt-4 text-sm">
+      {prepEnabled && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-100 bg-indigo-50/50 px-3 py-2">
+          <span className="text-xs text-indigo-900">
+            Turn matched & missing skills into a tailored interview prep plan.
+          </span>
+          <Button asChild size="sm" variant="outline">
+            <a href={prepHref}>Prepare for Interview</a>
+          </Button>
+        </div>
+      )}
       <h3 className="font-semibold text-slate-900">Job description</h3>
       <p className="whitespace-pre-line leading-6 text-slate-700">{data.job.description}</p>
       {data.job.requirements.length > 0 && (
@@ -386,6 +407,8 @@ function Coach({ resume }: { resume: string }) {
 export function MatchesPage() {
   const user = useSession(),
     client = useQueryClient();
+  const { data: interviewFeatures } = useInterviewFeatures();
+  const prepEnabled = Boolean(user?.emailVerified && interviewFeatures?.prepEnabled);
   const key = ['matches', user?.id];
   const [page, setPage] = useState(1);
   const { options } = useOptions();
@@ -939,6 +962,19 @@ export function MatchesPage() {
                     {m.isSaved ? 'Unsave' : 'Save'}
                   </Button>
                   <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+                    {prepEnabled && (
+                      <Button asChild variant="outline" size="sm">
+                        <a
+                          href={
+                            '/interview/jobs/' +
+                            m.jobId +
+                            (activeResume ? '?resumeId=' + encodeURIComponent(activeResume.id) : '')
+                          }
+                        >
+                          Prepare for Interview
+                        </a>
+                      </Button>
+                    )}
                     <Button asChild variant="outline" size="sm">
                       <a href={'/applications?job=' + m.jobId}>Prepare Application</a>
                     </Button>
@@ -963,7 +999,11 @@ export function MatchesPage() {
                 {open === m.jobId && (
                   <>
                     <Breakdown match={m} />
-                    <Detail id={open} />
+                    <Detail
+                      id={open}
+                      prepEnabled={prepEnabled}
+                      resumeId={activeResume?.id}
+                    />
                   </>
                 )}
               </article>

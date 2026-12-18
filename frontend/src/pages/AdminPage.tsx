@@ -1,3 +1,4 @@
+import {InterviewControls} from './InterviewControls';
 import { ActivityPanel } from '@/components/ActivityPanel';
 import { Loader } from '@/components/ui/Loader';
 import { useState } from 'react';
@@ -1089,7 +1090,7 @@ export default function AdminPage() {
         </div>
       )}
 
-      {tab === 'ai' && <AiControlCenterPanel />}
+      {tab === 'ai' && <><InterviewControls/><AiControlCenterPanel /></>}
       {tab === 'system' && <SystemAndSourcesPanel />}
       {tab === 'activity' && <ActivityPanel />}
     </div>

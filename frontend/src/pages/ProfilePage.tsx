@@ -1,3 +1,4 @@
+import {PracticePreferences} from '@/components/interview/PracticePreferences';
 import { WorkspaceSettings } from '@/components/Workspace';
 import { Loader } from '@/components/ui/Loader';
 import { useState } from 'react';
@@ -379,7 +380,7 @@ export function SettingsPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <h1 className="text-2xl font-bold">Account settings</h1>
-      <WorkspaceSettings />
+      <WorkspaceSettings /><PracticePreferences/>
       <Card>
         <CardHeader>
           <CardTitle>Email verification</CardTitle>

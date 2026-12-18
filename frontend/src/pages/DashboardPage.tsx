@@ -1,3 +1,4 @@
+import InterviewProgress from './InterviewProgress';
 import { LoadingCards } from '@/components/ui/Loader';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -574,7 +575,7 @@ export function DashboardPage() {
             {!query.isFetching && <RefreshCw size={16} />}
           </Button>
         </div>
-      </header>
+      </header><InterviewProgress compact/>
       {query.isLoading && <LoadingCards kind="stats" label="Loading dashboard…" />}
       {query.isError && (
         <p
