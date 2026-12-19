@@ -86,7 +86,8 @@ export const loadPolicy = asyncHandler(async (_req, _res, next) => {
     orderBy: { createdAt: 'desc' },
     select: { metadata: true },
   });
-  storage.run(latest ? schema.parse(latest.metadata) : defaults(), next);
+  const parsed = latest ? schema.safeParse(latest.metadata) : null;
+  storage.run(parsed?.success ? parsed.data : defaults(), next);
 });
 export function effective() {
   const s = settings();

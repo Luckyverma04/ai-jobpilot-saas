@@ -130,9 +130,12 @@ export async function loadRuntimeAiConfig(force = false): Promise<RuntimeAiConfi
   const prisma = getPrismaClient();
   let dbProviders: Awaited<ReturnType<NonNullable<typeof prisma>['aiProviderConfig']['findMany']>> =
     [];
-  let globalRow: Awaited<
-    ReturnType<NonNullable<typeof prisma>['aiGlobalSettings']['findUnique']>
-  > | null = null;
+  let globalRow: {
+    paidProvidersEnabled: boolean;
+    failoverEnabled: boolean;
+    emergencyDisableExternalAi: boolean;
+    configVersion: number;
+  } | null = null;
 
   let allGeminiPoolKeys: Awaited<ReturnType<typeof listGeminiPoolOverview>> = [];
 
@@ -140,7 +143,15 @@ export async function loadRuntimeAiConfig(force = false): Promise<RuntimeAiConfi
     try {
       [dbProviders, globalRow, allGeminiPoolKeys] = await Promise.all([
         prisma.aiProviderConfig.findMany(),
-        prisma.aiGlobalSettings.findUnique({ where: { id: 'default' } }),
+        prisma.aiGlobalSettings.findUnique({
+          where: { id: 'default' },
+          select: {
+            paidProvidersEnabled: true,
+            failoverEnabled: true,
+            emergencyDisableExternalAi: true,
+            configVersion: true,
+          },
+        }),
         listGeminiPoolOverview(),
       ]);
     } catch {

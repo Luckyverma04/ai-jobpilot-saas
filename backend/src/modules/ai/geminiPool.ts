@@ -127,7 +127,14 @@ export async function listGeminiPoolOverview(): Promise<GeminiPoolKeyCardDto[]> 
       };
     });
   } catch (err) {
-    if (err && typeof err === 'object' && 'code' in err && err.code === 'P2021') return [];
+    if (
+      err &&
+      typeof err === 'object' &&
+      'code' in err &&
+      (err.code === 'P2021' || err.code === 'P2022')
+    ) {
+      return [];
+    }
     throw err;
   }
 }

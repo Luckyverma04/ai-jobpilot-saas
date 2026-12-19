@@ -20,10 +20,8 @@ export async function getUserEntitlementsAndPool(
   currentPeriodEnd: Date;
 }> {
   await initialize(tx, userId);
-  const [plan, catalog] = await Promise.all([
-    tx.subscription.findUniqueOrThrow({ where: { userId } }),
-    getConfiguredPlans(tx),
-  ]);
+  const plan = await tx.subscription.findUniqueOrThrow({ where: { userId } });
+  const catalog = await getConfiguredPlans(tx);
   assertOwnership(userId, plan);
   const resolved = resolvePlanTier(plan, catalog);
   const activePaid =
@@ -163,30 +161,34 @@ export async function getUsageMeter(userId: string): Promise<UsageMeterDto> {
       const plan = await tx.subscription.findUniqueOrThrow({ where: { userId } });
       const rawCredit = await tx.usageCredit.findUniqueOrThrow({ where: { userId } });
       const credit = await refresh(tx, userId, plan, rawCredit);
-      const pref = await tx.jobPreference.findUniqueOrThrow({ where: { userId } });
+      const pref = await tx.jobPreference.findUnique({
+        where: { userId },
+        select: { maxApplicationsPerDay: true },
+      });
       const [resumesUsed, savedJobsUsed] = await Promise.all([
         tx.resume.count({ where: { userId, deletedAt: null } }),
         tx.savedJob.count({ where: { userId } }),
       ]);
+      const prefCap = Math.max(1, pref?.maxApplicationsPerDay ?? entitlements.maxDailyApplications);
       return UsageMeterSchema.parse({
         planCode,
         complimentary,
         status,
-        aiCreditsRemaining: credit.aiCreditsRemaining,
-        monthlyAllowance: entitlements.monthlyAiCredits,
-        monthlyUsed: credit.monthlyUsed,
-        bonusRemaining: credit.bonusRemaining,
-        dailySearchesUsed: credit.dailySearchesUsed,
+        aiCreditsRemaining: Math.max(0, credit.aiCreditsRemaining),
+        monthlyAllowance: Math.max(0, entitlements.monthlyAiCredits),
+        monthlyUsed: Math.max(0, credit.monthlyUsed),
+        bonusRemaining: Math.max(0, credit.bonusRemaining),
+        dailySearchesUsed: Math.max(0, credit.dailySearchesUsed),
         maxSearchesPerDay: entitlements.quickSearchesPerDay,
-        dailyMatchRunsUsed: credit.dailyMatchRunsUsed,
+        dailyMatchRunsUsed: Math.max(0, credit.dailyMatchRunsUsed),
         maxMatchRunsPerDay: entitlements.matchRunsPerDay,
         maxJobsPerMatchRun: entitlements.maxJobsPerMatchRun,
         resumesUsed,
         maxResumes: entitlements.maxResumes,
         savedJobsUsed,
         maxSavedJobs: entitlements.maxSavedJobs,
-        dailyApplicationsUsed: credit.dailyApplicationsUsed,
-        maxApplicationsPerDay: Math.min(pref.maxApplicationsPerDay, entitlements.maxDailyApplications),
+        dailyApplicationsUsed: Math.max(0, credit.dailyApplicationsUsed),
+        maxApplicationsPerDay: Math.min(prefCap, entitlements.maxDailyApplications),
         advancedAnalytics: entitlements.advancedAnalytics,
         scheduledMatching: entitlements.scheduledMatching,
         dailyResetAt: credit.dailyResetAt.toISOString(),

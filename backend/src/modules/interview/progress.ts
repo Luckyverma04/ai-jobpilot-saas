@@ -117,8 +117,10 @@ progress.get(
               score: a.score,
               topic: a.turn?.topic ?? a.question?.topic ?? a.rubricType,
               role:
-                a.session?.targetRole ?? a.question?.questionSet.interviewProfile?.targetRole ?? '',
-              job: a.session?.jobId ?? a.question?.questionSet.jobId ?? null,
+                a.session?.targetRole ??
+                a.question?.questionSet?.interviewProfile?.targetRole ??
+                '',
+              job: a.session?.jobId ?? a.question?.questionSet?.jobId ?? null,
               date: a.createdAt.toISOString().slice(0, 10),
               limited: a.isUncertain,
             },
@@ -130,7 +132,8 @@ progress.get(
         name,
         score: mean(rows.filter((r) => r[field] === name).map((r) => r.score))!,
       }));
-    const tasks = studyTask.array().parse(plan?.tasks ?? []);
+    const parsedTasks = studyTask.array().safeParse(plan?.tasks ?? []);
+    const tasks = parsedTasks.success ? parsedTasks.data : [];
     const jobs = [...new Set(rows.flatMap((r) => (r.job ? [r.job] : [])))].map((id) => ({
       id,
       ...readiness(rows.filter((r) => r.job === id)),

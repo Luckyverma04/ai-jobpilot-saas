@@ -101,6 +101,7 @@ async function bumpConfigVersion(): Promise<number> {
       configVersion: 2,
     },
     update: { configVersion: { increment: 1 } },
+    select: { configVersion: true },
   });
   invalidateAiConfigCache();
   await publishConfigVersionBump(row.configVersion);
@@ -260,6 +261,7 @@ export async function getAiControlCenterOverview() {
     runtime,
     dbConfigs,
     globalSettings,
+    geminiReminderSettings,
     geminiKeyPool,
     recentFailures,
     auditEvents,
@@ -268,7 +270,23 @@ export async function getAiControlCenterOverview() {
   ] = await Promise.all([
     loadRuntimeAiConfig(true),
     client.aiProviderConfig.findMany(),
-    client.aiGlobalSettings.findUnique({ where: { id: 'default' } }),
+    client.aiGlobalSettings
+      .findUnique({
+        where: { id: 'default' },
+        select: { updatedAt: true },
+      })
+      .catch(() => null),
+    client.aiGlobalSettings
+      .findUnique({
+        where: { id: 'default' },
+        select: {
+          geminiDailyReminderEnabled: true,
+          geminiDailyReminderHourUtc: true,
+          geminiAdminAlertEmail: true,
+          lastGeminiReminderDateKey: true,
+        },
+      })
+      .catch(() => null),
     listGeminiPoolOverview(),
     client.aiRequestLog.findMany({
       where: { success: false },
@@ -410,10 +428,10 @@ export async function getAiControlCenterOverview() {
       failoverEnabled: runtime.failoverEnabled,
       paidProvidersEnabled: runtime.paidProvidersEnabled,
       emergencyDisableExternalAi: runtime.emergencyDisableExternalAi,
-      geminiDailyReminderEnabled: globalSettings?.geminiDailyReminderEnabled ?? true,
-      geminiDailyReminderHourUtc: globalSettings?.geminiDailyReminderHourUtc ?? 9,
-      geminiAdminAlertEmail: globalSettings?.geminiAdminAlertEmail ?? null,
-      lastGeminiReminderDateKey: globalSettings?.lastGeminiReminderDateKey ?? null,
+      geminiDailyReminderEnabled: geminiReminderSettings?.geminiDailyReminderEnabled ?? true,
+      geminiDailyReminderHourUtc: geminiReminderSettings?.geminiDailyReminderHourUtc ?? 9,
+      geminiAdminAlertEmail: geminiReminderSettings?.geminiAdminAlertEmail ?? null,
+      lastGeminiReminderDateKey: geminiReminderSettings?.lastGeminiReminderDateKey ?? null,
       configVersion: runtime.configVersion,
       updatedAt: globalSettings?.updatedAt?.toISOString() ?? null,
     },
@@ -660,7 +678,10 @@ export async function updateGlobalAiSettings(
   });
 
   invalidateAiConfigCache();
-  const latest = await db().aiGlobalSettings.findUnique({ where: { id: 'default' } });
+  const latest = await db().aiGlobalSettings.findUnique({
+    where: { id: 'default' },
+    select: { configVersion: true },
+  });
   if (latest) await publishConfigVersionBump(latest.configVersion);
 
   await recordAdminAudit({

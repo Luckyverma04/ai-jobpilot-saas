@@ -109,14 +109,46 @@ export const plans: Record<PlanCode, PlanTierDto> = {
   },
 };
 
+async function readPlanAllowancesSafe(
+  dbClient: Prisma.TransactionClient | NonNullable<ReturnType<typeof getPrismaClient>>,
+): Promise<unknown> {
+  const isTx = typeof (dbClient as { $transaction?: unknown }).$transaction !== 'function';
+  const hasRawExec =
+    '$executeRawUnsafe' in dbClient &&
+    typeof (dbClient as { $executeRawUnsafe?: unknown }).$executeRawUnsafe === 'function';
+  const useSavepoint = isTx && hasRawExec;
+  if (useSavepoint) {
+    await (dbClient as Prisma.TransactionClient).$executeRawUnsafe('SAVEPOINT sp_plan_allowances');
+  }
+  try {
+    const row = await dbClient.aiGlobalSettings.findUnique({
+      where: { id: 'default' },
+      select: { planAllowances: true },
+    });
+    if (useSavepoint) {
+      await (dbClient as Prisma.TransactionClient)
+        .$executeRawUnsafe('RELEASE SAVEPOINT sp_plan_allowances')
+        .catch(() => {});
+    }
+    return row?.planAllowances;
+  } catch (err) {
+    if (useSavepoint) {
+      // Roll back the failed subtransaction so callers inside db().$transaction do not hit 25P02.
+      await (dbClient as Prisma.TransactionClient)
+        .$executeRawUnsafe('ROLLBACK TO SAVEPOINT sp_plan_allowances')
+        .catch(() => {});
+    }
+    throw err;
+  }
+}
+
 export async function getConfiguredPlanAllowances(
   client?: Prisma.TransactionClient | ReturnType<typeof getPrismaClient>,
 ): Promise<Record<PlanCode, PlanEntitlementsDto>> {
   const dbClient = client ?? getPrismaClient();
   if (!dbClient) return { ...DEFAULT_PLAN_ENTITLEMENTS };
   try {
-    const row = await dbClient.aiGlobalSettings.findUnique({ where: { id: 'default' } });
-    const raw = row?.planAllowances;
+    const raw = await readPlanAllowancesSafe(dbClient);
     if (!raw || typeof raw !== 'object') return { ...DEFAULT_PLAN_ENTITLEMENTS };
     const record = raw as Record<string, unknown>;
     const merge = (code: PlanCode): PlanEntitlementsDto => {

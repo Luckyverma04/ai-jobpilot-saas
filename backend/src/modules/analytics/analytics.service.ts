@@ -105,13 +105,13 @@ export async function dashboard(
       offerCount: count(ApplicationStatus.OFFER),
       rejectedCount: count(ApplicationStatus.REJECTED),
       interviewRatePct: submittedApplications
-        ? round((100 * interviewCount) / submittedApplications)
+        ? Math.min(100, Math.max(0, round((100 * interviewCount) / submittedApplications)))
         : 0,
-      averageMatchScore: round(matches._avg.score ?? 0),
+      averageMatchScore: Math.min(100, Math.max(0, round(matches._avg.score ?? 0))),
       dailyApplicationsUsed:
-        credit.dailyResetAt.getTime() <= now ? 0 : credit.dailyApplicationsUsed,
-      maxApplicationsPerDay: pref.maxApplicationsPerDay,
-      aiCreditsRemaining: credit.aiCreditsRemaining,
+        credit.dailyResetAt.getTime() <= now ? 0 : Math.max(0, credit.dailyApplicationsUsed),
+      maxApplicationsPerDay: Math.max(0, pref.maxApplicationsPerDay),
+      aiCreditsRemaining: Math.max(0, credit.aiCreditsRemaining),
       automationState: pref.automationState,
       submissionMode: pref.submissionMode,
     },
