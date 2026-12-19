@@ -1,3 +1,4 @@
+import { Quotas } from '@/components/WorkspaceTools';
 import { Loader } from '@/components/ui/Loader';
 import { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -367,51 +368,35 @@ export default function BillingPage() {
       </section>
 
       {u.maxSearchesPerDay !== undefined && (
-        <section className="rounded-xl border bg-card p-5 space-y-3">
-          <div className="flex items-center gap-2">
-            <Gauge size={18} className="text-indigo-600" />
-            <h2 className="text-lg font-semibold">Feature usage &amp; allowances</h2>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 text-sm">
-            <div className="rounded-lg border bg-slate-50 p-3">
-              <span className="text-xs text-muted-foreground">Daily quick searches</span>
-              <strong className="mt-1 block text-lg">
-                {u.dailySearchesUsed ?? 0} / {u.maxSearchesPerDay}
-              </strong>
-              <progress
-                value={u.dailySearchesUsed ?? 0}
-                max={u.maxSearchesPerDay || 1}
-                className="mt-1 h-1.5 w-full accent-indigo-600"
-              />
-            </div>
-            <div className="rounded-lg border bg-slate-50 p-3">
-              <span className="text-xs text-muted-foreground">Daily match runs</span>
-              <strong className="mt-1 block text-lg">
-                {u.dailyMatchRunsUsed ?? 0} / {u.maxMatchRunsPerDay ?? 3}
-              </strong>
-              <p className="text-xs text-muted-foreground">
-                Up to {u.maxJobsPerMatchRun ?? 30} jobs/run
-              </p>
-            </div>
-            <div className="rounded-lg border bg-slate-50 p-3">
-              <span className="text-xs text-muted-foreground">Saved jobs</span>
-              <strong className="mt-1 block text-lg">
-                {u.savedJobsUsed ?? 0} /{' '}
-                {u.maxSavedJobs === null ? 'Unlimited' : (u.maxSavedJobs ?? 20)}
-              </strong>
-            </div>
-            <div className="rounded-lg border bg-slate-50 p-3">
-              <span className="text-xs text-muted-foreground">Stored resumes</span>
-              <strong className="mt-1 block text-lg">
-                {u.resumesUsed ?? 0} / {u.maxResumes ?? 1}
-              </strong>
-              <p className="text-xs text-muted-foreground">
-                {u.advancedAnalytics ? 'Advanced analytics ON' : 'Basic analytics'} ·{' '}
-                {u.scheduledMatching ? 'Scheduled matching ON' : 'Manual matching'}
-              </p>
-            </div>
-          </div>
-        </section>
+        <details className="fold">
+          <summary>
+            <Gauge size={16} /> Feature usage &amp; allowances
+          </summary>
+          <Quotas
+            rows={[
+              ['Daily quick searches', u.dailySearchesUsed ?? 0, u.maxSearchesPerDay],
+              [
+                'Daily match runs',
+                u.dailyMatchRunsUsed ?? 0,
+                u.maxMatchRunsPerDay ?? 3,
+                'Up to ' + (u.maxJobsPerMatchRun ?? 30) + ' jobs/run',
+              ],
+              [
+                'Saved jobs',
+                u.savedJobsUsed ?? 0,
+                u.maxSavedJobs === undefined ? 20 : u.maxSavedJobs,
+              ],
+              [
+                'Stored resumes',
+                u.resumesUsed ?? 0,
+                u.maxResumes ?? 1,
+                (u.advancedAnalytics ? 'Advanced analytics' : 'Basic analytics') +
+                  ' · ' +
+                  (u.scheduledMatching ? 'Scheduled matching on' : 'Manual matching'),
+              ],
+            ]}
+          />
+        </details>
       )}
 
       <h2 className="text-lg font-semibold">Compare plans</h2>

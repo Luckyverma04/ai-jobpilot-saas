@@ -98,8 +98,11 @@ afterEach(() => {
 });
 it('switches activity range from the empty dashboard', async () => {
   const mock = mount();
+  fireEvent.click(await screen.findByText(/Quick setup/));
   await screen.findByText('Set up your job search');
+  fireEvent.click(screen.getByText('Skill gaps & activity'));
   expect(screen.getByText('No applications yet.')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   fireEvent.click(screen.getByText('7d'));
   await screen.findByLabelText('Daily activity chart');
   expect(mock.mock.calls.some(([url]) => url.endsWith('rangeDays=7'))).toBe(true);

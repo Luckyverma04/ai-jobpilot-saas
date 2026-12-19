@@ -57,11 +57,12 @@ export async function checkDrawers(page: Page, origin: string, db: PrismaClient,
   const sheet = page.locator('dialog.side-sheet[open]');
   const cases = [
     ['dashboard', 'Dashboard actions & export'],
-    ['jobs', 'More filters'],
+    ['dashboard', 'Skill gaps & activity'],
+    ['jobs', 'Search & filters'],
     ['jobs', 'View details'],
-    ['matches', 'More filters'],
+    ['matches', 'Search & filters'],
     ['matches', 'View details'],
-    ['applications', 'All statuses'],
+    ['applications', 'Search & filters'],
     ['applications', 'Software Engineer'],
     ['resumes', 'More actions'],
     ['resumes', 'Version tools'],
@@ -73,10 +74,52 @@ export async function checkDrawers(page: Page, origin: string, db: PrismaClient,
     ['admin', 'Manage access'],
     ['interview/questions?bookmarked=1&topic=SQL', 'Open Interview Prep menu'],
   ] as const;
+  let exits = 0;
+  await page.route('**/api/v1/auth/logout', (route) => {
+    exits++;
+    return route.fulfill({ json: { success: true, data: {} } });
+  });
   const failures: string[] = [];
   page.setDefaultTimeout(6000);
   for (const width of [1366, 390]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 768 });
+    await page.goto(origin + '/dashboard');
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const rail = page.locator('aside:visible');
+    const workspace = page.locator('.pilot-workspace');
+    await button('Switch to dark mode').click();
+    await page.reload();
+    await button('Switch to light mode').waitFor();
+    expect(await workspace.getAttribute('data-theme')).toBe('dark');
+    await page.getByText('Daily activity', { exact: true }).first().waitFor();
+    if (process.env.UI_PREVIEW)
+      await page.screenshot({ path: '../test-results/interview/dark-' + width + '.png' });
+    if (width === 390) await button('Open navigation').click();
+    else await button('Expand sidebar').press('Enter');
+    await rail.getByRole('button', { name: 'Plan and usage' }).click();
+    await sheet.getByText('Plan & live usage meter').waitFor();
+    expect(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await sheet.getByRole('button', { name: 'Near limit' }).click();
+    await page.keyboard.press('Escape');
+    await sheet.waitFor({ state: 'hidden' });
+    expect(await rail.locator('.quota-list').count()).toBe(0);
+    await rail.getByRole('button', { name: 'Logout' }).click();
+    await sheet.getByText('Are you sure you want to log out?').waitFor();
+    const before = exits;
+    await sheet.getByText('Cancel').click();
+    expect(exits).toBe(before);
+    if (width === 390) await button('Close navigation').click();
+    await button('Switch to light mode').click();
+    expect(await workspace.getAttribute('data-theme')).toBe('light');
+    await page.goto(origin + '/settings');
+    const leave = page.locator('main').getByRole('button', { name: 'Logout' });
+    await leave.click();
+    await sheet.getByText('Are you sure you want to log out?').waitFor();
+    expect(exits).toBe(before);
+    await sheet.getByText('Confirm').click();
+    await page.waitForURL('**/login');
+    expect(exits).toBe(before + 1);
+    expect(await workspace.count()).toBe(0);
     for (const [path, name] of cases) {
       if (!page.url().endsWith('/' + path)) await page.goto(origin + '/' + path);
       const trigger = page.getByRole('button', { name: new RegExp(name, 'i') }).first();
@@ -88,6 +131,7 @@ export async function checkDrawers(page: Page, origin: string, db: PrismaClient,
           expect(await trigger.evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe('none');
           await page.mouse.move(500, 200);
         }
+        if (name === 'Search & filters') expect(await sheet.count()).toBe(0);
         await trigger.focus();
         await trigger.press('Enter');
         await sheet.waitFor();
@@ -129,12 +173,14 @@ export async function checkDrawers(page: Page, origin: string, db: PrismaClient,
           await sheet.getByText('Updating ledger…').waitFor();
           await sheet.getByRole('button', { name: 'Refresh ledger' }).waitFor();
         }
-        if (path === 'jobs' && name === 'More filters') {
+        if (path === 'jobs' && name === 'Search & filters') {
           await sheet.getByLabel('Include expired').check();
+          if (process.env.UI_PREVIEW)
+            await page.screenshot({ path: '../test-results/interview/filter-' + width + '.png' });
         }
         if (path === 'admin' && name === 'Activity logs')
           await sheet.getByText('Filter activity').waitFor();
-        if (path === 'dashboard') {
+        if (name === 'Dashboard actions & export') {
           const download = page.waitForEvent('download');
           await sheet.getByRole('button', { name: /Export CSV/ }).click();
           await download;

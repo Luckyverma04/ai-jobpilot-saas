@@ -1,3 +1,4 @@
+import { Quotas } from './WorkspaceTools';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { UsageMeterSchema, type UsageMeterDto } from '@jobpilot/shared';
@@ -18,11 +19,7 @@ function MeterBar({
 }) {
   const pct = max === null || max <= 0 ? 0 : Math.min(100, Math.round((used / max) * 100));
   const barTone =
-    max !== null && used >= max
-      ? 'bg-rose-500'
-      : pct >= 80
-        ? 'bg-amber-500'
-        : 'bg-indigo-600';
+    max !== null && used >= max ? 'bg-rose-500' : pct >= 80 ? 'bg-amber-500' : 'bg-indigo-600';
 
   return (
     <div className="space-y-1">
@@ -34,7 +31,10 @@ function MeterBar({
       </div>
       {max !== null && (
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
-          <div className={`h-full rounded-full transition-all ${barTone}`} style={{ width: `${pct}%` }} />
+          <div
+            className={`h-full rounded-full transition-all ${barTone}`}
+            style={{ width: `${pct}%` }}
+          />
         </div>
       )}
     </div>
@@ -54,8 +54,19 @@ export function useUsageMeter() {
 
 export function UsageMeter({ compact = false }: { compact?: boolean }) {
   const user = useSession();
-  const { data } = useUsageMeter();
-  if (!user || !data) return null;
+  const { data, isError, isFetching, refetch } = useUsageMeter();
+  if (!user) return null;
+  if (!data)
+    return compact ? null : isError ? (
+      <p role="alert">
+        Usage unavailable.{' '}
+        <button disabled={isFetching} onClick={() => void refetch()}>
+          Retry
+        </button>
+      </p>
+    ) : (
+      <p role="status">Loading usage…</p>
+    );
 
   const totalAllowance = data.monthlyAllowance + data.bonusRemaining;
   const resetText = new Date(data.dailyResetAt).toLocaleTimeString([], {
@@ -107,7 +118,8 @@ export function UsageMeter({ compact = false }: { compact?: boolean }) {
           <div>
             <h3 className="text-sm font-semibold text-slate-900">Plan &amp; live usage meter</h3>
             <p className="text-xs text-muted-foreground">
-              Daily counters reset at {new Date(data.dailyResetAt).toLocaleString()} ({data.resetTimezone})
+              Daily counters reset at {new Date(data.dailyResetAt).toLocaleString()} (
+              {data.resetTimezone})
             </p>
           </div>
         </div>
@@ -126,47 +138,31 @@ export function UsageMeter({ compact = false }: { compact?: boolean }) {
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <div className="rounded-xl border bg-slate-50/70 p-3">
-          <MeterBar
-            label="AI credits remaining"
-            used={Math.max(0, totalAllowance - data.aiCreditsRemaining)}
-            max={Math.max(totalAllowance, 1)}
-            remainingLabel={`${data.aiCreditsRemaining} of ${data.monthlyAllowance}`}
-          />
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            {data.monthlyUsed} used · {data.bonusRemaining} bonus
-          </p>
-        </div>
-        <div className="rounded-xl border bg-slate-50/70 p-3">
-          <MeterBar
-            label="Daily searches"
-            used={data.dailySearchesUsed}
-            max={data.maxSearchesPerDay}
-          />
-          <p className="mt-1 text-[11px] text-muted-foreground">Quick searches today</p>
-        </div>
-        <div className="rounded-xl border bg-slate-50/70 p-3">
-          <MeterBar
-            label="Match runs"
-            used={data.dailyMatchRunsUsed}
-            max={data.maxMatchRunsPerDay}
-          />
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            Up to {data.maxJobsPerMatchRun} jobs/run
-          </p>
-        </div>
-        <div className="rounded-xl border bg-slate-50/70 p-3">
-          <MeterBar label="Saved jobs" used={data.savedJobsUsed} max={data.maxSavedJobs} />
-          <p className="mt-1 text-[11px] text-muted-foreground">Bookmarks in catalog</p>
-        </div>
-        <div className="rounded-xl border bg-slate-50/70 p-3">
-          <MeterBar label="Resume storage" used={data.resumesUsed} max={data.maxResumes} />
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            {data.scheduledMatching ? 'Scheduled matching ON' : 'Manual matching only'}
-          </p>
-        </div>
-      </div>
+      <Quotas
+        rows={[
+          [
+            'AI credits remaining',
+            Math.max(0, totalAllowance - data.aiCreditsRemaining),
+            totalAllowance,
+            data.monthlyUsed + ' used · ' + data.bonusRemaining + ' bonus',
+            data.aiCreditsRemaining + ' of ' + totalAllowance,
+          ],
+          ['Quick searches', data.dailySearchesUsed, data.maxSearchesPerDay, 'Today'],
+          [
+            'Match runs',
+            data.dailyMatchRunsUsed,
+            data.maxMatchRunsPerDay,
+            'Up to ' + data.maxJobsPerMatchRun + ' jobs/run',
+          ],
+          ['Saved jobs', data.savedJobsUsed, data.maxSavedJobs],
+          [
+            'Resume storage',
+            data.resumesUsed,
+            data.maxResumes,
+            data.scheduledMatching ? 'Scheduled matching on' : 'Manual matching only',
+          ],
+        ]}
+      />
     </section>
   );
 }

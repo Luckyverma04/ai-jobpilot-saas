@@ -1,3 +1,4 @@
+import { AppShell } from './layout/AppShell';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -23,10 +24,10 @@ function renderWithClient(ui: React.ReactNode) {
   );
 }
 
-function signIn() {
+function signIn(id = userId) {
   setSession({
     user: {
-      id: userId,
+      id,
       fullName: 'Priya Nair',
       email: 'priya@example.org',
       role: UserRole.USER,
@@ -282,7 +283,7 @@ describe('Page-level action and filter drawers', () => {
     await waitFor(() => expect(button).toBeEnabled());
   });
 
-  it('moves secondary Jobs filters into the Filter & sort jobs drawer', async () => {
+  it('moves secondary Jobs filters into the Search & filter jobs drawer', async () => {
     signIn();
     vi.stubGlobal(
       'fetch',
@@ -305,8 +306,8 @@ describe('Page-level action and filter drawers', () => {
     );
 
     renderWithClient(<JobsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /More filters/i }));
-    expect(screen.getByText('Filter & sort jobs')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: /Search & filters/i }));
+    expect(screen.getByText('Search & filter jobs')).toBeInTheDocument();
     expect(screen.getByLabelText('Employment type')).toBeInTheDocument();
     expect(screen.getByLabelText('Include expired')).toBeInTheDocument();
   });
@@ -749,4 +750,28 @@ describe('Admin Footprint, Storage Isolation, and Destructive UI Sanity', () => 
       ),
     ).toBeInTheDocument();
   });
+});
+
+it('restores only the current account theme and starts with the quota panel closed', () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => jsonResponse({})),
+  );
+  signIn();
+  const view = renderWithClient(
+    <AppShell>
+      <p>Workspace</p>
+    </AppShell>,
+  );
+  const theme = () => view.container.querySelector('.pilot-workspace')?.getAttribute('data-theme');
+  expect(theme()).toBe('light');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(screen.getByLabelText('Switch to dark mode'));
+  expect(theme()).toBe('dark');
+  act(() => signIn('550e8400-e29b-41d4-a716-446655440005'));
+  expect(theme()).toBe('light');
+  act(() => signIn());
+  expect(theme()).toBe('dark');
+  act(() => setSession(null));
+  expect(theme()).toBe('light');
 });

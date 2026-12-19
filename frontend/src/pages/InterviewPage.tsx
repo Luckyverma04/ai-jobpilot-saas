@@ -219,63 +219,66 @@ export default function InterviewPage() {
         </Card>
       )}
 
-      <section
-        aria-label="Interview workspace counts"
-        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
-      >
-        <Card className="border-indigo-100/80 shadow-sm transition-shadow hover:shadow-md">
-          <CardContent className="flex items-center justify-between p-4">
-            <div>
-              <p className="text-xs font-medium text-muted-foreground">Preparation profiles</p>
-              <p className="mt-1 text-2xl font-bold tabular-nums text-slate-900">
-                {dashboard.stats.profileCount}
-              </p>
-            </div>
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-indigo-50 text-indigo-600">
-              <GraduationCap className="h-5 w-5" />
-            </span>
-          </CardContent>
-        </Card>
-        <Card className="border-indigo-100/80 shadow-sm transition-shadow hover:shadow-md">
-          <CardContent className="flex items-center justify-between p-4">
-            <div>
-              <p className="text-xs font-medium text-muted-foreground">Question sets</p>
-              <p className="mt-1 text-2xl font-bold tabular-nums text-slate-900">
-                {dashboard.stats.questionSetCount}
-              </p>
-            </div>
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-violet-50 text-violet-600">
-              <HelpCircle className="h-5 w-5" />
-            </span>
-          </CardContent>
-        </Card>
-        <Card className="border-indigo-100/80 shadow-sm transition-shadow hover:shadow-md">
-          <CardContent className="flex items-center justify-between p-4">
-            <div>
-              <p className="text-xs font-medium text-muted-foreground">Mock sessions</p>
-              <p className="mt-1 text-2xl font-bold tabular-nums text-slate-900">
-                {dashboard.stats.sessionCount}
-              </p>
-            </div>
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-sky-50 text-sky-600">
-              <MessageSquare className="h-5 w-5" />
-            </span>
-          </CardContent>
-        </Card>
-        <Card className="border-teal-100/80 shadow-sm transition-shadow hover:shadow-md">
-          <CardContent className="flex items-center justify-between p-4">
-            <div>
-              <p className="text-xs font-medium text-muted-foreground">Completed sessions</p>
-              <p className="mt-1 text-2xl font-bold tabular-nums text-teal-700">
-                {dashboard.stats.completedSessionCount}
-              </p>
-            </div>
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-teal-50 text-teal-600">
-              <CheckCircle2 className="h-5 w-5" />
-            </span>
-          </CardContent>
-        </Card>
-      </section>
+      <details className="fold">
+        <summary>Workspace counts</summary>
+        <section
+          aria-label="Interview workspace counts"
+          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+        >
+          <Card className="border-indigo-100/80 shadow-sm transition-shadow hover:shadow-md">
+            <CardContent className="flex items-center justify-between p-4">
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">Preparation profiles</p>
+                <p className="mt-1 text-2xl font-bold tabular-nums text-slate-900">
+                  {dashboard.stats.profileCount}
+                </p>
+              </div>
+              <span className="grid h-10 w-10 place-items-center rounded-xl bg-indigo-50 text-indigo-600">
+                <GraduationCap className="h-5 w-5" />
+              </span>
+            </CardContent>
+          </Card>
+          <Card className="border-indigo-100/80 shadow-sm transition-shadow hover:shadow-md">
+            <CardContent className="flex items-center justify-between p-4">
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">Question sets</p>
+                <p className="mt-1 text-2xl font-bold tabular-nums text-slate-900">
+                  {dashboard.stats.questionSetCount}
+                </p>
+              </div>
+              <span className="grid h-10 w-10 place-items-center rounded-xl bg-violet-50 text-violet-600">
+                <HelpCircle className="h-5 w-5" />
+              </span>
+            </CardContent>
+          </Card>
+          <Card className="border-indigo-100/80 shadow-sm transition-shadow hover:shadow-md">
+            <CardContent className="flex items-center justify-between p-4">
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">Mock sessions</p>
+                <p className="mt-1 text-2xl font-bold tabular-nums text-slate-900">
+                  {dashboard.stats.sessionCount}
+                </p>
+              </div>
+              <span className="grid h-10 w-10 place-items-center rounded-xl bg-sky-50 text-sky-600">
+                <MessageSquare className="h-5 w-5" />
+              </span>
+            </CardContent>
+          </Card>
+          <Card className="border-teal-100/80 shadow-sm transition-shadow hover:shadow-md">
+            <CardContent className="flex items-center justify-between p-4">
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">Completed sessions</p>
+                <p className="mt-1 text-2xl font-bold tabular-nums text-teal-700">
+                  {dashboard.stats.completedSessionCount}
+                </p>
+              </div>
+              <span className="grid h-10 w-10 place-items-center rounded-xl bg-teal-50 text-teal-600">
+                <CheckCircle2 className="h-5 w-5" />
+              </span>
+            </CardContent>
+          </Card>
+        </section>
+      </details>
 
       <section aria-label="Quick launch modules" className="grid gap-3 sm:grid-cols-3">
         <Link

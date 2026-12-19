@@ -239,14 +239,6 @@ export function JobsPage() {
   const [extra, setExtra] = useState(defaultExtra);
   const form = useRef<HTMLFormElement>(null);
 
-  const extraFilterCount =
-    Number(Boolean(extra.employmentType)) +
-    Number(Boolean(extra.experienceLevel)) +
-    Number(Boolean(extra.sourcePlatform)) +
-    Number(extra.sort !== (options.priority ? 'RELEVANCE' : 'NEWEST')) +
-    Number(extra.savedOnly) +
-    Number(extra.includeExpired);
-
   const sources = useQuery({
     queryKey: ['job-sources', user?.id],
     queryFn: async ({ signal }) =>
@@ -359,74 +351,116 @@ export function JobsPage() {
         ))}
 
       <div hidden={sourcesTab} className="space-y-4">
-        <form
-          ref={form}
-          className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-          onSubmit={(e) => {
-            e.preventDefault();
-            track('search');
-            search();
-          }}
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="sm:ml-auto"
+          aria-haspopup="dialog"
+          aria-expanded={filtersOpen}
+          onClick={() => setFiltersOpen(true)}
         >
-          <QuickFilters initialIndia={options.india} change={search} />
-          <div className="grid items-end gap-3 md:grid-cols-[2fr_1fr_auto]">
-            <label className="text-sm font-medium text-slate-800">
-              Search jobs
-              <input
-                name="q"
-                maxLength={160}
-                className="field"
-                placeholder="Title, company, skill or keyword"
-              />
-            </label>
-            <label className="text-sm font-medium text-slate-800">
-              Location
-              <input
-                name="location"
-                maxLength={160}
-                className="field"
-                placeholder="Bengaluru, Remote, India…"
-              />
-            </label>
-            <Button type="submit" loading={jobs.isFetching}>
-              <Search size={16} />
-              Search
-            </Button>
-          </div>
-          <div className="flex flex-wrap items-center gap-4 border-t pt-3">
-            {(['remoteOnly', 'useMyPreferences'] as const).map((name) => (
-              <label
-                key={name}
-                className="flex cursor-pointer items-center gap-2 text-sm text-slate-700"
-              >
+          <SlidersHorizontal size={14} />
+          Search & filters
+          {filters ? ` (${Array.from(new URLSearchParams(filters).keys()).length})` : ''}
+        </Button>
+        <Sheet open={filtersOpen} title="Search & filter jobs" close={() => setFiltersOpen(false)}>
+          <form
+            ref={form}
+            className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+            onSubmit={(e) => {
+              e.preventDefault();
+              track('search');
+              search();
+              setFiltersOpen(false);
+            }}
+          >
+            <QuickFilters initialIndia={options.india} change={search} />
+            <div className="grid items-end gap-3 md:grid-cols-[2fr_1fr_auto]">
+              <label className="text-sm font-medium text-slate-800">
+                Search jobs
                 <input
-                  className="accent-indigo-600"
-                  type="checkbox"
-                  name={name}
-                  value="true"
-                  onChange={() => search('filter')}
+                  name="q"
+                  maxLength={160}
+                  className="field"
+                  placeholder="Title, company, skill or keyword"
                 />
-                {flags[name]}
               </label>
-            ))}
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="sm:ml-auto"
-              aria-haspopup="dialog"
-              aria-expanded={filtersOpen}
-              onClick={() => setFiltersOpen(true)}
-            >
-              <SlidersHorizontal size={14} />
-              More filters{extraFilterCount ? ` (${extraFilterCount})` : ''}
-            </Button>
-            {extraFilterCount > 0 && (
+              <label className="text-sm font-medium text-slate-800">
+                Location
+                <input
+                  name="location"
+                  maxLength={160}
+                  className="field"
+                  placeholder="Bengaluru, Remote, India…"
+                />
+              </label>
+              <Button type="submit" loading={jobs.isFetching}>
+                <Search size={16} />
+                Search
+              </Button>
+            </div>
+            <div className="flex flex-wrap items-center gap-4 border-t pt-3">
+              {(['remoteOnly', 'useMyPreferences'] as const).map((name) => (
+                <label
+                  key={name}
+                  className="flex cursor-pointer items-center gap-2 text-sm text-slate-700"
+                >
+                  <input
+                    className="accent-indigo-600"
+                    type="checkbox"
+                    name={name}
+                    value="true"
+                    onChange={() => search('filter')}
+                  />
+                  {flags[name]}
+                </label>
+              ))}
+            </div>
+          </form>{' '}
+          <div className="space-y-4 text-sm">
+            {Object.entries(choices).map(([name, [label, values]]) => {
+              const keyName = name as keyof typeof choices;
+              return (
+                <label key={name} className="block min-w-0 font-medium text-slate-800">
+                  {label}
+                  <select
+                    className="field"
+                    value={extra[keyName]}
+                    onChange={(e) => updateExtra({ [keyName]: e.target.value })}
+                  >
+                    {name !== 'sort' && <option value="">All</option>}
+                    {values.map((v) => (
+                      <option value={v} key={v}>
+                        {v === 'SALARY_HIGH'
+                          ? 'Highest salary'
+                          : v === 'TITLE_ASC'
+                            ? 'Title A–Z'
+                            : display(v)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              );
+            })}
+            <div className="space-y-2 border-t pt-3">
+              {(['savedOnly', 'includeExpired'] as const).map((name) => (
+                <label key={name} className="flex cursor-pointer items-center gap-2 text-slate-700">
+                  <input
+                    className="accent-indigo-600"
+                    type="checkbox"
+                    checked={extra[name]}
+                    onChange={(e) => updateExtra({ [name]: e.target.checked })}
+                  />
+                  {flags[name]}
+                </label>
+              ))}
+            </div>
+            <div className="flex flex-wrap justify-between gap-2 border-t pt-3">
               <Button
                 type="button"
                 size="sm"
                 variant="ghost"
-                className="text-indigo-600 hover:bg-indigo-50"
                 onClick={() => {
                   track('filter');
                   form.current?.reset();
@@ -437,83 +471,24 @@ export function JobsPage() {
                   setExtra(resetExtra);
                   search(undefined, resetExtra);
                   setPage(1);
+                  setFiltersOpen(false);
                 }}
               >
-                Clear filters
+                Reset all filters
               </Button>
-            )}
-          </div>
-        </form>
-        {filtersOpen && (
-          <Sheet title="Filter & sort jobs" close={() => setFiltersOpen(false)}>
-            <div className="space-y-4 text-sm">
-              {Object.entries(choices).map(([name, [label, values]]) => {
-                const keyName = name as keyof typeof choices;
-                return (
-                  <label key={name} className="block min-w-0 font-medium text-slate-800">
-                    {label}
-                    <select
-                      className="field"
-                      value={extra[keyName]}
-                      onChange={(e) => updateExtra({ [keyName]: e.target.value })}
-                    >
-                      {name !== 'sort' && <option value="">All</option>}
-                      {values.map((v) => (
-                        <option value={v} key={v}>
-                          {v === 'SALARY_HIGH'
-                            ? 'Highest salary'
-                            : v === 'TITLE_ASC'
-                              ? 'Title A–Z'
-                              : display(v)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                );
-              })}
-              <div className="space-y-2 border-t pt-3">
-                {(['savedOnly', 'includeExpired'] as const).map((name) => (
-                  <label
-                    key={name}
-                    className="flex cursor-pointer items-center gap-2 text-slate-700"
-                  >
-                    <input
-                      className="accent-indigo-600"
-                      type="checkbox"
-                      checked={extra[name]}
-                      onChange={(e) => updateExtra({ [name]: e.target.checked })}
-                    />
-                    {flags[name]}
-                  </label>
-                ))}
-              </div>
-              <div className="flex flex-wrap justify-between gap-2 border-t pt-3">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    track('filter');
-                    form.current?.reset();
-                    const resetExtra = {
-                      ...defaultExtra,
-                      sort: options.priority ? 'RELEVANCE' : 'NEWEST',
-                    };
-                    setExtra(resetExtra);
-                    search(undefined, resetExtra);
-                    setPage(1);
-                    setFiltersOpen(false);
-                  }}
-                >
-                  Reset all filters
-                </Button>
-                <Button type="button" size="sm" onClick={() => setFiltersOpen(false)}>
-                  Done
-                </Button>
-              </div>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  search();
+                  setFiltersOpen(false);
+                }}
+              >
+                Done
+              </Button>
             </div>
-          </Sheet>
-        )}
+          </div>
+        </Sheet>
 
         {jobs.isLoading ? (
           <LoadingCards kind="jobs" label="Loading jobs…" />

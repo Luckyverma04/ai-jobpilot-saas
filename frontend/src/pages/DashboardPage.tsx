@@ -1,3 +1,5 @@
+import { useInterviewFeatures } from '@/components/interview/useInterview';
+import { Distribution } from '@/components/WorkspaceTools';
 import { downloadRows, Sheet, useExport } from '@/components/ResultTools';
 import { Flight } from '@/components/Flight';
 import InterviewProgress from './InterviewProgress';
@@ -202,6 +204,9 @@ function Bars({ rows, total, color }: { rows: [string, number][]; total: number;
 }
 
 function Overview({ data }: { data: DashboardAnalyticsDto }) {
+  const [panel, setPanel] = useState<'Usage' | 'Study progress' | 'Performance' | null>(null);
+  const { data: features } = useInterviewFeatures();
+  const [insights, showInsights] = useState(false);
   const { kpis: k } = data;
   const cards = [
     {
@@ -279,79 +284,122 @@ function Overview({ data }: { data: DashboardAnalyticsDto }) {
   return (
     <>
       {steps.some(([, done]) => !done) && (
-        <section className="rounded-2xl border border-indigo-200/80 bg-gradient-to-r from-indigo-50 via-white to-violet-50 p-5 text-indigo-950 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-semibold text-indigo-950">Set up your job search</h3>
-            <Badge variant="secondary">Quick onboarding</Badge>
-          </div>
-          <div className="mt-3 flex flex-wrap gap-4 text-sm">
-            {steps.map(([label, done, to]) => (
-              <Link
-                key={label}
-                to={to}
-                className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 font-medium transition ${
-                  done
-                    ? 'border-emerald-200 bg-emerald-50/80 text-emerald-800'
-                    : 'border-indigo-200 bg-white text-indigo-900 hover:border-indigo-400'
-                }`}
-              >
-                {done ? (
-                  <CheckCircle2 size={16} className="text-emerald-600" aria-label="Completed" />
-                ) : (
-                  <Circle size={16} className="text-indigo-500" aria-label="Pending" />
-                )}
-                {label}
-              </Link>
-            ))}
-          </div>
-        </section>
+        <details className="fold">
+          <summary>
+            Quick setup · {steps.filter(([, done]) => done).length} of {steps.length} complete
+          </summary>
+          <section className="rounded-2xl border border-indigo-200/80 bg-gradient-to-r from-indigo-50 via-white to-violet-50 p-5 text-indigo-950 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-semibold text-indigo-950">Set up your job search</h3>
+              <Badge variant="secondary">Quick onboarding</Badge>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-4 text-sm">
+              {steps.map(([label, done, to]) => (
+                <Link
+                  key={label}
+                  to={to}
+                  className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 font-medium transition ${
+                    done
+                      ? 'border-emerald-200 bg-emerald-50/80 text-emerald-800'
+                      : 'border-indigo-200 bg-white text-indigo-900 hover:border-indigo-400'
+                  }`}
+                >
+                  {done ? (
+                    <CheckCircle2 size={16} className="text-emerald-600" aria-label="Completed" />
+                  ) : (
+                    <Circle size={16} className="text-indigo-500" aria-label="Pending" />
+                  )}
+                  {label}
+                </Link>
+              ))}
+            </div>
+          </section>
+        </details>
       )}
-
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {cards.map((card) => {
-          const Icon = card.icon;
-          return (
-            <Link
-              key={card.label}
-              to={card.to}
-              className={`min-w-0 rounded-2xl border border-t-4 bg-card p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${card.tone}`}
-            >
-              <div className="mb-3 flex items-center justify-between gap-2">
-                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  {card.label}
-                </p>
-                <span className={`rounded-lg p-1.5 ${card.iconTone}`}>
-                  <Icon className="h-4 w-4" />
-                </span>
-              </div>
-              {card.label === 'Automation' ? (
-                <Badge variant={card.value === 'ACTIVE' ? 'success' : 'secondary'}>
-                  {card.value}
-                </Badge>
-              ) : (
-                <strong className="text-2xl font-bold tracking-tight tabular-nums text-slate-900">
-                  {card.value}
-                </strong>
-              )}
-              {card.label === 'Automation' && (
-                <p className="mt-2 text-xs text-muted-foreground">{display(k.submissionMode)}</p>
-              )}
-              {card.label === 'Daily quota' && (
-                <progress
-                  aria-label="Applications used today"
-                  max={k.maxApplicationsPerDay || 1}
-                  value={k.dailyApplicationsUsed}
-                  className="mt-2.5 block h-1.5 w-full accent-teal-600"
-                />
-              )}
-            </Link>
-          );
-        })}
+      <div className="overview-tools">
+        <Button
+          size="sm"
+          variant="outline"
+          aria-haspopup="dialog"
+          onClick={() => setPanel('Usage')}
+        >
+          Plan &amp; live usage
+        </Button>
+        {features?.prepEnabled && (
+          <Button
+            size="sm"
+            variant="outline"
+            aria-haspopup="dialog"
+            onClick={() => setPanel('Study progress')}
+          >
+            Study progress
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="outline"
+          aria-haspopup="dialog"
+          onClick={() => setPanel('Performance')}
+        >
+          Performance &amp; quotas
+        </Button>
       </div>
-
+      {panel && (
+        <Sheet title={panel} close={() => setPanel(null)}>
+          {panel === 'Usage' ? (
+            <UsageMeter />
+          ) : panel === 'Study progress' ? (
+            <InterviewProgress compact />
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-2">
+              {cards.map((card) => {
+                const Icon = card.icon;
+                return (
+                  <Link
+                    key={card.label}
+                    to={card.to}
+                    className={`min-w-0 rounded-2xl border border-t-4 bg-card p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${card.tone}`}
+                  >
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                        {card.label}
+                      </p>
+                      <span className={`rounded-lg p-1.5 ${card.iconTone}`}>
+                        <Icon className="h-4 w-4" />
+                      </span>
+                    </div>
+                    {card.label === 'Automation' ? (
+                      <Badge variant={card.value === 'ACTIVE' ? 'success' : 'secondary'}>
+                        {card.value}
+                      </Badge>
+                    ) : (
+                      <strong className="text-2xl font-bold tracking-tight tabular-nums text-slate-900">
+                        {card.value}
+                      </strong>
+                    )}
+                    {card.label === 'Automation' && (
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        {display(k.submissionMode)}
+                      </p>
+                    )}
+                    {card.label === 'Daily quota' && (
+                      <progress
+                        aria-label="Applications used today"
+                        max={k.maxApplicationsPerDay || 1}
+                        value={k.dailyApplicationsUsed}
+                        className="mt-2.5 block h-1.5 w-full accent-teal-600"
+                      />
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+        </Sheet>
+      )}
       <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-white px-4 py-2.5 text-sm text-muted-foreground shadow-sm">
         <Link to="/jobs" className="font-medium text-indigo-600 hover:underline">
-          {k.totalDiscoveredJobs} active catalog jobs
+          {k.totalDiscoveredJobs} active catalog {k.totalDiscoveredJobs === 1 ? 'job' : 'jobs'}
         </Link>
         <span className="text-slate-300">·</span>
         <Link
@@ -363,9 +411,19 @@ function Overview({ data }: { data: DashboardAnalyticsDto }) {
         <span className="text-slate-300">·</span>
         <span>{k.averageMatchScore}% average match</span>
         <span className="text-slate-300">·</span>
-        <span>{k.totalApplications} applications</span>
+        <span>
+          {k.totalApplications} {k.totalApplications === 1 ? 'application' : 'applications'}
+        </span>
         <span className="text-slate-300">·</span>
         <span className="font-medium text-emerald-700">{k.offerCount} offers</span>
+        <Button
+          size="sm"
+          variant="outline"
+          aria-haspopup="dialog"
+          onClick={() => showInsights(true)}
+        >
+          Skill gaps &amp; activity
+        </Button>
       </div>
 
       <div className="grid gap-5 xl:grid-cols-[1.6fr_1fr]">
@@ -375,12 +433,11 @@ function Overview({ data }: { data: DashboardAnalyticsDto }) {
         <Panel title="Application pipeline" accent="bg-violet-500" to="/applications">
           {k.totalApplications ? (
             <>
-              <Bars
-                color="bg-gradient-to-r from-indigo-600 to-violet-600"
+              <Distribution
+                label="Application pipeline by status"
                 rows={data.statusBreakdown
                   .filter((r) => r.count)
                   .map((r) => [display(r.status), r.count])}
-                total={k.totalApplications}
               />
               <p className="text-xs text-muted-foreground">
                 Current status per application. Interview rate counts active interviews among all
@@ -395,67 +452,69 @@ function Overview({ data }: { data: DashboardAnalyticsDto }) {
         </Panel>
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-3">
-        <Panel title="Top skill gaps" accent="bg-amber-500" to="/matches">
-          {data.topMissingSkills.length ? (
-            <>
-              <p className="text-xs text-muted-foreground">
-                Number of matched jobs missing each skill
-              </p>
-              <Bars
-                color="bg-gradient-to-r from-amber-500 to-orange-500"
-                rows={data.topMissingSkills.map((s) => [s.skill, s.demandCount])}
-                total={data.topMissingSkills[0]!.demandCount}
-              />
-            </>
-          ) : (
-            <p className="text-sm text-muted-foreground">No skill gaps recorded.</p>
-          )}
-        </Panel>
-        <Panel title="Recent applications" accent="bg-emerald-500" to="/applications">
-          {!data.recentApplications.length && (
-            <p className="text-sm text-muted-foreground">No applications yet.</p>
-          )}
-          <div className="divide-y">
-            {data.recentApplications.map((a) => (
-              <Link
-                key={a.id}
-                className="block space-y-1.5 py-3 text-sm first:pt-0 last:pb-0 hover:text-indigo-600"
-                to={'/applications?id=' + a.id}
-              >
-                <strong className="block break-words text-slate-900">{a.title}</strong>
+      {insights && (
+        <Sheet title="Skill gaps & activity" close={() => showInsights(false)}>
+          <Panel title="Top skill gaps" accent="bg-amber-500" to="/matches">
+            {data.topMissingSkills.length ? (
+              <>
                 <p className="text-xs text-muted-foreground">
-                  {a.companyName} · {stamp(a.updatedAt)}
+                  Number of matched jobs missing each skill
                 </p>
-                <Badge variant="secondary">{display(a.status)}</Badge>
-              </Link>
-            ))}
-          </div>
-        </Panel>
-        <Panel title="Recent automation" accent="bg-sky-500" to="/automation">
-          {!data.recentAutomationEvents.length && (
-            <p className="text-sm text-muted-foreground">
-              No automation events yet.{' '}
-              <a href="/applications" className="font-medium text-indigo-600 underline">
-                Review drafts
-              </a>
-            </p>
-          )}
-          <div className="space-y-3">
-            {data.recentAutomationEvents.map((e) => (
-              <div
-                key={e.id}
-                className="rounded-lg border-l-2 border-indigo-400 bg-slate-50/80 py-1.5 pl-3 pr-2 text-sm"
-              >
-                <p className="break-words text-slate-800">{e.message}</p>
-                <time className="text-xs text-muted-foreground">
-                  {new Date(e.createdAt).toLocaleString()}
-                </time>
-              </div>
-            ))}
-          </div>
-        </Panel>
-      </div>
+                <Bars
+                  color="bg-gradient-to-r from-amber-500 to-orange-500"
+                  rows={data.topMissingSkills.map((s) => [s.skill, s.demandCount])}
+                  total={data.topMissingSkills[0]!.demandCount}
+                />
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">No skill gaps recorded.</p>
+            )}
+          </Panel>
+          <Panel title="Recent applications" accent="bg-emerald-500" to="/applications">
+            {!data.recentApplications.length && (
+              <p className="text-sm text-muted-foreground">No applications yet.</p>
+            )}
+            <div className="divide-y">
+              {data.recentApplications.map((a) => (
+                <Link
+                  key={a.id}
+                  className="block space-y-1.5 py-3 text-sm first:pt-0 last:pb-0 hover:text-indigo-600"
+                  to={'/applications?id=' + a.id}
+                >
+                  <strong className="block break-words text-slate-900">{a.title}</strong>
+                  <p className="text-xs text-muted-foreground">
+                    {a.companyName} · {stamp(a.updatedAt)}
+                  </p>
+                  <Badge variant="secondary">{display(a.status)}</Badge>
+                </Link>
+              ))}
+            </div>
+          </Panel>
+          <Panel title="Recent automation" accent="bg-sky-500" to="/automation">
+            {!data.recentAutomationEvents.length && (
+              <p className="text-sm text-muted-foreground">
+                No automation events yet.{' '}
+                <a href="/applications" className="font-medium text-indigo-600 underline">
+                  Review drafts
+                </a>
+              </p>
+            )}
+            <div className="space-y-3">
+              {data.recentAutomationEvents.map((e) => (
+                <div
+                  key={e.id}
+                  className="rounded-lg border-l-2 border-indigo-400 bg-slate-50/80 py-1.5 pl-3 pr-2 text-sm"
+                >
+                  <p className="break-words text-slate-800">{e.message}</p>
+                  <time className="text-xs text-muted-foreground">
+                    {new Date(e.createdAt).toLocaleString()}
+                  </time>
+                </div>
+              ))}
+            </div>
+          </Panel>
+        </Sheet>
+      )}
     </>
   );
 }
@@ -502,17 +561,13 @@ function AdvancedAnalyticsSection() {
             Match score by source platform
           </p>
           {adv.data.byPlatform.length ? (
-            adv.data.byPlatform.map((row) => (
-              <div
-                key={row.platform}
-                className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2"
-              >
-                <span>{display(row.platform)}</span>
-                <span className="tabular-nums font-medium">
-                  {row.total} jobs · {row.avgScore}% avg
-                </span>
-              </div>
-            ))
+            <Distribution
+              label="Jobs by source"
+              rows={adv.data.byPlatform.map((row) => [
+                display(row.platform) + ' · ' + row.avgScore + '% avg',
+                row.total,
+              ])}
+            />
           ) : (
             <p className="text-xs text-muted-foreground">
               Run matching to populate platform insights.
@@ -524,15 +579,13 @@ function AdvancedAnalyticsSection() {
             Recommendation distribution
           </p>
           {adv.data.matchDistribution.length ? (
-            adv.data.matchDistribution.map((row) => (
-              <div
-                key={row.recommendation}
-                className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2"
-              >
-                <span>{display(row.recommendation)}</span>
-                <strong className="tabular-nums">{row.count}</strong>
-              </div>
-            ))
+            <Distribution
+              label="Recommendations"
+              rows={adv.data.matchDistribution.map((row) => [
+                display(row.recommendation),
+                row.count,
+              ])}
+            />
           ) : (
             <p className="text-xs text-muted-foreground">No recommendation tiers yet.</p>
           )}
@@ -670,7 +723,7 @@ export function DashboardPage() {
           </div>
         </Sheet>
       )}
-      <InterviewProgress compact />
+
       {query.isLoading && <LoadingCards kind="stats" label="Loading dashboard…" />}
       {query.isError && (
         <p
@@ -680,9 +733,12 @@ export function DashboardPage() {
           Could not refresh analytics. Please retry.
         </p>
       )}
-      {user && <UsageMeter />}
+
       {query.data && <Overview data={query.data} />}
-      <AdvancedAnalyticsSection />
+      <details className="fold">
+        <summary>Advanced analytics</summary>
+        <AdvancedAnalyticsSection />
+      </details>
       {health.data && (
         <footer className="flex flex-wrap items-center gap-3 border-t pt-4 text-xs text-muted-foreground">
           <span>Express API Server</span>

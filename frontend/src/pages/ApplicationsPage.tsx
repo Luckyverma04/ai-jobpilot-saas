@@ -1,3 +1,4 @@
+import { Distribution } from '@/components/WorkspaceTools';
 import { Results, Pick, Sheet } from '@/components/ResultTools';
 import { PrepLink } from '@/components/interview/PracticePreferences';
 import { Loader } from '@/components/ui/Loader';
@@ -357,22 +358,6 @@ export default function ApplicationsPage() {
         Check your resume, answers and cover letter before applying.
       </p>
       <div className="flex flex-wrap items-center gap-2 pb-1">
-        {['', 'PENDING', 'SUBMITTED', 'INTERVIEW'].map((s) => (
-          <Button
-            size="sm"
-            variant={s === status ? 'default' : 'outline'}
-            key={s}
-            onClick={() => {
-              setStatus(s);
-              setPage(1);
-            }}
-          >
-            {s ? display(s) : 'All'}{' '}
-            {s
-              ? (data?.counts[s] ?? 0)
-              : Object.values(data?.counts ?? {}).reduce((a, b) => a + b, 0)}
-          </Button>
-        ))}
         <Button
           size="sm"
           variant="outline"
@@ -381,14 +366,43 @@ export default function ApplicationsPage() {
           onClick={() => setStatusSheetOpen(true)}
         >
           <SlidersHorizontal size={14} />
-          All statuses
-          {status && !['', 'PENDING', 'SUBMITTED', 'INTERVIEW'].includes(status)
-            ? ` · ${display(status)}`
-            : ''}
+          Search & filters {status ? ' · ' + display(status) : ''}{' '}
+          {search ? ' · ' + search.slice(0, 16) : ''}
         </Button>
       </div>
       {statusSheetOpen && (
-        <Sheet title="Filter applications by status" close={() => setStatusSheetOpen(false)}>
+        <Sheet title="Search & filter applications" close={() => setStatusSheetOpen(false)}>
+          {' '}
+          <input
+            type="search"
+            className="field"
+            placeholder="Search jobs or companies"
+            aria-label="Search applications"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+          />
+          {data && (
+            <Distribution
+              label="Applications by status"
+              rows={Object.entries(data.counts)
+                .filter(([, n]) => n > 0)
+                .map(([key, n]) => [display(key), n])}
+            />
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setSearch('');
+              setStatus('');
+              setPage(1);
+            }}
+          >
+            Clear filters
+          </Button>
           <div className="grid gap-2 sm:grid-cols-2">
             {[
               '',
@@ -484,17 +498,6 @@ export default function ApplicationsPage() {
         </section>
       )}
       {!id && error && <p role="alert">{error.message}</p>}
-      <input
-        type="search"
-        className="field"
-        placeholder="Search jobs or companies"
-        aria-label="Search applications"
-        value={search}
-        onChange={(e) => {
-          setSearch(e.target.value);
-          setPage(1);
-        }}
-      />
       {list.isLoading && <Loader label="Loading applications…" />}
       {data && !data.total && (
         <p>

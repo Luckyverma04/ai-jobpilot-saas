@@ -1,3 +1,4 @@
+import { Distribution } from '@/components/WorkspaceTools';
 import { track } from '@/components/Workspace';
 import { Loader } from '@/components/ui/Loader';
 import { useState } from 'react';
@@ -70,6 +71,11 @@ export function SourcesPanel({ sources }: { sources: JobSourceDto[] }) {
     });
   }
 
+  const [health, filterHealth] = useState('');
+  const healthGroups = Array.from(new Set(sources.map((s) => s.healthStatus)));
+  const visible = healthGroups.some((h) => h === health)
+    ? sources.filter((s) => s.healthStatus === health)
+    : sources;
   const healthyCount = sources.filter((s) => s.healthStatus === 'HEALTHY').length;
   const totalJobs = sources.reduce((sum, s) => sum + s.activeJobCount, 0);
 
@@ -260,8 +266,24 @@ export function SourcesPanel({ sources }: { sources: JobSourceDto[] }) {
         </div>
       )}
 
+      {sources.length > 0 && (
+        <details className="fold">
+          <summary>
+            Source health breakdown{' '}
+            {health && healthGroups.some((h) => h === health) ? ' · ' + display(health) : ''}
+          </summary>
+          <Distribution
+            label="Filter sources by health"
+            rows={healthGroups.map((h) => [
+              display(h),
+              sources.filter((s) => s.healthStatus === h).length,
+            ])}
+            filter={(label) => filterHealth(healthGroups.find((h) => display(h) === label) ?? '')}
+          />
+        </details>
+      )}
       <div className="grid gap-4 md:grid-cols-2">
-        {sources.map((s) => {
+        {visible.map((s) => {
           const healthVariant =
             s.healthStatus === 'HEALTHY'
               ? 'success'
@@ -294,8 +316,8 @@ export function SourcesPanel({ sources }: { sources: JobSourceDto[] }) {
                 </p>
                 {(s.successfulSyncCount !== undefined || s.failedSyncCount !== undefined) && (
                   <p className="text-[11px] text-slate-600 tabular-nums">
-                    Syncs: {s.successfulSyncCount ?? 0} ok / {s.failedSyncCount ?? 0} failed · Last batch:{' '}
-                    {s.lastFetchedCount ?? 0} fetched, {s.lastInvalidCount ?? 0} invalid,{' '}
+                    Syncs: {s.successfulSyncCount ?? 0} ok / {s.failedSyncCount ?? 0} failed · Last
+                    batch: {s.lastFetchedCount ?? 0} fetched, {s.lastInvalidCount ?? 0} invalid,{' '}
                     {s.lastDuplicateCount ?? 0} duplicates
                     {s.quotaUsedToday ? ` · Quota today: ${s.quotaUsedToday}` : ''}
                   </p>

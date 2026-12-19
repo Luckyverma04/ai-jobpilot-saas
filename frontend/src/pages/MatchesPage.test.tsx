@@ -160,7 +160,10 @@ it('shows skill gaps and passes selected filters', async () => {
   const { mock } = mount();
   await screen.findByText('Test Engineer');
   expect(screen.getByText('75%')).toBeInTheDocument();
-  expect(screen.getByText('Java')).toBeInTheDocument();
+  fireEvent.click(screen.getByText('View details & skill gaps'));
+  expect(screen.getAllByText('Java').length).toBeGreaterThan(0);
+  fireEvent.click(screen.getByText('Close'));
+  fireEvent.click(screen.getByRole('button', { name: /Search & filters/ }));
   fireEvent.click(screen.getByLabelText('Saved only'));
   fireEvent.change(screen.getByRole('slider'), { target: { value: '40' } });
   await waitFor(() =>
@@ -248,9 +251,11 @@ it('keeps matching enabled at 0 jobs and pre-fills target role from resume title
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  fireEvent.click(await screen.findByRole('button', { name: /Search & filters/ }));
   const roleInput = await screen.findByLabelText('Target role or keyword');
   await waitFor(() => expect(roleInput).toHaveValue('Full Stack developer'));
   await waitFor(() => expect(screen.getByText('Run matches')).toBeEnabled());
+  fireEvent.click(screen.getByText('Done'));
   const quickBtn = screen.getByRole('button', { name: 'Find & Match Jobs' });
   expect(quickBtn).toBeEnabled();
   fireEvent.click(quickBtn);
@@ -263,6 +268,7 @@ it('paginates the entire feed and resets the page and restrictive filters on gro
   expect(screen.getAllByRole('article')).toHaveLength(6);
   fireEvent.click(screen.getByText('Next'));
   await screen.findByText('Showing 7–12 of 45');
+  fireEvent.click(screen.getByText(/Recommendations ·/));
   fireEvent.click(screen.getByText('Strong matches'));
   await screen.findByText('Showing 1–2 of 2');
   expect(screen.getByRole('button', { name: /Strong matches/ })).toHaveAttribute(
@@ -274,15 +280,20 @@ it('paginates the entire feed and resets the page and restrictive filters on gro
   await screen.findByText('Showing 1–6 of 7');
   fireEvent.click(screen.getByText('Next'));
   await screen.findByText('Showing 7–7 of 7');
+  fireEvent.click(screen.getByRole('button', { name: /Search & filters/ }));
   fireEvent.click(screen.getByLabelText('Saved only'));
+  fireEvent.click(screen.getByText('Done'));
   fireEvent.click(screen.getByText('Matched jobs'));
   await screen.findByText('Showing 1–6 of 45');
+  fireEvent.click(screen.getByRole('button', { name: /Search & filters/ }));
   expect(screen.getByLabelText('Saved only')).not.toBeChecked();
+  fireEvent.click(screen.getByText('Done'));
   expect(
     mock.mock.calls.some(([url]) => url.includes('minScore=0') && url.includes('limit=6')),
   ).toBe(true);
   fireEvent.click(screen.getByText('8'));
   await screen.findByText('Showing 43–45 of 45');
+  fireEvent.click(screen.getByRole('button', { name: /Search & filters/ }));
   fireEvent.change(screen.getByLabelText('Target role or keyword'), {
     target: { value: 'Developer' },
   });
@@ -297,8 +308,9 @@ it('keeps apply destinations and save/remove requests on collapsed cards', async
     'href',
     '/applications?job=' + id,
   );
-  fireEvent.click(screen.getByText('View details'));
+  fireEvent.click(screen.getByText('View details & skill gaps'));
   expect(screen.getByText('Missing skills')).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Close'));
   fireEvent.click(screen.getByText('Save'));
   await waitFor(() =>
     expect(mock).toHaveBeenCalledWith(

@@ -1,3 +1,4 @@
+import { LogoutButton } from '@/components/WorkspaceTools';
 import { PracticePreferences } from '@/components/interview/PracticePreferences';
 import { WorkspaceSettings } from '@/components/Workspace';
 import { Loader } from '@/components/ui/Loader';
@@ -492,6 +493,10 @@ export function SettingsPage() {
           />
         </CardContent>
       </Card>
+      <footer className="flex items-center justify-between gap-3 border-t pt-5">
+        <span className="text-sm">End this session</span>
+        <LogoutButton />
+      </footer>
       {dangerOpen && (
         <Sheet
           id="settings-delete-account-sheet"
@@ -501,8 +506,8 @@ export function SettingsPage() {
         >
           <div className="space-y-4">
             <p className="rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-xs text-rose-900">
-              Permanent action: erasing your account removes your profile, resumes, interview
-              prep history, and session tokens immediately.
+              Permanent action: erasing your account removes your profile, resumes, interview prep
+              history, and session tokens immediately.
             </p>
             <label className="block text-sm">
               Your profile and all entries will be permanently erased. Type DELETE to confirm.

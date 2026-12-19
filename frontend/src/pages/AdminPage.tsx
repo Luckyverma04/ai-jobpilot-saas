@@ -448,39 +448,42 @@ function ProviderCard({
           <Badge variant={healthVariant}>{card.healthStatus}</Badge>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 text-xs sm:grid-cols-4">
-          <div>
-            <span className="text-muted-foreground">Credential</span>
-            <strong className="mt-0.5 block font-mono text-slate-800">
-              {card.keyMask ? `${card.keyMask} (${card.keySource})` : 'Not set'}
-            </strong>
+        <details className="fold">
+          <summary>Usage &amp; cost · {card.observedRequestsToday} requests</summary>
+          <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 text-xs sm:grid-cols-4">
+            <div>
+              <span className="text-muted-foreground">Credential</span>
+              <strong className="mt-0.5 block font-mono text-slate-800">
+                {card.keyMask ? `${card.keyMask} (${card.keySource})` : 'Not set'}
+              </strong>
+            </div>
+            <div>
+              <span className="text-muted-foreground">Requests today</span>
+              <strong className="mt-0.5 block tabular-nums text-slate-900">
+                {card.observedRequestsToday} / {card.dailyRequestBudget}
+              </strong>
+              <span className="text-[11px] text-muted-foreground">
+                Est. remaining: {card.remainingAppBudget}
+              </span>
+            </div>
+            <div>
+              <span className="text-muted-foreground">Success / Fail</span>
+              <strong className="mt-0.5 block tabular-nums text-slate-900">
+                {card.successfulCallsToday} / {card.failedCallsToday}
+              </strong>
+              <span className="text-[11px] text-muted-foreground">Avg: {card.avgLatencyMs} ms</span>
+            </div>
+            <div>
+              <span className="text-muted-foreground">Tokens &amp; Est. Cost</span>
+              <strong className="mt-0.5 block tabular-nums text-slate-900">
+                ${card.estimatedCostMonthUsd.toFixed(4)} / ${card.monthlySpendLimitUsd}
+              </strong>
+              <span className="text-[11px] text-muted-foreground">
+                {(card.inputTokensToday + card.outputTokensToday).toLocaleString()} tok today
+              </span>
+            </div>
           </div>
-          <div>
-            <span className="text-muted-foreground">Requests today</span>
-            <strong className="mt-0.5 block tabular-nums text-slate-900">
-              {card.observedRequestsToday} / {card.dailyRequestBudget}
-            </strong>
-            <span className="text-[11px] text-muted-foreground">
-              Est. remaining: {card.remainingAppBudget}
-            </span>
-          </div>
-          <div>
-            <span className="text-muted-foreground">Success / Fail</span>
-            <strong className="mt-0.5 block tabular-nums text-slate-900">
-              {card.successfulCallsToday} / {card.failedCallsToday}
-            </strong>
-            <span className="text-[11px] text-muted-foreground">Avg: {card.avgLatencyMs} ms</span>
-          </div>
-          <div>
-            <span className="text-muted-foreground">Tokens &amp; Est. Cost</span>
-            <strong className="mt-0.5 block tabular-nums text-slate-900">
-              ${card.estimatedCostMonthUsd.toFixed(4)} / ${card.monthlySpendLimitUsd}
-            </strong>
-            <span className="text-[11px] text-muted-foreground">
-              {(card.inputTokensToday + card.outputTokensToday).toLocaleString()} tok today
-            </span>
-          </div>
-        </div>
+        </details>
 
         <div className="space-y-1 text-xs text-muted-foreground">
           <p>{card.quotaWindowNote}</p>
@@ -1481,34 +1484,37 @@ function SystemAndSourcesPanel() {
     <div className="space-y-6">
       {sysQuery.data && (
         <>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-xl border bg-white p-4 text-sm">
-              <span className="text-xs text-muted-foreground">API Server</span>
-              <strong className="mt-1 flex items-center gap-1.5 text-base">
-                <CheckCircle2 size={15} className="text-emerald-600" />
-                {sysQuery.data.systemHealth.api.toUpperCase()}
-              </strong>
+          <details className="fold">
+            <summary>Service health</summary>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-xl border bg-white p-4 text-sm">
+                <span className="text-xs text-muted-foreground">API Server</span>
+                <strong className="mt-1 flex items-center gap-1.5 text-base">
+                  <CheckCircle2 size={15} className="text-emerald-600" />
+                  {sysQuery.data.systemHealth.api.toUpperCase()}
+                </strong>
+              </div>
+              <div className="rounded-xl border bg-white p-4 text-sm">
+                <span className="text-xs text-muted-foreground">PostgreSQL</span>
+                <strong className="mt-1 flex items-center gap-1.5 text-base">
+                  <Database size={15} className="text-indigo-600" />
+                  {sysQuery.data.systemHealth.database.toUpperCase()}
+                </strong>
+              </div>
+              <div className="rounded-xl border bg-white p-4 text-sm">
+                <span className="text-xs text-muted-foreground">Redis Cache</span>
+                <strong className="mt-1 block text-base">
+                  {sysQuery.data.systemHealth.redisConnected ? 'CONNECTED' : 'LOCAL / DB FALLBACK'}
+                </strong>
+              </div>
+              <div className="rounded-xl border bg-white p-4 text-sm">
+                <span className="text-xs text-muted-foreground">General Workers</span>
+                <strong className="mt-1 block text-base">
+                  {sysQuery.data.systemHealth.workersEnabled ? 'ACTIVE' : 'DISABLED (SAFE)'}
+                </strong>
+              </div>
             </div>
-            <div className="rounded-xl border bg-white p-4 text-sm">
-              <span className="text-xs text-muted-foreground">PostgreSQL</span>
-              <strong className="mt-1 flex items-center gap-1.5 text-base">
-                <Database size={15} className="text-indigo-600" />
-                {sysQuery.data.systemHealth.database.toUpperCase()}
-              </strong>
-            </div>
-            <div className="rounded-xl border bg-white p-4 text-sm">
-              <span className="text-xs text-muted-foreground">Redis Cache</span>
-              <strong className="mt-1 block text-base">
-                {sysQuery.data.systemHealth.redisConnected ? 'CONNECTED' : 'LOCAL / DB FALLBACK'}
-              </strong>
-            </div>
-            <div className="rounded-xl border bg-white p-4 text-sm">
-              <span className="text-xs text-muted-foreground">General Workers</span>
-              <strong className="mt-1 block text-base">
-                {sysQuery.data.systemHealth.workersEnabled ? 'ACTIVE' : 'DISABLED (SAFE)'}
-              </strong>
-            </div>
-          </div>
+          </details>
 
           <section className="rounded-2xl border bg-white p-5 shadow-sm space-y-3">
             <h3 className="font-semibold text-slate-900">Recent Plan &amp; Credit Events</h3>

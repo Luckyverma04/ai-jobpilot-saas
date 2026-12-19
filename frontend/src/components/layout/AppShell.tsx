@@ -1,5 +1,8 @@
 import { Brand } from '@/components/Brand';
-import { UsageMeter } from '@/components/UsageMeter';
+import { LogoutButton } from '../WorkspaceTools';
+import { Moon, Sun, Gauge } from 'lucide-react';
+import { Sheet } from '../ResultTools';
+import { UsageMeter, useUsageMeter } from '@/components/UsageMeter';
 import { ActivityTracker } from '@/components/Workspace';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Spinner } from '@/components/ui/Loader';
@@ -71,9 +74,49 @@ const commonItems: NavItem[] = [
 
 export function AppShell({ children }: { children: ReactNode }) {
   const user = useSession();
+  return <AccountShell key={user?.id ?? 'guest'}>{children}</AccountShell>;
+}
+function UsagePill({ expanded, show }: { expanded: boolean; show: () => void }) {
+  const { data } = useUsageMeter();
+  return (
+    <button
+      type="button"
+      className="usage-pill"
+      aria-label="Plan and usage"
+      aria-haspopup="dialog"
+      onClick={show}
+    >
+      <Gauge size={18} />
+      {expanded && (
+        <>
+          {data?.planCode ?? 'Plan'} · Usage <ChevronRight size={14} />
+        </>
+      )}
+    </button>
+  );
+}
+function AccountShell({ children }: { children: ReactNode }) {
+  const user = useSession();
   const { data: interviewFeatures } = useInterviewFeatures();
   const location = useLocation();
   const onAutomation = location.pathname === '/automation';
+  const [usage, setUsage] = useState(false);
+  const themeKey = 'jobpilot:theme:' + user?.id;
+  const [dark, setDark] = useState(() => {
+    try {
+      return !!user && localStorage.getItem(themeKey) === 'dark';
+    } catch {
+      return false;
+    }
+  });
+  const toggle = () => {
+    setDark(!dark);
+    try {
+      if (user) localStorage.setItem(themeKey, dark ? 'light' : 'dark');
+    } catch {
+      /* restricted storage */
+    }
+  };
   const onInterview = location.pathname.startsWith('/interview');
 
   const interviewSubItems: NavItem[] = interviewFeatures?.prepEnabled
@@ -117,17 +160,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   });
   const [pinned, setPinned] = useState(false),
     [hover, setHover] = useState(false),
-    [interviewHover, setInterviewHover] = useState(false),
-    [interviewPinnedOpen, setInterviewPinnedOpen] = useState(false);
+    [interviewPinnedOpen, setInterviewPinnedOpen] = useState(onInterview);
   const expanded = pinned || hover;
-  const showInterviewChildren = expanded && (interviewPinnedOpen || interviewHover || onInterview);
+  const showInterviewChildren = expanded && interviewPinnedOpen;
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [mobileInterviewOpen, setMobileInterviewOpen] = useState(onInterview);
   useEffect(() => {
     setMobileNavOpen(false);
     setPinned(false);
     setHover(false);
-    setInterviewHover(false);
   }, [user?.id]);
   const { data: health, isLoading, isError } = useHealthQuery();
 
@@ -147,7 +188,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 
   return (
-    <div data-screen={onAutomation?undefined:location.pathname.split('/').slice(1,3).join('-')} className={'flex min-h-screen bg-background ' + (onAutomation ? '' : 'pilot-workspace')}>
+    <div
+      data-theme={onAutomation ? undefined : dark ? 'dark' : 'light'}
+      data-screen={onAutomation ? undefined : location.pathname.split('/').slice(1, 3).join('-')}
+      className={'flex min-h-screen bg-background ' + (onAutomation ? '' : 'pilot-workspace')}
+    >
       {/* Desktop Sidebar */}
       {!onAutomation && <ActivityTracker />}
       <div className="sticky top-0 z-30 hidden h-dvh w-16 shrink-0 lg:block">
@@ -162,7 +207,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           }}
           onPointerLeave={() => {
             setHover(false);
-            setInterviewHover(false);
           }}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
@@ -196,12 +240,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               const Icon = item.icon;
               if (item.to === '/interview') {
                 return (
-                  <div
-                    key={item.to}
-                    onPointerEnter={() => setInterviewHover(true)}
-                    onPointerLeave={() => setInterviewHover(false)}
-                    className="space-y-0.5"
-                  >
+                  <div key={item.to} className="space-y-0.5">
                     <div
                       className={cn(
                         'flex items-center justify-between rounded-lg pr-1.5 transition-all',
@@ -212,10 +251,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                     >
                       <NavLink
                         to={item.to}
-                        title={item.label}
+
                         aria-label={item.label}
                         end
-                        onClick={() => setInterviewPinnedOpen((prev) => !prev)}
+                        onClick={() => setInterviewPinnedOpen(true)}
                         className="flex min-w-0 flex-1 items-center gap-2.5 whitespace-nowrap py-2.5 pl-3.5 text-sm font-medium"
                       >
                         <Icon className="h-5 w-5 shrink-0" />
@@ -276,7 +315,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <NavLink
                   key={item.to}
                   to={item.to}
-                  title={item.label}
+
                   aria-label={item.label}
                   end={item.to === '/'}
                   className={({ isActive }) =>
@@ -303,13 +342,23 @@ export function AppShell({ children }: { children: ReactNode }) {
             })}
           </nav>
 
-          {expanded && (
-            <>
-              <UsageMeter compact />
-              <div className="truncate border-t p-4 text-xs text-slate-600" title={user?.email}>
-                {user?.email}
+          {!onAutomation ? (
+            <footer className="rail-footer">
+              <UsagePill expanded={expanded} show={() => setUsage(true)} />
+              <div>
+                {expanded && <span title={user?.email}>{user?.email}</span>}
+                <LogoutButton icon />
               </div>
-            </>
+            </footer>
+          ) : (
+            expanded && (
+              <>
+                <UsageMeter compact />
+                <div className="truncate border-t p-4 text-xs text-slate-600" title={user?.email}>
+                  {user?.email}
+                </div>
+              </>
+            )
           )}
         </aside>
       </div>
@@ -349,7 +398,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       >
                         <NavLink
                           to={item.to}
-                          title={item.label}
+
                           aria-label={item.label}
                           end
                           onClick={() => setMobileNavOpen(false)}
@@ -404,7 +453,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <NavLink
                     key={item.to}
                     to={item.to}
-                    title={item.label}
+
                     aria-label={item.label}
                     end={item.to === '/'}
                     onClick={() => setMobileNavOpen(false)}
@@ -430,11 +479,26 @@ export function AppShell({ children }: { children: ReactNode }) {
                 );
               })}
             </nav>
-            <UsageMeter compact />
+            {onAutomation ? (
+              <UsageMeter compact />
+            ) : (
+              <footer className="rail-footer">
+                <UsagePill expanded show={() => setUsage(true)} />
+                <div>
+                  <span title={user?.email}>{user?.email}</span>
+                  <LogoutButton icon />
+                </div>
+              </footer>
+            )}
           </aside>
         </div>
       ) : null}
 
+      {!onAutomation && usage && (
+        <Sheet title="Plan and usage" close={() => setUsage(false)}>
+          <UsageMeter />
+        </Sheet>
+      )}
       {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col">
         <header
@@ -465,20 +529,40 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="flex items-center gap-1 sm:gap-3">
             <span className="hidden sm:block">{statusBadge}</span>
             <NotificationBell />
-            <Button
-              size="sm"
-              variant="outline"
-              loading={signout.isPending}
-              onClick={() => signout.mutate()}
-            >
-              {!signout.isPending && <LogOut size={15} />}
-              {signout.isError ? 'Retry logout' : 'Logout'}
-            </Button>
+            {!onAutomation ? (
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+                onClick={toggle}
+              >
+                {dark ? <Sun size={17} /> : <Moon size={17} />}
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant="outline"
+                loading={signout.isPending}
+                onClick={() => signout.mutate()}
+              >
+                {!signout.isPending && <LogOut size={15} />}
+                {signout.isError ? 'Retry logout' : 'Logout'}
+              </Button>
+            )}
           </div>
         </header>
 
         <main className="flex-1 p-4 sm:p-6">
-          {user && !onInterview && <Workflow id={user.id} />}
+          {user &&
+            !onInterview &&
+            (onAutomation ? (
+              <Workflow id={user.id} />
+            ) : (
+              <details className="fold guide">
+                <summary>Job search progress</summary>
+                <Workflow id={user.id} />
+              </details>
+            ))}
           {children}
         </main>
       </div>

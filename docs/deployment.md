@@ -106,3 +106,7 @@ Keep ENABLE_BULLMQ_WORKERS, ENABLE_JOB_SYNC_WORKER and ENABLE_JOB_SYNC_SCHEDULER
 Keep ENABLE_PAID_AI_PROVIDERS and ENABLE_LIVE_PAYMENTS false during validation. Use test webhook secrets only. The server switch takes precedence over paid AI preferences. Use free-tier credentials and provider-side spending controls. Monthly AI costs are estimates recorded after completion. Parallel calls can exceed an estimate. If upgrading from openrouter/free, select an approved explicit :free model in both Render and any saved provider configuration. Preserve the same AI_CONFIG_ENCRYPTION_KEY across deployments.
 
 Jooble reserves one unit per query (up to three per sync). Adzuna reserves one per page. JSearch reserves one per request. These metered requests have automatic HTTP retries disabled. Reuse the same UUID Idempotency-Key header when retrying a coach or match POST. A new user action receives a new UUID.
+
+### SMTP status in local and preview environments
+
+Without SMTP_HOST, the system email sender skips delivery and the admin test reports SMTP unavailable. Local account verification previews do not deliver scheduled or quota emails. Configure SMTP_HOST, SMTP_PORT and SMTP_FROM in the host's secret settings. Supply SMTP_USER and SMTP_PASS together when required. Production requires SMTP and an HTTPS app URL. Restart after configuration and use Admin → AI Control Center → Send test alert with a staging mailbox. SMTP acceptance confirms the server took the message. Check the inbox separately.

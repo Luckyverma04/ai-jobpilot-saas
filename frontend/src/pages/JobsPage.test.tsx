@@ -113,6 +113,7 @@ it('filters and bookmarks a public listing with a safe direct link', async () =>
     'rel',
     'noopener noreferrer',
   );
+  fireEvent.click(screen.getByRole('button', { name: /Search & filters/ }));
   fireEvent.change(screen.getByLabelText('Search jobs'), { target: { value: 'Engineer' } });
   fireEvent.change(screen.getByLabelText('Location'), { target: { value: 'Pune' } });
   fireEvent.click(screen.getByLabelText('Remote only'));
@@ -124,6 +125,7 @@ it('filters and bookmarks a public listing with a safe direct link', async () =>
       ),
     ).toBe(true),
   );
+  fireEvent.click(screen.getByText('Done'));
   fireEvent.click(await screen.findByText('Save'));
   await screen.findByText('Saved');
   fireEvent.click(screen.getByText('Saved'));

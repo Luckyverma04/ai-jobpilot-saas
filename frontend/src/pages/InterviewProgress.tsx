@@ -294,51 +294,54 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
       ) : (
         <>
           {next}
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            {[
-              {
-                name: 'Completed mocks',
-                value: d.completed,
-                icon: CheckCircle2,
-                tone: 'bg-teal-50 text-teal-600',
-              },
-              {
-                name: 'Bank questions practiced',
-                value: d.practiced,
-                icon: Sparkles,
-                tone: 'bg-indigo-50 text-indigo-600',
-              },
-              {
-                name: 'Answers submitted',
-                value: d.answered,
-                icon: MessageSquare,
-                tone: 'bg-sky-50 text-sky-600',
-              },
-              {
-                name: 'Average assessment',
-                value: d.average === null ? '—' : d.average + '%',
-                icon: Award,
-                tone: 'bg-violet-50 text-violet-600',
-              },
-            ].map((stat) => {
-              const StatIcon = stat.icon;
-              return (
-                <Card key={stat.name} className="border-indigo-100/80 shadow-sm">
-                  <CardContent className="flex items-center justify-between p-4">
-                    <div>
-                      <p className="text-xs font-medium text-slate-500">{stat.name}</p>
-                      <strong className="mt-1 block text-2xl font-bold tabular-nums text-slate-900">
-                        {stat.value}
-                      </strong>
-                    </div>
-                    <span className={`grid h-10 w-10 place-items-center rounded-xl ${stat.tone}`}>
-                      <StatIcon className="h-5 w-5" />
-                    </span>
-                  </CardContent>
-                </Card>
-              );
-            })}
-          </div>
+          <details className="fold">
+            <summary>Practice metrics</summary>
+            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+              {[
+                {
+                  name: 'Completed mocks',
+                  value: d.completed,
+                  icon: CheckCircle2,
+                  tone: 'bg-teal-50 text-teal-600',
+                },
+                {
+                  name: 'Bank questions practiced',
+                  value: d.practiced,
+                  icon: Sparkles,
+                  tone: 'bg-indigo-50 text-indigo-600',
+                },
+                {
+                  name: 'Answers submitted',
+                  value: d.answered,
+                  icon: MessageSquare,
+                  tone: 'bg-sky-50 text-sky-600',
+                },
+                {
+                  name: 'Average assessment',
+                  value: d.average === null ? '—' : d.average + '%',
+                  icon: Award,
+                  tone: 'bg-violet-50 text-violet-600',
+                },
+              ].map((stat) => {
+                const StatIcon = stat.icon;
+                return (
+                  <Card key={stat.name} className="border-indigo-100/80 shadow-sm">
+                    <CardContent className="flex items-center justify-between p-4">
+                      <div>
+                        <p className="text-xs font-medium text-slate-500">{stat.name}</p>
+                        <strong className="mt-1 block text-2xl font-bold tabular-nums text-slate-900">
+                          {stat.value}
+                        </strong>
+                      </div>
+                      <span className={`grid h-10 w-10 place-items-center rounded-xl ${stat.tone}`}>
+                        <StatIcon className="h-5 w-5" />
+                      </span>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          </details>
 
           <Card className="border-indigo-100/80 shadow-sm">
             <CardHeader>

@@ -1,3 +1,4 @@
+import { Distribution } from '@/components/WorkspaceTools';
 import { Results, Pick, Sheet } from '@/components/ResultTools';
 import './MatchesPage.css';
 import { track, useOptions } from '@/components/Workspace';
@@ -620,77 +621,59 @@ export function MatchesPage() {
         {summary.isLoading ? (
           <LoadingCards kind="stats" label="Loading match summary…" />
         ) : (
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {statCards.map(([label, value, tone, group]) => {
-              const active = group === filters.recommendation;
-              const style =
-                'rounded-2xl border bg-gradient-to-br p-4 text-left shadow-sm transition-shadow ' +
-                tone;
-              const content = (
-                <>
-                  <span className="block text-xs font-semibold uppercase tracking-wider text-slate-600">
-                    {label}
-                  </span>
-                  <strong className="mt-1 block text-3xl font-bold tracking-tight tabular-nums">
-                    {value ?? '–'}
-                  </strong>
-                </>
-              );
-              return group === null ? (
-                <div key={label} className={style}>
-                  {content}
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  key={label}
-                  aria-pressed={active}
-                  onClick={() => showGroup(group)}
-                  className={
-                    style +
-                    (active ? ' ring-2 ring-offset-2 shadow-md' : ' hover:shadow-md hover:ring-1')
-                  }
-                >
-                  {content}
-                </button>
-              );
-            })}
-          </div>
+          <details className="fold">
+            <summary>Recommendations · {s?.totalMatched ?? 0} matches</summary>
+            {s && (
+              <Distribution
+                label="Recommendation distribution"
+                rows={[
+                  ['Strong', s.strongMatchCount],
+                  ['Good', s.goodMatchCount],
+                  ['Other', Math.max(0, s.totalMatched - s.strongMatchCount - s.goodMatchCount)],
+                ]}
+              />
+            )}
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              {statCards.map(([label, value, tone, group]) => {
+                const active = group === filters.recommendation;
+                const style =
+                  'rounded-2xl border bg-gradient-to-br p-4 text-left shadow-sm transition-shadow ' +
+                  tone;
+                const content = (
+                  <>
+                    <span className="block text-xs font-semibold uppercase tracking-wider text-slate-600">
+                      {label}
+                    </span>
+                    <strong className="mt-1 block text-3xl font-bold tracking-tight tabular-nums">
+                      {value ?? '–'}
+                    </strong>
+                  </>
+                );
+                return group === null ? (
+                  <div key={label} className={style}>
+                    {content}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    key={label}
+                    aria-pressed={active}
+                    onClick={() => showGroup(group)}
+                    className={
+                      style +
+                      (active ? ' ring-2 ring-offset-2 shadow-md' : ' hover:shadow-md hover:ring-1')
+                    }
+                  >
+                    {content}
+                  </button>
+                );
+              })}
+            </div>
+          </details>
         )}
 
         <section className="space-y-3 rounded-2xl border border-indigo-200/80 bg-gradient-to-r from-indigo-50/60 via-white to-violet-50/50 p-4 shadow-sm">
           <div className="flex flex-wrap items-center gap-3">
-            <select
-              aria-label="Resume"
-              className="field max-w-xs"
-              value={resume}
-              onChange={(e) => {
-                setPage(1);
-                setResume(e.target.value);
-                setRoleTouched(false);
-              }}
-            >
-              <option value="">Profile + default resume</option>
-              {resumes.isLoading && <option disabled>Loading resumes…</option>}
-              {resumes.data?.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.title}
-                </option>
-              ))}
-            </select>
-            <input
-              aria-label="Target role or keyword"
-              className="field max-w-xs"
-              type="text"
-              placeholder="Target role (e.g., Full Stack developer)"
-              maxLength={160}
-              value={role}
-              onChange={(e) => {
-                setPage(1);
-                setRoleTouched(true);
-                setRole(e.target.value);
-              }}
-            />
             <Button
               className="bg-gradient-to-r from-blue-700 via-indigo-600 to-violet-700 text-white shadow-md shadow-indigo-200/60 hover:shadow-lg"
               disabled={summary.isLoading || resumes.isLoading || run.isPending || quick.isPending}
@@ -769,7 +752,10 @@ export function MatchesPage() {
           </p>
         )}
       </header>
-      <Coach key={resume} resume={resume} />
+      <details className="fold">
+        <summary>Career coach</summary>
+        <Coach key={resume} resume={resume} />
+      </details>
 
       {(summary.isError ||
         feed.isError ||
@@ -807,51 +793,77 @@ export function MatchesPage() {
         </p>
       )}
 
-      {s?.availableJobs === 0 ? (
-        <div className="rounded-2xl border border-dashed border-indigo-200 bg-white p-10 text-center text-sm text-muted-foreground">
-          No active jobs yet. Click <strong>Find &amp; Match Jobs</strong> above or{' '}
-          <Link className="font-medium text-indigo-600 underline" to="/jobs">
-            Sync a source in Job Discovery
-          </Link>
-          .
+      <section
+        aria-label="Match filters"
+        className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 text-sm shadow-sm"
+      >
+        <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600">
+          <SlidersHorizontal size={14} className="text-indigo-600" />
+          Results
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-expanded={filtersOpen}
+              aria-haspopup="dialog"
+              onClick={() => setFiltersOpen(true)}
+            >
+              Search & filters{' '}
+              {[
+                filters.savedOnly,
+                filters.search,
+                min,
+                filters.role,
+                filters.indiaOnly,
+                filters.experienceBand,
+                filters.remoteOnly,
+                filters.recommendation,
+                filters.sort !== (options.priority ? 'RELEVANCE' : 'SCORE_DESC'),
+              ].filter(Boolean).length || ''}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => showGroup('')}>
+              Clear filters
+            </Button>
+          </div>
         </div>
-      ) : (
-        <>
-          <section
-            aria-label="Match filters"
-            className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 text-sm shadow-sm"
-          >
-            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600">
-              <SlidersHorizontal size={14} className="text-indigo-600" />
-              Filter &amp; sort matches
-              <div className="ml-auto flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  aria-expanded={filtersOpen}
-                  aria-haspopup="dialog"
-                  onClick={() => setFiltersOpen(true)}
-                >
-                  More filters{' '}
-                  {[
-                    filters.role,
-                    filters.indiaOnly,
-                    filters.experienceBand,
-                    filters.remoteOnly,
-                    filters.recommendation,
-                    filters.sort !== (options.priority ? 'RELEVANCE' : 'SCORE_DESC'),
-                  ].filter(Boolean).length || ''}
-                  {filters.recommendation || filters.remoteOnly || filters.sort !== 'RELEVANCE'
-                    ? ' · Active'
-                    : ''}
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => showGroup('')}>
-                  Clear filters
-                </Button>
-              </div>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_auto]">
+      </section>
+
+      {filtersOpen && (
+        <Sheet title="Search & filter matches" close={() => setFiltersOpen(false)}>
+          <div className="space-y-4 text-sm">
+            <select
+              aria-label="Resume"
+              className="field max-w-xs"
+              value={resume}
+              onChange={(e) => {
+                setPage(1);
+                setResume(e.target.value);
+                setRoleTouched(false);
+              }}
+            >
+              <option value="">Profile + default resume</option>
+              {resumes.isLoading && <option disabled>Loading resumes…</option>}
+              {resumes.data?.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.title}
+                </option>
+              ))}
+            </select>
+            <input
+              aria-label="Target role or keyword"
+              className="field max-w-xs"
+              type="text"
+              placeholder="Target role (e.g., Full Stack developer)"
+              maxLength={160}
+              value={role}
+              onChange={(e) => {
+                setPage(1);
+                setRoleTouched(true);
+                setRole(e.target.value);
+              }}
+            />
+            <div className="grid gap-3">
               <input
                 className="field"
                 type="search"
@@ -886,71 +898,76 @@ export function MatchesPage() {
                 Saved only
               </label>
             </div>
-          </section>
+            <QuickFilters values={filters} change={update} />
+            <label className="block font-medium text-slate-800">
+              Recommendation
+              <select
+                className="field"
+                aria-label="Recommendation"
+                value={filters.recommendation}
+                onChange={(e) => update({ recommendation: e.target.value })}
+              >
+                <option value="">All recommendations</option>
+                {Object.values(MatchRecommendation).map((r) => (
+                  <option key={r} value={r}>
+                    {display(r)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block font-medium text-slate-800">
+              Sort matches
+              <select
+                className="field"
+                aria-label="Sort matches"
+                value={filters.sort}
+                onChange={(e) => update({ sort: e.target.value })}
+              >
+                <option value="RELEVANCE">Best role &amp; location</option>
+                <option value="SCORE_DESC">Highest score</option>
+                <option value="NEWEST">Newest first</option>
+                <option value="SALARY_DESC">Highest salary</option>
+              </select>
+            </label>
+            <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-700">
+              <input
+                type="checkbox"
+                className="accent-indigo-600"
+                checked={filters.remoteOnly}
+                onChange={(e) => update({ remoteOnly: e.target.checked })}
+              />
+              Remote only
+            </label>
+            <div className="flex justify-between gap-2 border-t pt-3">
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  showGroup('');
+                  setFiltersOpen(false);
+                }}
+              >
+                Clear filters
+              </Button>
+              <Button type="button" size="sm" onClick={() => setFiltersOpen(false)}>
+                Done
+              </Button>
+            </div>
+          </div>
+        </Sheet>
+      )}
 
-          {filtersOpen && (
-            <Sheet title="Advanced match filters" close={() => setFiltersOpen(false)}>
-              <div className="space-y-4 text-sm">
-                <QuickFilters values={filters} change={update} />
-                <label className="block font-medium text-slate-800">
-                  Recommendation
-                  <select
-                    className="field"
-                    aria-label="Recommendation"
-                    value={filters.recommendation}
-                    onChange={(e) => update({ recommendation: e.target.value })}
-                  >
-                    <option value="">All recommendations</option>
-                    {Object.values(MatchRecommendation).map((r) => (
-                      <option key={r} value={r}>
-                        {display(r)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block font-medium text-slate-800">
-                  Sort matches
-                  <select
-                    className="field"
-                    aria-label="Sort matches"
-                    value={filters.sort}
-                    onChange={(e) => update({ sort: e.target.value })}
-                  >
-                    <option value="RELEVANCE">Best role &amp; location</option>
-                    <option value="SCORE_DESC">Highest score</option>
-                    <option value="NEWEST">Newest first</option>
-                    <option value="SALARY_DESC">Highest salary</option>
-                  </select>
-                </label>
-                <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-700">
-                  <input
-                    type="checkbox"
-                    className="accent-indigo-600"
-                    checked={filters.remoteOnly}
-                    onChange={(e) => update({ remoteOnly: e.target.checked })}
-                  />
-                  Remote only
-                </label>
-                <div className="flex justify-between gap-2 border-t pt-3">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => {
-                      showGroup('');
-                      setFiltersOpen(false);
-                    }}
-                  >
-                    Clear filters
-                  </Button>
-                  <Button type="button" size="sm" onClick={() => setFiltersOpen(false)}>
-                    Done
-                  </Button>
-                </div>
-              </div>
-            </Sheet>
-          )}
-
+      {s?.availableJobs === 0 ? (
+        <div className="rounded-2xl border border-dashed border-indigo-200 bg-white p-10 text-center text-sm text-muted-foreground">
+          No active jobs yet. Click <strong>Find &amp; Match Jobs</strong> above or{' '}
+          <Link className="font-medium text-indigo-600 underline" to="/jobs">
+            Sync a source in Job Discovery
+          </Link>
+          .
+        </div>
+      ) : (
+        <>
           {feed.isLoading ? (
             <LoadingCards kind="matches" label={busy ?? 'Loading matches…'} />
           ) : (
@@ -1010,7 +1027,12 @@ export function MatchesPage() {
                       {m.score}%
                     </strong>
                   </div>
-                  <Highlights match={m} />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <MatchBadge level={m.recommendation} />
+                    <span className="text-xs">
+                      {m.matchedSkills.length} matched · {m.missingSkills.length} skill gaps
+                    </span>
+                  </div>
                   <div className="flex flex-wrap items-center gap-2 border-t pt-2">
                     <Button
                       size="sm"
@@ -1018,7 +1040,7 @@ export function MatchesPage() {
                       aria-expanded={open === m.jobId}
                       onClick={() => setOpen(open === m.jobId ? '' : m.jobId)}
                     >
-                      {open === m.jobId ? 'Hide details' : 'View details'}
+                      {open === m.jobId ? 'Hide details' : 'View details & skill gaps'}
                     </Button>
                     <Button
                       variant="outline"
@@ -1076,6 +1098,7 @@ export function MatchesPage() {
                   </div>
                   {open === m.jobId && (
                     <Sheet title="Match details" close={() => setOpen('')}>
+                      <Highlights match={m} />
                       <Breakdown match={m} />
                       <Detail id={open} prepEnabled={prepEnabled} resumeId={activeResume?.id} />
                     </Sheet>
