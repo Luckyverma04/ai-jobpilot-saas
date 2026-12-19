@@ -408,7 +408,12 @@ it.runIf(process.env.INTERVIEW_BROWSER === '1')(
         .getByText('Complete more practice sessions to calculate readiness.')
         .first()
         .waitFor();
-      await page.getByRole('link', { name: 'Coding', exact: true }).press('Enter');
+      await page.getByRole('button', { name: 'Open Interview Prep menu' }).click();
+      await page
+        .getByRole('dialog')
+        .getByRole('link', { name: /^Coding\b/ })
+        .first()
+        .press('Enter');
       await page
         .getByLabel('Solution and complexity')
         .fill('Use a hash map with O(n) time and O(n) space.');
@@ -417,12 +422,22 @@ it.runIf(process.env.INTERVIEW_BROWSER === '1')(
       await page.reload();
       await page.getByRole('button', { name: 'Retry this answer' }).waitFor();
       await page.setViewportSize({ width: 390, height: 844 });
-      await page.getByRole('link', { name: 'History', exact: true }).click();
+      await page.getByRole('button', { name: 'Open Interview Prep menu' }).click();
+      await page
+        .getByRole('dialog')
+        .getByRole('link', { name: /^History\b/ })
+        .first()
+        .press('Enter');
       await page.getByRole('heading', { name: 'Practice history' }).waitFor();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
       );
-      await page.getByRole('link', { name: 'Progress', exact: true }).click();
+      await page.getByRole('button', { name: 'Open Interview Prep menu' }).click();
+      await page
+        .getByRole('dialog')
+        .getByRole('link', { name: /^Progress\b/ })
+        .first()
+        .press('Enter');
       await page.getByText('Practice readiness', { exact: true }).waitFor();
       await page.getByRole('link', { name: 'Download anonymous summary' }).waitFor();
       expect(errors).toEqual([]);
@@ -447,11 +462,21 @@ it.runIf(process.env.INTERVIEW_BROWSER === '1')(
       expect(coverage.called).toBeGreaterThan(0);
       mkdirSync('../test-results/interview', { recursive: true });
       writeFileSync('../test-results/interview/browser-coverage.json', JSON.stringify(coverage));
-      env.corsOrigins.length = allowed;
+      const { checkDrawers } = await import('./workspaceDrawers.js');
+      const previous = env.ADMIN_EMAILS;
+      try {
+        env.ADMIN_EMAILS = [account.user.email];
+        account.user.isAdmin = true;
+        await checkDrawers(page, origin, db, account.user.id);
+        expect(errors).toEqual([]);
+      } finally {
+        env.ADMIN_EMAILS = previous;
+        env.corsOrigins.length = allowed;
+      }
     } finally {
       await browser.close();
       server.close();
     }
   },
-  60000,
+  150000,
 );

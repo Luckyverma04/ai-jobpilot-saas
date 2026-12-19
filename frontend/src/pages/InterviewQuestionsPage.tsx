@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import type {
   InterviewDifficulty,
   InterviewQuestionCategory,
@@ -17,9 +17,9 @@ import {
   Search,
   Sparkles,
 } from 'lucide-react';
-import {PracticeAnswer} from '@/components/interview/PracticeAnswer';
-import {useQuery as usePromptQuery} from '@tanstack/react-query';
-import {authorized, ApiClientError, useSession } from '@/api/client';
+import { PracticeAnswer } from '@/components/interview/PracticeAnswer';
+import { useQuery as usePromptQuery } from '@tanstack/react-query';
+import { authorized, ApiClientError, useSession } from '@/api/client';
 import { InterviewSubNav } from '@/components/interview/InterviewSubNav';
 import {
   useGenerateInterviewQuestions,
@@ -48,6 +48,7 @@ const QUESTION_GROUPS: Array<{ value: InterviewQuestionGroup; label: string }> =
 ];
 
 export default function InterviewQuestionsPage() {
+  const [searchParams, setParams] = useSearchParams();
   const user = useSession();
   const {
     data: features,
@@ -57,9 +58,15 @@ export default function InterviewQuestionsPage() {
   } = useInterviewFeatures();
 
   const canLoad = Boolean(user?.emailVerified && features?.prepEnabled);
-  const prompts=usePromptQuery({queryKey:['interview','prompts',user?.id],enabled:canLoad,retry:false,queryFn:async()=>{
- const value=await authorized('/interview/prompts');return Array.isArray(value)?value.filter((v):v is string=>typeof v==='string'):[];
- }});
+  const prompts = usePromptQuery({
+    queryKey: ['interview', 'prompts', user?.id],
+    enabled: canLoad,
+    retry: false,
+    queryFn: async () => {
+      const value = await authorized('/interview/prompts');
+      return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+    },
+  });
   const { data: dashboard } = useInterviewDashboard(canLoad);
 
   const [selectedProfileId, setSelectedProfileId] = useState<string>('');
@@ -71,10 +78,16 @@ export default function InterviewQuestionsPage() {
   const [useAi, setUseAi] = useState<boolean>(false);
 
   const [search, setSearch] = useState('');
-  const [topicFilter, setTopicFilter] = useState('');
+  const topicFilter = searchParams.get('topic') ?? '';
+  function changeFilter(key: string, value: string) {
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true });
+  }
   const [categoryFilter, setCategoryFilter] = useState('');
   const [difficultyFilter, setDifficultyFilter] = useState('');
-  const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
+  const bookmarkedOnly = ['1', 'true'].includes(searchParams.get('bookmarked') ?? '');
   const [unansweredOnly, setUnansweredOnly] = useState(false);
   const [groupByResume, setGroupByResume] = useState(false);
   const [resumeFilter, setResumeFilter] = useState('');
@@ -174,7 +187,9 @@ export default function InterviewQuestionsPage() {
       if (res.fallbackReason) {
         setBanner(res.fallbackReason);
       } else if (res.cached) {
-        setBanner(`Reused cached question set (${res.questions.length} questions, 0 credits used).`);
+        setBanner(
+          `Reused cached question set (${res.questions.length} questions, 0 credits used).`,
+        );
       } else {
         setBanner(
           res.aiPersonalized
@@ -211,291 +226,325 @@ export default function InterviewQuestionsPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
+      <InterviewSubNav
+        resetFilters={() => {
+          setSearch('');
+          setCategoryFilter('');
+          setDifficultyFilter('');
+          setUnansweredOnly(false);
+          setResumeFilter('');
+        }}
+        hasFilters={
+          !!(search || categoryFilter || difficultyFilter || unansweredOnly || resumeFilter)
+        }
+      />
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             Interview Question Bank
           </h1>
           <p className="text-sm text-slate-600">
-            Generate evidence-grounded practice questions, review guidance, and track answered items.
+            Generate evidence-grounded practice questions, review guidance, and track answered
+            items.
           </p>
         </div>
-        <InterviewSubNav />
-        {!!prompts.data?.length&&<details className="rounded-xl border bg-white p-4"><summary className="cursor-pointer font-semibold">Shared practice questions</summary><ol className="list-decimal space-y-2 pl-6">{prompts.data.map((q,i)=><li key={i}>{q}</li>)}</ol></details>}
+        {!!prompts.data?.length && (
+          <details className="rounded-xl border bg-white p-4">
+            <summary className="cursor-pointer font-semibold">Shared practice questions</summary>
+            <ol className="list-decimal space-y-2 pl-6">
+              {prompts.data.map((q, i) => (
+                <li key={i}>{q}</li>
+              ))}
+            </ol>
+          </details>
+        )}
       </div>
 
-      {/* Generator Card */}
-      <Card className="border-indigo-100 shadow-sm">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Sparkles className="h-4 w-4 text-indigo-600" />
-            Generate personalized practice set
-          </CardTitle>
-          <CardDescription>
-            Deterministic generation uses 0 AI credits. Cache hits avoid duplicate upstream requests.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form className="space-y-4" onSubmit={handleGenerateSubmit}>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-              <label className="block space-y-1 text-xs">
-                <span className="font-medium text-slate-700">Preparation profile</span>
-                <select
-                  aria-label="Preparation profile"
-                  value={activeProfile?.id ?? ''}
-                  onChange={(e) => {
-                    setSelectedProfileId(e.target.value);
-                    setSelectedProjectId('');
-                  }}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
-                >
-                  {profiles.length === 0 ? (
-                    <option value="">Default role-based</option>
-                  ) : (
-                    profiles.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.targetRole}
-                      </option>
-                    ))
-                  )}
-                </select>
-              </label>
-
-              <label className="block space-y-1 text-xs">
-                <span className="font-medium text-slate-700">Project focus (optional)</span>
-                <select
-                  aria-label="Project focus"
-                  value={selectedProjectId}
-                  onChange={(e) => setSelectedProjectId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
-                >
-                  <option value="">All resume evidence</option>
-                  {availableProjects.map((proj) => (
-                    <option key={proj.id} value={proj.id}>
-                      {proj.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="block space-y-1 text-xs">
-                <span className="font-medium text-slate-700">Category</span>
-                <select
-                  aria-label="Generation category"
-                  value={genCategory}
-                  onChange={(e) => setGenCategory(e.target.value as InterviewQuestionCategory)}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
-                >
-                  <option value="TECHNICAL">Technical</option>
-                  <option value="PROJECT">Project</option>
-                  <option value="RESUME">Resume</option>
-                  <option value="SYSTEM_DESIGN">System design</option>
-                  <option value="BEHAVIORAL">Behavioral</option>
-                  <option value="HR">HR</option>
-                </select>
-              </label>
-
-              <label className="block space-y-1 text-xs">
-                <span className="font-medium text-slate-700">Question group</span>
-                <select
-                  aria-label="Question group"
-                  value={genGroup}
-                  onChange={(e) => setGenGroup(e.target.value as InterviewQuestionGroup | '')}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
-                >
-                  <option value="">Auto mix for category</option>
-                  {QUESTION_GROUPS.map((g) => (
-                    <option key={g.value} value={g.value}>
-                      {g.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <div className="grid grid-cols-2 gap-2">
+      <div className="question-panes space-y-4 xl:space-y-0">
+        {/* Generator Card */}
+        <Card className="border-indigo-100 shadow-sm">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Sparkles className="h-4 w-4 text-indigo-600" />
+              Generate personalized practice set
+            </CardTitle>
+            <CardDescription>
+              Deterministic generation uses 0 AI credits. Cache hits avoid duplicate upstream
+              requests.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form className="space-y-4" onSubmit={handleGenerateSubmit}>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                 <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Difficulty</span>
+                  <span className="font-medium text-slate-700">Preparation profile</span>
                   <select
-                    aria-label="Generation difficulty"
-                    value={genDifficulty}
-                    onChange={(e) => setGenDifficulty(e.target.value as InterviewDifficulty)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm"
+                    aria-label="Preparation profile"
+                    value={activeProfile?.id ?? ''}
+                    onChange={(e) => {
+                      setSelectedProfileId(e.target.value);
+                      setSelectedProjectId('');
+                    }}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
                   >
-                    <option value="BEGINNER">Beginner</option>
-                    <option value="INTERMEDIATE">Intermediate</option>
-                    <option value="ADVANCED">Advanced</option>
+                    {profiles.length === 0 ? (
+                      <option value="">Default role-based</option>
+                    ) : (
+                      profiles.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.targetRole}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </label>
 
                 <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Count</span>
-                  <input
-                    type="number"
-                    aria-label="Question count"
-                    min={1}
-                    max={features?.maxQuestions ?? 5}
-                    value={genCount}
-                    onChange={(e) => setGenCount(Number(e.target.value) || 5)}
+                  <span className="font-medium text-slate-700">Project focus (optional)</span>
+                  <select
+                    aria-label="Project focus"
+                    value={selectedProjectId}
+                    onChange={(e) => setSelectedProjectId(e.target.value)}
                     className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
-                  />
+                  >
+                    <option value="">All resume evidence</option>
+                    {availableProjects.map((proj) => (
+                      <option key={proj.id} value={proj.id}>
+                        {proj.title}
+                      </option>
+                    ))}
+                  </select>
                 </label>
-              </div>
-            </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+                <label className="block space-y-1 text-xs">
+                  <span className="font-medium text-slate-700">Category</span>
+                  <select
+                    aria-label="Generation category"
+                    value={genCategory}
+                    onChange={(e) => setGenCategory(e.target.value as InterviewQuestionCategory)}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                  >
+                    <option value="TECHNICAL">Technical</option>
+                    <option value="PROJECT">Project</option>
+                    <option value="RESUME">Resume</option>
+                    <option value="SYSTEM_DESIGN">System design</option>
+                    <option value="BEHAVIORAL">Behavioral</option>
+                    <option value="HR">HR</option>
+                  </select>
+                </label>
+
+                <label className="block space-y-1 text-xs">
+                  <span className="font-medium text-slate-700">Question group</span>
+                  <select
+                    aria-label="Question group"
+                    value={genGroup}
+                    onChange={(e) => setGenGroup(e.target.value as InterviewQuestionGroup | '')}
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                  >
+                    <option value="">Auto mix for category</option>
+                    {QUESTION_GROUPS.map((g) => (
+                      <option key={g.value} value={g.value}>
+                        {g.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block space-y-1 text-xs">
+                    <span className="font-medium text-slate-700">Difficulty</span>
+                    <select
+                      aria-label="Generation difficulty"
+                      value={genDifficulty}
+                      onChange={(e) => setGenDifficulty(e.target.value as InterviewDifficulty)}
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm"
+                    >
+                      <option value="BEGINNER">Beginner</option>
+                      <option value="INTERMEDIATE">Intermediate</option>
+                      <option value="ADVANCED">Advanced</option>
+                    </select>
+                  </label>
+
+                  <label className="block space-y-1 text-xs">
+                    <span className="font-medium text-slate-700">Count</span>
+                    <input
+                      type="number"
+                      aria-label="Question count"
+                      min={1}
+                      max={features?.maxQuestions ?? 5}
+                      value={genCount}
+                      onChange={(e) => setGenCount(Number(e.target.value) || 5)}
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={useAi}
+                    disabled={!features?.aiEnabled}
+                    onChange={(e) => setUseAi(e.target.checked)}
+                  />
+                  <span>
+                    Use AI personalization (1 credit)
+                    {!features?.aiEnabled ? ' — disabled by environment' : ''}
+                  </span>
+                </label>
+
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="submit"
+                    disabled={generateMutation.isPending}
+                    className="bg-indigo-600 text-white hover:bg-indigo-700"
+                  >
+                    {generateMutation.isPending ? (
+                      <Spinner />
+                    ) : (
+                      <Sparkles className="mr-1.5 h-4 w-4" />
+                    )}
+                    Generate questions
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={generateMutation.isPending}
+                    onClick={() => void runGenerate(true)}
+                  >
+                    <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                    Generate another permitted set
+                  </Button>
+                </div>
+              </div>
+
+              {banner && (
+                <p
+                  className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs text-teal-800"
+                  role="status"
+                >
+                  {banner}
+                </p>
+              )}
+              {errorMsg && (
+                <p
+                  className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
+                  role="alert"
+                >
+                  {errorMsg}
+                </p>
+              )}
+            </form>
+          </CardContent>
+        </Card>
+
+        {/* Search & Filters */}
+        <Card>
+          <CardContent className="space-y-3 p-4">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <label className="relative block sm:col-span-2">
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                 <input
-                  type="checkbox"
-                  checked={useAi}
-                  disabled={!features?.aiEnabled}
-                  onChange={(e) => setUseAi(e.target.checked)}
+                  type="search"
+                  aria-label="Search questions"
+                  placeholder="Search questions or topics…"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm"
                 />
-                <span>
-                  Use AI personalization (1 credit)
-                  {!features?.aiEnabled ? ' — disabled by environment' : ''}
-                </span>
               </label>
 
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="submit"
-                  disabled={generateMutation.isPending}
-                  className="bg-indigo-600 text-white hover:bg-indigo-700"
-                >
-                  {generateMutation.isPending ? <Spinner /> : <Sparkles className="mr-1.5 h-4 w-4" />}
-                  Generate questions
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={generateMutation.isPending}
-                  onClick={() => void runGenerate(true)}
-                >
-                  <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
-                  Generate another permitted set
-                </Button>
-              </div>
+              <select
+                aria-label="Filter by topic"
+                value={topicFilter}
+                onChange={(e) => changeFilter('topic', e.target.value)}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+              >
+                <option value="">All topics</option>
+                {(questionsPage?.topics ?? []).map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filter by category"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+              >
+                <option value="">All categories</option>
+                <option value="RESUME">Resume</option>
+                <option value="PROJECT">Project</option>
+                <option value="TECHNICAL">Technical</option>
+                <option value="SYSTEM_DESIGN">System design</option>
+                <option value="BEHAVIORAL">Behavioral</option>
+                <option value="HR">HR</option>
+                <option value="JOB_SPECIFIC">Job-specific</option>
+              </select>
+
+              <select
+                aria-label="Filter by difficulty"
+                value={difficultyFilter}
+                onChange={(e) => setDifficultyFilter(e.target.value)}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+              >
+                <option value="">All difficulties</option>
+                <option value="BEGINNER">Beginner</option>
+                <option value="INTERMEDIATE">Intermediate</option>
+                <option value="ADVANCED">Advanced</option>
+              </select>
             </div>
 
-            {banner && (
-              <p className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs text-teal-800" role="status">
-                {banner}
-              </p>
-            )}
-            {errorMsg && (
-              <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700" role="alert">
-                {errorMsg}
-              </p>
-            )}
-          </form>
-        </CardContent>
-      </Card>
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <select
+                aria-label="Filter by resume"
+                value={resumeFilter}
+                onChange={(e) => setResumeFilter(e.target.value)}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+              >
+                <option value="">All resumes</option>
+                {(questionsPage?.resumes ?? []).map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.title}
+                  </option>
+                ))}
+              </select>
 
-      {/* Search & Filters */}
-      <Card>
-        <CardContent className="space-y-3 p-4">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            <label className="relative block sm:col-span-2">
-              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-              <input
-                type="search"
-                aria-label="Search questions"
-                placeholder="Search questions or topics…"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm"
-              />
-            </label>
+              <Button
+                type="button"
+                size="sm"
+                variant={bookmarkedOnly ? 'default' : 'outline'}
+                onClick={() => changeFilter('bookmarked', bookmarkedOnly ? '' : '1')}
+              >
+                <Bookmark className="mr-1.5 h-3.5 w-3.5" />
+                Bookmarked only
+              </Button>
 
-            <select
-              aria-label="Filter by topic"
-              value={topicFilter}
-              onChange={(e) => setTopicFilter(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
-            >
-              <option value="">All topics</option>
-              {(questionsPage?.topics ?? []).map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
+              <Button
+                type="button"
+                size="sm"
+                variant={unansweredOnly ? 'default' : 'outline'}
+                onClick={() => setUnansweredOnly((v) => !v)}
+              >
+                <HelpCircle className="mr-1.5 h-3.5 w-3.5" />
+                Practice unanswered
+              </Button>
 
-            <select
-              aria-label="Filter by category"
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
-            >
-              <option value="">All categories</option>
-              <option value="RESUME">Resume</option>
-              <option value="PROJECT">Project</option>
-              <option value="TECHNICAL">Technical</option>
-              <option value="SYSTEM_DESIGN">System design</option>
-              <option value="BEHAVIORAL">Behavioral</option>
-              <option value="HR">HR</option>
-              <option value="JOB_SPECIFIC">Job-specific</option>
-            </select>
-
-            <select
-              aria-label="Filter by difficulty"
-              value={difficultyFilter}
-              onChange={(e) => setDifficultyFilter(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
-            >
-              <option value="">All difficulties</option>
-              <option value="BEGINNER">Beginner</option>
-              <option value="INTERMEDIATE">Intermediate</option>
-              <option value="ADVANCED">Advanced</option>
-            </select>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 text-xs">
-            <select
-              aria-label="Filter by resume"
-              value={resumeFilter}
-              onChange={(e) => setResumeFilter(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
-            >
-              <option value="">All resumes</option>
-              {(questionsPage?.resumes ?? []).map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.title}
-                </option>
-              ))}
-            </select>
-
-            <Button
-              type="button"
-              size="sm"
-              variant={bookmarkedOnly ? 'default' : 'outline'}
-              onClick={() => setBookmarkedOnly((v) => !v)}
-            >
-              <Bookmark className="mr-1.5 h-3.5 w-3.5" />
-              Bookmarked only
-            </Button>
-
-            <Button
-              type="button"
-              size="sm"
-              variant={unansweredOnly ? 'default' : 'outline'}
-              onClick={() => setUnansweredOnly((v) => !v)}
-            >
-              <HelpCircle className="mr-1.5 h-3.5 w-3.5" />
-              Practice unanswered
-            </Button>
-
-            <Button
-              type="button"
-              size="sm"
-              variant={groupByResume ? 'default' : 'outline'}
-              onClick={() => setGroupByResume((v) => !v)}
-            >
-              Group by resume
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+              <Button
+                type="button"
+                size="sm"
+                variant={groupByResume ? 'default' : 'outline'}
+                onClick={() => setGroupByResume((v) => !v)}
+              >
+                Group by resume
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
 
       {/* Question List */}
       {questionsLoading ? (
@@ -523,7 +572,10 @@ export default function InterviewQuestionsPage() {
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="space-y-1.5">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <Badge variant="outline" className="border-indigo-200 bg-indigo-50 text-indigo-800">
+                            <Badge
+                              variant="outline"
+                              className="border-indigo-200 bg-indigo-50 text-indigo-800"
+                            >
                               {q.category}
                             </Badge>
                             <Badge variant="outline">{q.difficulty}</Badge>
@@ -646,7 +698,11 @@ export default function InterviewQuestionsPage() {
                           </div>
                         )}
                       </div>
-                      <PracticeAnswer id={q.id} ai={!!features?.aiEnabled} max={features?.maxAnswerLength??4000}/>
+                      <PracticeAnswer
+                        id={q.id}
+                        ai={!!features?.aiEnabled}
+                        max={features?.maxAnswerLength ?? 4000}
+                      />
                     </CardContent>
                   </Card>
                 );

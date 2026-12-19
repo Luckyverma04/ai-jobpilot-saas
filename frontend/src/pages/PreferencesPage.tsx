@@ -1,3 +1,5 @@
+import { Sheet } from '@/components/ResultTools';
+import { useState } from 'react';
 import { Loader } from '@/components/ui/Loader';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Controller, useForm } from 'react-hook-form';
@@ -152,6 +154,8 @@ function PreferencesForm({
       </label>
     );
   }
+  const [targetingOpen, setTargetingOpen] = useState(false);
+
   function choices(name: 'employmentTypes' | 'experienceLevels', title: string, values: string[]) {
     return (
       <fieldset className="space-y-2">
@@ -175,13 +179,44 @@ function PreferencesForm({
       noValidate
       className="mx-auto max-w-5xl space-y-5 pb-4"
       onChange={() => save.reset()}
-      onSubmit={handleSubmit((values) => save.mutate(values))}
+      onSubmit={handleSubmit(
+        (values) => {
+          if (!save.isPending) save.mutate(values);
+        },
+        (issues) => {
+          if (
+            [
+              'preferredCountries',
+              'salaryCurrency',
+              'includedCompanies',
+              'excludedCompanies',
+              'includedKeywords',
+              'excludedKeywords',
+            ].some((key) => key in issues)
+          )
+            setTargetingOpen(true);
+        },
+      )}
     >
-      <header>
-        <h1 className="text-2xl font-bold tracking-tight">Job preferences</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Choose roles and locations, then set your daily application limit.
-        </p>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Job preferences</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Choose roles and locations, then set your daily application limit.
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setTargetingOpen(true)}
+          aria-expanded={targetingOpen}
+          aria-haspopup="dialog"
+          aria-controls="preferences-targeting-sheet"
+        >
+          <SlidersHorizontal size={15} />
+          Company & keyword exclusions
+        </Button>
       </header>
       <fieldset disabled={save.isPending} className="min-w-0 space-y-5">
         <Card>
@@ -198,7 +233,6 @@ function PreferencesForm({
             <div className="grid gap-4 sm:grid-cols-2">
               {tags('jobTitles', 'Backend engineer, Platform engineer')}
               {tags('locations', 'Bengaluru, Pune')}
-              {tags('preferredCountries', 'India, Singapore')}
               <label className="text-sm font-medium">
                 Work arrangement
                 <select className="field" {...register('remotePreference')}>
@@ -218,11 +252,11 @@ function PreferencesForm({
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <SlidersHorizontal className="text-primary" size={18} />
-              Salary & filters
+              Salary & score threshold
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-5">
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-2">
               <label className="text-sm font-medium">
                 Minimum salary
                 <input
@@ -245,16 +279,6 @@ function PreferencesForm({
                 />
                 {error('salaryMax')}
               </label>
-              <label className="text-sm font-medium">
-                Currency
-                <input
-                  className="field uppercase"
-                  maxLength={3}
-                  placeholder="INR"
-                  {...register('salaryCurrency', { setValueAs: (v) => v?.trim() || null })}
-                />
-                {error('salaryCurrency')}
-              </label>
             </div>
             <div className="rounded-lg bg-slate-50 p-4">
               <div className="flex justify-between gap-2 text-sm font-medium">
@@ -271,14 +295,36 @@ function PreferencesForm({
               />
               {error('minMatchScore')}
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              {tags('includedCompanies', 'Preferred employers')}
-              {tags('excludedCompanies', 'Employers to skip')}
-              {tags('includedKeywords', 'TypeScript, PostgreSQL')}
-              {tags('excludedKeywords', 'Night shift, Travel')}
-            </div>
           </CardContent>
         </Card>
+        <Sheet
+          id="preferences-targeting-sheet"
+          title="Targeting filters & exclusions"
+          open={targetingOpen}
+          close={() => setTargetingOpen(false)}
+        >
+          <p className="text-sm">Changes are saved when you save preferences.</p>
+          {tags('preferredCountries', 'India, Singapore')}
+          <label className="text-sm font-medium">
+            Currency
+            <input
+              className="field uppercase"
+              maxLength={3}
+              placeholder="INR"
+              {...register('salaryCurrency', {
+                setValueAs: (v) => v?.trim() || null,
+              })}
+            />
+            {error('salaryCurrency')}
+          </label>
+          {tags('includedCompanies', 'Preferred employers')}
+          {tags('excludedCompanies', 'Employers to skip')}
+          {tags('includedKeywords', 'TypeScript, PostgreSQL')}
+          {tags('excludedKeywords', 'Night shift, Travel')}
+          <Button type="button" onClick={() => setTargetingOpen(false)}>
+            Done
+          </Button>
+        </Sheet>
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -297,7 +343,9 @@ function PreferencesForm({
                   className="field"
                   type="number"
                   min={1}
-                  {...register('maxApplicationsPerDay', { valueAsNumber: true })}
+                  {...register('maxApplicationsPerDay', {
+                    valueAsNumber: true,
+                  })}
                 />
                 {error('maxApplicationsPerDay')}
               </label>
@@ -317,7 +365,9 @@ function PreferencesForm({
                   <select
                     className="field"
                     disabled={!resumes.length}
-                    {...register('defaultResumeId', { setValueAs: (v) => v || null })}
+                    {...register('defaultResumeId', {
+                      setValueAs: (v) => v || null,
+                    })}
                   >
                     <option value="">No selection</option>
                     {resumes.map((r) => (
@@ -384,7 +434,7 @@ function PreferencesForm({
           </CardContent>
         </Card>
       </fieldset>
-      <div className="sticky bottom-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white p-4 shadow-md">
+      <div className="save-strip sticky bottom-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white p-4 shadow-md">
         <div className="text-sm">
           {save.error ? (
             <p role="alert" className="text-red-700">

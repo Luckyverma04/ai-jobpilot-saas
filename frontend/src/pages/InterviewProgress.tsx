@@ -53,7 +53,6 @@ const schema = z.object({
   ),
   practice: z.array(z.object({ exerciseId: z.string(), createdAt: z.string() })),
 });
-const card = 'space-y-3 rounded-2xl border border-indigo-100/80 bg-white p-5 shadow-sm';
 const link = 'font-semibold text-indigo-700 hover:text-indigo-900 underline underline-offset-4';
 const insufficient = 'Complete more practice sessions to calculate readiness.';
 function Bars({ items }: { items: z.infer<typeof points> }) {
@@ -127,9 +126,7 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
     );
   const { meter, learning, readiness: r } = d;
   const weak = d.topics.find((t) => t.score < 60);
-  const studyPct = learning.total
-    ? Math.round((learning.done / learning.total) * 100)
-    : 0;
+  const studyPct = learning.total ? Math.round((learning.done / learning.total) * 100) : 0;
   const next = (
     <section className="relative overflow-hidden rounded-2xl border border-indigo-300/40 bg-gradient-to-br from-indigo-700 via-indigo-600 to-violet-700 p-6 text-white shadow-md">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -271,7 +268,9 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
                 <Activity className="h-5 w-5 text-violet-600" />
                 Coding and design activity
               </CardTitle>
-              <CardDescription>Saved problem-solving and system architecture attempts.</CardDescription>
+              <CardDescription>
+                Saved problem-solving and system architecture attempts.
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2">
               {!d.practice.length ? (
@@ -297,10 +296,30 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
           {next}
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             {[
-              { name: 'Completed mocks', value: d.completed, icon: CheckCircle2, tone: 'bg-teal-50 text-teal-600' },
-              { name: 'Bank questions practiced', value: d.practiced, icon: Sparkles, tone: 'bg-indigo-50 text-indigo-600' },
-              { name: 'Answers submitted', value: d.answered, icon: MessageSquare, tone: 'bg-sky-50 text-sky-600' },
-              { name: 'Average assessment', value: d.average === null ? '—' : d.average + '%', icon: Award, tone: 'bg-violet-50 text-violet-600' },
+              {
+                name: 'Completed mocks',
+                value: d.completed,
+                icon: CheckCircle2,
+                tone: 'bg-teal-50 text-teal-600',
+              },
+              {
+                name: 'Bank questions practiced',
+                value: d.practiced,
+                icon: Sparkles,
+                tone: 'bg-indigo-50 text-indigo-600',
+              },
+              {
+                name: 'Answers submitted',
+                value: d.answered,
+                icon: MessageSquare,
+                tone: 'bg-sky-50 text-sky-600',
+              },
+              {
+                name: 'Average assessment',
+                value: d.average === null ? '—' : d.average + '%',
+                icon: Award,
+                tone: 'bg-violet-50 text-violet-600',
+              },
             ].map((stat) => {
               const StatIcon = stat.icon;
               return (
@@ -330,7 +349,8 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
                     Practice readiness
                   </CardTitle>
                   <CardDescription>
-                    {r.count} distinct assessments · {r.limited} limited estimates. Measures practice progress, not hiring probability.
+                    {r.count} distinct assessments · {r.limited} limited estimates. Measures
+                    practice progress, not hiring probability.
                   </CardDescription>
                 </div>
                 <Badge className="bg-indigo-50 text-indigo-800 hover:bg-indigo-50 text-sm px-3 py-1">
@@ -348,7 +368,8 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
                   Latest score per question or turn in the 300 most recent bank and completed mock
                   assessments. Requires three items across two dimensions. Coding and technical
                   dimensions for engineers and system design for senior roles carry double weight.
-                  Trend and average include retries. Limited feedback cannot verify code correctness.
+                  Trend and average include retries. Limited feedback cannot verify code
+                  correctness.
                 </p>
               </details>
               {d.jobs.length > 0 && (

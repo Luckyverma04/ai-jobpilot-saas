@@ -8,6 +8,7 @@ import { db, lock } from '../auth/session.js';
 import { AI_CREDIT_COSTS, debit } from '../billing/ledger.js';
 import { getPoolForUser } from '../billing/entitlements.js';
 import { selectedAsync, structuredWithMeta } from './provider.js';
+import { GeminiPoolExhaustedError } from './geminiPool.js';
 
 const decision = z.strictObject({
   index: z.number().int().min(0),
@@ -138,7 +139,8 @@ export async function coach(userId: string, input: z.infer<typeof CoachRequest>,
             }
           }
         }
-      } catch {
+      } catch (err) {
+        if (err instanceof GeminiPoolExhaustedError) throw err;
         /* A failed or unvalidated model request leaves the deterministic plan available without charging credits. */
       }
     }

@@ -1,6 +1,7 @@
+import { Results, Pick, Sheet } from '@/components/ResultTools';
 import { track, useOptions } from '@/components/Workspace';
 import { QuickFilters } from '@/components/QuickFilters';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Bookmark,
@@ -10,8 +11,8 @@ import {
   ExternalLink,
   MapPin,
   Search,
+  SlidersHorizontal,
   Sparkles,
-  X,
 } from 'lucide-react';
 import {
   DiscoveryPlatform,
@@ -129,13 +130,7 @@ function Details({
   close: () => void;
   prepEnabled: boolean;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const user = useSession();
-  useEffect(() => {
-    const d = ref.current;
-    d?.showModal();
-    return () => d?.close();
-  }, []);
   const query = useQuery({
     queryKey: ['jobs', user?.id, 'detail', id],
     queryFn: async ({ signal }) =>
@@ -143,19 +138,8 @@ function Details({
   });
   const job = query.data;
   return (
-    <dialog
-      ref={ref}
-      onCancel={close}
-      aria-label="Job details"
-      className="m-auto max-h-[88vh] w-[94vw] max-w-2xl rounded-2xl bg-white p-0 text-foreground shadow-2xl backdrop:bg-slate-950/45"
-    >
-      <div className="sticky top-0 flex items-center justify-between border-b bg-gradient-to-r from-indigo-50/70 via-white to-violet-50/60 px-5 py-3.5">
-        <span className="font-semibold text-slate-900">Job details</span>
-        <Button aria-label="Close details" size="icon" variant="ghost" onClick={close}>
-          <X size={18} />
-        </Button>
-      </div>
-      <div className="space-y-5 break-words p-5">
+    <Sheet title="Job details" close={close}>
+      <div className="space-y-5 break-words">
         {query.isPending && <Loader label="Loading job details…" />}
         {query.isError && (
           <p role="alert">
@@ -212,7 +196,7 @@ function Details({
           </>
         )}
       </div>
-    </dialog>
+    </Sheet>
   );
 }
 
@@ -243,7 +227,25 @@ export function JobsPage() {
   );
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string>();
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const defaultExtra = {
+    employmentType: '',
+    experienceLevel: '',
+    sourcePlatform: '',
+    sort: options.priority ? 'RELEVANCE' : 'NEWEST',
+    savedOnly: false,
+    includeExpired: false,
+  };
+  const [extra, setExtra] = useState(defaultExtra);
   const form = useRef<HTMLFormElement>(null);
+
+  const extraFilterCount =
+    Number(Boolean(extra.employmentType)) +
+    Number(Boolean(extra.experienceLevel)) +
+    Number(Boolean(extra.sourcePlatform)) +
+    Number(extra.sort !== (options.priority ? 'RELEVANCE' : 'NEWEST')) +
+    Number(extra.savedOnly) +
+    Number(extra.includeExpired);
 
   const sources = useQuery({
     queryKey: ['job-sources', user?.id],
@@ -271,15 +273,32 @@ export function JobsPage() {
     },
   });
 
-  function search(event?: unknown) {
+  function search(event?: unknown, nextExtra = extra) {
     if (event) track('filter');
     const params = new URLSearchParams();
     new FormData(form.current!).forEach((value, key) => {
       if (typeof value === 'string' && value.trim() && !(key === 'sort' && value === 'RELEVANCE'))
         params.set(key, value.trim());
     });
+    (['employmentType', 'experienceLevel', 'sourcePlatform'] as const).forEach((key) => {
+      const value = nextExtra[key];
+      if (value) params.set(key, value);
+      else params.delete(key);
+    });
+    if (nextExtra.sort && nextExtra.sort !== 'RELEVANCE') params.set('sort', nextExtra.sort);
+    else params.delete('sort');
+    if (nextExtra.savedOnly) params.set('savedOnly', 'true');
+    else params.delete('savedOnly');
+    if (nextExtra.includeExpired) params.set('includeExpired', 'true');
+    else params.delete('includeExpired');
     setPage(1);
     setFilters(params.toString());
+  }
+
+  function updateExtra(patch: Partial<typeof defaultExtra>) {
+    const next = { ...extra, ...patch };
+    setExtra(next);
+    search('filter', next);
   }
 
   const emptySources = sources.data?.every((s) => !s.lastSyncedAt);
@@ -374,32 +393,8 @@ export function JobsPage() {
               Search
             </Button>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {Object.entries(choices).map(([name, [label, values]]) => (
-              <label key={name} className="min-w-0 text-sm font-medium text-slate-800">
-                {label}
-                <select
-                  className="field"
-                  name={name}
-                  defaultValue={name === 'sort' && !options.priority ? 'NEWEST' : undefined}
-                  onChange={search}
-                >
-                  {name !== 'sort' && <option value="">All</option>}
-                  {values.map((v) => (
-                    <option value={v} key={v}>
-                      {v === 'SALARY_HIGH'
-                        ? 'Highest salary'
-                        : v === 'TITLE_ASC'
-                          ? 'Title A–Z'
-                          : display(v)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ))}
-          </div>
           <div className="flex flex-wrap items-center gap-4 border-t pt-3">
-            {Object.entries(flags).map(([name, label]) => (
+            {(['remoteOnly', 'useMyPreferences'] as const).map((name) => (
               <label
                 key={name}
                 className="flex cursor-pointer items-center gap-2 text-sm text-slate-700"
@@ -409,27 +404,116 @@ export function JobsPage() {
                   type="checkbox"
                   name={name}
                   value="true"
-                  onChange={search}
+                  onChange={() => search('filter')}
                 />
-                {label}
+                {flags[name]}
               </label>
             ))}
             <Button
               type="button"
               size="sm"
-              variant="ghost"
-              className="text-indigo-600 hover:bg-indigo-50 sm:ml-auto"
-              onClick={() => {
-                track('filter');
-                form.current?.reset();
-                search();
-                setPage(1);
-              }}
+              variant="outline"
+              className="sm:ml-auto"
+              aria-haspopup="dialog"
+              aria-expanded={filtersOpen}
+              onClick={() => setFiltersOpen(true)}
             >
-              Clear filters
+              <SlidersHorizontal size={14} />
+              More filters{extraFilterCount ? ` (${extraFilterCount})` : ''}
             </Button>
+            {extraFilterCount > 0 && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="text-indigo-600 hover:bg-indigo-50"
+                onClick={() => {
+                  track('filter');
+                  form.current?.reset();
+                  const resetExtra = {
+                    ...defaultExtra,
+                    sort: options.priority ? 'RELEVANCE' : 'NEWEST',
+                  };
+                  setExtra(resetExtra);
+                  search(undefined, resetExtra);
+                  setPage(1);
+                }}
+              >
+                Clear filters
+              </Button>
+            )}
           </div>
         </form>
+        {filtersOpen && (
+          <Sheet title="Filter & sort jobs" close={() => setFiltersOpen(false)}>
+            <div className="space-y-4 text-sm">
+              {Object.entries(choices).map(([name, [label, values]]) => {
+                const keyName = name as keyof typeof choices;
+                return (
+                  <label key={name} className="block min-w-0 font-medium text-slate-800">
+                    {label}
+                    <select
+                      className="field"
+                      value={extra[keyName]}
+                      onChange={(e) => updateExtra({ [keyName]: e.target.value })}
+                    >
+                      {name !== 'sort' && <option value="">All</option>}
+                      {values.map((v) => (
+                        <option value={v} key={v}>
+                          {v === 'SALARY_HIGH'
+                            ? 'Highest salary'
+                            : v === 'TITLE_ASC'
+                              ? 'Title A–Z'
+                              : display(v)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                );
+              })}
+              <div className="space-y-2 border-t pt-3">
+                {(['savedOnly', 'includeExpired'] as const).map((name) => (
+                  <label
+                    key={name}
+                    className="flex cursor-pointer items-center gap-2 text-slate-700"
+                  >
+                    <input
+                      className="accent-indigo-600"
+                      type="checkbox"
+                      checked={extra[name]}
+                      onChange={(e) => updateExtra({ [name]: e.target.checked })}
+                    />
+                    {flags[name]}
+                  </label>
+                ))}
+              </div>
+              <div className="flex flex-wrap justify-between gap-2 border-t pt-3">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    track('filter');
+                    form.current?.reset();
+                    const resetExtra = {
+                      ...defaultExtra,
+                      sort: options.priority ? 'RELEVANCE' : 'NEWEST',
+                    };
+                    setExtra(resetExtra);
+                    search(undefined, resetExtra);
+                    setPage(1);
+                    setFiltersOpen(false);
+                  }}
+                >
+                  Reset all filters
+                </Button>
+                <Button type="button" size="sm" onClick={() => setFiltersOpen(false)}>
+                  Done
+                </Button>
+              </div>
+            </div>
+          </Sheet>
+        )}
 
         {jobs.isLoading ? (
           <LoadingCards kind="jobs" label="Loading jobs…" />
@@ -477,68 +561,85 @@ export function JobsPage() {
         )}
 
         <div className="space-y-3.5">
-          {data?.items.map((job) => (
-            <article
-              key={job.id}
-              className="space-y-4 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm transition hover:border-indigo-200 hover:shadow-md"
-            >
-              <JobInfo job={job} />
-              {!options.compact && (
-                <p className="line-clamp-2 break-words text-sm leading-relaxed text-muted-foreground">
-                  {job.description}
-                </p>
-              )}
-              {job.skills.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {job.skills.slice(0, 6).map((skill, idx) => (
-                    <span
-                      key={idx}
-                      className="skill-chip rounded-md border px-2 py-0.5 text-xs font-medium"
-                    >
-                      {skill}
-                    </span>
-                  ))}
-                  {job.skills.length > 6 && (
-                    <span className="px-1 py-0.5 text-xs text-muted-foreground">
-                      +{job.skills.length - 6} more
-                    </span>
-                  )}
+          <Results
+            key={JSON.stringify(data?.items.map((x) => x.id))}
+            name="jobs"
+            columns={['Title', 'Company', 'Location']}
+            rows={(data?.items ?? []).map((job) => ({
+              id: job.id,
+              values: [job.title, job.companyName, job.location],
+            }))}
+          >
+            {data?.items.map((job) => (
+              <article
+                key={job.id}
+                className="space-y-4 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm transition hover:border-indigo-200 hover:shadow-md"
+              >
+                <Pick id={job.id} label={job.title} />
+                <JobInfo job={job} />
+                {!options.compact && (
+                  <p className="line-clamp-2 break-words text-sm leading-relaxed text-muted-foreground">
+                    {job.description}
+                  </p>
+                )}
+                {job.skills.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {job.skills.slice(0, 6).map((skill, idx) => (
+                      <span
+                        key={idx}
+                        className="skill-chip rounded-md border px-2 py-0.5 text-xs font-medium"
+                      >
+                        {skill}
+                      </span>
+                    ))}
+                    {job.skills.length > 6 && (
+                      <span className="px-1 py-0.5 text-xs text-muted-foreground">
+                        +{job.skills.length - 6} more
+                      </span>
+                    )}
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    aria-haspopup="dialog"
+                    aria-expanded={selected === job.id}
+                    onClick={() => setSelected(job.id)}
+                  >
+                    View details
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-pressed={job.isSaved}
+                    loading={save.isPending && save.variables?.id === job.id}
+                    disabled={save.isPending}
+                    onClick={() => save.mutate(job)}
+                  >
+                    <Bookmark
+                      className={job.isSaved ? 'fill-current text-indigo-600' : ''}
+                      size={15}
+                    />
+                    {job.isSaved ? 'Saved' : 'Save'}
+                  </Button>
+                  <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+                    {prepEnabled && !job.isExpired && (
+                      <Button asChild variant="outline" size="sm">
+                        <a href={'/interview/jobs/' + job.id}>Prepare for Interview</a>
+                      </Button>
+                    )}
+                    {!job.isExpired && (
+                      <Button asChild variant="outline" size="sm">
+                        <a href={'/applications?job=' + job.id}>Prepare Application</a>
+                      </Button>
+                    )}
+                    <Apply job={job} />
+                  </div>
                 </div>
-              )}
-              <div className="flex flex-wrap items-center gap-2 border-t pt-3">
-                <Button size="sm" variant="outline" onClick={() => setSelected(job.id)}>
-                  View details
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  aria-pressed={job.isSaved}
-                  loading={save.isPending && save.variables?.id === job.id}
-                  disabled={save.isPending}
-                  onClick={() => save.mutate(job)}
-                >
-                  <Bookmark
-                    className={job.isSaved ? 'fill-current text-indigo-600' : ''}
-                    size={15}
-                  />
-                  {job.isSaved ? 'Saved' : 'Save'}
-                </Button>
-                <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-                  {prepEnabled && !job.isExpired && (
-                    <Button asChild variant="outline" size="sm">
-                      <a href={'/interview/jobs/' + job.id}>Prepare for Interview</a>
-                    </Button>
-                  )}
-                  {!job.isExpired && (
-                    <Button asChild variant="outline" size="sm">
-                      <a href={'/applications?job=' + job.id}>Prepare Application</a>
-                    </Button>
-                  )}
-                  <Apply job={job} />
-                </div>
-              </div>
-            </article>
-          ))}
+              </article>
+            ))}
+          </Results>
         </div>
 
         {(pages > 1 || page > 1) && (

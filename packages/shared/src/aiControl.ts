@@ -90,10 +90,36 @@ export const PlanAllowancesMapSchema = z.strictObject({
 });
 export type PlanAllowancesMapDto = z.infer<typeof PlanAllowancesMapSchema>;
 
+export const GeminiPoolKeyCardSchema = z.strictObject({
+  id: z.string().uuid(),
+  label: z.string(),
+  keyMask: z.string(),
+  enabled: z.boolean(),
+  priority: z.number().int().min(1).max(999),
+  dailyLimit: count.min(1).max(100000),
+  requestsToday: count,
+  healthStatus: z.enum([
+    'HEALTHY',
+    'QUOTA_EXHAUSTED',
+    'RATE_LIMIT',
+    'INVALID_CREDENTIALS',
+    'DISABLED',
+  ]),
+  cooldownUntil: iso.nullable(),
+  lastUsedAt: iso.nullable(),
+  lastErrorKind: z.string().nullable(),
+  lastAdminAlertAt: iso.nullable(),
+});
+export type GeminiPoolKeyCardDto = z.infer<typeof GeminiPoolKeyCardSchema>;
+
 export const AiGlobalSettingsSchema = z.strictObject({
   failoverEnabled: z.boolean(),
   paidProvidersEnabled: z.boolean(),
   emergencyDisableExternalAi: z.boolean(),
+  geminiDailyReminderEnabled: z.boolean().optional(),
+  geminiDailyReminderHourUtc: z.number().int().min(0).max(23).optional(),
+  geminiAdminAlertEmail: z.string().email().nullable().optional(),
+  lastGeminiReminderDateKey: z.string().nullable().optional(),
   configVersion: z.number().int().positive(),
   updatedAt: iso.nullable(),
 });
@@ -105,6 +131,7 @@ export const AiControlCenterOverviewSchema = z.strictObject({
   overallDailyRequests: count,
   overallMonthlyEstimatedCostUsd: z.number().nonnegative(),
   providers: z.array(AiProviderCardSchema),
+  geminiKeyPool: z.array(GeminiPoolKeyCardSchema).optional(),
   recentFailures: z.array(AiFailureLogSchema),
   auditEvents: z.array(AdminAuditEventSchema),
   planAllowances: PlanAllowancesMapSchema,
@@ -138,10 +165,39 @@ export const UpdateAiGlobalSettingsSchema = z
     failoverEnabled: z.boolean().optional(),
     paidProvidersEnabled: z.boolean().optional(),
     emergencyDisableExternalAi: z.boolean().optional(),
+    geminiDailyReminderEnabled: z.boolean().optional(),
+    geminiDailyReminderHourUtc: z.number().int().min(0).max(23).optional(),
+    geminiAdminAlertEmail: z.string().trim().email().max(254).nullable().optional(),
     confirmPassword: z.string().min(1).max(72).optional(),
   })
   .refine((v) => Object.keys(v).some((k) => k !== 'confirmPassword'), 'Provide a global setting');
 export type UpdateAiGlobalSettingsDto = z.infer<typeof UpdateAiGlobalSettingsSchema>;
+
+export const CreateGeminiKeySchema = z.strictObject({
+  label: z.string().trim().min(1).max(80),
+  apiKey: z.string().trim().min(12).max(512),
+  dailyLimit: count.min(1).max(100000).default(20),
+  priority: z.number().int().min(1).max(999).default(1),
+  confirmPassword: z.string().min(1).max(72).optional(),
+});
+export type CreateGeminiKeyDto = z.infer<typeof CreateGeminiKeySchema>;
+
+export const UpdateGeminiKeySchema = z
+  .strictObject({
+    label: z.string().trim().min(1).max(80).optional(),
+    apiKey: z.string().trim().min(12).max(512).optional(),
+    enabled: z.boolean().optional(),
+    dailyLimit: count.min(1).max(100000).optional(),
+    priority: z.number().int().min(1).max(999).optional(),
+    confirmPassword: z.string().min(1).max(72).optional(),
+  })
+  .refine((v) => Object.keys(v).some((k) => k !== 'confirmPassword'), 'Provide a field to update');
+export type UpdateGeminiKeyDto = z.infer<typeof UpdateGeminiKeySchema>;
+
+export const TestGeminiAlertSchema = z.strictObject({
+  kind: z.enum(['DAILY_REMINDER', 'QUOTA_ALERT']).default('DAILY_REMINDER'),
+});
+export type TestGeminiAlertDto = z.infer<typeof TestGeminiAlertSchema>;
 
 export const UpdatePlanAllowancesSchema = z.strictObject({
   planCode: z.enum(PlanCode),

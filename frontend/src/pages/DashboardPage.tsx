@@ -1,3 +1,5 @@
+import { downloadRows, Sheet, useExport } from '@/components/ResultTools';
+import { Flight } from '@/components/Flight';
 import InterviewProgress from './InterviewProgress';
 import { LoadingCards } from '@/components/ui/Loader';
 import { useState, type ReactNode } from 'react';
@@ -8,6 +10,8 @@ import {
   RefreshCw,
   CheckCircle2,
   Circle,
+  Download,
+  SlidersHorizontal,
   Sparkles,
   Target,
   Send,
@@ -32,7 +36,11 @@ const series = [
 ] as const;
 
 const stamp = (date: string) =>
-  new Date(date).toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  new Date(date).toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'UTC',
+  });
 
 function Trend({ days }: { days: DashboardAnalyticsDto['dailyActivity'] }) {
   const [index, pick] = useState(days.length - 1);
@@ -182,7 +190,9 @@ function Bars({ rows, total, color }: { rows: [string, number][]; total: number;
           <div className="h-2 overflow-hidden rounded-full bg-slate-100">
             <div
               className={'h-full rounded-full transition-all ' + color}
-              style={{ width: Math.min(100, (100 * value) / (total || 1)) + '%' }}
+              style={{
+                width: Math.min(100, (100 * value) / (total || 1)) + '%',
+              }}
             />
           </div>
         </div>
@@ -470,7 +480,8 @@ function AdvancedAnalyticsSection() {
         <div>
           <strong className="text-slate-900">Advanced Analytics</strong>
           <p className="text-xs text-slate-600">
-            Source-level match scores and recommendation breakdowns are unlocked on Pro and Scale plans.
+            Source-level match scores and recommendation breakdowns are unlocked on Pro and Scale
+            plans.
           </p>
         </div>
         <Link
@@ -492,7 +503,10 @@ function AdvancedAnalyticsSection() {
           </p>
           {adv.data.byPlatform.length ? (
             adv.data.byPlatform.map((row) => (
-              <div key={row.platform} className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2">
+              <div
+                key={row.platform}
+                className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2"
+              >
                 <span>{display(row.platform)}</span>
                 <span className="tabular-nums font-medium">
                   {row.total} jobs · {row.avgScore}% avg
@@ -500,7 +514,9 @@ function AdvancedAnalyticsSection() {
               </div>
             ))
           ) : (
-            <p className="text-xs text-muted-foreground">Run matching to populate platform insights.</p>
+            <p className="text-xs text-muted-foreground">
+              Run matching to populate platform insights.
+            </p>
           )}
         </div>
         <div className="space-y-2 text-sm">
@@ -509,7 +525,10 @@ function AdvancedAnalyticsSection() {
           </p>
           {adv.data.matchDistribution.length ? (
             adv.data.matchDistribution.map((row) => (
-              <div key={row.recommendation} className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2">
+              <div
+                key={row.recommendation}
+                className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2"
+              >
                 <span>{display(row.recommendation)}</span>
                 <strong className="tabular-nums">{row.count}</strong>
               </div>
@@ -526,6 +545,8 @@ function AdvancedAnalyticsSection() {
 export function DashboardPage() {
   const user = useSession();
   const [range, setRange] = useState(30);
+  const csv = useExport();
+  const [toolsOpen, setToolsOpen] = useState(false);
   const health = useHealthQuery();
   const query = useQuery({
     queryKey: ['dashboard', user?.id, range],
@@ -539,7 +560,8 @@ export function DashboardPage() {
   });
   return (
     <div className="mx-auto max-w-7xl space-y-5">
-      <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border bg-gradient-to-r from-indigo-50/70 via-white to-violet-50/60 p-5 shadow-sm">
+      <header className="flight-banner flex flex-wrap items-center justify-between gap-4 rounded-2xl border bg-gradient-to-r from-indigo-50/70 via-white to-violet-50/60 p-5 shadow-sm">
+        <Flight small />
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-slate-900">
             AI JobPilot Dashboard
@@ -547,7 +569,7 @@ export function DashboardPage() {
           <p className="text-sm text-muted-foreground">Account totals and daily activity in UTC</p>
         </div>
         <div
-          className="flex items-center gap-1 rounded-xl border bg-white p-1 shadow-sm"
+          className="flex flex-wrap items-center gap-1.5 rounded-xl border bg-white p-1 shadow-sm"
           role="group"
           aria-label="Daily activity range"
         >
@@ -563,19 +585,92 @@ export function DashboardPage() {
             </Button>
           ))}
           <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Refresh dashboard"
-            loading={query.isFetching}
-            onClick={() => {
-              void query.refetch();
-              void health.refetch();
-            }}
+            size="sm"
+            variant="outline"
+            aria-expanded={toolsOpen}
+            aria-label="Dashboard actions & export"
+            onClick={() => setToolsOpen(true)}
           >
-            {!query.isFetching && <RefreshCw size={16} />}
+            <SlidersHorizontal size={14} />
+            Tools
           </Button>
         </div>
-      </header><InterviewProgress compact/>
+      </header>
+      {toolsOpen && (
+        <Sheet
+          busy={csv.exporting}
+          title="Dashboard tools & export"
+          close={() => setToolsOpen(false)}
+        >
+          <div className="space-y-4 text-sm">
+            <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+              <p className="font-semibold text-slate-900">Export analytics CSV</p>
+              <p className="text-xs text-slate-600">
+                Download your {range}-day UTC matches and application counts cleanly as CSV.
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                loading={csv.exporting}
+                disabled={csv.exporting || !query.data?.dailyActivity.length || query.isFetching}
+                onClick={() =>
+                  csv.run(() =>
+                    downloadRows(
+                      'activity',
+                      ['Date (UTC)', 'Matches', 'Applications created', 'Submitted'],
+                      (query.data?.dailyActivity ?? []).map((d) => [
+                        d.date,
+                        d.matchedCount,
+                        d.applicationsCreated,
+                        d.applicationsSubmitted,
+                      ]),
+                    ),
+                  )
+                }
+              >
+                <Download size={14} />
+                Export CSV ({range}d)
+              </Button>
+              {csv.error && <p role="alert">Export failed. Try again.</p>}
+              {query.isError && (
+                <p role="alert">Analytics unavailable. Use refresh below to retry.</p>
+              )}
+            </div>
+            <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+              <p className="font-semibold text-slate-900">Refresh dashboard metrics</p>
+              <p className="text-xs text-slate-600">
+                Refresh activity for this date range and check system health.
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label="Refresh dashboard"
+                loading={query.isFetching || health.isFetching}
+                onClick={() => {
+                  void query.refetch();
+                  void health.refetch();
+                }}
+              >
+                {!query.isFetching && <RefreshCw size={14} />}
+                Refresh dashboard
+              </Button>
+            </div>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <Button asChild size="sm" variant="ghost">
+                <Link to="/billing" onClick={() => setToolsOpen(false)}>
+                  Billing &amp; usage meter
+                </Link>
+              </Button>
+              <Button asChild size="sm" variant="ghost">
+                <Link to="/matches" onClick={() => setToolsOpen(false)}>
+                  Run job matching
+                </Link>
+              </Button>
+            </div>
+          </div>
+        </Sheet>
+      )}
+      <InterviewProgress compact />
       {query.isLoading && <LoadingCards kind="stats" label="Loading dashboard…" />}
       {query.isError && (
         <p

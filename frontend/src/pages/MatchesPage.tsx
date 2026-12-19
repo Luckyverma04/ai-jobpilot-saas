@@ -1,3 +1,4 @@
+import { Results, Pick, Sheet } from '@/components/ResultTools';
 import './MatchesPage.css';
 import { track, useOptions } from '@/components/Workspace';
 import { QuickFilters } from '@/components/QuickFilters';
@@ -260,7 +261,7 @@ function Detail({
   resumeId?: string;
 }) {
   const user = useSession();
-  const { data, isError } = useQuery({
+  const { data, isError, refetch, isFetching } = useQuery({
     queryKey: ['matches', user?.id, 'detail', id],
     queryFn: async ({ signal }) =>
       JobMatchSchema.parse(await authorized('/matches/' + id, 'GET', undefined, signal)),
@@ -268,7 +269,16 @@ function Detail({
   if (!data)
     return (
       <p className="text-sm text-muted-foreground">
-        {isError ? 'Could not load details.' : <Loader label="Loading details…" />}
+        {isError ? (
+          <span role="alert">
+            Could not load details.{' '}
+            <Button disabled={isFetching} onClick={() => void refetch()}>
+              Retry
+            </Button>
+          </span>
+        ) : (
+          <Loader label="Loading details…" />
+        )}
       </p>
     );
   const prepHref =
@@ -332,7 +342,10 @@ function Coach({ resume }: { resume: string }) {
     mutationFn: async () => {
       track('assistant');
       return CoachResponse.parse(
-        await authorized('/coach', 'POST', { topic, ...(resume ? { resumeId: resume } : {}) }),
+        await authorized('/coach', 'POST', {
+          topic,
+          ...(resume ? { resumeId: resume } : {}),
+        }),
       );
     },
   });
@@ -421,6 +434,7 @@ export function MatchesPage() {
   const [role, setRole] = useState('');
   const [roleTouched, setRoleTouched] = useState(false);
   const [open, setOpen] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   function update(p: Partial<typeof initial>) {
     track('filter');
@@ -807,15 +821,37 @@ export function MatchesPage() {
             aria-label="Match filters"
             className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 text-sm shadow-sm"
           >
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-600">
               <SlidersHorizontal size={14} className="text-indigo-600" />
               Filter &amp; sort matches
-              <Button size="sm" variant="ghost" className="ml-auto" onClick={() => showGroup('')}>
-                Clear filters
-              </Button>
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  aria-expanded={filtersOpen}
+                  aria-haspopup="dialog"
+                  onClick={() => setFiltersOpen(true)}
+                >
+                  More filters{' '}
+                  {[
+                    filters.role,
+                    filters.indiaOnly,
+                    filters.experienceBand,
+                    filters.remoteOnly,
+                    filters.recommendation,
+                    filters.sort !== (options.priority ? 'RELEVANCE' : 'SCORE_DESC'),
+                  ].filter(Boolean).length || ''}
+                  {filters.recommendation || filters.remoteOnly || filters.sort !== 'RELEVANCE'
+                    ? ' · Active'
+                    : ''}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => showGroup('')}>
+                  Clear filters
+                </Button>
+              </div>
             </div>
-            <QuickFilters values={filters} change={update} />
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_auto]">
               <input
                 className="field"
                 type="search"
@@ -825,30 +861,6 @@ export function MatchesPage() {
                 maxLength={160}
                 onChange={(e) => update({ search: e.target.value })}
               />
-              <select
-                className="field"
-                aria-label="Recommendation"
-                value={filters.recommendation}
-                onChange={(e) => update({ recommendation: e.target.value })}
-              >
-                <option value="">All recommendations</option>
-                {Object.values(MatchRecommendation).map((r) => (
-                  <option key={r} value={r}>
-                    {display(r)}
-                  </option>
-                ))}
-              </select>
-              <select
-                className="field"
-                aria-label="Sort matches"
-                value={filters.sort}
-                onChange={(e) => update({ sort: e.target.value })}
-              >
-                <option value="RELEVANCE">Best role & location</option>
-                <option value="SCORE_DESC">Highest score</option>
-                <option value="NEWEST">Newest first</option>
-                <option value="SALARY_DESC">Highest salary</option>
-              </select>
               <label className="font-medium text-slate-700">
                 Minimum score · <span className="text-indigo-700">{min}%</span>
                 <input
@@ -868,15 +880,6 @@ export function MatchesPage() {
                 <input
                   type="checkbox"
                   className="accent-indigo-600"
-                  checked={filters.remoteOnly}
-                  onChange={(e) => update({ remoteOnly: e.target.checked })}
-                />
-                Remote only
-              </label>
-              <label className="flex cursor-pointer items-center gap-2 self-end pb-1 font-medium text-slate-700">
-                <input
-                  type="checkbox"
-                  className="accent-indigo-600"
                   checked={filters.savedOnly}
                   onChange={(e) => update({ savedOnly: e.target.checked })}
                 />
@@ -884,6 +887,69 @@ export function MatchesPage() {
               </label>
             </div>
           </section>
+
+          {filtersOpen && (
+            <Sheet title="Advanced match filters" close={() => setFiltersOpen(false)}>
+              <div className="space-y-4 text-sm">
+                <QuickFilters values={filters} change={update} />
+                <label className="block font-medium text-slate-800">
+                  Recommendation
+                  <select
+                    className="field"
+                    aria-label="Recommendation"
+                    value={filters.recommendation}
+                    onChange={(e) => update({ recommendation: e.target.value })}
+                  >
+                    <option value="">All recommendations</option>
+                    {Object.values(MatchRecommendation).map((r) => (
+                      <option key={r} value={r}>
+                        {display(r)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block font-medium text-slate-800">
+                  Sort matches
+                  <select
+                    className="field"
+                    aria-label="Sort matches"
+                    value={filters.sort}
+                    onChange={(e) => update({ sort: e.target.value })}
+                  >
+                    <option value="RELEVANCE">Best role &amp; location</option>
+                    <option value="SCORE_DESC">Highest score</option>
+                    <option value="NEWEST">Newest first</option>
+                    <option value="SALARY_DESC">Highest salary</option>
+                  </select>
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-700">
+                  <input
+                    type="checkbox"
+                    className="accent-indigo-600"
+                    checked={filters.remoteOnly}
+                    onChange={(e) => update({ remoteOnly: e.target.checked })}
+                  />
+                  Remote only
+                </label>
+                <div className="flex justify-between gap-2 border-t pt-3">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      showGroup('');
+                      setFiltersOpen(false);
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                  <Button type="button" size="sm" onClick={() => setFiltersOpen(false)}>
+                    Done
+                  </Button>
+                </div>
+              </div>
+            </Sheet>
+          )}
 
           {feed.isLoading ? (
             <LoadingCards kind="matches" label={busy ?? 'Loading matches…'} />
@@ -906,108 +972,117 @@ export function MatchesPage() {
             </p>
           )}
           <div className="space-y-3">
-            {data?.items.map((m) => (
-              <article
-                key={m.id}
-                className="space-y-2 rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm transition hover:border-indigo-300 hover:shadow-lg hover:shadow-indigo-100/60 focus-within:border-indigo-300 [overflow-wrap:anywhere]"
-              >
-                <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0">
-                    <h2 className="font-semibold text-slate-900">{m.job.title}</h2>
-                    <p className="text-sm text-slate-600">
-                      {[m.job.companyName, m.job.location].filter(Boolean).join(' · ')}
-                      {m.job.sourcePlatform === 'REMOTIVE' && (
-                        <a
-                          className="ml-2 underline"
-                          href={m.job.jobUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          Via Remotive
-                        </a>
-                      )}
-                    </p>
+            <Results
+              key={JSON.stringify(data?.items.map((x) => x.id))}
+              name="matches"
+              columns={['Title', 'Company', 'Location', 'Match (%)']}
+              rows={(data?.items ?? []).map((m) => ({
+                id: m.id,
+                values: [m.job.title, m.job.companyName, m.job.location, m.score],
+              }))}
+            >
+              {data?.items.map((m) => (
+                <article
+                  key={m.id}
+                  className="space-y-2 rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm transition hover:border-indigo-300 hover:shadow-lg hover:shadow-indigo-100/60 focus-within:border-indigo-300 [overflow-wrap:anywhere]"
+                >
+                  <Pick id={m.id} label={m.job.title} />
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                      <h2 className="font-semibold text-slate-900">{m.job.title}</h2>
+                      <p className="text-sm text-slate-600">
+                        {[m.job.companyName, m.job.location].filter(Boolean).join(' · ')}
+                        {m.job.sourcePlatform === 'REMOTIVE' && (
+                          <a
+                            className="ml-2 underline"
+                            href={m.job.jobUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            Via Remotive
+                          </a>
+                        )}
+                      </p>
+                    </div>
+                    <strong
+                      className={`shrink-0 self-start bg-gradient-to-br shadow-sm rounded-xl px-3 py-1 text-lg font-bold tabular-nums ${tones[m.recommendation]}`}
+                    >
+                      {m.score}%
+                    </strong>
                   </div>
-                  <strong
-                    className={`shrink-0 self-start bg-gradient-to-br shadow-sm rounded-xl px-3 py-1 text-lg font-bold tabular-nums ${tones[m.recommendation]}`}
-                  >
-                    {m.score}%
-                  </strong>
-                </div>
-                <Highlights match={m} />
-                <div className="flex flex-wrap items-center gap-2 border-t pt-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    aria-expanded={open === m.jobId}
-                    onClick={() => setOpen(open === m.jobId ? '' : m.jobId)}
-                  >
-                    {open === m.jobId ? 'Hide details' : 'View details'}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={action.isPending}
-                    loading={
-                      action.isPending &&
-                      action.variables.m.jobId === m.jobId &&
-                      action.variables.remove === false
-                    }
-                    onClick={() => action.mutate({ m, remove: false })}
-                  >
-                    <Bookmark
-                      size={14}
-                      className={m.isSaved ? 'fill-current text-indigo-600' : ''}
-                    />
-                    {m.isSaved ? 'Unsave' : 'Save'}
-                  </Button>
-                  <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-                    {prepEnabled && (
-                      <Button asChild variant="outline" size="sm">
-                        <a
-                          href={
-                            '/interview/jobs/' +
-                            m.jobId +
-                            (activeResume ? '?resumeId=' + encodeURIComponent(activeResume.id) : '')
-                          }
-                        >
-                          Prepare for Interview
-                        </a>
-                      </Button>
-                    )}
-                    <Button asChild variant="outline" size="sm">
-                      <a href={'/applications?job=' + m.jobId}>Prepare Application</a>
-                    </Button>
-                    <Apply job={m.job} />
+                  <Highlights match={m} />
+                  <div className="flex flex-wrap items-center gap-2 border-t pt-2">
                     <Button
                       size="sm"
-                      variant="ghost"
-                      className="text-slate-500 hover:text-rose-700"
+                      variant="outline"
+                      aria-expanded={open === m.jobId}
+                      onClick={() => setOpen(open === m.jobId ? '' : m.jobId)}
+                    >
+                      {open === m.jobId ? 'Hide details' : 'View details'}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
                       disabled={action.isPending}
                       loading={
                         action.isPending &&
                         action.variables.m.jobId === m.jobId &&
-                        action.variables.remove === true
+                        action.variables.remove === false
                       }
-                      onClick={() => action.mutate({ m, remove: true })}
+                      onClick={() => action.mutate({ m, remove: false })}
                     >
-                      <Trash2 size={14} />
-                      Remove match
+                      <Bookmark
+                        size={14}
+                        className={m.isSaved ? 'fill-current text-indigo-600' : ''}
+                      />
+                      {m.isSaved ? 'Unsave' : 'Save'}
                     </Button>
+                    <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+                      {prepEnabled && (
+                        <Button asChild variant="outline" size="sm">
+                          <a
+                            href={
+                              '/interview/jobs/' +
+                              m.jobId +
+                              (activeResume
+                                ? '?resumeId=' + encodeURIComponent(activeResume.id)
+                                : '')
+                            }
+                          >
+                            Prepare for Interview
+                          </a>
+                        </Button>
+                      )}
+                      <Button asChild variant="outline" size="sm">
+                        <a href={'/applications?job=' + m.jobId}>Prepare Application</a>
+                      </Button>
+                      <Apply job={m.job} />
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-slate-500 hover:text-rose-700"
+                        disabled={action.isPending}
+                        loading={
+                          action.isPending &&
+                          action.variables.m.jobId === m.jobId &&
+                          action.variables.remove === true
+                        }
+                        onClick={() => action.mutate({ m, remove: true })}
+                      >
+                        <Trash2 size={14} />
+                        Remove match
+                      </Button>
+                    </div>
                   </div>
-                </div>
-                {open === m.jobId && (
-                  <>
-                    <Breakdown match={m} />
-                    <Detail
-                      id={open}
-                      prepEnabled={prepEnabled}
-                      resumeId={activeResume?.id}
-                    />
-                  </>
-                )}
-              </article>
-            ))}
+                  {open === m.jobId && (
+                    <Sheet title="Match details" close={() => setOpen('')}>
+                      <Breakdown match={m} />
+                      <Detail id={open} prepEnabled={prepEnabled} resumeId={activeResume?.id} />
+                    </Sheet>
+                  )}
+                </article>
+              ))}
+            </Results>
           </div>
 
           {data && (page > 1 || data.total > data.limit) && (

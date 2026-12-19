@@ -12,7 +12,16 @@ import {
   envModelForVendor,
   isApprovedFreeOpenRouterModel,
 } from './catalog.js';
-import { decryptSecret } from './crypto.js';
+import { decryptSecret, maskSecret } from './crypto.js';
+import {
+  GeminiPoolExhaustedError,
+  listActiveGeminiPoolKeys,
+  listGeminiPoolOverview,
+  markGeminiPoolKeyOutcome,
+  notifyAdminGeminiQuotaExhausted,
+  notifyUserGeminiQuotaReached,
+  reserveGeminiPoolKeySlot,
+} from './geminiPool.js';
 import {
   readRedisConfigVersion,
   recordProviderAttempt,
@@ -105,7 +114,12 @@ function defaultPriorityMap(): Map<AiVendor, number> {
 
 export async function loadRuntimeAiConfig(force = false): Promise<RuntimeAiConfig> {
   const now = Date.now();
-  if (!force && env.NODE_ENV !== 'test' && configCache && now - configCache.loadedAt < CACHE_TTL_MS) {
+  if (
+    !force &&
+    env.NODE_ENV !== 'test' &&
+    configCache &&
+    now - configCache.loadedAt < CACHE_TTL_MS
+  ) {
     const redisVersion = await readRedisConfigVersion();
     if (redisVersion === null || redisVersion === configCache.configVersion) {
       return configCache;
@@ -120,20 +134,31 @@ export async function loadRuntimeAiConfig(force = false): Promise<RuntimeAiConfi
     ReturnType<NonNullable<typeof prisma>['aiGlobalSettings']['findUnique']>
   > | null = null;
 
+  let allGeminiPoolKeys: Awaited<ReturnType<typeof listGeminiPoolOverview>> = [];
+
   if (prisma) {
     try {
-      [dbProviders, globalRow] = await Promise.all([
+      [dbProviders, globalRow, allGeminiPoolKeys] = await Promise.all([
         prisma.aiProviderConfig.findMany(),
         prisma.aiGlobalSettings.findUnique({ where: { id: 'default' } }),
+        listGeminiPoolOverview(),
       ]);
     } catch {
       logger.warn('AI controls unavailable, using local fallback');
-      return { providers: [], paidProvidersEnabled: false, emergencyDisableExternalAi: true, failoverEnabled: false, configVersion: 0, loadedAt: now };
+      return {
+        providers: [],
+        paidProvidersEnabled: false,
+        emergencyDisableExternalAi: true,
+        failoverEnabled: false,
+        configVersion: 0,
+        loadedAt: now,
+      };
     }
   }
 
   const dbByVendor = new Map(dbProviders.map((r) => [r.vendor, r]));
-  const paidProvidersEnabled = env.ENABLE_PAID_AI_PROVIDERS && (globalRow?.paidProvidersEnabled ?? true);
+  const paidProvidersEnabled =
+    env.ENABLE_PAID_AI_PROVIDERS && (globalRow?.paidProvidersEnabled ?? true);
   const failoverEnabled = globalRow?.failoverEnabled ?? env.ENABLE_AI_FAILOVER;
   const emergencyDisableExternalAi = globalRow?.emergencyDisableExternalAi ?? false;
   const configVersion = globalRow?.configVersion ?? 1;
@@ -145,7 +170,10 @@ export async function loadRuntimeAiConfig(force = false): Promise<RuntimeAiConfi
     let key = '';
     let keySource: 'DATABASE' | 'ENV' = 'ENV';
 
-    if (vendor === 'ollama') {
+    if (vendor === 'gemini' && allGeminiPoolKeys.some((k) => k.enabled)) {
+      key = '__GEMINI_POOL__';
+      keySource = 'DATABASE';
+    } else if (vendor === 'ollama') {
       key = row?.baseUrl?.trim() || env.OLLAMA_BASE_URL || '';
       keySource = row?.baseUrl ? 'DATABASE' : 'ENV';
     } else if (row?.encryptedApiKey) {
@@ -170,14 +198,22 @@ export async function loadRuntimeAiConfig(force = false): Promise<RuntimeAiConfi
 
     // Env defaults still permit configured providers when DB row isn't created yet
     const envBudget = envDailyBudgetForVendor(vendor);
-    const dailyRequestBudget = row ? row.dailyRequestBudget : envBudget;
+    const poolTotalBudget =
+      vendor === 'gemini'
+        ? allGeminiPoolKeys.filter((k) => k.enabled).reduce((sum, k) => sum + k.dailyLimit, 0)
+        : 0;
+    const dailyRequestBudget = row
+      ? row.dailyRequestBudget
+      : envBudget === 0
+        ? 0
+        : Math.max(envBudget, poolTotalBudget);
     const freePoolDailyBudget = row?.freePoolDailyBudget ?? null;
     const premiumPoolDailyBudget = row?.premiumPoolDailyBudget ?? null;
     const monthlySpendLimitUsd = row?.monthlySpendLimitUsd ?? 0;
-    const cooldownUntil = Math.max(
-      row?.cooldownUntil?.getTime() ?? 0,
-      localCooldownUntil.get(vendor) ?? 0,
-    );
+    const hasEnabledGeminiPool = vendor === 'gemini' && allGeminiPoolKeys.some((k) => k.enabled);
+    const cooldownUntil = hasEnabledGeminiPool
+      ? 0
+      : Math.max(row?.cooldownUntil?.getTime() ?? 0, localCooldownUntil.get(vendor) ?? 0);
 
     resolved.push({
       vendor,
@@ -225,10 +261,7 @@ function buildSyncCandidates(): { vendor: AiVendor; key: string; model: string }
       if (item.isPaid && !env.ENABLE_PAID_AI_PROVIDERS) {
         return false;
       }
-      if (
-        item.vendor === 'openrouter' &&
-        !isApprovedFreeOpenRouterModel(item.model)
-      ) {
+      if (item.vendor === 'openrouter' && !isApprovedFreeOpenRouterModel(item.model)) {
         return false;
       }
       return true;
@@ -254,11 +287,13 @@ export async function selectedAsync(): Promise<
     if (env.AI_PROVIDER !== 'auto' && env.AI_PROVIDER !== p.vendor) return false;
     if (p.isPaid && !cfg.paidProvidersEnabled) return false;
     if (p.dailyRequestBudget <= 0) return false;
-    if (Math.max(p.cooldownUntil, localCooldownUntil.get(p.vendor) ?? 0) > now) return false;
     if (
-      p.vendor === 'openrouter' &&
-      !isApprovedFreeOpenRouterModel(p.model)
+      p.key !== '__GEMINI_POOL__' &&
+      Math.max(p.cooldownUntil, localCooldownUntil.get(p.vendor) ?? 0) > now
     ) {
+      return false;
+    }
+    if (p.vendor === 'openrouter' && !isApprovedFreeOpenRouterModel(p.model)) {
       return false;
     }
     return true;
@@ -266,7 +301,8 @@ export async function selectedAsync(): Promise<
   return match ? { vendor: match.vendor, key: match.key, model: match.model } : undefined;
 }
 
-export const freeDraft = () => ['gemini', 'groq', 'openrouter', 'mistral'].includes(selected()?.vendor ?? '');
+export const freeDraft = () =>
+  ['gemini', 'groq', 'openrouter', 'mistral'].includes(selected()?.vendor ?? '');
 
 export type Messages = { role: 'system' | 'user'; content: string }[];
 
@@ -303,16 +339,25 @@ class ProviderCallError extends Error {
 function parseRetryAfterMs(header: string | null | undefined): number | undefined {
   if (!header) return undefined;
   const seconds = Number(header);
-  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(86_400_000, Math.ceil(seconds * 1000));
+  if (Number.isFinite(seconds) && seconds >= 0)
+    return Math.min(86_400_000, Math.ceil(seconds * 1000));
   const ts = Date.parse(header);
   if (!Number.isNaN(ts)) return Math.min(86_400_000, Math.max(0, ts - Date.now()));
   return undefined;
 }
 
-function classifyHttpError(status: number, bodyText: string, retryAfterHeader?: string | null): ProviderCallError {
+function classifyHttpError(
+  status: number,
+  bodyText: string,
+  retryAfterHeader?: string | null,
+): ProviderCallError {
   const lower = bodyText.toLowerCase();
   const retryAfterMs = parseRetryAfterMs(retryAfterHeader);
-  if (status === 401 || status === 403 || /invalid[_ ]api[_ ]key|unauthorized|permission_denied/.test(lower)) {
+  if (
+    status === 401 ||
+    status === 403 ||
+    /invalid[_ ]api[_ ]key|unauthorized|permission_denied/.test(lower)
+  ) {
     return new ProviderCallError('AUTH', status, undefined, 'Invalid provider credentials');
   }
   if (
@@ -322,13 +367,23 @@ function classifyHttpError(status: number, bodyText: string, retryAfterHeader?: 
     return new ProviderCallError('QUOTA', status, retryAfterMs, 'Provider quota exhausted');
   }
   if (status === 429) {
-    return new ProviderCallError('RATE_LIMIT', status, retryAfterMs, 'Provider rate limit exceeded');
+    return new ProviderCallError(
+      'RATE_LIMIT',
+      status,
+      retryAfterMs,
+      'Provider rate limit exceeded',
+    );
   }
   if (status === 404 || status === 410 || /model.*not found|deprecated|shut down/.test(lower)) {
     return new ProviderCallError('MODEL_UNAVAILABLE', status, undefined, 'Model unavailable');
   }
   if (status >= 500) {
-    return new ProviderCallError('SERVER_ERROR', status, retryAfterMs, 'Upstream provider server error');
+    return new ProviderCallError(
+      'SERVER_ERROR',
+      status,
+      retryAfterMs,
+      'Upstream provider server error',
+    );
   }
   return new ProviderCallError('VALIDATION', status, undefined, 'Provider rejected request');
 }
@@ -354,8 +409,15 @@ export async function invokeProviderOnce(params: {
         response_format: { type: 'json_schema', json_schema: { name, strict: true, schema } },
       });
       const choice = reply.choices[0];
-      const text = choice?.finish_reason === 'stop' && !choice.message.refusal ? choice.message.content : null;
-      if (!text) throw new ProviderCallError('VALIDATION', 200, undefined, 'Invalid or refused OpenAI response');
+      const text =
+        choice?.finish_reason === 'stop' && !choice.message.refusal ? choice.message.content : null;
+      if (!text)
+        throw new ProviderCallError(
+          'VALIDATION',
+          200,
+          undefined,
+          'Invalid or refused OpenAI response',
+        );
       return {
         content: text,
         inputTokens: reply.usage?.prompt_tokens,
@@ -369,7 +431,8 @@ export async function invokeProviderOnce(params: {
           : undefined;
       const msg = err instanceof Error ? err.message : 'OpenAI request failed';
       if (status) {
-        const retryAfter = err instanceof OpenAI.APIError ? err.headers?.get('retry-after') : undefined;
+        const retryAfter =
+          err instanceof OpenAI.APIError ? err.headers?.get('retry-after') : undefined;
         throw classifyHttpError(status, msg, retryAfter);
       }
       if (err instanceof Error && (err.name === 'AbortError' || /timeout/i.test(err.message))) {
@@ -402,7 +465,12 @@ export async function invokeProviderOnce(params: {
     try {
       return (await response.json()) as Record<string, unknown>;
     } catch {
-      throw new ProviderCallError('VALIDATION', 200, undefined, 'Malformed JSON envelope from provider');
+      throw new ProviderCallError(
+        'VALIDATION',
+        200,
+        undefined,
+        'Malformed JSON envelope from provider',
+      );
     }
   };
 
@@ -411,7 +479,11 @@ export async function invokeProviderOnce(params: {
       responseMimeType: 'application/json',
       responseJsonSchema: schema,
     };
-    if (!NO_SAMPLING_GEMINI_MODELS.has(model) && !model.startsWith('gemini-3.') && !model.startsWith('gemini-4')) {
+    if (
+      !NO_SAMPLING_GEMINI_MODELS.has(model) &&
+      !model.startsWith('gemini-3.') &&
+      !model.startsWith('gemini-4')
+    ) {
       generationConfig.temperature = 0;
     }
     const data = await post(
@@ -426,12 +498,16 @@ export async function invokeProviderOnce(params: {
       },
     );
     const candidates = Array.isArray(data.candidates)
-      ? (data.candidates as { finishReason?: string; content?: { parts?: { text?: string; thought?: boolean }[] } }[])
+      ? (data.candidates as {
+          finishReason?: string;
+          content?: { parts?: { text?: string; thought?: boolean }[] };
+        }[])
       : [];
     const c = candidates[0];
     const parts = Array.isArray(c?.content?.parts) ? c.content.parts : [];
     const textPart = parts.find((p) => !p.thought && typeof p.text === 'string');
-    const usage = data.usageMetadata as { promptTokenCount?: number; candidatesTokenCount?: number } | undefined;
+    const usage = data.usageMetadata as
+      { promptTokenCount?: number; candidatesTokenCount?: number } | undefined;
     if (c?.finishReason !== 'STOP' || !textPart?.text) {
       throw new ProviderCallError('VALIDATION', 200, undefined, 'Gemini response incomplete');
     }
@@ -469,9 +545,7 @@ export async function invokeProviderOnce(params: {
   };
 
   const extraHeaders: Record<string, string> =
-    vendor === 'openrouter'
-      ? { 'HTTP-Referer': env.APP_BASE_URL, 'X-Title': 'AI JobPilot' }
-      : {};
+    vendor === 'openrouter' ? { 'HTTP-Referer': env.APP_BASE_URL, 'X-Title': 'AI JobPilot' } : {};
 
   const useJsonSchema = vendor === 'together';
   const payloadMessages: Messages = useJsonSchema
@@ -479,7 +553,8 @@ export async function invokeProviderOnce(params: {
     : [
         {
           role: 'system',
-          content: messages[0]!.content + ' Return valid JSON matching schema: ' + JSON.stringify(schema),
+          content:
+            messages[0]!.content + ' Return valid JSON matching schema: ' + JSON.stringify(schema),
         },
         messages[1]!,
       ];
@@ -506,7 +581,12 @@ export async function invokeProviderOnce(params: {
   const c = choices[0];
   const content = c?.message?.content?.trim();
   if (c?.finish_reason !== 'stop' || c.message?.refusal || !content) {
-    throw new ProviderCallError('VALIDATION', 200, undefined, 'Incomplete or invalid JSON response');
+    throw new ProviderCallError(
+      'VALIDATION',
+      200,
+      undefined,
+      'Incomplete or invalid JSON response',
+    );
   }
   const usage = data.usage as { prompt_tokens?: number; completion_tokens?: number } | undefined;
   return {
@@ -616,11 +696,13 @@ export async function structuredWithMeta(
     if (!p.enabled || !p.key) return false;
     if (env.AI_PROVIDER !== 'auto' && env.AI_PROVIDER !== p.vendor) return false;
     if (p.isPaid && !config.paidProvidersEnabled) return false;
-    if (Math.max(p.cooldownUntil, localCooldownUntil.get(p.vendor) ?? 0) > now) return false;
     if (
-      p.vendor === 'openrouter' &&
-      !isApprovedFreeOpenRouterModel(p.model)
+      p.key !== '__GEMINI_POOL__' &&
+      Math.max(p.cooldownUntil, localCooldownUntil.get(p.vendor) ?? 0) > now
     ) {
+      return false;
+    }
+    if (p.vendor === 'openrouter' && !isApprovedFreeOpenRouterModel(p.model)) {
       return false;
     }
     return true;
@@ -630,6 +712,22 @@ export async function structuredWithMeta(
 
   const attemptList = config.failoverEnabled ? candidates : candidates.slice(0, 1);
   let attemptIndex = 0;
+  let geminiQuotaExhausted = false;
+  const pendingQuotaAlerts: Array<{
+    keyId?: string;
+    label: string;
+    keyMask: string;
+    reason: string;
+    requestsToday?: number;
+    dailyLimit?: number;
+  }> = [];
+
+  async function flushAdminAlerts(failoverOutcome: string) {
+    for (const item of pendingQuotaAlerts) {
+      await notifyAdminGeminiQuotaExhausted({ ...item, failoverOutcome }).catch(() => false);
+    }
+    pendingQuotaAlerts.length = 0;
+  }
 
   for (const candidate of attemptList) {
     const remainingMs = deadline - Date.now();
@@ -637,6 +735,192 @@ export async function structuredWithMeta(
 
     const poolBudget =
       pool === 'FREE' ? candidate.freePoolDailyBudget : candidate.premiumPoolDailyBudget;
+
+    if (candidate.vendor === 'gemini') {
+      const poolOverview = await listGeminiPoolOverview();
+      const enabledPoolRows = poolOverview.filter((k) => k.enabled);
+      if (!enabledPoolRows.length && candidate.key === '__GEMINI_POOL__') {
+        attemptIndex++;
+        continue;
+      }
+      if (enabledPoolRows.length > 0) {
+        const activePoolKeys = await listActiveGeminiPoolKeys();
+        if (activePoolKeys.length === 0) {
+          geminiQuotaExhausted = true;
+          for (const k of enabledPoolRows) {
+            if (k.healthStatus === 'QUOTA_EXHAUSTED' || k.requestsToday >= k.dailyLimit) {
+              pendingQuotaAlerts.push({
+                keyId: k.id,
+                label: k.label,
+                keyMask: k.keyMask,
+                reason: 'Daily quota exhausted',
+                requestsToday: k.requestsToday,
+                dailyLimit: k.dailyLimit,
+              });
+            }
+          }
+          attemptIndex++;
+          continue;
+        }
+
+        for (const [keyIndex, pk] of activePoolKeys.entries()) {
+          if (deadline - Date.now() < 500) break;
+          const slot = await reserveGeminiPoolKeySlot(pk.id, pk.fingerprint, {
+            vendor: 'gemini',
+            pool,
+            dailyBudget: candidate.dailyRequestBudget,
+            poolBudget,
+            monthlySpendLimitUsd: candidate.monthlySpendLimitUsd,
+          });
+          const reservation = slot.reservation;
+          if (!slot.allowed || !reservation) {
+            geminiQuotaExhausted = true;
+            if (slot.dailyLimit)
+              pendingQuotaAlerts.push({
+                keyId: pk.id,
+                label: pk.label,
+                keyMask: pk.keyMask,
+                reason: reservation?.reason ?? 'Daily request limit reached',
+                requestsToday: slot.requestsToday,
+                dailyLimit: slot.dailyLimit,
+              });
+            if (reservation) break;
+            continue;
+          }
+          const start = performance.now();
+          const attemptTimeout = Math.min(perRequestTimeout, deadline - Date.now());
+          if (attemptTimeout <= 0) break;
+          try {
+            const res = await invokeProviderOnce({
+              vendor: 'gemini',
+              key: pk.key,
+              model: candidate.model,
+              name,
+              schema,
+              messages,
+              timeoutMs: attemptTimeout,
+            });
+            const latencyMs = Math.round(performance.now() - start);
+            let parsed: unknown;
+            try {
+              parsed = JSON.parse(res.content);
+            } catch {
+              throw new ProviderCallError(
+                'VALIDATION',
+                200,
+                undefined,
+                'Model returned non-JSON content',
+              );
+            }
+            if (opts.validateJson && !opts.validateJson(parsed)) {
+              throw new ProviderCallError(
+                'VALIDATION',
+                200,
+                undefined,
+                'Model output failed validation',
+              );
+            }
+
+            await Promise.allSettled([
+              markGeminiPoolKeyOutcome({
+                keyId: pk.id,
+                fingerprint: pk.fingerprint,
+                dateKey: slot.dateKey,
+                success: true,
+              }),
+              markProviderHealth('gemini', true),
+              recordProviderAttempt({
+                userId: opts.userId,
+                operation,
+                vendor: 'gemini',
+                model: candidate.model,
+                pool,
+                dateKey: reservation.dateKey,
+                monthKey: reservation.monthKey,
+                success: true,
+                latencyMs,
+                inputTokens: res.inputTokens,
+                outputTokens: res.outputTokens,
+                fallbackUsed: attemptIndex > 0 || keyIndex > 0 || pendingQuotaAlerts.length > 0,
+              }),
+            ]);
+
+            const usedPoolFailover = keyIndex > 0 || pendingQuotaAlerts.length > 0;
+            if (usedPoolFailover) {
+              await flushAdminAlerts(
+                `Failover succeeded using Gemini key "${pk.label}" (${pk.keyMask})`,
+              );
+            }
+
+            return {
+              content: res.content,
+              vendor: 'gemini',
+              model: candidate.model,
+              inputTokens: res.inputTokens,
+              outputTokens: res.outputTokens,
+              latencyMs,
+              fallbackUsed: attemptIndex > 0 || usedPoolFailover,
+            };
+          } catch (err) {
+            const latencyMs = Math.round(performance.now() - start);
+            const pErr =
+              err instanceof ProviderCallError
+                ? err
+                : new ProviderCallError('NETWORK', undefined, undefined, 'Provider call failed');
+
+            await Promise.allSettled([
+              markGeminiPoolKeyOutcome({
+                keyId: pk.id,
+                fingerprint: pk.fingerprint,
+                dateKey: slot.dateKey,
+                success: false,
+                errorKind: pErr.kind,
+                cooldownMs: pErr.retryAfterMs,
+              }),
+              recordProviderAttempt({
+                userId: opts.userId,
+                operation,
+                vendor: 'gemini',
+                model: candidate.model,
+                pool,
+                dateKey: reservation.dateKey,
+                monthKey: reservation.monthKey,
+                success: false,
+                errorKind: pErr.kind,
+                httpStatus: pErr.status,
+                latencyMs,
+                fallbackUsed: attemptIndex > 0,
+              }),
+            ]);
+
+            if (pErr.kind === 'QUOTA' || pErr.kind === 'RATE_LIMIT') {
+              geminiQuotaExhausted = true;
+              pendingQuotaAlerts.push({
+                keyId: pk.id,
+                label: pk.label,
+                keyMask: pk.keyMask,
+                reason:
+                  pErr.status === 429 ? 'HTTP 429 Rate Limit / Quota Exhausted' : 'Quota Exhausted',
+                requestsToday: slot.requestsToday,
+                dailyLimit: slot.dailyLimit,
+              });
+            }
+            if (!config.failoverEnabled) break;
+          }
+        }
+
+        await markProviderHealth(
+          'gemini',
+          false,
+          geminiQuotaExhausted ? 'QUOTA' : 'SERVER_ERROR',
+          geminiQuotaExhausted
+            ? 'All configured Gemini keys exhausted'
+            : 'Gemini pool request failed',
+        ).catch(() => {});
+        attemptIndex++;
+        continue;
+      }
+    }
 
     const maxAttemptsForVendor = 2; // 1 initial + up to 1 bounded retry for transient errors
     let vendorSucceeded = false;
@@ -654,6 +938,7 @@ export async function structuredWithMeta(
       }).catch(() => null);
       if (!reservation) {
         logger.warn('AI budget unavailable, skipping external requests');
+        if (geminiQuotaExhausted) break;
         return null;
       }
 
@@ -662,6 +947,16 @@ export async function structuredWithMeta(
           { vendor: candidate.vendor, reason: reservation.reason, pool },
           'AI provider skipped due to budget cap',
         );
+        if (candidate.vendor === 'gemini') {
+          geminiQuotaExhausted = true;
+          pendingQuotaAlerts.push({
+            label: 'Primary Gemini key',
+            keyMask: maskSecret(candidate.key),
+            reason: reservation.reason ?? 'Daily budget reached',
+            requestsToday: reservation.reservedAll,
+            dailyLimit: reservation.dailyBudget,
+          });
+        }
         break;
       }
 
@@ -683,10 +978,20 @@ export async function structuredWithMeta(
         try {
           parsed = JSON.parse(res.content);
         } catch {
-          throw new ProviderCallError('VALIDATION', 200, undefined, 'Model returned non-JSON content');
+          throw new ProviderCallError(
+            'VALIDATION',
+            200,
+            undefined,
+            'Model returned non-JSON content',
+          );
         }
         if (opts.validateJson && !opts.validateJson(parsed)) {
-          throw new ProviderCallError('VALIDATION', 200, undefined, 'Model output failed validation');
+          throw new ProviderCallError(
+            'VALIDATION',
+            200,
+            undefined,
+            'Model output failed validation',
+          );
         }
 
         await Promise.allSettled([
@@ -705,11 +1010,16 @@ export async function structuredWithMeta(
             outputTokens: res.outputTokens,
             fallbackUsed: attemptIndex > 0,
           }),
-        ]).then(results => {
-          if (results.some(result => result.status === 'rejected'))
+        ]).then((results) => {
+          if (results.some((result) => result.status === 'rejected'))
             logger.warn({ vendor: candidate.vendor }, 'AI usage or health update failed');
         });
 
+        if (pendingQuotaAlerts.length > 0) {
+          await flushAdminAlerts(
+            `Failover succeeded using ${candidate.vendor} (${candidate.model})`,
+          );
+        }
         vendorSucceeded = true;
         return {
           content: res.content,
@@ -728,13 +1038,7 @@ export async function structuredWithMeta(
             : new ProviderCallError('NETWORK', undefined, undefined, 'Provider call failed');
 
         await Promise.allSettled([
-          markProviderHealth(
-            candidate.vendor,
-            false,
-            pErr.kind,
-            pErr.message,
-            pErr.retryAfterMs,
-          ),
+          markProviderHealth(candidate.vendor, false, pErr.kind, pErr.message, pErr.retryAfterMs),
           recordProviderAttempt({
             userId: opts.userId,
             operation,
@@ -749,10 +1053,25 @@ export async function structuredWithMeta(
             latencyMs,
             fallbackUsed: attemptIndex > 0,
           }),
-        ]).then(results => {
-          if (results.some(result => result.status === 'rejected'))
+        ]).then((results) => {
+          if (results.some((result) => result.status === 'rejected'))
             logger.warn({ vendor: candidate.vendor }, 'AI usage or health update failed');
         });
+
+        if (
+          candidate.vendor === 'gemini' &&
+          (pErr.kind === 'QUOTA' || pErr.kind === 'RATE_LIMIT')
+        ) {
+          geminiQuotaExhausted = true;
+          pendingQuotaAlerts.push({
+            label: 'Primary Gemini key',
+            keyMask: maskSecret(candidate.key),
+            reason:
+              pErr.status === 429 ? 'HTTP 429 Rate Limit / Quota Exhausted' : 'Quota Exhausted',
+            requestsToday: reservation.reservedAll,
+            dailyLimit: reservation.dailyBudget,
+          });
+        }
 
         logger.warn(
           {
@@ -765,13 +1084,15 @@ export async function structuredWithMeta(
         );
 
         const retryable =
-          retry === 0 &&
-          ['TIMEOUT', 'NETWORK', 'SERVER_ERROR', 'RATE_LIMIT'].includes(pErr.kind);
+          retry === 0 && ['TIMEOUT', 'NETWORK', 'SERVER_ERROR', 'RATE_LIMIT'].includes(pErr.kind);
         if (!retryable) break;
 
         const jitter = Math.floor(Math.random() * 250);
         const waitMs = pErr.retryAfterMs ?? 500 + jitter;
-        if (waitMs > deadline - Date.now() - 500 || (pErr.retryAfterMs && pErr.retryAfterMs > 4000)) {
+        if (
+          waitMs > deadline - Date.now() - 500 ||
+          (pErr.retryAfterMs && pErr.retryAfterMs > 4000)
+        ) {
           // Respect long Retry-After by failing over instead of stalling the user request
           break;
         }
@@ -781,6 +1102,14 @@ export async function structuredWithMeta(
 
     if (vendorSucceeded) break;
     attemptIndex++;
+  }
+
+  if (geminiQuotaExhausted) {
+    await flushAdminAlerts('All Gemini keys and backup providers exhausted; request not served.');
+    if (opts.userId) {
+      await notifyUserGeminiQuotaReached(opts.userId).catch(() => false);
+    }
+    throw new GeminiPoolExhaustedError();
   }
 
   return null;

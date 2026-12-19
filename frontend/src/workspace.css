@@ -1,0 +1,1139 @@
+/* Workspace-only tokens. The automation shell never receives these classes. */
+.access,
+.pilot-workspace {
+  --background: 222 48% 97%;
+  --primary: 244 74% 52%;
+  --border: 222 32% 87%;
+  --input: 222 27% 78%;
+  --muted-foreground: 220 22% 37%;
+  --destructive: 351 77% 42%;
+  --ring: 243 76% 54%;
+  --ink: #151e3c;
+  --accent-ink: #4338ca;
+  --wash: #eef2ff;
+  --surface: 0 2px 3px #10224c06, 0 9px 26px -16px #18357130;
+  font-family: Inter, 'Segoe UI', system-ui, sans-serif;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.access {
+  display: grid;
+  grid-template-columns: 1.08fr 1fr;
+  min-height: 100svh;
+  background:
+    radial-gradient(circle at 12% 10%, rgba(165, 180, 252, 0.35), transparent 46%),
+    radial-gradient(circle at 88% 88%, rgba(94, 234, 212, 0.24), transparent 42%),
+    linear-gradient(155deg, #e7ecfb 0%, #eff3fc 52%, #e6f4f6 100%);
+  padding: clamp(14px, 2vw, 36px);
+  gap: 2rem;
+  align-items: center;
+}
+.sky {
+  position: relative;
+  isolation: isolate;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  color: white;
+  overflow: hidden;
+  border-radius: 30px;
+  padding: clamp(2rem, 4.5vw, 6rem);
+  background:
+    radial-gradient(ellipse at 95% 14%, #0ba7bd, transparent 45%),
+    radial-gradient(ellipse at 40% 48%, #6648ff, transparent 62%),
+    linear-gradient(155deg, #20278d, #140e41);
+}
+.sky:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(#ffffff40 0.8px, transparent 1px) 0 0/22px 22px;
+  mask-image: linear-gradient(white, transparent 90%);
+}
+.sky-caption {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  font-size: 0.7rem;
+  letter-spacing: 0.17em;
+  font-weight: 700;
+}
+.sky-caption span {
+  color: #5eead4;
+  font-size: 1.5rem;
+}
+.sky-head {
+  font-size: clamp(2.6rem, 4.5vw, 5.4rem);
+  font-weight: 750;
+  letter-spacing: -0.05em;
+  line-height: 1.04;
+}
+.sky-head em {
+  color: #90f4ea;
+  font-style: normal;
+}
+.sky-description {
+  max-width: 26em;
+  color: #e3e8ff;
+  margin-top: 1.2rem;
+  line-height: 1.7;
+}
+.access-form {
+  width: min(100%, 28rem);
+  justify-self: center;
+  padding: 2rem 0.5rem;
+}
+.access-form section {
+  border-radius: 24px;
+  box-shadow: 0 18px 60px -28px #25347444;
+}
+.access-form input.field {
+  height: 3rem;
+  border-radius: 12px;
+  margin-top: 0.5rem;
+}
+.access-form button {
+  min-height: 46px;
+}
+.access a:hover,
+.pilot-workspace main a.underline:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.flight {
+  position: relative;
+  width: min(100%, 58vh, 620px);
+  margin: auto;
+  aspect-ratio: 4/3;
+  color: #c3e9ff;
+  flex: none;
+}
+.flight svg {
+  position: absolute;
+  width: 100%;
+  inset: 0;
+  pointer-events: none;
+}
+.plane {
+  filter: drop-shadow(0 15px 10px #15176245);
+}
+.flight.mini {
+  width: 112px;
+  margin: 0;
+  color: #4d54b7;
+}
+.flight-banner {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+.flight-banner.text-white .flight {
+  color: white;
+}
+.flight-banner.text-white > div:not(.flight) {
+  flex: 1;
+}
+.flight-banner:not(.text-white) {
+  padding: 1.15rem 1.4rem;
+  background: linear-gradient(110deg, #e4ebff, #fff 60%, #e2f9f6);
+  border: 1px solid #cbd7fa;
+  border-radius: 20px;
+  box-shadow: var(--surface);
+}
+.flight-banner:not(.text-white) > .flight + div {
+  flex: 1;
+  min-width: 12rem;
+}
+.flight-banner:not(.text-white) > div[role='group'] {
+  flex-wrap: wrap;
+}
+@media (hover: hover) and (min-width: 960px) and (prefers-reduced-motion: no-preference) {
+  .flight {
+    perspective: 660px;
+    transform-style: preserve-3d;
+  }
+  .plane {
+    transform: rotateX(var(--pitch, 0deg)) rotateY(var(--tilt, 0deg)) translateZ(25px);
+    transition: transform 0.22s ease-out;
+  }
+  .orbit {
+    transform: rotateY(calc(-1 * var(--tilt, 0deg))) translateZ(-28px);
+    transition: transform 0.35s ease-out;
+  }
+}
+@media (max-width: 850px) {
+  .access {
+    grid-template-columns: 1fr;
+    gap: 0;
+    align-content: center;
+  }
+  .sky {
+    padding: 18px 24px;
+    flex-direction: row;
+    align-items: center;
+    max-width: 28rem;
+    width: 100%;
+    justify-self: center;
+    border-radius: 20px;
+  }
+  .sky-caption,
+  .sky-description {
+    display: none;
+  }
+  .sky-head {
+    font-size: 1.65rem;
+  }
+  .sky .flight {
+    width: 34%;
+    order: 2;
+    margin: 0;
+  }
+  .access-form {
+    padding: 1.25rem 0;
+  }
+  .flight.mini {
+    display: none;
+  }
+}
+.pilot-workspace[data-screen='jobs'],
+.pilot-workspace[data-screen='interview-jobs'],
+.pilot-workspace[data-screen='interview-library'],
+.pilot-workspace[data-screen='interview-analytics'] {
+  --accent-ink: #006c73;
+  --wash: #ddfaf4;
+}
+.pilot-workspace[data-screen='matches'],
+.pilot-workspace[data-screen='interview-mock'],
+.pilot-workspace[data-screen='interview-projects'] {
+  --accent-ink: #7520bc;
+  --wash: #f5eaff;
+}
+.pilot-workspace[data-screen='resumes'],
+.pilot-workspace[data-screen='interview-coding'],
+.pilot-workspace[data-screen='profile'] {
+  --accent-ink: #1358b3;
+  --wash: #e1efff;
+}
+.pilot-workspace[data-screen='applications'],
+.pilot-workspace[data-screen='interview-roadmap'],
+.pilot-workspace[data-screen='interview-companies'] {
+  --accent-ink: #a83b14;
+  --wash: #ffebda;
+}
+.pilot-workspace[data-screen='billing'],
+.pilot-workspace[data-screen='admin'],
+.pilot-workspace[data-screen='interview-system-design'] {
+  --accent-ink: #155b69;
+  --wash: #def5ff;
+}
+.pilot-workspace {
+  background:
+    radial-gradient(ellipse at 92% 0%, rgba(99, 102, 241, 0.11), transparent 46%),
+    radial-gradient(ellipse at 8% 95%, rgba(20, 184, 166, 0.08), transparent 44%),
+    linear-gradient(to bottom, var(--wash), #e8eef9 340px, #edf1fa 100%);
+  background-attachment: fixed;
+  min-width: 0;
+}
+.pilot-workspace main.flex-1 {
+  margin-inline: auto;
+  width: 100%;
+  max-width: 1520px;
+  padding: clamp(1rem, 2.2vw, 2.3rem);
+}
+.pilot-workspace main :is(h1, h2, h3) {
+  letter-spacing: -0.024em;
+  text-wrap: pretty;
+}
+.pilot-workspace main h1:not(.text-white):not(.text-white *) {
+  font-size: clamp(1.55rem, 2.3vw, 2.1rem);
+  font-weight: 750;
+  line-height: 1.2;
+  color: var(--ink);
+}
+.pilot-workspace main h1:not(.text-white):not(.text-white *)::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 0.81em;
+  margin-right: 0.4em;
+  background: var(--accent-ink);
+  border-radius: 4px;
+}
+.pilot-workspace :is(.grid, .flex) > * {
+  min-width: 0;
+}
+.pilot-workspace main :is(.bg-card, .bg-white).border,
+.pilot-workspace main :is(article, section).border {
+  border-radius: 17px;
+  background-color: rgba(255, 255, 255, 0.94);
+  border-color: rgba(148, 163, 184, 0.34);
+  box-shadow: var(--surface);
+}
+.pilot-workspace
+  :is(
+    .field,
+    input:not([type]),
+    input:is([type='text'], [type='email'], [type='search'], [type='number'], [type='password']),
+    textarea,
+    select
+  ):not([type='checkbox']) {
+  background-color: white;
+  color: #192444;
+  border: 1px solid #bfcae0;
+  border-radius: 10px;
+  padding: 0.55rem 0.72rem;
+  line-height: 1.35;
+  min-height: 40px;
+  max-width: 100%;
+}
+.pilot-workspace input:is([type='checkbox'], [type='radio']) {
+  width: 1.05rem;
+  height: 1.05rem;
+  accent-color: var(--accent-ink);
+  vertical-align: middle;
+  cursor: pointer;
+}
+:is(.access, .pilot-workspace) :is(input, button, a, select, textarea, summary):focus-visible {
+  outline: 3px solid #3168ed;
+  outline-offset: 3px;
+}
+.pilot-workspace main :is(button, a).inline-flex {
+  border-radius: 10px;
+  white-space: normal;
+  min-height: 34px;
+  height: auto;
+  padding-block: 7px;
+  line-height: 1.25;
+}
+.pilot-workspace main :is(button, a).bg-primary,
+.access button.bg-primary {
+  background: linear-gradient(114deg, #3634c9, #6438da);
+  color: white;
+  box-shadow: 0 4px 10px -4px #4534cc66;
+}
+.pilot-workspace main :is(button, a).bg-primary:hover,
+.access button.bg-primary:hover {
+  background: #3730a3;
+}
+.pilot-workspace main button:disabled {
+  cursor: not-allowed;
+}
+.pilot-workspace main [role='alert']:not(:empty) {
+  color: #9f1239;
+  background: #fff1f2;
+  border-left: 3px solid #e11d48;
+  border-radius: 8px;
+  padding: 0.65rem 0.85rem;
+}
+.pilot-workspace main .border-dashed {
+  background: linear-gradient(140deg, #fff, var(--wash));
+  border-color: #aabada;
+}
+.pilot-workspace .placeholders > div {
+  border-top: 3px solid var(--accent-ink);
+  box-shadow: var(--surface);
+}
+.pilot-workspace nav[aria-label='Main navigation'] a[aria-current='page']:not(.text-white) {
+  background: var(--wash);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+.pilot-workspace nav[aria-label='Job search progress'] a {
+  border-radius: 14px;
+  box-shadow: var(--surface);
+}
+.pilot-workspace :is([role='tablist'], nav[aria-label='Discovery views']) {
+  padding: 0.45rem;
+  background: #fff;
+  border: 1px solid #dbe1f2;
+  border-radius: 16px;
+  box-shadow: var(--surface);
+  flex-wrap: wrap;
+}
+.pilot-workspace [role='tab'][aria-selected='true'] {
+  background: #3932bc;
+  color: white;
+}
+
+.pilot-workspace main header.text-white:has(h1) {
+  background:
+    radial-gradient(ellipse at top right, #107790, transparent 60%),
+    linear-gradient(120deg, #272066, #5233bd);
+  border-color: #312e81;
+}
+.pilot-workspace main header.text-white h1 {
+  color: white;
+}
+.pilot-workspace main header:not(.text-white):has(h1) {
+  background: linear-gradient(110deg, #fff 36%, var(--wash));
+  box-shadow: var(--surface);
+}
+.pilot-workspace main .results {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.results .result-tools,
+.studio-links,
+.save-strip,
+.pilot-workspace [role='tablist'] {
+  position: sticky;
+  z-index: 15;
+  top: 0.4rem;
+  display: flex;
+  align-items: center;
+  background: #fffffff5;
+  border: 1px solid #d8dfee;
+  box-shadow: 0 5px 18px #20317712;
+  border-radius: 14px;
+  padding: 0.55rem 0.85rem;
+  gap: 0.55rem;
+  backdrop-filter: blur(12px);
+}
+.results .result-tools {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-size: 0.83rem;
+  font-weight: 600;
+}
+.result-tools button,
+.side-sheet header button,
+.result-tools label {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+  cursor: pointer;
+}
+.result-tools button,
+.side-sheet header button {
+  background: var(--wash);
+  color: var(--accent-ink);
+  padding: 0.45rem 0.75rem;
+  border-radius: 9px;
+  font-weight: 650;
+}
+.result-tools button:hover,
+.side-sheet header button:hover {
+  background: var(--accent-ink);
+  color: white;
+}
+.pilot-workspace .results > article,
+.application-row {
+  position: relative;
+  padding: 1rem 1rem 1rem 3rem;
+  background: white;
+  border-radius: 16px;
+  border: 1px solid #d8e0ef;
+  box-shadow: var(--surface);
+}
+.results .pick {
+  position: absolute;
+  left: 1rem;
+  top: 1.28rem;
+  z-index: 1;
+}
+.pilot-workspace .results > article:has(.pick:checked),
+.application-row:has(.pick:checked) {
+  border-color: var(--accent-ink);
+  box-shadow: inset 4px 0 var(--accent-ink);
+}
+.application-row {
+  padding-block: 0;
+  padding-right: 0;
+}
+.application-row > button {
+  padding: 0.9rem 1rem 0.9rem 0;
+  box-shadow: none;
+  border: none;
+  gap: 0.5rem;
+  background: transparent;
+}
+.application-row:hover {
+  background: #fff8f0;
+}
+.pilot-workspace .results > article > * + * {
+  margin-top: 0.56rem;
+}
+.pilot-workspace .results > article > .pick + * {
+  margin-top: 0;
+}
+.pilot-workspace .results > article h2 {
+  font-size: 1.07rem;
+  line-height: 1.35;
+}
+.pilot-workspace .results > article .border-t {
+  border-top: 1px solid #e7ebf4;
+  padding-top: 0.55rem;
+}
+.pilot-workspace dialog {
+  color: var(--ink);
+  overscroll-behavior: contain;
+  border: 0;
+  box-shadow: -10px 0 48px #11183b30;
+}
+.pilot-workspace dialog::backdrop {
+  background: #12183569;
+  backdrop-filter: blur(3px);
+}
+.pilot-workspace :is(dialog.side-sheet, dialog[aria-label='Job details']) {
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(100%, 44rem);
+  height: 100dvh;
+  max-height: 100dvh;
+  max-width: 100vw;
+  border-radius: 1.4rem 0 0 1.4rem;
+  overflow-y: auto;
+  background: linear-gradient(to bottom, #ffffff, #f8faff 140px);
+}
+.side-sheet > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  position: sticky;
+  top: 0;
+  padding: 0.95rem 1.25rem;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid #dce2ee;
+  background: white;
+  z-index: 5;
+}
+.side-sheet > header strong {
+  font-size: 1.1rem;
+  overflow-wrap: anywhere;
+}
+.pilot-workspace dialog[aria-label='Notifications'] > .sticky {
+  background: linear-gradient(110deg, #eef2ff, #fff);
+  z-index: 2;
+}
+.pilot-workspace dialog[aria-label='Notifications'] button:hover {
+  background: #f1f5ff;
+}
+.pilot-workspace[data-screen='dashboard'] main .border-t-4 {
+  border-radius: 18px;
+  box-shadow: var(--surface);
+  padding: 1.2rem;
+}
+.pilot-workspace[data-screen='dashboard'] main :is(svg[aria-label], input[type='range']) {
+  accent-color: #5345db;
+}
+.pilot-workspace[data-screen='dashboard'] main a.border-b {
+  padding: 0.7rem;
+  border-radius: 10px;
+}
+.pilot-workspace[data-screen='dashboard'] main a.border-b:hover {
+  background: var(--wash);
+}
+.pilot-workspace[data-screen='jobs'] main form.border,
+.pilot-workspace[data-screen='matches'] [aria-label='Match filters'] {
+  background: linear-gradient(110deg, #fff 68%, var(--wash));
+  border-top: 3px solid var(--accent-ink);
+  box-shadow: var(--surface);
+  border-radius: 15px;
+  padding: 1rem;
+}
+.pilot-workspace[data-screen='jobs'] main .grid article {
+  border-inline-start: 4px solid var(--accent-ink);
+}
+.pilot-workspace[data-screen='applications'] main main > div.overflow-x-auto {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+.pilot-workspace[data-screen='applications'] main main > section {
+  background: linear-gradient(115deg, #fff, var(--wash));
+  display: grid;
+  gap: 0.6rem;
+}
+.pilot-workspace[data-screen='matches'] main .grid.grid-cols-2 > div {
+  border-radius: 14px;
+}
+.pilot-workspace[data-screen='resumes'] main section.border {
+  border-top: 3px solid #5789e5;
+}
+.pilot-workspace[data-screen='resumes'] main textarea {
+  line-height: 1.6;
+  min-height: 8rem;
+}
+.pilot-workspace[data-screen='resumes'] main .sticky {
+  background: #eff6ff;
+  box-shadow: var(--surface);
+}
+.pilot-workspace[data-screen='resumes'] dialog {
+  border-radius: 22px;
+  max-height: 92dvh;
+}
+.pilot-workspace[data-screen='billing'] main article {
+  border-top-width: 4px;
+  border-radius: 20px;
+  padding: 1.35rem;
+}
+.pilot-workspace[data-screen='billing'] main article:nth-child(2) {
+  border-top-color: #6252ed;
+  background: linear-gradient(180deg, #efeaff, #fff 45%);
+}
+.pilot-workspace[data-screen='billing'] main article:nth-child(3) {
+  border-top-color: #008981;
+  background: linear-gradient(180deg, #dcfaf4, #fff 45%);
+}
+.save-strip {
+  bottom: 0.75rem;
+  top: auto;
+  flex-wrap: wrap;
+  z-index: 10;
+}
+.pilot-workspace:is([data-screen='profile'], [data-screen='preferences'])
+  main
+  .bg-card.border
+  > div:first-child {
+  background: linear-gradient(100deg, var(--wash), #fff);
+  border-radius: 16px 16px 0 0;
+  padding: 1.15rem 1.5rem;
+  margin-bottom: 1rem;
+}
+.pilot-workspace[data-screen='profile'] main .max-w-4xl {
+  max-width: 70rem;
+}
+.pilot-workspace[data-screen='profile'] main form label,
+.pilot-workspace[data-screen='preferences'] main label {
+  font-weight: 550;
+}
+.pilot-workspace[data-screen='settings'] main section {
+  background: linear-gradient(120deg, #fff, #f4f6ff);
+  border-inline-start: 4px solid #6354df;
+}
+.pilot-workspace[data-screen='settings'] main section form {
+  padding-block: 0.5rem;
+  border-top: 1px solid #dae2f2;
+}
+.pilot-workspace[data-screen='settings'] main .bg-card.border:last-child {
+  border-color: #f5a6b4;
+  background: #fff7f8;
+}
+.pilot-workspace[data-screen='admin'] main form {
+  row-gap: 0.85rem;
+}
+.account-grid {
+  display: grid;
+  gap: 0.75rem;
+}
+.pilot-workspace .account-grid > article {
+  padding: 1.1rem;
+  border-left: 4px solid #2196a3;
+}
+.pilot-workspace[data-screen='admin'] main code {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.pilot-workspace[data-screen='admin'] main details > summary {
+  padding: 0.7rem;
+  background: var(--wash);
+  border-radius: 10px;
+}
+.pilot-workspace[data-screen='admin'] main [role='tablist'] {
+  flex-wrap: wrap;
+}
+.studio-links {
+  width: 100%;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  padding: 0.45rem 0.65rem;
+  gap: 0.5rem;
+}
+.studio-links a {
+  flex: none;
+  justify-content: center;
+  min-height: 34px;
+}
+.studio-links a[aria-current='page'] {
+  background: var(--accent-ink);
+  color: white;
+}
+.pilot-workspace[data-screen^='interview'] main :is(.max-w-6xl, .max-w-7xl) {
+  max-width: 100%;
+  padding-inline: 0;
+}
+.pilot-workspace[data-screen^='interview'] main [class*='grid-cols'] > * {
+  min-width: 0;
+}
+.pilot-workspace[data-screen^='interview'] main details summary {
+  cursor: pointer;
+  color: var(--accent-ink);
+  font-weight: 650;
+}
+.pilot-workspace[data-screen^='interview'] main details[open] > summary {
+  margin-bottom: 0.75rem;
+}
+.pilot-workspace[data-screen='interview'] section[aria-label='Interview workspace counts'] > div {
+  box-shadow: var(--surface);
+  background: white;
+}
+.pilot-workspace[data-screen='interview-questions'] main section > h2 {
+  background: var(--wash);
+  border-radius: 12px;
+  color: #372a87;
+  padding: 0.8rem 1rem;
+}
+.pilot-workspace[data-screen='interview-questions'] main form {
+  display: grid;
+  gap: 0.35rem;
+}
+.pilot-workspace[data-screen='interview-questions'] main details {
+  background: #f7f9ff;
+}
+.pilot-workspace[data-screen='interview-library'] main input[type='file'] {
+  padding: 1rem;
+  width: 100%;
+  background: var(--wash);
+  border: 2px dashed #51a5a0;
+  border-radius: 14px;
+}
+.pilot-workspace[data-screen='interview-library'] main input::file-selector-button {
+  background: #075e68;
+  color: white;
+  border: none;
+  border-radius: 9px;
+  padding: 0.6rem 0.85rem;
+}
+.pilot-workspace[data-screen='interview-library'] main form {
+  padding-block: 0.75rem;
+}
+.pilot-workspace[data-screen='interview-projects'] main form {
+  border-radius: 14px;
+  background: var(--wash);
+  padding: 1.1rem;
+}
+.pilot-workspace[data-screen='interview-projects'] main .grid > div.border {
+  border-top: 3px solid #9a65ef;
+}
+.pilot-workspace[data-screen='interview-jobs'] main section.grid > div {
+  border-top: 4px solid #0d9488;
+}
+.pilot-workspace[data-screen='interview-jobs'] main section.grid > div:nth-child(2) {
+  border-top-color: #dd8011;
+}
+.pilot-workspace[data-screen='interview-mock'] main textarea {
+  min-height: 9rem;
+  line-height: 1.6;
+  background: #fcfbff;
+  border-color: #c5b9e4;
+}
+.pilot-workspace main [aria-label='Voice practice'] {
+  background: linear-gradient(120deg, #ede8ff, #effbff);
+  border: 1px solid #c9c5f4;
+}
+.pilot-workspace[data-screen='interview-roadmap'] main article {
+  border-inline-start: 4px solid var(--accent-ink);
+}
+.pilot-workspace[data-screen='interview-roadmap'] main progress {
+  accent-color: #008070;
+  height: 14px;
+}
+.pilot-workspace[data-screen='interview-companies'] main .grid section {
+  border-left: 4px solid #eb985e;
+  background: #fffbf6;
+}
+.pilot-workspace:is([data-screen='interview-coding'], [data-screen='interview-system-design'])
+  main
+  textarea.font-mono {
+  background: #141d38;
+  color: #e1f9ff;
+  caret-color: #75ffe9;
+  line-height: 1.7;
+  padding: 1rem;
+  border-radius: 15px;
+}
+.pilot-workspace[data-screen='interview-system-design'] main pre {
+  border-left: 3px solid #008980;
+}
+.pilot-workspace[data-screen='interview-history'] main a.border-t {
+  padding: 1rem;
+  border-radius: 10px;
+}
+.pilot-workspace[data-screen='interview-history'] main a.border-t:hover {
+  background: var(--wash);
+}
+.pilot-workspace[data-screen='interview-analytics'] main .grid > div.bg-card {
+  border-top: 3px solid #0a9185;
+}
+.pilot-workspace[data-screen='interview-analytics'] main .grid > div.bg-card:nth-child(even) {
+  border-top-color: #6650db;
+}
+@media (min-width: 1180px) {
+  .pilot-workspace[data-screen='profile'] main .max-w-4xl {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    align-items: start;
+  }
+  .pilot-workspace[data-screen='profile'] main .max-w-4xl > * {
+    margin: 0;
+  }
+  .pilot-workspace[data-screen='profile'] main .max-w-4xl > :is(h1, p, .bg-card:nth-child(-n + 5)) {
+    grid-column: 1/-1;
+  }
+  .pilot-workspace[data-screen='interview-library'] main .grid.gap-6 {
+    align-items: start;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  }
+  .pilot-workspace[data-screen='interview-mock'] main .grid.gap-6 > div:last-child {
+    align-self: start;
+  }
+  .pilot-workspace[data-screen='admin'] .account-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 900px) {
+  .studio-links {
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: thin;
+  }
+  .studio-links a {
+    flex: none;
+  }
+  .pilot-workspace main.flex-1 {
+    padding: 0.85rem;
+  }
+  .flight-banner {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 640px) {
+  .pilot-workspace main :is(.bg-card, section, article).border:not(.results > article) {
+    padding-inline: 0.85rem;
+  }
+  .pilot-workspace main :is(input, textarea, select):not([type='checkbox'], [type='radio']) {
+    font-size: 16px;
+  }
+  .pilot-workspace .results > article {
+    padding: 0.9rem;
+  }
+  .results > article > .pick {
+    top: 1rem;
+    left: 0.8rem;
+  }
+  .results > article > .pick + * {
+    padding-inline-start: 1.6rem;
+  }
+  .results .result-tools {
+    padding: 0.55rem;
+    font-size: 0.75rem;
+  }
+  .pilot-workspace main .flex.flex-wrap {
+    row-gap: 0.65rem;
+  }
+  .pilot-workspace [role='tablist'] {
+    position: static;
+  }
+  .pilot-workspace .save-strip {
+    bottom: 0;
+  }
+  .pilot-workspace .side-sheet {
+    border-radius: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pilot-workspace dialog[open] {
+    animation: sheet-in 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .pilot-workspace main :is(button, a, .border) {
+    transition:
+      background-color 0.17s ease,
+      border-color 0.17s ease,
+      box-shadow 0.17s ease,
+      transform 0.17s ease;
+  }
+}
+@keyframes sheet-in {
+  from {
+    opacity: 0.3;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pilot-workspace *,
+  .access * {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.flight-banner .flight.mini {
+  flex: 0 0 100px;
+  max-width: 100px;
+  min-width: 0;
+}
+.flight-banner.text-white .flight.mini {
+  flex-basis: 160px;
+  max-width: 160px;
+}
+.pilot-workspace main :is(input, select).pl-9,
+.pilot-workspace main :is(input, select).pl-10,
+.pilot-workspace main label:has(> svg.absolute) input {
+  padding-inline-start: 2.4rem;
+}
+.pilot-workspace main input.pr-10 {
+  padding-inline-end: 2.5rem;
+}
+.studio-panes {
+  display: grid;
+  gap: 1.25rem;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.studio-panes > * {
+  min-width: 0;
+}
+.pilot-workspace main dialog[aria-labelledby='billing-confirm'] {
+  border: 1px solid #abc0ea;
+  border-top: 5px solid #4730b9;
+  border-radius: 18px;
+}
+.pilot-workspace main dialog[aria-labelledby='billing-confirm'] button {
+  min-height: 42px;
+}
+.pilot-workspace[data-screen='jobs'] main details {
+  border-radius: 12px;
+}
+.pilot-workspace[data-screen='jobs'] main details[open] {
+  background: #eef9f9;
+  padding: 0.8rem;
+}
+.pilot-workspace main :is(form, details, section, article, textarea, input, button):focus-within {
+  scroll-margin-block: 7.5rem;
+}
+.pilot-workspace[data-screen='interview-questions'] main section .bg-card {
+  border-inline-start: 4px solid #6655da;
+}
+.pilot-workspace[data-screen='interview-questions'] main form .grid input[type='checkbox'] {
+  flex: none;
+}
+.pilot-workspace[data-screen='interview-library'] main .grid.gap-6 > div {
+  border-top: 4px solid #109686;
+}
+.pilot-workspace[data-screen='interview-library'] main .grid.gap-6 > div + div {
+  border-top-color: #6a58d8;
+}
+.pilot-workspace[data-screen='interview-jobs'] main form {
+  border-radius: 12px;
+  background: #f6fafc;
+  padding: 1rem;
+}
+.pilot-workspace[data-screen='interview-roadmap'] main form:has(input[type='date']) {
+  border-radius: 12px;
+  accent-color: #b14511;
+}
+.pilot-workspace[data-screen='interview-companies'] main article {
+  background: linear-gradient(145deg, #fff, #fff8f1);
+}
+.pilot-workspace[data-screen='interview-history'] main .bg-card {
+  border-left: 4px solid #6a5be2;
+}
+.pilot-workspace[data-screen='interview-mock'] main .save-strip {
+  background: #faf8ff;
+  box-shadow: 0 -4px 16px #220f6010;
+}
+.pilot-workspace[data-screen='interview-mock'] main .save-strip button {
+  min-height: 42px;
+}
+@media (min-width: 901px) {
+  .studio-links {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .studio-links a {
+    padding-inline: 0.75rem;
+    white-space: nowrap;
+    text-align: center;
+  }
+}
+@media (min-width: 1160px) {
+  .studio-panes {
+    grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr);
+  }
+  .pilot-workspace[data-screen='interview'] .studio-panes form .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pilot-workspace[data-screen='interview'] .studio-panes form .grid > * {
+    grid-column: auto;
+  }
+  .pilot-workspace[data-screen='interview-questions'] .question-panes {
+    display: grid;
+    gap: 1.25rem;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  .pilot-workspace[data-screen='interview-questions'] .question-panes .grid.gap-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pilot-workspace[data-screen='interview-questions'] .question-panes .grid.gap-3 > * {
+    grid-column: auto;
+  }
+}
+@media (max-width: 640px) {
+  .pilot-workspace main :is(.result-tools, .save-strip) {
+    flex-wrap: wrap;
+  }
+  .pilot-workspace .flight-banner {
+    padding: 1rem;
+  }
+  .pilot-workspace .flight-banner > div[role='group'] {
+    width: 100%;
+    justify-content: space-between;
+    gap: 0.15rem;
+  }
+  .pilot-workspace main .flight-banner > div[role='group'] button {
+    padding-inline: 0.45rem;
+  }
+  .pilot-workspace main .studio-links a {
+    min-height: 39px;
+  }
+  .pilot-workspace .side-sheet header strong {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.rocket-launch-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  overflow: hidden;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+}
+.rocket-launch-vessel {
+  will-change: transform, opacity;
+  filter: drop-shadow(0 16px 24px rgba(67, 56, 202, 0.35));
+  animation: login-rocket-fly 1.15s cubic-bezier(0.22, 0.78, 0.28, 1) forwards;
+}
+@keyframes login-rocket-fly {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 140px, 0) scale(0.86);
+  }
+  15% {
+    opacity: 1;
+    transform: translate3d(0, -8vh, 0) scale(1);
+  }
+  80% {
+    opacity: 1;
+    transform: translate3d(0, -88vh, 0) scale(0.96);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -125vh, 0) scale(0.88);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rocket-launch-overlay {
+    display: none;
+  }
+}
+
+/* Drawer interactions stay local to the workspace. */
+body:has(.pilot-workspace dialog.side-sheet[open]) {
+  overflow: hidden;
+}
+.pilot-workspace dialog.side-sheet {
+  overscroll-behavior: contain;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.pilot-workspace dialog.side-sheet:not([open]) {
+  display: none;
+}
+.pilot-workspace .side-sheet > header {
+  z-index: 5;
+  gap: 0.75rem;
+}
+.pilot-workspace .side-sheet > header button {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 0.75rem;
+}
+.pilot-workspace .side-sheet :is(input, select, textarea, progress) {
+  max-width: 100%;
+}
+.pilot-workspace .side-sheet input[data-initial-focus] {
+  padding-inline-start: 2.4rem;
+}
+.pilot-workspace .side-sheet :is(button, a) {
+  white-space: normal;
+  height: auto;
+  min-height: 36px;
+}
+.pilot-workspace .side-sheet [aria-label='Quick interview shortcuts'] span {
+  white-space: normal;
+}
+.pilot-workspace :is(button, a, [role='tab'], article, .bg-card, tbody tr) {
+  transition-property: background-color, color, border-color, box-shadow;
+  transition-duration: 150ms;
+}
+.pilot-workspace :is(button, a, [role='tab'], input, textarea, select, [tabindex]):focus-visible {
+  outline: 3px solid #4f46e5;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px white;
+}
+.pilot-workspace .studio-links a:focus-visible {
+  outline-offset: -3px;
+  outline-color: #0891b2;
+}
+.pilot-workspace :is(article, .bg-card, tbody tr):focus-within {
+  box-shadow: inset 3px 0 #4f46e5;
+}
+@media (hover: hover) {
+  .pilot-workspace :is(button:enabled, a, [role='tab']):hover {
+    box-shadow:
+      0 0 0 2px #6366f145,
+      0 3px 9px #3730a31a;
+  }
+  .pilot-workspace :is(article, .bg-card):hover {
+    border-color: #a5b4fc;
+    box-shadow: 0 6px 18px #3730a312;
+  }
+  .pilot-workspace tbody tr:hover {
+    background-color: #eef2ff;
+  }
+}
+.pilot-workspace .drawer-progress {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: #4338ca;
+  font-size: 0.875rem;
+}
+.drawer-progress::before,
+.result-tools button[aria-busy='true']::before {
+  content: '';
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: spin 0.8s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pilot-workspace :is(button, a, [role='tab'], article, .bg-card, tbody tr),
+  .pilot-workspace .side-sheet,
+  .pilot-workspace .side-sheet *,
+  .pilot-workspace .drawer-progress::before,
+  .result-tools button[aria-busy='true']::before {
+    transition: none !important;
+    animation: none !important;
+  }
+}

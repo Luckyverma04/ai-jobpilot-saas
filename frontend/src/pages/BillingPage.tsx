@@ -5,8 +5,9 @@ import { BillingOverviewSchema, CheckoutSessionSchema, type PlanTierDto } from '
 import { authorized, useSession } from '@/api/client';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Check, Coins, Gauge, WalletCards } from 'lucide-react';
+import { Check, Coins, Gauge, ReceiptText, WalletCards } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { Sheet } from '@/components/ResultTools';
 type PaymentResult = {
   razorpay_payment_id: string;
   razorpay_order_id: string;
@@ -34,7 +35,12 @@ async function loadCheckout() {
   if (!browser.Razorpay) throw Error('Checkout unavailable');
   return browser.Razorpay;
 }
-type Action = { label: string; path: string; body: Record<string, unknown>; detail: string };
+type Action = {
+  label: string;
+  path: string;
+  body: Record<string, unknown>;
+  detail: string;
+};
 const date = (value: string) => new Date(value).toLocaleString();
 function Plan({
   plan,
@@ -145,6 +151,7 @@ export default function BillingPage() {
   });
   const [amount, setAmount] = useState('25');
   const [pending, setPending] = useState<Action>();
+  const [ledgerOpen, setLedgerOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const mutation = useMutation({
     mutationFn: async (action: Action) =>
@@ -232,7 +239,19 @@ export default function BillingPage() {
       {checkout.isPending && <Loader label="Opening secure checkout…" />}
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-2xl font-bold tracking-tight">Plans, credits &amp; usage</h2>
-        <Badge variant="outline">{modeBadge}</Badge>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="outline">{modeBadge}</Badge>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            aria-expanded={ledgerOpen}
+            onClick={() => setLedgerOpen(true)}
+          >
+            <ReceiptText size={14} />
+            Ledger &amp; credit rules
+          </Button>
+        </div>
       </header>
       <p className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950">
         {sandbox
@@ -242,7 +261,8 @@ export default function BillingPage() {
               ? 'Upgrade securely via Stripe or Razorpay. Credits activate automatically on confirmation.'
               : 'Payment gateways are running in test/sandbox mode (ENABLE_LIVE_PAYMENTS=false). Razorpay orders grant 30-day access; Stripe manages recurring subscriptions.'
             : 'Plan changes and test grants are disabled. No payment gateway is connected.'}{' '}
-        Prices shown are illustrative USD amounts; INR draft pricing (₹199 Pro / ₹499 Scale) is inactive pending approval.
+        Prices shown are illustrative USD amounts; INR draft pricing (₹199 Pro / ₹499 Scale) is
+        inactive pending approval.
       </p>
       {checkout.isError && <p role="alert">{checkout.error.message}</p>}
       {checkout.data && <p role="status">Payment verified. Your plan is updated.</p>}
@@ -376,7 +396,8 @@ export default function BillingPage() {
             <div className="rounded-lg border bg-slate-50 p-3">
               <span className="text-xs text-muted-foreground">Saved jobs</span>
               <strong className="mt-1 block text-lg">
-                {u.savedJobsUsed ?? 0} / {u.maxSavedJobs === null ? 'Unlimited' : (u.maxSavedJobs ?? 20)}
+                {u.savedJobsUsed ?? 0} /{' '}
+                {u.maxSavedJobs === null ? 'Unlimited' : (u.maxSavedJobs ?? 20)}
               </strong>
             </div>
             <div className="rounded-lg border bg-slate-50 p-3">
@@ -424,61 +445,89 @@ export default function BillingPage() {
         ))}
       </section>
 
-      <section className="rounded-xl border bg-card p-5 space-y-2">
-        <div className="flex items-center gap-2">
-          <Coins size={18} className="text-indigo-600" />
-          <h2 className="text-lg font-semibold">AI credit accounting rules</h2>
-        </div>
-        <p className="text-sm text-muted-foreground">
-          Credits are provider-independent and only charged on validated, successful AI responses.
-          Failed AI calls and deterministic fallbacks never deduct credits.
-        </p>
-        <div className="grid gap-2 pt-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            ['Basic job discovery & deterministic match', '0 credits'],
-            ['Basic resume extraction', '0 credits'],
-            ['AI match review batch', '1 credit'],
-            ['Career Coach recommendation', '1 credit'],
-            ['AI cover letter', '1 credit'],
-            ['AI resume analysis', '2 credits'],
-            ['Personalized application package', '2 credits'],
-          ].map(([op, cost]) => (
-            <div key={op} className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2">
-              <span className="text-slate-700">{op}</span>
-              <strong className="text-slate-900">{cost}</strong>
+      {ledgerOpen && (
+        <Sheet title="Credit rules & account ledger" close={() => setLedgerOpen(false)}>
+          <section className="space-y-2 rounded-xl border bg-slate-50/60 p-4">
+            <div className="flex items-center gap-2">
+              <Coins size={18} className="text-indigo-600" />
+              <h3 className="text-base font-semibold">AI credit accounting rules</h3>
             </div>
-          ))}
-        </div>
-      </section>
+            <p className="text-xs text-muted-foreground">
+              Credits are provider-independent and only charged on validated, successful AI
+              responses. Failed AI calls and deterministic fallbacks never deduct credits.
+            </p>
+            <div className="grid gap-2 pt-2 text-xs">
+              {[
+                ['Basic job discovery & deterministic match', '0 credits'],
+                ['Basic resume extraction', '0 credits'],
+                ['AI match review batch', '1 credit'],
+                ['Career Coach recommendation', '1 credit'],
+                ['AI cover letter', '1 credit'],
+                ['AI resume analysis', '2 credits'],
+                ['Personalized application package', '2 credits'],
+              ].map(([op, cost]) => (
+                <div
+                  key={op}
+                  className="flex items-center justify-between rounded-lg border bg-white px-3 py-2"
+                >
+                  <span className="text-slate-700">{op}</span>
+                  <strong className="text-slate-900">{cost}</strong>
+                </div>
+              ))}
+            </div>
+          </section>
 
-      <section className="rounded-xl border bg-card p-5">
-        <h2 className="text-lg font-semibold">Recent account activity</h2>
-        {!data.recentCreditEvents.length && (
-          <p>
-            No account changes yet.{' '}
-            <a className="text-primary underline" href="/matches">
-              Explore matches
-            </a>
-          </p>
-        )}
-        <ul className="mt-3 divide-y">
-          {data.recentCreditEvents.map((e) => (
-            <li key={e.id} className="flex flex-wrap justify-between gap-3 py-3 text-sm">
-              <div className="min-w-0">
-                <p className="break-words font-medium">{e.description}</p>
-                <time className="text-xs text-muted-foreground">{date(e.createdAt)}</time>
-              </div>
-              <div className="text-right tabular-nums">
-                <strong>
-                  {e.delta > 0 ? '+' : ''}
-                  {e.delta} credits
-                </strong>
-                <p className="text-xs text-muted-foreground">Balance {e.balance}</p>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
+          <section className="space-y-2 rounded-xl border bg-white p-4">
+            <h3 className="text-base font-semibold">Recent account activity</h3>
+            <Button
+              variant="outline"
+              size="sm"
+              loading={query.isFetching}
+              disabled={query.isFetching}
+              onClick={() => void query.refetch()}
+            >
+              {query.isFetching
+                ? 'Updating ledger…'
+                : query.isError
+                  ? 'Retry ledger'
+                  : 'Refresh ledger'}
+            </Button>
+            {query.isError && (
+              <p role="alert">Refresh failed. Showing the last available entries.</p>
+            )}
+            {!data.recentCreditEvents.length ? (
+              <p className="text-sm text-muted-foreground">
+                No account changes yet.{' '}
+                <Link
+                  className="text-primary underline"
+                  to="/matches"
+                  onClick={() => setLedgerOpen(false)}
+                >
+                  Explore matches
+                </Link>
+              </p>
+            ) : (
+              <ul className="divide-y">
+                {data.recentCreditEvents.map((e) => (
+                  <li key={e.id} className="flex flex-wrap justify-between gap-3 py-3 text-sm">
+                    <div className="min-w-0">
+                      <p className="break-words font-medium">{e.description}</p>
+                      <time className="text-xs text-muted-foreground">{date(e.createdAt)}</time>
+                    </div>
+                    <div className="text-right tabular-nums">
+                      <strong>
+                        {e.delta > 0 ? '+' : ''}
+                        {e.delta} credits
+                      </strong>
+                      <p className="text-xs text-muted-foreground">Balance {e.balance}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </Sheet>
+      )}
       <dialog
         ref={dialog}
         aria-labelledby="billing-confirm"

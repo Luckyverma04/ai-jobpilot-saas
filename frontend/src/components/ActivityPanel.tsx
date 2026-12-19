@@ -56,7 +56,14 @@ export function ActivityPanel() {
         <Button disabled={report.isFetching}>Filter activity</Button>
       </form>
       {report.isLoading && <Loader label="Loading activity…" />}
-      {report.isError && <p role="alert">Activity could not be loaded. Try refreshing.</p>}
+      {report.isError && (
+        <p role="alert">
+          Activity could not be loaded.{' '}
+          <Button disabled={report.isFetching} onClick={() => void report.refetch()}>
+            Retry
+          </Button>
+        </p>
+      )}
       {d &&
         (!d.available ? (
           <p>Activity storage is waiting for the database upgrade.</p>

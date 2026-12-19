@@ -50,8 +50,9 @@ function subscribe(fn: () => void) {
 }
 export function useOptions() {
   const user = useSession(),
-    key = 'jobpilot:display:' + user?.id;
+    key = user?.id ? 'jobpilot:display:' + user.id : null;
   const raw = useSyncExternalStore(subscribe, () => {
+    if (!key) return null;
     try {
       return localStorage.getItem(key);
     } catch {
@@ -67,6 +68,7 @@ export function useOptions() {
     /* reset invalid preferences */
   }
   function change(k: keyof typeof defaults) {
+    if (!key) return false;
     try {
       localStorage.setItem(key, JSON.stringify({ ...options, [k]: !options[k] }));
       window.dispatchEvent(new Event('pilot:settings'));

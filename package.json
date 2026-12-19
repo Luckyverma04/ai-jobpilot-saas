@@ -9,6 +9,7 @@
     "frontend"
   ],
   "scripts": {
+    "lint": "oxlint frontend/src frontend/vite.config.ts --deny-warnings",
     "postinstall": "npx --no-install prisma generate --schema=backend/prisma/schema.prisma || true",
     "predev": "npm run build --workspace=@jobpilot/shared",
     "dev": "concurrently -n SHARED,API,WEB -c cyan,green,magenta \"npm run dev --workspace=@jobpilot/shared\" \"npm run dev --workspace=@jobpilot/backend\" \"npm run dev --workspace=@jobpilot/frontend\"",
@@ -22,6 +23,7 @@
   },
   "devDependencies": {
     "concurrently": "^9.1.2",
+    "oxlint": "1.56.0",
     "prettier": "^3.10.3",
     "typescript": "^5.8.2"
   },

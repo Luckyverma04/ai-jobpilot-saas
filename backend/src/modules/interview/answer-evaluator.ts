@@ -10,6 +10,7 @@ import type {
   RecommendedEvaluationResourceDto,
 } from '@jobpilot/shared';
 import type { BudgetPool } from '../ai/budget.js';
+import { GeminiPoolExhaustedError } from '../ai/geminiPool.js';
 import { structuredWithMeta } from '../ai/provider.js';
 
 interface RubricDimensionSpec {
@@ -105,23 +106,29 @@ const HARMFUL_OR_CONTRADICTORY_CLAIMS: Array<{
 }> = [
   {
     pattern: /\b(store|save|keep)\s+passwords?\s+(in\s+)?plain\s*text\b/i,
-    message: 'Claimed storing plaintext passwords is acceptable; passwords must use salted slow hashing (bcrypt/Argon2).',
+    message:
+      'Claimed storing plaintext passwords is acceptable; passwords must use salted slow hashing (bcrypt/Argon2).',
   },
   {
     pattern: /\bhttp\s+is\s+(a\s+)?stateful(\s+protocol)?\b/i,
-    message: 'HTTP is stateless by default; session continuity relies on cookies, tokens, or server-side stores.',
+    message:
+      'HTTP is stateless by default; session continuity relies on cookies, tokens, or server-side stores.',
   },
   {
-    pattern: /\bredis\b[^.]{0,50}\b(replaces?|guarantees?)\s+(acid|relational\s+joins|foreign\s+keys)\b/i,
-    message: 'Redis is an in-memory data structure store and does not provide relational foreign-key joins like PostgreSQL.',
+    pattern:
+      /\bredis\b[^.]{0,50}\b(replaces?|guarantees?)\s+(acid|relational\s+joins|foreign\s+keys)\b/i,
+    message:
+      'Redis is an in-memory data structure store and does not provide relational foreign-key joins like PostgreSQL.',
   },
   {
     pattern: /\bindexes?\s+(always\s+)?make\s+(inserts?|writes?|updates?)\s+faster\b/i,
-    message: 'Database indexes speed up matching reads but add write/maintenance overhead on inserts and updates.',
+    message:
+      'Database indexes speed up matching reads but add write/maintenance overhead on inserts and updates.',
   },
   {
     pattern: /\beval\s*\([^)]{0,40}\)\s+(is\s+)?safe\s+for\s+untrusted\b/i,
-    message: 'Executing untrusted user code via eval is unsafe and introduces severe code-injection risk.',
+    message:
+      'Executing untrusted user code via eval is unsafe and introduces severe code-injection risk.',
   },
 ];
 
@@ -238,9 +245,7 @@ const AiAnswerEvaluationSchema = z.strictObject({
   followUpQuestions: z.array(z.string().trim().min(6).max(260)).max(4),
 });
 
-export function buildDeterministicEvaluation(
-  input: AnswerEvaluationInput,
-): AnswerEvaluationResult {
+export function buildDeterministicEvaluation(input: AnswerEvaluationInput): AnswerEvaluationResult {
   const rubricType = resolveRubricType(input.interviewType, input.questionCategory);
   const rubricSpecs = RUBRICS[rubricType];
   const answer = input.answer.trim();
@@ -319,7 +324,10 @@ export function buildDeterministicEvaluation(
     if (rubricType === 'BEHAVIORAL' || rubricType === 'HR') {
       if (idx === 0) {
         dimScore = wordCount >= 18 ? 76 : 45;
-        rationale = wordCount >= 18 ? 'Provided usable context framing.' : 'Context could be clearer before diving in.';
+        rationale =
+          wordCount >= 18
+            ? 'Provided usable context framing.'
+            : 'Context could be clearer before diving in.';
       } else if (idx === 1) {
         dimScore = hasConcreteAction ? 82 : 42;
         rationale = hasConcreteAction
@@ -327,7 +335,9 @@ export function buildDeterministicEvaluation(
           : 'Clarify what steps you personally owned.';
       } else if (idx === 2) {
         dimScore = hasOutcome ? 78 : 40;
-        rationale = hasOutcome ? 'Included outcome or lesson learned.' : 'Add concrete result or reflection.';
+        rationale = hasOutcome
+          ? 'Included outcome or lesson learned.'
+          : 'Add concrete result or reflection.';
       } else {
         dimScore = keywordStuffing ? 30 : lengthQualityScore;
         rationale = keywordStuffing ? 'Detected keyword-only response.' : 'Clear explanation flow.';
@@ -386,7 +396,10 @@ export function buildDeterministicEvaluation(
   if (hasReasoning && !keywordStuffing) {
     strengths.push('Explained reasoning ("why" / conditions) rather than only naming tools.');
   }
-  if (hasConcreteAction && (rubricType === 'BEHAVIORAL' || rubricType === 'HR' || rubricType === 'PROJECT')) {
+  if (
+    hasConcreteAction &&
+    (rubricType === 'BEHAVIORAL' || rubricType === 'HR' || rubricType === 'PROJECT')
+  ) {
     strengths.push('Demonstrated personal action and implementation ownership.');
   }
   if (!strengths.length && wordCount >= 8) {
@@ -403,12 +416,12 @@ export function buildDeterministicEvaluation(
     );
   }
   if (missingConcepts.length > 0) {
-    deductionReasons.push(
-      `Missed expected depth on: ${missingConcepts.slice(0, 4).join(', ')}.`,
-    );
+    deductionReasons.push(`Missed expected depth on: ${missingConcepts.slice(0, 4).join(', ')}.`);
   }
   if (wordCount < 18) {
-    deductionReasons.push('Response is brief; interviewers typically expect trade-offs or failure handling.');
+    deductionReasons.push(
+      'Response is brief; interviewers typically expect trade-offs or failure handling.',
+    );
   }
 
   const suggestedImprovements: string[] = [];
@@ -579,7 +592,8 @@ export async function evaluateAnswerHybrid(params: {
       },
       fallbackReason: null,
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof GeminiPoolExhaustedError) throw error;
     return {
       evaluation: deterministic,
       fallbackReason:

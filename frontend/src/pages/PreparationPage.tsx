@@ -1,4 +1,4 @@
-import {usePracticeDefaults} from '@/components/interview/PracticePreferences';
+import { usePracticeDefaults } from '@/components/interview/PracticePreferences';
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -43,12 +43,13 @@ function Roadmap() {
       planWorkspace.parse(await authorized('/interview/roadmap', 'GET', undefined, signal)),
   });
   const [days, setDays] = useState('7');
-  const {value}=usePracticeDefaults(); const [minutes,setMinutes]=useState<number>(value.minutes);
+  const { value } = usePracticeDefaults();
+  const [minutes, setMinutes] = useState<number>(value.minutes);
   const [profile, setProfile] = useState('');
   const [job, setJob] = useState('');
   const [date, setDate] = useState('');
   const [show, setShow] = useState(false);
-  const [remind,setRemind]=useState<boolean>(value.reminders);
+  const [remind, setRemind] = useState<boolean>(value.reminders);
   const [filter, setFilter] = useState(false);
   const plan = query.data?.plan;
   const save = useMutation({
@@ -625,7 +626,9 @@ function Practice({ design, max }: { design: boolean; max: number }) {
           ))}
         </select>
       </label>
-      <Exercise key={id} id={id} max={max} />
+      <div className="studio-panes">
+        <Exercise key={id} id={id} max={max} />
+      </div>
     </>
   );
 }

@@ -42,7 +42,12 @@ const signup = (email: string) =>
     .send({ email, fullName: 'Test User', password })
     .expect(201);
 
-import { DashboardAnalyticsSchema, NotificationListResponseSchema } from '@jobpilot/shared';
+import {
+  AdminFootprintReport,
+  DashboardAnalyticsSchema,
+  NotificationListResponseSchema,
+} from '@jobpilot/shared';
+import { env } from '../src/config/env.js';
 import { execute } from '../src/modules/automation/browser.js';
 vi.mock('../src/modules/automation/browser.js', () => ({ execute: vi.fn() }));
 const dashboard = '/api/v1/analytics/dashboard';
@@ -191,3 +196,65 @@ it('scopes analytics and workflow notifications across accounts', async () => {
     insert.mockRestore();
   }
 }, 45000);
+
+it('serves aggregated workspace footprint to admins only and supports device, window, and email filters', async () => {
+  const adminAccount = (await signup('footprint-admin@example.org')).body.data;
+  const memberAccount = (await signup('footprint-member@example.org')).body.data;
+  await db.user.update({ where: { id: adminAccount.user.id }, data: { emailVerified: true } });
+
+  await db.workspaceActivity.createMany({
+    data: [
+      {
+        userId: adminAccount.user.id,
+        route: '/dashboard',
+        action: 'visit',
+        device: 'desktop',
+      },
+      {
+        userId: memberAccount.user.id,
+        route: '/jobs',
+        action: 'search',
+        device: 'mobile',
+      },
+      {
+        userId: memberAccount.user.id,
+        route: '/jobs',
+        action: 'visit',
+        device: 'desktop',
+      },
+    ],
+  });
+
+  await api.get('/api/v1/admin/footprint').expect(401);
+  await api
+    .get('/api/v1/admin/footprint')
+    .set('Authorization', 'Bearer ' + memberAccount.accessToken)
+    .expect(403);
+
+  const prevAdmins = env.ADMIN_EMAILS;
+  env.ADMIN_EMAILS = ['footprint-admin@example.org'];
+  try {
+    const allRes = await api
+      .get('/api/v1/admin/footprint?days=7')
+      .set('Authorization', 'Bearer ' + adminAccount.accessToken)
+      .expect(200);
+    const parsed = AdminFootprintReport.parse(allRes.body.data);
+    expect(parsed.available).toBe(true);
+    expect(parsed.days).toBe(7);
+    expect(parsed.daily).toHaveLength(7);
+    expect(parsed.totalEvents).toBeGreaterThanOrEqual(3);
+    expect(parsed.activeUsers).toBeGreaterThanOrEqual(2);
+    expect(parsed.routes[0]?.label).toBe('/jobs');
+
+    const mobileRes = await api
+      .get('/api/v1/admin/footprint?days=7&device=mobile&email=footprint-member')
+      .set('Authorization', 'Bearer ' + adminAccount.accessToken)
+      .expect(200);
+    const mobileParsed = AdminFootprintReport.parse(mobileRes.body.data);
+    expect(mobileParsed.totalEvents).toBe(1);
+    expect(mobileParsed.activeUsers).toBe(1);
+    expect(mobileParsed.devices).toEqual([{ label: 'mobile', count: 1 }]);
+  } finally {
+    env.ADMIN_EMAILS = prevAdmins;
+  }
+});

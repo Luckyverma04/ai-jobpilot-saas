@@ -1,7 +1,9 @@
-import {PrepLink} from '@/components/interview/PracticePreferences';
+import { Results, Pick, Sheet } from '@/components/ResultTools';
+import { PrepLink } from '@/components/interview/PracticePreferences';
 import { Loader } from '@/components/ui/Loader';
 import { useEffect, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
+import { SlidersHorizontal } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ApplicationSchema,
@@ -311,7 +313,8 @@ export default function ApplicationsPage() {
     id = params.get('id');
   const [status, setStatus] = useState(''),
     [search, setSearch] = useState(''),
-    [page, setPage] = useState(1);
+    [page, setPage] = useState(1),
+    [statusSheetOpen, setStatusSheetOpen] = useState(false);
   const [tone, setTone] = useState('PROFESSIONAL'),
     [questions, setQuestions] = useState(''),
     [resume, setResume] = useState('');
@@ -353,19 +356,8 @@ export default function ApplicationsPage() {
       <p className="text-sm text-slate-600">
         Check your resume, answers and cover letter before applying.
       </p>
-      <div className="flex gap-2 overflow-x-auto pb-2">
-        {[
-          '',
-          'PENDING',
-          'SAVED',
-          'IN_PROGRESS',
-          'NEEDS_MANUAL_ACTION',
-          'SUBMITTED',
-          'INTERVIEW',
-          'REJECTED',
-          'OFFER',
-          'FAILED',
-        ].map((s) => (
+      <div className="flex flex-wrap items-center gap-2 pb-1">
+        {['', 'PENDING', 'SUBMITTED', 'INTERVIEW'].map((s) => (
           <Button
             size="sm"
             variant={s === status ? 'default' : 'outline'}
@@ -381,7 +373,57 @@ export default function ApplicationsPage() {
               : Object.values(data?.counts ?? {}).reduce((a, b) => a + b, 0)}
           </Button>
         ))}
+        <Button
+          size="sm"
+          variant="outline"
+          aria-haspopup="dialog"
+          aria-expanded={statusSheetOpen}
+          onClick={() => setStatusSheetOpen(true)}
+        >
+          <SlidersHorizontal size={14} />
+          All statuses
+          {status && !['', 'PENDING', 'SUBMITTED', 'INTERVIEW'].includes(status)
+            ? ` · ${display(status)}`
+            : ''}
+        </Button>
       </div>
+      {statusSheetOpen && (
+        <Sheet title="Filter applications by status" close={() => setStatusSheetOpen(false)}>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {[
+              '',
+              'PENDING',
+              'SAVED',
+              'IN_PROGRESS',
+              'NEEDS_MANUAL_ACTION',
+              'SUBMITTED',
+              'INTERVIEW',
+              'REJECTED',
+              'OFFER',
+              'FAILED',
+            ].map((s) => (
+              <Button
+                key={s || 'ALL'}
+                size="sm"
+                variant={s === status ? 'default' : 'outline'}
+                className="justify-between"
+                onClick={() => {
+                  setStatus(s);
+                  setPage(1);
+                  setStatusSheetOpen(false);
+                }}
+              >
+                <span>{s ? display(s) : 'All statuses'}</span>
+                <Badge variant="secondary">
+                  {s
+                    ? (data?.counts[s] ?? 0)
+                    : Object.values(data?.counts ?? {}).reduce((a, b) => a + b, 0)}
+                </Badge>
+              </Button>
+            ))}
+          </div>
+        </Sheet>
+      )}
       {job && (
         <section className="rounded-xl border bg-card p-5 space-y-3">
           <h2 className="text-xl font-semibold">Prepare application</h2>
@@ -462,25 +504,39 @@ export default function ApplicationsPage() {
           </Link>
         </p>
       )}
-      {data?.items.map((r) => (
-        <button
-          key={r.id}
-          className="flex w-full flex-wrap justify-between gap-3 rounded-xl border bg-card p-5 text-left shadow-sm hover:border-primary"
-          onClick={() => {
-            action.reset();
-            setParams({ id: r.id });
-          }}
-        >
-          <span>
-            <strong className="block">{r.job.title}</strong>
-            {r.job.companyName}
-          </span>
-          <span>
-            <Badge variant="secondary">{display(r.status)}</Badge>
-            <small className="block mt-2">{new Date(r.updatedAt).toLocaleDateString()}</small>
-          </span>
-        </button>
-      ))}
+      <Results
+        key={JSON.stringify(data?.items.map((x) => x.id))}
+        name="applications"
+        columns={['Title', 'Company', 'Status', 'Updated']}
+        rows={(data?.items ?? []).map((r) => ({
+          id: r.id,
+          values: [r.job.title, r.job.companyName, display(r.status), r.updatedAt],
+        }))}
+      >
+        {data?.items.map((r) => (
+          <div className="application-row" key={r.id}>
+            <Pick id={r.id} label={r.job.title} />
+            <button
+              aria-haspopup="dialog"
+              aria-expanded={id === r.id}
+              className="flex w-full flex-wrap justify-between gap-3 rounded-xl border bg-card p-5 text-left shadow-sm hover:border-primary"
+              onClick={() => {
+                action.reset();
+                setParams({ id: r.id });
+              }}
+            >
+              <span>
+                <strong className="block">{r.job.title}</strong>
+                {r.job.companyName}
+              </span>
+              <span>
+                <Badge variant="secondary">{display(r.status)}</Badge>
+                <small className="block mt-2">{new Date(r.updatedAt).toLocaleDateString()}</small>
+              </span>
+            </button>
+          </div>
+        ))}
+      </Results>
       {data && (page > 1 || data.total > 15) && (
         <div className="flex gap-3">
           <Button disabled={page === 1} onClick={() => setPage(page - 1)}>
@@ -492,40 +548,37 @@ export default function ApplicationsPage() {
         </div>
       )}
       {id && (
-        <div className="fixed inset-0 z-50 bg-black/40">
-          <aside
-            role="dialog"
-            aria-label="Draft studio"
-            className="ml-auto h-full max-w-2xl space-y-5 overflow-y-auto bg-background p-6 text-sm shadow-xl"
-          >
-            <div className="flex justify-between items-center">
-              <h2 className="text-xl font-semibold">{detail.data?.job.title ?? 'Draft studio'}</h2>{detail.data&&<PrepLink href={'/interview/jobs/'+detail.data.jobId} label="Prepare for interview"/>}
-              <Button
-                variant="outline"
-                disabled={action.isPending}
-                onClick={() => {
-                  action.reset();
-                  setParams({});
-                }}
-              >
-                Close
-              </Button>
-            </div>
-            {error && <p role="alert">{error.message}</p>}
-            {action.isPending && <Loader label="Working…" />}
-            {detail.isLoading && <Loader label="Loading draft…" />}
-            {detail.data && (
-              <Studio
-                key={detail.data.updatedAt + id}
-                row={detail.data}
-                busy={action.isPending}
-                send={action.mutate}
-                resumes={resumes.data ?? []}
-              />
-            )}
-          </aside>
-        </div>
-      )}
+        <Sheet
+          title="Draft studio"
+          busy={action.isPending}
+          close={() => {
+            action.reset();
+            setParams({});
+          }}
+        >
+          <h2 className="text-xl font-semibold">{detail.data?.job.title ?? 'Draft studio'}</h2>
+          {detail.data && (
+            <PrepLink href={'/interview/jobs/' + detail.data.jobId} label="Prepare for interview" />
+          )}
+          {error && <p role="alert">{error.message}</p>}
+          {action.isPending && <Loader label="Working…" />}
+          {detail.isError && (
+            <Button disabled={detail.isFetching} onClick={() => void detail.refetch()}>
+              Retry draft
+            </Button>
+          )}
+          {detail.isLoading && <Loader label="Loading draft…" />}
+          {detail.data && (
+            <Studio
+              key={detail.data.updatedAt + id}
+              row={detail.data}
+              busy={action.isPending}
+              send={action.mutate}
+              resumes={resumes.data ?? []}
+            />
+          )}
+        </Sheet>
+      )}{' '}
     </main>
   );
 }

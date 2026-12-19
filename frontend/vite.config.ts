@@ -14,6 +14,12 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           const path = id.replaceAll('\\', '/');
+          if (
+            path.includes('/frontend/src/pages/Interview') ||
+            path.includes('/frontend/src/pages/PreparationPage') ||
+            path.includes('/frontend/src/components/interview/')
+          )
+            return 'studio';
           if (path.includes('/node_modules/zod/')) return 'validation';
           if (/\/node_modules\/(react|react-dom|scheduler)\//.test(path)) return 'react-runtime';
         },

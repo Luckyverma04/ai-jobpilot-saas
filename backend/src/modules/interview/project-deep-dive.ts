@@ -14,6 +14,7 @@ import {
 import { env } from '../../config/env.js';
 import type { BudgetPool } from '../ai/budget.js';
 import { structuredWithMeta } from '../ai/provider.js';
+import { GeminiPoolExhaustedError } from '../ai/geminiPool.js';
 
 export const PROJECT_DEEP_DIVE_VERSION = 'pdd-v1';
 
@@ -554,7 +555,8 @@ export async function generateProjectDeepDive(params: {
       model: res.model,
       fallbackReason: null,
     };
-  } catch {
+  } catch (err) {
+    if (err instanceof GeminiPoolExhaustedError) throw err;
     return {
       ...deterministic,
       fallbackReason: 'AI deep dive output failed validation; used deterministic guide.',

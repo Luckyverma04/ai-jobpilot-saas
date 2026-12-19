@@ -40,9 +40,10 @@ export function InterviewProfileForm({
   onCreate,
   onUpdate,
 }: Props) {
-  const {value}=usePracticeDefaults();
-  const requested=new URLSearchParams(window.location.search).get('resumeId');
-  const defaultResume = resumes.find(r=>r.id===requested)??resumes.find((r) => r.isDefault) ?? resumes[0];
+  const { value } = usePracticeDefaults();
+  const requested = new URLSearchParams(window.location.search).get('resumeId');
+  const defaultResume =
+    resumes.find((r) => r.id === requested) ?? resumes.find((r) => r.isDefault) ?? resumes[0];
   const [resumeId, setResumeId] = useState<string>(
     editingProfile ? (editingProfile.resumeId ?? '') : (defaultResume?.id ?? ''),
   );
@@ -189,18 +190,24 @@ export function InterviewProfileForm({
           </div>
 
           {validationError && (
-            <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700" role="alert">
+            <p
+              className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700"
+              role="alert"
+            >
               {validationError}
             </p>
           )}
 
           {serverError && !validationError && (
-            <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700" role="alert">
+            <p
+              className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700"
+              role="alert"
+            >
               {serverError}
             </p>
           )}
 
-          <div className="flex flex-wrap items-center gap-2 pt-1">
+          <div className="save-strip flex flex-wrap items-center gap-2 pt-1">
             <Button
               type="submit"
               disabled={pending}

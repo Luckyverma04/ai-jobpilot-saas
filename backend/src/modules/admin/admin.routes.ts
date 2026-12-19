@@ -6,9 +6,12 @@ import {
   AdminQuerySchema,
   AdminPageSchema,
   AdminOverviewSchema,
+  CreateGeminiKeySchema,
   SetAiProviderKeySchema,
+  TestGeminiAlertSchema,
   UpdateAiGlobalSettingsSchema,
   UpdateAiProviderSchema,
+  UpdateGeminiKeySchema,
   UpdatePlanAllowancesSchema,
   type AccessDto,
   type AdminQuery,
@@ -19,16 +22,22 @@ import { event, getConfiguredPlans, resolvePlanTier } from '../billing/ledger.js
 import { initialize } from '../job-preferences/preferences.service.js';
 import { contains } from '../jobs/jobs.service.js';
 import {
+  keyAction,
+  addGeminiPoolKey,
+  deleteGeminiPoolKey,
   getAiControlCenterOverview,
   recordAdminAudit,
   setProviderApiKey,
   testProviderConnection,
+  triggerTestGeminiAlert,
+  updateGeminiPoolKey,
   updateGlobalAiSettings,
   updatePlanAllowances,
   updateProviderConfig,
 } from '../ai/controlCenter.js';
 import { checkSystemHealth } from '../health/health.service.js';
 import { health as redisHealth } from '../../queues/redis.js';
+import { footprintReport } from './activity.js';
 import { endpoint } from '../../utils/endpoint.js';
 import { AppError } from '../../utils/AppError.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
@@ -111,25 +120,30 @@ async function users({ page, limit, search, planCode }: AdminQuery) {
       _count,
     }) => {
       for (const owned of [p, u, j]) if (owned) assertOwnership(id, owned);
-      const plan = p ? resolvePlanTier(p, catalog) : resolvePlanTier({
-        id: '',
-        userId: id,
-        planCode: 'FREE',
-        status: 'ACTIVE',
-        complimentary: false,
-        dailyOverride: null,
-        entitlementOverrides: null,
-        grantedByAdminId: null,
-        adminNote: null,
-        provider: null,
-        providerCustomerId: null,
-        providerSubscriptionId: null,
-        providerOrderId: null,
-        providerPaymentId: null,
-        currentPeriodEnd: null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      }, catalog);
+      const plan = p
+        ? resolvePlanTier(p, catalog)
+        : resolvePlanTier(
+            {
+              id: '',
+              userId: id,
+              planCode: 'FREE',
+              status: 'ACTIVE',
+              complimentary: false,
+              dailyOverride: null,
+              entitlementOverrides: null,
+              grantedByAdminId: null,
+              adminNote: null,
+              provider: null,
+              providerCustomerId: null,
+              providerSubscriptionId: null,
+              providerOrderId: null,
+              providerPaymentId: null,
+              currentPeriodEnd: null,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+            },
+            catalog,
+          );
       const expired = p?.currentPeriodEnd && p.currentPeriodEnd <= new Date();
       const activeDay = u && u.dailyResetAt > new Date();
       return {
@@ -161,6 +175,11 @@ async function users({ page, limit, search, planCode }: AdminQuery) {
   );
   return AdminPageSchema.parse({ total, page, limit, items });
 }
+
+adminRouter.get(
+  '/footprint',
+  endpoint(async (req) => footprintReport(req)),
+);
 
 adminRouter.get(
   '/users',
@@ -240,7 +259,11 @@ async function access(admin: string, userId: string, q: AccessDto) {
         where,
         data: { monthlyUsed, bonusRemaining, aiCreditsRemaining: balance },
       });
-      if (q.planCode || q.maxApplicationsPerDay !== undefined || q.entitlementOverrides !== undefined)
+      if (
+        q.planCode ||
+        q.maxApplicationsPerDay !== undefined ||
+        q.entitlementOverrides !== undefined
+      )
         await tx.jobPreference.update({
           where,
           data: { maxApplicationsPerDay: plan.maxDailyApplications },
@@ -357,6 +380,62 @@ adminRouter.patch(
   ),
 );
 
+adminRouter.post(
+  '/ai/gemini-keys',
+  endpoint(async (req) =>
+    addGeminiPoolKey(req, actor(req).id, CreateGeminiKeySchema.parse(req.body)),
+  ),
+);
+
+adminRouter.patch(
+  '/ai/gemini-keys/:keyId',
+  endpoint(async (req) =>
+    updateGeminiPoolKey(
+      req,
+      actor(req).id,
+      z.string().uuid().parse(req.params.keyId),
+      UpdateGeminiKeySchema.parse(req.body),
+    ),
+  ),
+);
+
+adminRouter.delete(
+  '/ai/gemini-keys/:keyId',
+  endpoint(async (req) => {
+    const body = z
+      .strictObject({ confirmPassword: z.string().min(1).max(72).optional() })
+      .parse(req.body ?? {});
+    return deleteGeminiPoolKey(
+      req,
+      actor(req).id,
+      z.string().uuid().parse(req.params.keyId),
+      body.confirmPassword,
+    );
+  }),
+);
+
+adminRouter.post(
+  '/ai/gemini-keys/:keyId/:action',
+  endpoint(async (req) => {
+    const body = z
+      .strictObject({ confirmPassword: z.string().min(1).max(72).optional() })
+      .parse(req.body ?? {});
+    return keyAction(
+      req,
+      actor(req).id,
+      z.string().uuid().parse(req.params.keyId),
+      z.enum(['ping', 'reset']).parse(req.params.action),
+      body.confirmPassword,
+    );
+  }),
+);
+adminRouter.post(
+  '/ai/gemini-keys/test-alert',
+  endpoint(async (req) =>
+    triggerTestGeminiAlert(actor(req).id, TestGeminiAlertSchema.parse(req.body ?? {})),
+  ),
+);
+
 adminRouter.get(
   '/system-analytics',
   endpoint(async () => {
@@ -393,8 +472,7 @@ adminRouter.get(
         email: e.user.email,
         planCode: e.user.subscription?.planCode ?? 'FREE',
         kind: e.kind,
-        description:
-          e.kind === 'ADMIN_ACCESS' ? 'Administrator access adjustment' : e.description,
+        description: e.kind === 'ADMIN_ACCESS' ? 'Administrator access adjustment' : e.description,
         delta: e.delta,
         balance: e.balance,
         createdAt: e.createdAt.toISOString(),

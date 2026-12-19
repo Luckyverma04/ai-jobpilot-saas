@@ -9,6 +9,9 @@ const smtp = env.SMTP_HOST
       port: env.SMTP_PORT,
       secure: env.SMTP_PORT === 465,
       requireTLS: true,
+      connectionTimeout: 5000,
+      greetingTimeout: 5000,
+      socketTimeout: 10000,
       auth: env.SMTP_USER ? { user: env.SMTP_USER, pass: env.SMTP_PASS } : undefined,
     })
   : null;
@@ -63,4 +66,66 @@ export async function deliver(
     preview.unref();
     setTimeout(() => preview.close(), 300000).unref();
   }
+}
+
+export function redactMailSecrets(value: string): string {
+  return value
+    .replace(/\b(Bearer|Basic)\s+[^\s,"']+/gi, '$1 [REDACTED_TOKEN]')
+    .replace(
+      /((?:x-goog-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|password|client_secret|secret|token|[?#&]key)["']?\s*[:=]\s*["']?)[^"'\s&,}]+/gi,
+      '$1[REDACTED]',
+    )
+    .replace(
+      /\b(?:eyJ[\w-]+\.[\w-]+\.[\w-]+|gh[pousr]_[\w-]+|github_pat_[\w-]+|ya29\.[\w.-]+|sk_(?:test|live)_[\w-]+|xox[baprs]-[\w-]+)/g,
+      '[REDACTED_TOKEN]',
+    )
+    .replace(/([a-z]+:\/\/)[^\s/@]+:[^\s/@]+@/gi, '$1[REDACTED]@')
+    .replace(/AIza[0-9A-Za-z\-_]{10,}/g, '[REDACTED_GEMINI_KEY]')
+    .replace(/sk-or-v1-[0-9A-Za-z\-_]{10,}/g, '[REDACTED_KEY]')
+    .replace(/gsk_[0-9A-Za-z\-_]{10,}/g, '[REDACTED_KEY]')
+    .replace(/\bsk-[0-9A-Za-z\-_]{12,}/g, '[REDACTED_KEY]')
+    .replace(/Bearer\s+[0-9A-Za-z.\-_]{12,}/gi, 'Bearer [REDACTED_TOKEN]');
+}
+
+const pendingMail = new Map<string, Promise<{ delivered: boolean; recipients: number }>>();
+export async function sendSystemEmail(params: {
+  to: string | string[];
+  subject: string;
+  text: string;
+}): Promise<{ delivered: boolean; recipients: number }> {
+  const recipients = [
+    ...new Set(
+      (Array.isArray(params.to) ? params.to : [params.to])
+        .map((v) => v.trim().toLowerCase())
+        .filter((v) => /^[^\s,;<>@]+@[^\s,;<>@]+$/.test(v)),
+    ),
+  ];
+  if (!recipients.length) return { delivered: false, recipients: 0 };
+
+  const safeSubject = redactMailSecrets(params.subject).replace(/[\r\n]/g, ' ');
+  const safeText = redactMailSecrets(params.text);
+
+  if (smtp) {
+    const id = JSON.stringify([recipients.sort(), safeSubject, safeText]);
+    const existing = pendingMail.get(id);
+    if (existing) return existing;
+    const work = (async () => {
+      const info = await smtp.sendMail({
+        from: env.SMTP_FROM,
+        bcc: recipients,
+        subject: safeSubject,
+        text: safeText,
+      });
+      return { delivered: info.accepted.length > 0, recipients: info.accepted.length };
+    })();
+    pendingMail.set(id, work);
+    try {
+      return await work;
+    } finally {
+      pendingMail.delete(id);
+    }
+  }
+
+  logger.info({ recipientCount: recipients.length }, 'SMTP not configured; system email skipped');
+  return { delivered: false, recipients: recipients.length };
 }

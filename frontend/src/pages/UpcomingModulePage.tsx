@@ -11,7 +11,7 @@ interface UpcomingModulePageProps {
 
 export function UpcomingModulePage({ title, phase, description }: UpcomingModulePageProps) {
   return (
-    <div className="mx-auto max-w-2xl py-8">
+    <div className="mx-auto max-w-2xl rounded-3xl bg-gradient-to-br from-indigo-100 to-teal-50 p-6">
       <Card>
         <CardHeader>
           <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">

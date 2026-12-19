@@ -1,3 +1,4 @@
+import { Flight } from '@/components/Flight';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { InterviewProfileDto } from '@jobpilot/shared';
@@ -64,7 +65,11 @@ export default function InterviewPage() {
 
   if (featuresLoading || (canLoadDashboard && dashboardLoading)) {
     return (
-      <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6" aria-busy="true" aria-label="Loading interview workspace">
+      <div
+        className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6"
+        aria-busy="true"
+        aria-label="Loading interview workspace"
+      >
         <Skeleton className="h-10 w-64" />
         <div className="grid gap-4 sm:grid-cols-4">
           <Skeleton className="h-24 w-full" />
@@ -154,18 +159,18 @@ export default function InterviewPage() {
   return (
     <div className="mx-auto max-w-6xl space-y-6 pb-8">
       <InterviewSubNav />
-      <header className="relative overflow-hidden rounded-2xl border border-indigo-200/70 bg-gradient-to-br from-indigo-700 via-indigo-600 to-violet-700 p-6 text-white shadow-md">
+      <header className="flight-banner relative overflow-hidden rounded-2xl border border-indigo-200/70 bg-gradient-to-br from-indigo-700 via-indigo-600 to-violet-700 p-6 text-white shadow-md">
+        <Flight small />
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-medium text-indigo-100 backdrop-blur-sm">
               <Sparkles className="h-3.5 w-3.5" />
               Interview Studio
             </div>
-            <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-              Interview Preparation
-            </h1>
+            <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Interview Preparation</h1>
             <p className="max-w-2xl text-sm text-indigo-100">
-              Organize target roles, resume links, interview languages, and preparation history from one studio.
+              Organize target roles, resume links, interview languages, and preparation history from
+              one studio.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -202,7 +207,8 @@ export default function InterviewPage() {
               <div className="space-y-1">
                 <p className="font-semibold text-slate-900">No resumes uploaded yet</p>
                 <p className="text-sm text-slate-600">
-                  Upload a PDF or DOCX resume to tailor interview preparation around your real experience.
+                  Upload a PDF or DOCX resume to tailor interview preparation around your real
+                  experience.
                 </p>
               </div>
             </div>
@@ -213,7 +219,10 @@ export default function InterviewPage() {
         </Card>
       )}
 
-      <section aria-label="Interview workspace counts" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section
+        aria-label="Interview workspace counts"
+        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+      >
         <Card className="border-indigo-100/80 shadow-sm transition-shadow hover:shadow-md">
           <CardContent className="flex items-center justify-between p-4">
             <div>
@@ -307,63 +316,69 @@ export default function InterviewPage() {
         </Link>
       </section>
 
-      <InterviewProfileForm
-        key={editing?.id ?? 'new'}
-        resumes={dashboard.resumes}
-        editingProfile={editing}
-        pending={isMutating}
-        serverError={formError}
-        onCancelEdit={() => {
-          setEditing(null);
-          setFormError(null);
-        }}
-        onCreate={async (payload) => {
-          setFormError(null);
-          try {
-            await createProfile.mutateAsync(payload);
-          } catch (err) {
-            setFormError(
-              err instanceof ApiClientError ? err.message : 'Could not create preparation profile.',
-            );
-          }
-        }}
-        onUpdate={async (profileId, payload) => {
-          setFormError(null);
-          try {
-            await updateProfile.mutateAsync({ profileId, payload });
+      <div className="studio-panes">
+        <InterviewProfileForm
+          key={editing?.id ?? 'new'}
+          resumes={dashboard.resumes}
+          editingProfile={editing}
+          pending={isMutating}
+          serverError={formError}
+          onCancelEdit={() => {
             setEditing(null);
-          } catch (err) {
-            setFormError(
-              err instanceof ApiClientError ? err.message : 'Could not update preparation profile.',
-            );
-          }
-        }}
-      />
+            setFormError(null);
+          }}
+          onCreate={async (payload) => {
+            setFormError(null);
+            try {
+              await createProfile.mutateAsync(payload);
+            } catch (err) {
+              setFormError(
+                err instanceof ApiClientError
+                  ? err.message
+                  : 'Could not create preparation profile.',
+              );
+            }
+          }}
+          onUpdate={async (profileId, payload) => {
+            setFormError(null);
+            try {
+              await updateProfile.mutateAsync({ profileId, payload });
+              setEditing(null);
+            } catch (err) {
+              setFormError(
+                err instanceof ApiClientError
+                  ? err.message
+                  : 'Could not update preparation profile.',
+              );
+            }
+          }}
+        />
 
-      <InterviewProfileList
-        profiles={dashboard.profiles}
-        selectedProfileId={activeProfile?.id ?? null}
-        deletingId={deletingId}
-        onSelect={(profile) => {
-          setSelectedProfileId(profile.id);
-          setCacheStatus(null);
-          setIntelError(null);
-        }}
-        onEdit={(profile) => {
-          setFormError(null);
-          setEditing(profile);
-        }}
-        onDelete={async (profileId) => {
-          setDeletingId(profileId);
-          try {
-            await deleteProfile.mutateAsync(profileId);
-            if (editing?.id === profileId) setEditing(null);
-            if (selectedProfileId === profileId) setSelectedProfileId(null);
-          } finally {
-            setDeletingId(null);
-          }
-        }}
-      />
+        <InterviewProfileList
+          profiles={dashboard.profiles}
+          selectedProfileId={activeProfile?.id ?? null}
+          deletingId={deletingId}
+          onSelect={(profile) => {
+            setSelectedProfileId(profile.id);
+            setCacheStatus(null);
+            setIntelError(null);
+          }}
+          onEdit={(profile) => {
+            setFormError(null);
+            setEditing(profile);
+          }}
+          onDelete={async (profileId) => {
+            setDeletingId(profileId);
+            try {
+              await deleteProfile.mutateAsync(profileId);
+              if (editing?.id === profileId) setEditing(null);
+              if (selectedProfileId === profileId) setSelectedProfileId(null);
+            } finally {
+              setDeletingId(null);
+            }
+          }}
+        />
+      </div>
 
       {activeProfile && (
         <InterviewIntelligencePanel
@@ -383,7 +398,9 @@ export default function InterviewPage() {
               setCacheStatus(res.cached ? 'cached' : 'fresh');
             } catch (err) {
               setIntelError(
-                err instanceof ApiClientError ? err.message : 'Failed to analyze resume intelligence.',
+                err instanceof ApiClientError
+                  ? err.message
+                  : 'Failed to analyze resume intelligence.',
               );
             }
           }}
@@ -407,7 +424,9 @@ export default function InterviewPage() {
               <Layers className="h-4 w-4 text-indigo-600" />
               Recent question sets
             </CardTitle>
-            <CardDescription>Stored preparation question sets linked to your profiles.</CardDescription>
+            <CardDescription>
+              Stored preparation question sets linked to your profiles.
+            </CardDescription>
           </CardHeader>
           <CardContent>
             {dashboard.recentQuestionSets.length === 0 ? (
@@ -415,7 +434,10 @@ export default function InterviewPage() {
             ) : (
               <ul className="space-y-2 text-sm">
                 {dashboard.recentQuestionSets.map((set) => (
-                  <li key={set.id} className="flex items-center justify-between rounded-lg border p-3">
+                  <li
+                    key={set.id}
+                    className="flex items-center justify-between rounded-lg border p-3"
+                  >
                     <span className="font-medium text-slate-900">{set.title}</span>
                     <Badge variant="outline">{set.questionCount} Qs</Badge>
                   </li>
@@ -439,7 +461,10 @@ export default function InterviewPage() {
             ) : (
               <ul className="space-y-2 text-sm">
                 {dashboard.recentSessions.map((session) => (
-                  <li key={session.id} className="flex items-center justify-between rounded-lg border p-3">
+                  <li
+                    key={session.id}
+                    className="flex items-center justify-between rounded-lg border p-3"
+                  >
                     <div>
                       <p className="font-medium text-slate-900">{session.interviewType}</p>
                       <p className="text-xs text-muted-foreground">

@@ -208,7 +208,9 @@ export function ResumeEditor({
           {error}
         </p>
       )}
-      <Button onClick={submit}>Save corrections</Button>
+      <div className="save-strip">
+        <Button onClick={submit}>Save corrections</Button>
+      </div>
     </fieldset>
   );
 }

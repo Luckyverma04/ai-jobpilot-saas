@@ -75,7 +75,10 @@ function SkillBucketCard({
           <p className="text-slate-500">None detected for this job description.</p>
         ) : (
           items.map((item) => (
-            <div key={item.canonicalKey} className="rounded-lg border border-white/80 bg-white p-2.5 shadow-xs">
+            <div
+              key={item.canonicalKey}
+              className="rounded-lg border border-white/80 bg-white p-2.5 shadow-xs"
+            >
               <p className="font-semibold text-slate-900">{item.name}</p>
               <p className="mt-0.5 text-slate-600">{item.evidence}</p>
               <p className="mt-1 text-[11px] text-slate-500">{item.note}</p>
@@ -164,7 +167,8 @@ export default function InterviewJobPrepPage() {
           <CardHeader>
             <CardTitle>Interview Preparation disabled</CardTitle>
             <CardDescription>
-              Job-specific interview preparation is currently disabled by administrator feature settings.
+              Job-specific interview preparation is currently disabled by administrator feature
+              settings.
             </CardDescription>
           </CardHeader>
         </Card>
@@ -214,7 +218,9 @@ export default function InterviewJobPrepPage() {
       );
     } catch (err) {
       setActionError(
-        err instanceof ApiClientError ? err.message : 'Check the job title, company, URL, and description.',
+        err instanceof ApiClientError
+          ? err.message
+          : 'Check the job title, company, URL, and description.',
       );
     }
   }
@@ -258,16 +264,17 @@ export default function InterviewJobPrepPage() {
 
     return (
       <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
+        <InterviewSubNav />
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">
               Job & Skill Gap Preparation
             </h1>
             <p className="text-sm text-slate-600">
-              Compare any job description against your resume evidence, inspect skill gaps, and build a targeted prep plan.
+              Compare any job description against your resume evidence, inspect skill gaps, and
+              build a targeted prep plan.
             </p>
           </div>
-          <InterviewSubNav />
         </div>
 
         <div className="grid gap-6 lg:grid-cols-5">
@@ -409,7 +416,10 @@ export default function InterviewJobPrepPage() {
                 </div>
 
                 {actionError && (
-                  <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                  <p
+                    role="alert"
+                    className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
+                  >
                     {actionError}
                   </p>
                 )}
@@ -471,16 +481,17 @@ export default function InterviewJobPrepPage() {
   // Specific Job Preparation Report: /interview/jobs/:jobId
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
+      <InterviewSubNav />
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             Job Interview Preparation
           </h1>
           <p className="text-sm text-slate-600">
-            Evidence-grounded skill gaps, project alignment, study sequence, and tailored practice questions.
+            Evidence-grounded skill gaps, project alignment, study sequence, and tailored practice
+            questions.
           </p>
         </div>
-        <InterviewSubNav />
       </div>
 
       {reportLoading ? (
@@ -519,9 +530,7 @@ export default function InterviewJobPrepPage() {
                     {report.job.experienceLabel && (
                       <Badge variant="secondary">{report.job.experienceLabel}</Badge>
                     )}
-                    {report.job.isExpired && (
-                      <Badge variant="destructive">Expired posting</Badge>
-                    )}
+                    {report.job.isExpired && <Badge variant="destructive">Expired posting</Badge>}
                   </div>
                   <h2 className="text-xl font-bold text-slate-900">{report.job.title}</h2>
                   <p className="flex flex-wrap items-center gap-3 text-sm text-slate-600">
@@ -653,12 +662,18 @@ export default function InterviewJobPrepPage() {
               )}
 
               {banner && (
-                <p role="status" className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs text-teal-800">
+                <p
+                  role="status"
+                  className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs text-teal-800"
+                >
                   {banner}
                 </p>
               )}
               {actionError && (
-                <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                <p
+                  role="alert"
+                  className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
+                >
                   {actionError}
                 </p>
               )}
@@ -673,12 +688,16 @@ export default function InterviewJobPrepPage() {
                 Job Logistics & Compensation Alignment (Separate from Technical Competency)
               </CardTitle>
               <CardDescription className="text-xs">
-                Location, salary, and tenure constraints do not reduce your ability to prepare for the technical interviews.
+                Location, salary, and tenure constraints do not reduce your ability to prepare for
+                the technical interviews.
               </CardDescription>
             </CardHeader>
             <CardContent className="grid gap-3 sm:grid-cols-3">
               {report.logisticsNotes.map((note) => (
-                <div key={note.dimension} className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs">
+                <div
+                  key={note.dimension}
+                  className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs"
+                >
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-slate-800">{note.dimension}</span>
                     <Badge
@@ -803,7 +822,8 @@ export default function InterviewJobPrepPage() {
                 <CardContent className="space-y-3 text-xs">
                   {report.relevantProjects.length === 0 ? (
                     <p className="text-slate-500">
-                      Run Resume Intelligence on your profile to match specific projects to this job.
+                      Run Resume Intelligence on your profile to match specific projects to this
+                      job.
                     </p>
                   ) : (
                     report.relevantProjects.map((proj) => (
@@ -841,7 +861,9 @@ export default function InterviewJobPrepPage() {
                 </CardHeader>
                 <CardContent className="text-xs">
                   {report.jobRequirements.length === 0 ? (
-                    <p className="text-slate-500">No explicit requirement bullets parsed from description.</p>
+                    <p className="text-slate-500">
+                      No explicit requirement bullets parsed from description.
+                    </p>
                   ) : (
                     <ul className="list-disc space-y-1.5 pl-4 text-slate-700">
                       {report.jobRequirements.map((req, idx) => (
@@ -870,7 +892,8 @@ export default function InterviewJobPrepPage() {
             <CardContent className="space-y-3">
               {report.potentialQuestions.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-600">
-                  No question set generated for this job yet. Click “Generate targeted questions” above to build one using deterministic rules (0 credits).
+                  No question set generated for this job yet. Click “Generate targeted questions”
+                  above to build one using deterministic rules (0 credits).
                 </div>
               ) : (
                 report.potentialQuestions.map((q) => {

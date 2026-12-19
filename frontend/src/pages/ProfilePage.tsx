@@ -1,4 +1,4 @@
-import {PracticePreferences} from '@/components/interview/PracticePreferences';
+import { PracticePreferences } from '@/components/interview/PracticePreferences';
 import { WorkspaceSettings } from '@/components/Workspace';
 import { Loader } from '@/components/ui/Loader';
 import { useState } from 'react';
@@ -19,6 +19,8 @@ import {
 import { authorized, useSession, setSession, updateUser } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Sheet } from '@/components/ResultTools';
+import { SlidersHorizontal } from 'lucide-react';
 
 const basic = [
   'fullName',
@@ -43,7 +45,11 @@ const preferences = [
 ];
 const dates = ['startDate', 'endDate', 'current'];
 const collections = {
-  skills: { title: 'Skills', fields: ['name', 'proficiency', 'years'], schema: UserSkillSchema },
+  skills: {
+    title: 'Skills',
+    fields: ['name', 'proficiency', 'years'],
+    schema: UserSkillSchema,
+  },
   experience: {
     title: 'Work experience',
     fields: ['company', 'title', 'location', ...dates, 'description'],
@@ -117,7 +123,10 @@ function Form({
     handleSubmit,
     formState: { errors },
     reset,
-  } = useForm<Values>({ defaultValues: defaults, resolver: zodResolver(schema) });
+  } = useForm<Values>({
+    defaultValues: defaults,
+    resolver: zodResolver(schema),
+  });
   const mutation = useMutation({
     mutationFn: save,
     onSuccess: () => {
@@ -128,7 +137,9 @@ function Form({
     <form
       noValidate
       className="grid gap-4 sm:grid-cols-2"
-      onSubmit={handleSubmit((data) => mutation.mutate(data))}
+      onSubmit={handleSubmit((data) => {
+        if (!mutation.isPending) mutation.mutate(data);
+      })}
       onChange={() => {
         if (!mutation.isPending) mutation.reset();
       }}
@@ -184,10 +195,23 @@ function Form({
           </label>
         );
       })}
-      <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
+      <div className="save-strip flex flex-wrap items-center gap-3 sm:col-span-2">
         <Button loading={mutation.isPending}>
           {mutation.isPending ? 'Saving…' : cancel ? 'Save entry' : 'Save changes'}
         </Button>
+        {!cancel && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={mutation.isPending}
+            onClick={() => {
+              reset(defaults);
+              mutation.reset();
+            }}
+          >
+            Reset changes
+          </Button>
+        )}
         {cancel && (
           <Button type="button" variant="outline" onClick={cancel}>
             Cancel
@@ -314,6 +338,7 @@ function Manager({
 export function ProfilePage() {
   const user = useSession();
   const client = useQueryClient();
+  const [navOpen, setNavOpen] = useState(false);
   const queryKey = ['profile', user?.id];
   const query = useQuery({
     queryKey,
@@ -336,12 +361,48 @@ export function ProfilePage() {
   };
   return (
     <div className="mx-auto max-w-4xl space-y-5">
-      <h1 className="text-2xl font-bold tracking-tight">Professional profile</h1>
-      <p className="text-sm text-slate-600">
-        Add your skills and recent work so matches reflect your experience.
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Professional profile</h1>
+          <p className="text-sm text-slate-600">
+            Add your skills and recent work so matches reflect your experience.
+          </p>
+        </div>
+        <Button
+          size="sm"
+          variant="outline"
+          aria-expanded={navOpen}
+          aria-haspopup="dialog"
+          onClick={() => setNavOpen(true)}
+        >
+          <SlidersHorizontal size={14} />
+          Profile sections (5)
+        </Button>
+      </div>
+      {navOpen && (
+        <Sheet title="Profile sections" close={() => setNavOpen(false)}>
+          <div className="space-y-2 text-sm">
+            {[
+              ['#profile-basic', 'Basic info & links'],
+              ['#profile-prefs', 'Job, salary & visa preferences'],
+              ['#profile-skills', `Skills (${query.data.skills.length})`],
+              ['#profile-experience', `Work experience (${query.data.experience.length})`],
+              ['#profile-education', `Education (${query.data.education.length})`],
+            ].map(([href, text]) => (
+              <a
+                key={href}
+                href={href}
+                onClick={() => setNavOpen(false)}
+                className="block rounded-xl border bg-slate-50 px-4 py-2.5 font-medium text-slate-800 hover:border-indigo-300 hover:bg-indigo-50"
+              >
+                {text}
+              </a>
+            ))}
+          </div>
+        </Sheet>
+      )}
       <p className="break-all text-sm text-muted-foreground">{profile.email}</p>
-      <Card>
+      <Card id="profile-basic">
         <CardHeader>
           <CardTitle>Basic info & links</CardTitle>
         </CardHeader>
@@ -349,7 +410,7 @@ export function ProfilePage() {
           <Form fields={basic} initial={profile} schema={UpdateUserProfileSchema} save={save} />
         </CardContent>
       </Card>
-      <Card>
+      <Card id="profile-prefs">
         <CardHeader>
           <CardTitle>Job, salary & visa preferences</CardTitle>
         </CardHeader>
@@ -363,7 +424,9 @@ export function ProfilePage() {
         </CardContent>
       </Card>
       {(['skills', 'experience', 'education'] as const).map((kind) => (
-        <Manager key={kind} kind={kind} rows={query.data[kind]} reload={reload} />
+        <div key={kind} id={`profile-${kind}`}>
+          <Manager kind={kind} rows={query.data[kind]} reload={reload} />
+        </div>
       ))}
     </div>
   );
@@ -371,6 +434,7 @@ export function ProfilePage() {
 export function SettingsPage() {
   const user = useSession();
   const [confirm, setConfirm] = useState('');
+  const [dangerOpen, setDangerOpen] = useState(false);
   const deletion = useMutation({
     mutationFn: async () => {
       await authorized('/profile/account', 'DELETE');
@@ -379,8 +443,25 @@ export function SettingsPage() {
   });
   return (
     <div className="mx-auto max-w-3xl space-y-5">
-      <h1 className="text-2xl font-bold">Account settings</h1>
-      <WorkspaceSettings /><PracticePreferences/>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">Account settings</h1>
+        <Button
+          size="sm"
+          variant="outline"
+          aria-expanded={dangerOpen}
+          aria-controls={dangerOpen ? 'settings-delete-account-sheet' : undefined}
+          aria-haspopup="dialog"
+          onClick={() => {
+            setConfirm('');
+            deletion.reset();
+            setDangerOpen(true);
+          }}
+        >
+          Delete account…
+        </Button>
+      </div>
+      <WorkspaceSettings />
+      <PracticePreferences />
       <Card>
         <CardHeader>
           <CardTitle>Email verification</CardTitle>
@@ -411,30 +492,52 @@ export function SettingsPage() {
           />
         </CardContent>
       </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>Delete account</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <label className="block text-sm">
-            Your profile and all entries will be permanently erased. Type DELETE to confirm.
-            <input className="field" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
-          </label>
-          <Button
-            variant="destructive"
-            loading={deletion.isPending}
-            disabled={confirm !== 'DELETE' || deletion.isPending}
-            onClick={() => deletion.mutate()}
-          >
-            Delete account
-          </Button>
-          {deletion.error && (
-            <p role="alert" className="text-sm text-red-700">
-              {deletion.error.message}
+      {dangerOpen && (
+        <Sheet
+          id="settings-delete-account-sheet"
+          title="Danger zone · Delete account"
+          busy={deletion.isPending}
+          close={() => setDangerOpen(false)}
+        >
+          <div className="space-y-4">
+            <p className="rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-xs text-rose-900">
+              Permanent action: erasing your account removes your profile, resumes, interview
+              prep history, and session tokens immediately.
             </p>
-          )}
-        </CardContent>
-      </Card>
+            <label className="block text-sm">
+              Your profile and all entries will be permanently erased. Type DELETE to confirm.
+              <input
+                className="field"
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+              />
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={deletion.isPending}
+                onClick={() => setDangerOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                loading={deletion.isPending}
+                disabled={confirm !== 'DELETE' || deletion.isPending}
+                onClick={() => deletion.mutate()}
+              >
+                Delete account
+              </Button>
+            </div>
+            {deletion.error && (
+              <p role="alert" className="text-sm text-red-700">
+                {deletion.error.message}
+              </p>
+            )}
+          </div>
+        </Sheet>
+      )}
     </div>
   );
 }

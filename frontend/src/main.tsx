@@ -3,6 +3,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './index.css';
+import './workspace.css';
 
 // The legacy Render API is suspended. Move before mounting React or refreshing a session.
 if (window.location.origin === 'https://ai-jobpilot-web.onrender.com') {

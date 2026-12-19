@@ -1,10 +1,22 @@
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import {
+  configure,
+  getConfig,
+  render,
+  screen,
+  fireEvent,
+  cleanup,
+  waitFor,
+} from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { it, expect, vi, afterEach } from 'vitest';
+import { beforeAll, afterAll, it, expect, vi, afterEach } from 'vitest';
 import { AccountStatus, UserRole } from '@jobpilot/shared';
 import { setSession, queryClient } from '@/api/client';
 import { MatchesPage } from './MatchesPage';
 import { MemoryRouter } from 'react-router-dom';
+// Bounded polling for real query transitions under concurrent CI builds. No fixed sleeps.
+const previousTimeout = getConfig().asyncUtilTimeout;
+beforeAll(() => configure({ asyncUtilTimeout: 3500 }));
+afterAll(() => configure({ asyncUtilTimeout: previousTimeout }));
 const id = '550e8400-e29b-41d4-a716-446655440000';
 const listing = {
   id,

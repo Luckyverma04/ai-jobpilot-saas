@@ -69,6 +69,26 @@ export const ActivityReport = z.strictObject({
   routes: z.record(z.string(), z.number()),
   actions: z.record(z.string(), z.number()),
 });
+export const FootprintBucket = z.strictObject({
+  label: z.string(),
+  count: z.number().int().nonnegative(),
+});
+export const FootprintDailyPoint = z.strictObject({
+  date: z.string(),
+  events: z.number().int().nonnegative(),
+  activeUsers: z.number().int().nonnegative(),
+});
+export const AdminFootprintReport = z.strictObject({
+  available: z.boolean(),
+  days: z.number().int().min(1).max(30),
+  totalEvents: z.number().int().nonnegative(),
+  activeUsers: z.number().int().nonnegative(),
+  routes: z.array(FootprintBucket),
+  actions: z.array(FootprintBucket),
+  devices: z.array(FootprintBucket),
+  daily: z.array(FootprintDailyPoint),
+});
+export type AdminFootprintDto = z.infer<typeof AdminFootprintReport>;
 export const CoachRequest = z.strictObject({
   topic: z.enum(['prioritize', 'skills', 'prepare']),
   resumeId: z.uuid().optional(),

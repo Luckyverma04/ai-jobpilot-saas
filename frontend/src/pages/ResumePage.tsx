@@ -1,8 +1,9 @@
-import {PrepLink} from '@/components/interview/PracticePreferences';
+import { Sheet } from '@/components/ResultTools';
+import { PrepLink } from '@/components/interview/PracticePreferences';
 import { Loader } from '@/components/ui/Loader';
 import { useState, useRef, useEffect } from 'react';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
-import { FileText, UploadCloud, Download, Trash2, Star } from 'lucide-react';
+import { FileText, UploadCloud, Download, Trash2, Star, SlidersHorizontal } from 'lucide-react';
 import { z } from 'zod';
 import {
   resumeMime,
@@ -227,6 +228,8 @@ export function ResumePage() {
   const [versionId, setVersion] = useState<string>();
   const [preview, setPreview] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [actionsFor, setActionsFor] = useState<ResumeDto | null>(null);
+  const [versionToolsOpen, setVersionToolsOpen] = useState(false);
   const limits = useQuery({
     queryKey: ['resume-limits', user?.id],
     queryFn: async () => z.object({ maxMB: z.number() }).parse(await authorized('/resumes/limits')),
@@ -256,7 +259,9 @@ export function ResumePage() {
     (v) => v.id === (versionId ?? detail.data.activeVersionId),
   );
   const path = '/resumes/' + selected + '/versions/' + version?.id;
-  const action = useMutation({ mutationFn: async (fn: () => Promise<string>) => fn() });
+  const action = useMutation({
+    mutationFn: async (fn: () => Promise<string>) => fn(),
+  });
   const busy = action.isPending;
   const refresh = () => client.invalidateQueries({ queryKey: key });
   function discard() {
@@ -305,9 +310,12 @@ export function ResumePage() {
       return;
     action.mutate(async () => {
       if (!sections.length) throw Error('Select at least one section.');
-      const result = z
-        .object({ applied: z.number(), skipped: z.number() })
-        .parse(await authorized(path + '/apply-to-profile', 'POST', { sections, overwrite }));
+      const result = z.object({ applied: z.number(), skipped: z.number() }).parse(
+        await authorized(path + '/apply-to-profile', 'POST', {
+          sections,
+          overwrite,
+        }),
+      );
       await client.invalidateQueries({ queryKey: ['profile', user?.id] });
       return result.applied + ' updates applied · ' + result.skipped + ' skipped';
     });
@@ -393,7 +401,6 @@ export function ResumePage() {
         <div className={selected ? 'space-y-3' : 'contents'}>
           {list.data?.map((r) => {
             const v = r.activeVersion;
-            const base = '/resumes/' + r.id;
             return (
               <article
                 key={r.id}
@@ -406,7 +413,7 @@ export function ResumePage() {
                   {r.isDefault && <Badge>Default</Badge>}
                   {v && <Status status={v.parseStatus} />}
                 </div>
-                <h2 className="break-words text-lg font-semibold">{r.title}</h2><PrepLink href={'/interview?resumeId='+r.id} label="Prepare using this resume"/>
+                <h2 className="break-words text-lg font-semibold">{r.title}</h2>
                 <p className="break-words text-sm text-muted-foreground">
                   {r.targetRole || 'No target role'} · {r.versionCount} version
                   {r.versionCount === 1 ? '' : 's'}
@@ -437,52 +444,19 @@ export function ResumePage() {
                   >
                     New version
                   </Button>
-                  {!r.isDefault && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() =>
-                        action.mutate(async () => {
-                          await authorized(base + '/default', 'PATCH', { isDefault: true });
-                          await refresh();
-                          return 'Default resume updated.';
-                        })
-                      }
-                    >
-                      <Star size={14} />
-                      Set default
-                    </Button>
-                  )}
-                  {v && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      disabled={busy}
-                      onClick={() => getFile(base + '/versions/' + v.id, v.originalFileName)}
-                    >
-                      <Download size={14} />
-                      Download
-                    </Button>
-                  )}
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="text-red-700"
                     disabled={busy}
+                    aria-haspopup="dialog"
+                    aria-expanded={actionsFor?.id === r.id}
                     onClick={() => {
-                      if (window.confirm('Permanently delete ' + r.title + ' and all versions?'))
-                        action.mutate(async () => {
-                          await authorized(base, 'DELETE');
-                          if (selected === r.id) open();
-                          client.removeQueries({ queryKey: [...key, r.id] });
-                          await refresh();
-                          return 'Resume deleted.';
-                        });
+                      action.reset();
+                      setActionsFor(r);
                     }}
                   >
-                    <Trash2 size={14} />
-                    Delete
+                    <SlidersHorizontal size={14} />
+                    More actions
                   </Button>
                 </div>
               </article>
@@ -536,35 +510,70 @@ export function ResumePage() {
                     variant="outline"
                     size="sm"
                     disabled={busy}
-                    onClick={() => getFile(path, version.originalFileName)}
-                  >
-                    Download original
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={busy}
+                    aria-haspopup="dialog"
+                    aria-expanded={versionToolsOpen}
                     onClick={() => {
-                      if (
-                        discard() &&
-                        window.confirm(
-                          'Extract resume details again? A successful result replaces saved corrections.',
-                        )
-                      )
-                        action.mutate(async () => {
-                          const result = ResumeDetailSchema.parse(
-                            await authorized(path + '/reparse', 'POST'),
-                          );
-                          setDirty(false);
-                          client.setQueryData([...key, selected], result);
-                          await refresh();
-                          return 'Parsing finished. Review the status below.';
-                        });
+                      action.reset();
+                      setVersionToolsOpen(true);
                     }}
                   >
-                    Re-parse
+                    <SlidersHorizontal size={14} />
+                    Version tools
                   </Button>
                 </div>
+                {versionToolsOpen && (
+                  <Sheet
+                    title="Resume version tools"
+                    busy={busy}
+                    close={() => setVersionToolsOpen(false)}
+                  >
+                    <div className="space-y-3 text-sm">
+                      {action.error && <p role="alert">{action.error.message} Try again.</p>}
+                      {action.data && !busy && <p role="status">{action.data}</p>}
+                      <p className="text-muted-foreground">
+                        Download the raw uploaded file or re-run extraction on this version.
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => {
+                            getFile(path, version.originalFileName);
+                          }}
+                        >
+                          <Download size={14} />
+                          Download original
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => {
+                            if (
+                              discard() &&
+                              window.confirm(
+                                'Extract resume details again? A successful result replaces saved corrections.',
+                              )
+                            ) {
+                              action.mutate(async () => {
+                                const result = ResumeDetailSchema.parse(
+                                  await authorized(path + '/reparse', 'POST'),
+                                );
+                                setDirty(false);
+                                client.setQueryData([...key, selected], result);
+                                await refresh();
+                                return 'Parsing finished. Review the status below.';
+                              });
+                            }
+                          }}
+                        >
+                          Re-parse
+                        </Button>
+                      </div>
+                    </div>
+                  </Sheet>
+                )}
                 {version.aiModel === 'DETERMINISTIC_FALLBACK' && (
                   <p className="rounded-lg bg-blue-50 p-3 text-sm">
                     Local extraction only reads labeled skills. Check your details and add missing
@@ -609,7 +618,9 @@ export function ResumePage() {
                     save={(structuredData) =>
                       action.mutate(async () => {
                         const result = ResumeDetailSchema.parse(
-                          await authorized(path + '/parsed-data', 'PUT', { structuredData }),
+                          await authorized(path + '/parsed-data', 'PUT', {
+                            structuredData,
+                          }),
                         );
                         setDirty(false);
                         client.setQueryData([...key, selected], result);
@@ -625,6 +636,88 @@ export function ResumePage() {
           </section>
         )}
       </div>
+      {actionsFor && (
+        <Sheet
+          title={actionsFor.title + ' · Actions'}
+          busy={busy}
+          close={() => setActionsFor(null)}
+        >
+          <div className="space-y-3 text-sm">
+            {action.error && <p role="alert">{action.error.message} Try again.</p>}
+            {action.data && !busy && <p role="status">{action.data}</p>}
+            <PrepLink
+              href={'/interview?resumeId=' + actionsFor.id}
+              label="Prepare using this resume"
+            />
+            <div className="flex flex-wrap gap-2">
+              {!actionsFor.isDefault && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    const targetId = actionsFor.id;
+                    setActionsFor(null);
+                    action.mutate(async () => {
+                      await authorized('/resumes/' + targetId + '/default', 'PATCH', {
+                        isDefault: true,
+                      });
+                      await refresh();
+                      return 'Default resume updated.';
+                    });
+                  }}
+                >
+                  <Star size={14} />
+                  Set default
+                </Button>
+              )}
+              {actionsFor.activeVersion && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    const v = actionsFor.activeVersion!;
+                    const targetId = actionsFor.id;
+                    getFile('/resumes/' + targetId + '/versions/' + v.id, v.originalFileName);
+                  }}
+                >
+                  <Download size={14} />
+                  Download
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="outline"
+                className="text-red-700"
+                disabled={busy}
+                onClick={() => {
+                  const targetResume = actionsFor;
+                  if (
+                    window.confirm(
+                      'Permanently delete ' + targetResume.title + ' and all versions?',
+                    )
+                  ) {
+                    setActionsFor(null);
+                    action.mutate(async () => {
+                      await authorized('/resumes/' + targetResume.id, 'DELETE');
+                      if (selected === targetResume.id) open();
+                      client.removeQueries({
+                        queryKey: [...key, targetResume.id],
+                      });
+                      await refresh();
+                      return 'Resume deleted.';
+                    });
+                  }
+                }}
+              >
+                <Trash2 size={14} />
+                Delete
+              </Button>
+            </div>
+          </div>
+        </Sheet>
+      )}
     </div>
   );
 }

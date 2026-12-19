@@ -35,6 +35,7 @@ model User {
   billingEvents      BillingEvent[]
   subscription       Subscription?
   usageCredit        UsageCredit?
+  geminiQuotaNoticeLog GeminiQuotaNoticeLog?
 
   resumes            Resume[]
   resumeVersions     ResumeVersion[]
@@ -718,8 +719,45 @@ model AiGlobalSettings {
   emergencyDisableExternalAi Boolean  @default(false)
   allowlistFreeModels        Json?
   planAllowances             Json?
+  geminiDailyReminderEnabled Boolean  @default(true)
+  geminiDailyReminderHourUtc Int      @default(9)
+  geminiAdminAlertEmail      String?  @db.VarChar(254)
+  lastGeminiReminderDateKey  String?  @db.VarChar(16)
   configVersion              Int      @default(1)
   updatedAt                  DateTime @updatedAt
+}
+
+model GeminiApiKey {
+  id                    String    @id @default(uuid()) @db.Uuid
+  label                 String    @db.VarChar(80)
+  encryptedApiKey       String    @db.Text
+  keyMask               String    @db.VarChar(32)
+  keyFingerprint        String    @unique @db.VarChar(64)
+  enabled               Boolean   @default(true)
+  priority              Int       @default(1)
+  dailyLimit            Int       @default(20)
+  requestsToday         Int       @default(0)
+  dateKey               String    @default("") @db.VarChar(16)
+  healthStatus          String    @default("HEALTHY") @db.VarChar(32)
+  cooldownUntil         DateTime?
+  lastUsedAt            DateTime?
+  lastErrorKind         String?   @db.VarChar(32)
+  lastAdminAlertAt      DateTime?
+  lastAdminAlertDateKey String?   @db.VarChar(16)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([enabled, priority])
+  @@index([dateKey])
+}
+
+model GeminiQuotaNoticeLog {
+  userId         String   @id @db.Uuid
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lastNotifiedAt DateTime
+  dateKey        String   @db.VarChar(16)
+
+  @@index([dateKey])
 }
 
 model AiProviderUsage {

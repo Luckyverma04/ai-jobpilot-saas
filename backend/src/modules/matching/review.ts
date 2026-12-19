@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { MatchEngineMode } from '@jobpilot/shared';
 import { env } from '../../config/env.js';
 import { selected, selectedAsync, structuredWithMeta } from '../ai/provider.js';
+import { GeminiPoolExhaustedError } from '../ai/geminiPool.js';
 import type { BudgetPool } from '../ai/budget.js';
 import type { Evaluation } from './engine.js';
 
@@ -96,7 +97,8 @@ export async function reviewBatchWithMeta(
       if (verified) accepted.set(review.index, verified);
     }
     return { accepted, vendor: res.vendor, model: res.model };
-  } catch {
+  } catch (err) {
+    if (err instanceof GeminiPoolExhaustedError) throw err;
     // Invalid responses, timeouts and unavailable models leave deterministic evidence intact.
     return { accepted: new Map<number, Evaluation>(), vendor: null, model: null };
   }

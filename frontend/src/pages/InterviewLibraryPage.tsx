@@ -105,7 +105,8 @@ export default function InterviewLibraryPage() {
           <CardHeader>
             <CardTitle>Knowledge Library & RAG disabled</CardTitle>
             <CardDescription>
-              This workspace currently keeps ContextVault retrieval and private document indexing disabled via environment configuration.
+              This workspace currently keeps ContextVault retrieval and private document indexing
+              disabled via environment configuration.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -170,7 +171,9 @@ export default function InterviewLibraryPage() {
       setNoteTitle('');
       setNoteContent('');
       setNoteVideoId('');
-      setBanner(`Indexed "${created.title}" (${created.chunkCount} chunks, private to your account).`);
+      setBanner(
+        `Indexed "${created.title}" (${created.chunkCount} chunks, private to your account).`,
+      );
     } catch (err) {
       setErrorMsg(err instanceof ApiClientError ? err.message : 'Could not save study note.');
     }
@@ -207,16 +210,17 @@ export default function InterviewLibraryPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
+      <InterviewSubNav />
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             Learning Library & RAG Retrieval
           </h1>
           <p className="text-sm text-slate-600">
-            Index private notes, PDFs, Markdown docs, or transcripts and retrieve verifiable citations by page or timestamp.
+            Index private notes, PDFs, Markdown docs, or transcripts and retrieve verifiable
+            citations by page or timestamp.
           </p>
         </div>
-        <InterviewSubNav />
       </div>
 
       {/* Knowledge Search & Citations */}
@@ -227,8 +231,8 @@ export default function InterviewLibraryPage() {
             Search Knowledge Base
           </CardTitle>
           <CardDescription>
-            Searches only your private documents and administrator-approved shared study resources. Mode:{' '}
-            <strong className="text-slate-700">{library?.retrievalMode ?? 'keyword'}</strong>
+            Searches only your private documents and administrator-approved shared study resources.
+            Mode: <strong className="text-slate-700">{library?.retrievalMode ?? 'keyword'}</strong>
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -267,12 +271,18 @@ export default function InterviewLibraryPage() {
           </form>
 
           {banner && (
-            <p role="status" className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs text-teal-800">
+            <p
+              role="status"
+              className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs text-teal-800"
+            >
               {banner}
             </p>
           )}
           {errorMsg && (
-            <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+            <p
+              role="alert"
+              className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
+            >
               {errorMsg}
             </p>
           )}
@@ -282,12 +292,16 @@ export default function InterviewLibraryPage() {
               <p className="text-xs font-medium text-slate-700">{searchResult.message}</p>
               {!searchResult.found ? (
                 <div className="rounded-xl border border-dashed border-slate-200 p-4 text-xs text-slate-600">
-                  No indexed source matched "{searchResult.query}". Upload notes or add text below to index relevant study material.
+                  No indexed source matched "{searchResult.query}". Upload notes or add text below
+                  to index relevant study material.
                 </div>
               ) : (
                 <div className="space-y-2.5">
                   {searchResult.items.map((cit) => (
-                    <div key={cit.chunkId} className="rounded-xl border border-indigo-100 bg-indigo-50/30 p-3.5 text-xs">
+                    <div
+                      key={cit.chunkId}
+                      className="rounded-xl border border-indigo-100 bg-indigo-50/30 p-3.5 text-xs"
+                    >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-semibold text-slate-900">{cit.title}</span>
@@ -325,7 +339,8 @@ export default function InterviewLibraryPage() {
               Add Private Study Note or Project Doc
             </CardTitle>
             <CardDescription>
-              Saved with PRIVATE ownership and chunked automatically with overlap for accurate recall.
+              Saved with PRIVATE ownership and chunked automatically with overlap for accurate
+              recall.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -398,7 +413,11 @@ export default function InterviewLibraryPage() {
                 />
               </label>
 
-              <Button type="submit" disabled={addMutation.isPending} className="bg-indigo-600 text-white hover:bg-indigo-700">
+              <Button
+                type="submit"
+                disabled={addMutation.isPending}
+                className="bg-indigo-600 text-white hover:bg-indigo-700"
+              >
                 {addMutation.isPending ? <Spinner /> : <BookOpen className="mr-1.5 h-4 w-4" />}
                 Index study note
               </Button>
@@ -468,7 +487,9 @@ export default function InterviewLibraryPage() {
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
           <div>
             <CardTitle className="text-base">Indexed Documents ({filteredDocs.length})</CardTitle>
-            <CardDescription>Reindex, save for revision, or remove private resources.</CardDescription>
+            <CardDescription>
+              Reindex, save for revision, or remove private resources.
+            </CardDescription>
           </div>
           <Button
             type="button"

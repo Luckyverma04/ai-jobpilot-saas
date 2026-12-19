@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { env } from '../../config/env.js';
 import { randomUUID } from 'node:crypto';
 import type { AiVendor } from '@jobpilot/shared';
@@ -87,14 +88,17 @@ export async function readRedisConfigVersion(): Promise<number | null> {
   }
 }
 
-export async function reserveProviderBudget(params: {
-  vendor: AiVendor;
-  pool: BudgetPool;
-  dailyBudget: number;
-  poolBudget: number | null;
-  monthlySpendLimitUsd: number;
-  now?: Date;
-}): Promise<ReservationResult> {
+export async function reserveProviderBudget(
+  params: {
+    vendor: AiVendor;
+    pool: BudgetPool;
+    dailyBudget: number;
+    poolBudget: number | null;
+    monthlySpendLimitUsd: number;
+    now?: Date;
+  },
+  transaction?: Prisma.TransactionClient,
+): Promise<ReservationResult> {
   const { vendor, pool, dailyBudget, poolBudget, monthlySpendLimitUsd } = params;
   const now = params.now ?? new Date();
   const dateKey = getDateKeyForVendor(vendor, now);
@@ -103,7 +107,8 @@ export async function reserveProviderBudget(params: {
   if (dailyBudget <= 0 || (poolBudget !== null && poolBudget <= 0)) {
     return {
       allowed: false,
-      reason: poolBudget !== null && poolBudget <= 0 ? 'POOL_BUDGET_EXHAUSTED' : 'DAILY_BUDGET_EXHAUSTED',
+      reason:
+        poolBudget !== null && poolBudget <= 0 ? 'POOL_BUDGET_EXHAUSTED' : 'DAILY_BUDGET_EXHAUSTED',
       dateKey,
       monthKey,
       reservedAll: 0,
@@ -191,77 +196,77 @@ export async function reserveProviderBudget(params: {
   }
 
   // PostgreSQL atomic transaction ensures strict concurrency safety across all replicas, even when Redis is offline.
-  const outcome = await prisma.$transaction(
-    async (tx) => {
-      if (monthlySpendLimitUsd > 0) {
-        const agg = await tx.aiProviderUsage.aggregate({
-          where: { vendor, monthKey, pool: 'ALL' },
-          _sum: { estimatedCostUsd: true },
-        });
-        if ((agg._sum.estimatedCostUsd ?? 0) >= monthlySpendLimitUsd) {
-          return {
-            allowed: false as const,
-            reason: 'MONTHLY_SPEND_EXHAUSTED' as const,
-            reservedAll: 0,
-          };
-        }
-      }
-
-      await tx.aiProviderUsage.upsert({
-        where: { vendor_dateKey_pool: { vendor, dateKey, pool: 'ALL' } },
-        create: { id: randomUUID(), vendor, dateKey, monthKey, pool: 'ALL' },
-        update: { monthKey },
+  const reserve = async (tx: Prisma.TransactionClient) => {
+    if (monthlySpendLimitUsd > 0) {
+      const agg = await tx.aiProviderUsage.aggregate({
+        where: { vendor, monthKey, pool: 'ALL' },
+        _sum: { estimatedCostUsd: true },
       });
+      if ((agg._sum.estimatedCostUsd ?? 0) >= monthlySpendLimitUsd) {
+        return {
+          allowed: false as const,
+          reason: 'MONTHLY_SPEND_EXHAUSTED' as const,
+          reservedAll: 0,
+        };
+      }
+    }
 
-      const updatedAll = await tx.$queryRaw<{ reservedCount: number }[]>`
+    await tx.aiProviderUsage.upsert({
+      where: { vendor_dateKey_pool: { vendor, dateKey, pool: 'ALL' } },
+      create: { id: randomUUID(), vendor, dateKey, monthKey, pool: 'ALL' },
+      update: { monthKey },
+    });
+
+    const updatedAll = await tx.$queryRaw<{ reservedCount: number }[]>`
         UPDATE "AiProviderUsage"
         SET "reservedCount" = "reservedCount" + 1, "updatedAt" = NOW()
         WHERE "vendor" = ${vendor} AND "dateKey" = ${dateKey} AND "pool" = 'ALL' AND "reservedCount" < ${dailyBudget}
         RETURNING "reservedCount"
       `;
 
-      if (!updatedAll.length) {
-        return {
-          allowed: false as const,
-          reason: 'DAILY_BUDGET_EXHAUSTED' as const,
-          reservedAll: dailyBudget,
-        };
-      }
+    if (!updatedAll.length) {
+      return {
+        allowed: false as const,
+        reason: 'DAILY_BUDGET_EXHAUSTED' as const,
+        reservedAll: dailyBudget,
+      };
+    }
 
-      if (poolBudget !== null) {
-        await tx.aiProviderUsage.upsert({
-          where: { vendor_dateKey_pool: { vendor, dateKey, pool } },
-          create: { id: randomUUID(), vendor, dateKey, monthKey, pool },
-          update: { monthKey },
-        });
-        const updatedPool = await tx.$queryRaw<{ reservedCount: number }[]>`
+    if (poolBudget !== null) {
+      await tx.aiProviderUsage.upsert({
+        where: { vendor_dateKey_pool: { vendor, dateKey, pool } },
+        create: { id: randomUUID(), vendor, dateKey, monthKey, pool },
+        update: { monthKey },
+      });
+      const updatedPool = await tx.$queryRaw<{ reservedCount: number }[]>`
           UPDATE "AiProviderUsage"
           SET "reservedCount" = "reservedCount" + 1, "updatedAt" = NOW()
           WHERE "vendor" = ${vendor} AND "dateKey" = ${dateKey} AND "pool" = ${pool} AND "reservedCount" < ${poolBudget}
           RETURNING "reservedCount"
         `;
-        if (!updatedPool.length) {
-          // Roll back ALL reservation inside same transaction so global count isn't leaked on pool rejection.
-          await tx.$executeRaw`
+      if (!updatedPool.length) {
+        // Roll back ALL reservation inside same transaction so global count isn't leaked on pool rejection.
+        await tx.$executeRaw`
             UPDATE "AiProviderUsage"
             SET "reservedCount" = GREATEST(0, "reservedCount" - 1), "updatedAt" = NOW()
             WHERE "vendor" = ${vendor} AND "dateKey" = ${dateKey} AND "pool" = 'ALL'
           `;
-          return {
-            allowed: false as const,
-            reason: 'POOL_BUDGET_EXHAUSTED' as const,
-            reservedAll: updatedAll[0]!.reservedCount - 1,
-          };
-        }
+        return {
+          allowed: false as const,
+          reason: 'POOL_BUDGET_EXHAUSTED' as const,
+          reservedAll: updatedAll[0]!.reservedCount - 1,
+        };
       }
+    }
 
-      return {
-        allowed: true as const,
-        reservedAll: updatedAll[0]!.reservedCount,
-      };
-    },
-    { timeout: 10000 },
-  );
+    return {
+      allowed: true as const,
+      reservedAll: updatedAll[0]!.reservedCount,
+    };
+  };
+  const outcome = transaction
+    ? await reserve(transaction)
+    : await prisma.$transaction(reserve, { timeout: 10000 });
 
   if (outcome.allowed) {
     void checkAndEmitBudgetThresholds(vendor, dateKey, outcome.reservedAll, dailyBudget).catch(
@@ -398,7 +403,9 @@ export async function recordProviderAttempt(params: {
         },
         update: {
           requestCount: { increment: 1 },
-          ...(params.success ? { successCount: { increment: 1 } } : { failureCount: { increment: 1 } }),
+          ...(params.success
+            ? { successCount: { increment: 1 } }
+            : { failureCount: { increment: 1 } }),
           inputTokens: { increment: params.inputTokens ?? 0 },
           outputTokens: { increment: params.outputTokens ?? 0 },
           totalLatencyMs: { increment: params.latencyMs },
@@ -459,7 +466,8 @@ export async function reserveExternalApiQuota(params: {
   }
 
   const prisma = getPrismaClient();
-  if (!prisma && env.NODE_ENV === 'production') throw new Error('Discovery quota database unavailable');
+  if (!prisma && env.NODE_ENV === 'production')
+    throw new Error('Discovery quota database unavailable');
   if (!prisma) {
     const key = memKey(vendor, dateKey, pool);
     const row = memoryUsage.get(key) ?? {

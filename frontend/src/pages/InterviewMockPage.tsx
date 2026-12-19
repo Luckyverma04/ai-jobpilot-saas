@@ -1,3 +1,4 @@
+import { Flight } from '@/components/Flight';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type {
@@ -81,7 +82,7 @@ function formatDuration(seconds: number) {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-import {VoicePractice} from '@/components/interview/VoicePractice';
+import { VoicePractice } from '@/components/interview/VoicePractice';
 function makeTurnKey(sessionId: string, turnId: string) {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `${sessionId}-${turnId}-${crypto.randomUUID()}`;
@@ -114,7 +115,9 @@ export function InterviewMockPage() {
 
   // Setup state
   const [selectedProfileId, setSelectedProfileId] = useState<string>('');
-  const [selectedResumeId, setSelectedResumeId] = useState<string>(searchParams.get('resumeId') ?? '');
+  const [selectedResumeId, setSelectedResumeId] = useState<string>(
+    searchParams.get('resumeId') ?? '',
+  );
   const [jobIdInput, setJobIdInput] = useState<string>(searchParams.get('jobId') ?? '');
   const [targetRole, setTargetRole] = useState<string>(searchParams.get('role') ?? '');
   const [companyName, setCompanyName] = useState<string>(searchParams.get('company') ?? '');
@@ -228,7 +231,9 @@ export function InterviewMockPage() {
       }
     } catch (err) {
       setErrorBanner(
-        err instanceof ApiClientError ? err.message : 'Failed to submit answer. Your text is preserved.',
+        err instanceof ApiClientError
+          ? err.message
+          : 'Failed to submit answer. Your text is preserved.',
       );
     }
   }
@@ -251,7 +256,8 @@ export function InterviewMockPage() {
             Interview Preparation is currently disabled
           </CardTitle>
           <CardDescription className="text-amber-800">
-            Ask an administrator to enable <code>ENABLE_INTERVIEW_PREP</code> before starting mock interviews.
+            Ask an administrator to enable <code>ENABLE_INTERVIEW_PREP</code> before starting mock
+            interviews.
           </CardDescription>
         </CardHeader>
       </Card>
@@ -291,7 +297,8 @@ export function InterviewMockPage() {
               Interactive Mock Interview
             </h1>
             <p className="text-sm text-slate-600">
-              Server-authoritative session state with automatic save, pause/resume recovery, and adaptive follow-ups.
+              Server-authoritative session state with automatic save, pause/resume recovery, and
+              adaptive follow-ups.
             </p>
           </div>
           <Button asChild variant="outline" size="sm">
@@ -355,17 +362,23 @@ export function InterviewMockPage() {
                     ) : null}
                     <Badge
                       variant="outline"
-                      className={STATUS_BADGE[activeSession.status] ?? 'bg-slate-100 text-slate-700'}
+                      className={
+                        STATUS_BADGE[activeSession.status] ?? 'bg-slate-100 text-slate-700'
+                      }
                     >
                       {activeSession.status.replace('_', ' ')}
                     </Badge>
-                    <Badge variant="secondary">{activeSession.interviewType.replace('_', ' ')}</Badge>
+                    <Badge variant="secondary">
+                      {activeSession.interviewType.replace('_', ' ')}
+                    </Badge>
                     <Badge variant="outline">{activeSession.language}</Badge>
                   </div>
                   <p className="text-xs text-slate-500">
-                    Topic {Math.min(primaryCount, activeSession.targetQuestionCount ?? primaryCount)} of{' '}
-                    {activeSession.targetQuestionCount ?? primaryCount} · {activeSession.turns.length}{' '}
-                    turn(s) recorded · Saved v{activeSession.sessionVersion}
+                    Topic{' '}
+                    {Math.min(primaryCount, activeSession.targetQuestionCount ?? primaryCount)} of{' '}
+                    {activeSession.targetQuestionCount ?? primaryCount} ·{' '}
+                    {activeSession.turns.length} turn(s) recorded · Saved v
+                    {activeSession.sessionVersion}
                   </p>
                 </div>
 
@@ -388,10 +401,14 @@ export function InterviewMockPage() {
                         setErrorBanner(null);
                         try {
                           await pauseSession.mutateAsync();
-                          setStatusNotice('Session paused. You can resume later without losing answers.');
+                          setStatusNotice(
+                            'Session paused. You can resume later without losing answers.',
+                          );
                         } catch (err) {
                           setErrorBanner(
-                            err instanceof ApiClientError ? err.message : 'Unable to pause session.',
+                            err instanceof ApiClientError
+                              ? err.message
+                              : 'Unable to pause session.',
                           );
                         }
                       }}
@@ -413,7 +430,9 @@ export function InterviewMockPage() {
                           setStatusNotice('Session resumed.');
                         } catch (err) {
                           setErrorBanner(
-                            err instanceof ApiClientError ? err.message : 'Unable to resume session.',
+                            err instanceof ApiClientError
+                              ? err.message
+                              : 'Unable to resume session.',
                           );
                         }
                       }}
@@ -439,7 +458,9 @@ export function InterviewMockPage() {
                               setStatusNotice('Session ended and summary saved.');
                             } catch (err) {
                               setErrorBanner(
-                                err instanceof ApiClientError ? err.message : 'Unable to end session.',
+                                err instanceof ApiClientError
+                                  ? err.message
+                                  : 'Unable to end session.',
                               );
                             }
                           }}
@@ -499,7 +520,8 @@ export function InterviewMockPage() {
                 <CardHeader>
                   <CardTitle className="text-amber-950">Mock interview paused</CardTitle>
                   <CardDescription className="text-amber-900">
-                    Click Resume whenever you are ready to answer Turn #{activeTurn?.turnNumber ?? 1}.
+                    Click Resume whenever you are ready to answer Turn #
+                    {activeTurn?.turnNumber ?? 1}.
                   </CardDescription>
                 </CardHeader>
               </Card>
@@ -512,7 +534,10 @@ export function InterviewMockPage() {
                         Turn #{activeTurn.turnNumber}
                       </Badge>
                       {activeTurn.turnKind === 'FOLLOW_UP' ? (
-                        <Badge className="border-amber-200 bg-amber-50 text-amber-800" variant="outline">
+                        <Badge
+                          className="border-amber-200 bg-amber-50 text-amber-800"
+                          variant="outline"
+                        >
                           Adaptive Follow-up
                         </Badge>
                       ) : null}
@@ -536,7 +561,17 @@ export function InterviewMockPage() {
                         {answerText.length} / {maxAnswerLength}
                       </span>
                     </label>
-                    {features.voiceEnabled&&activeSession&&<VoicePractice key={activeTurn.id} language={activeSession.language} question={activeTurn.questionText??'Explain your approach to this topic.'} remaining={maxAnswerLength-answerText.length-(answerText?1:0)} append={text=>setAnswerText(prev=>prev?prev+' '+text:text)}/>}
+                    {features.voiceEnabled && activeSession && (
+                      <VoicePractice
+                        key={activeTurn.id}
+                        language={activeSession.language}
+                        question={activeTurn.questionText ?? 'Explain your approach to this topic.'}
+                        remaining={maxAnswerLength - answerText.length - (answerText ? 1 : 0)}
+                        append={(text) =>
+                          setAnswerText((prev) => (prev ? prev + ' ' + text : text))
+                        }
+                      />
+                    )}
                     <textarea
                       id="mock-answer-input"
                       rows={6}
@@ -548,7 +583,7 @@ export function InterviewMockPage() {
                     />
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="save-strip flex flex-wrap items-center justify-between gap-3">
                     <Button
                       type="button"
                       variant="outline"
@@ -582,7 +617,8 @@ export function InterviewMockPage() {
               <CardHeader>
                 <CardTitle className="text-base">Conversation Transcript & Progress</CardTitle>
                 <CardDescription>
-                  Every submitted turn and follow-up prompt is persisted server-side for refresh recovery.
+                  Every submitted turn and follow-up prompt is persisted server-side for refresh
+                  recovery.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -593,9 +629,14 @@ export function InterviewMockPage() {
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-slate-900">Turn #{turn.turnNumber}</span>
+                        <span className="font-semibold text-slate-900">
+                          Turn #{turn.turnNumber}
+                        </span>
                         {turn.turnKind === 'FOLLOW_UP' ? (
-                          <Badge variant="outline" className="border-amber-200 bg-amber-50 text-amber-800">
+                          <Badge
+                            variant="outline"
+                            className="border-amber-200 bg-amber-50 text-amber-800"
+                          >
                             Follow-up
                           </Badge>
                         ) : null}
@@ -649,7 +690,9 @@ export function InterviewMockPage() {
                                 ...(customAnswer ? { answer: customAnswer } : {}),
                                 useAi: useAiEval,
                                 // AI retries without an explicit key use the server's stable answer digest.
-                                ...(!useAiEval ? {idempotencyKey: makeTurnKey(activeSession.id,turn.id)} : {}),
+                                ...(!useAiEval
+                                  ? { idempotencyKey: makeTurnKey(activeSession.id, turn.id) }
+                                  : {}),
                               },
                             });
                             if (customAnswer) {
@@ -688,13 +731,15 @@ export function InterviewMockPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flight-banner flex flex-wrap items-center justify-between gap-3">
+        <Flight small />
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             Interactive AI Mock Interview
           </h1>
           <p className="text-sm text-slate-600">
-            Practice one question at a time with adaptive follow-up prompts, pause/resume recovery, and deterministic zero-cost operation.
+            Practice one question at a time with adaptive follow-up prompts, pause/resume recovery,
+            and deterministic zero-cost operation.
           </p>
         </div>
       </div>
@@ -719,7 +764,8 @@ export function InterviewMockPage() {
               Configure Mock Session
             </CardTitle>
             <CardDescription>
-              Pre-generates a grounded question set upfront (0 AI credits in deterministic mode; 0 extra external calls per answer turn).
+              Pre-generates a grounded question set upfront (0 AI credits in deterministic mode; 0
+              extra external calls per answer turn).
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -856,7 +902,9 @@ export function InterviewMockPage() {
                     aria-label="Number of Questions"
                     value={questionCount}
                     onChange={(e) =>
-                      setQuestionCount(Math.max(1, Math.min(maxQuestionCap, Number(e.target.value) || 1)))
+                      setQuestionCount(
+                        Math.max(1, Math.min(maxQuestionCap, Number(e.target.value) || 1)),
+                      )
                     }
                     className="h-9 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-900"
                   />
@@ -871,7 +919,9 @@ export function InterviewMockPage() {
                     aria-label="Practice Duration"
                     value={durationMinutes}
                     onChange={(e) =>
-                      setDurationMinutes(Math.max(5, Math.min(maxDurationCap, Number(e.target.value) || 5)))
+                      setDurationMinutes(
+                        Math.max(5, Math.min(maxDurationCap, Number(e.target.value) || 5)),
+                      )
                     }
                     className="h-9 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-900"
                   />
@@ -899,7 +949,8 @@ export function InterviewMockPage() {
                     className="rounded border-indigo-300"
                   />
                   <span>
-                    Personalize upfront question set with AI (1 AI credit if successful; automatic deterministic fallback on failure).
+                    Personalize upfront question set with AI (1 AI credit if successful; automatic
+                    deterministic fallback on failure).
                   </span>
                 </label>
               ) : null}
@@ -934,7 +985,8 @@ export function InterviewMockPage() {
               </div>
             ) : sessions.length === 0 ? (
               <p className="rounded-lg border border-dashed border-slate-200 p-4 text-xs text-slate-500">
-                No mock interview sessions recorded yet. Configure your role and click Start Mock Interview.
+                No mock interview sessions recorded yet. Configure your role and click Start Mock
+                Interview.
               </p>
             ) : (
               sessions.map((s) => (
@@ -1050,12 +1102,7 @@ function TurnEvaluationBlock({
             {retryOpen ? 'Cancel Retry' : 'Retry Answer'}
           </Button>
           {previous ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={onToggleCompare}
-            >
+            <Button type="button" size="sm" variant="ghost" onClick={onToggleCompare}>
               <GitCompare className="mr-1.5 h-3.5 w-3.5" />
               {compareOpen ? 'Hide Comparison' : 'Compare Previous Attempt'}
             </Button>
@@ -1110,9 +1157,7 @@ function TurnEvaluationBlock({
         <div className="space-y-3 rounded-lg border border-indigo-100 bg-white p-3.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge className="bg-indigo-600 text-white">
-                Score {latest.score}/100
-              </Badge>
+              <Badge className="bg-indigo-600 text-white">Score {latest.score}/100</Badge>
               <Badge variant="outline">Attempt #{latest.attemptNumber}</Badge>
               <Badge variant="secondary">{latest.rubricType.replace('_', ' ')} Rubric</Badge>
               <Badge
@@ -1150,7 +1195,10 @@ function TurnEvaluationBlock({
 
           <div className="grid gap-2 sm:grid-cols-2">
             {latest.dimensionScores.map((dim) => (
-              <div key={dim.dimension} className="rounded border border-slate-100 bg-slate-50/80 p-2">
+              <div
+                key={dim.dimension}
+                className="rounded border border-slate-100 bg-slate-50/80 p-2"
+              >
                 <div className="flex items-center justify-between font-medium text-slate-800">
                   <span>
                     {dim.dimension} ({dim.weightPct}%)
@@ -1231,7 +1279,8 @@ function TurnEvaluationBlock({
           {compareOpen && previous ? (
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
               <p className="font-semibold text-slate-900">
-                Previous Attempt Comparison (Attempt #{previous.attemptNumber}: {previous.score}/100 vs Attempt #{latest.attemptNumber}: {latest.score}/100)
+                Previous Attempt Comparison (Attempt #{previous.attemptNumber}: {previous.score}/100
+                vs Attempt #{latest.attemptNumber}: {latest.score}/100)
               </p>
               <p className="mt-1 text-slate-600">Previous answer:</p>
               <p className="mt-1 whitespace-pre-wrap rounded border border-slate-200 bg-white p-2 text-slate-700">

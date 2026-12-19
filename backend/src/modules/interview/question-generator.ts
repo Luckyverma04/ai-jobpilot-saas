@@ -13,6 +13,7 @@ import {
 } from '@jobpilot/shared';
 import { env } from '../../config/env.js';
 import { structuredWithMeta } from '../ai/provider.js';
+import { GeminiPoolExhaustedError } from '../ai/geminiPool.js';
 import type { BudgetPool } from '../ai/budget.js';
 import { canonicalSkillKey } from '../jobs/relevance.js';
 
@@ -766,7 +767,8 @@ export async function generateQuestionBatch(params: {
       model: aiRes.model,
       fallbackReason: null,
     };
-  } catch {
+  } catch (err) {
+    if (err instanceof GeminiPoolExhaustedError) throw err;
     return {
       questions: deterministic,
       aiPersonalized: false,

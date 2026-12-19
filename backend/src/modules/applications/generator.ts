@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { Job, UserProfile } from '@prisma/client';
 import type { GenerateApplicationPackage } from '@jobpilot/shared';
 import { selectedAsync, structuredWithMeta } from '../ai/provider.js';
+import { GeminiPoolExhaustedError } from '../ai/geminiPool.js';
 import type { BudgetPool } from '../ai/budget.js';
 import { evaluate, mentioned } from '../matching/engine.js';
 import type { Candidate } from '../matching/candidate.js';
@@ -54,7 +55,8 @@ async function select(
     )
       return;
     return { ...result, vendor: res.vendor, model: res.model };
-  } catch {
+  } catch (err) {
+    if (err instanceof GeminiPoolExhaustedError) throw err;
     return;
   }
 }

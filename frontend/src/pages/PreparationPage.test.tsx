@@ -72,17 +72,20 @@ it('requires an explicit start and transcript review, then releases the micropho
   const append = vi.fn(),
     start = vi.fn(),
     abort = vi.fn();
-  let device: any;
+  const device = {
+    start,
+    abort,
+    stop() {
+      this.onend();
+    },
+    onend: vi.fn(),
+    onresult: vi.fn(),
+  };
   vi.stubGlobal(
     'SpeechRecognition',
     class {
       constructor() {
-        device = this;
-      }
-      start = start;
-      abort = abort;
-      stop() {
-        device.onend();
+        return device;
       }
     },
   );

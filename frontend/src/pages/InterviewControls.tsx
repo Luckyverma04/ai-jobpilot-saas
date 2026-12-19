@@ -157,9 +157,11 @@ export function InterviewControls() {
               defaultValue={String(d.policy.prompts ?? '')}
             />
           </label>
-          <button className="rounded-lg bg-indigo-700 px-4 py-2 text-white">
-            {save.isPending ? 'Saving…' : 'Save interview policy'}
-          </button>
+          <div className="save-strip">
+            <button className="rounded-lg bg-indigo-700 px-4 py-2 text-white">
+              {save.isPending ? 'Saving…' : 'Save interview policy'}
+            </button>
+          </div>
         </fieldset>
       </form>
       {save.isError && <p role="alert">Update failed. Check limits and permissions.</p>}

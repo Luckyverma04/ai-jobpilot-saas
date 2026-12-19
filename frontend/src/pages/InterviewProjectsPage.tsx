@@ -33,7 +33,8 @@ const STYLE_LABELS: Record<ExplainProjectLanguageStyle, string> = {
   HINGLISH: 'Hinglish',
 };
 
-type PitchFormat = 'intro30Seconds' | 'intro60Seconds' | 'explanation2Minutes' | 'detailedArchitecture';
+type PitchFormat =
+  'intro30Seconds' | 'intro60Seconds' | 'explanation2Minutes' | 'detailedArchitecture';
 
 const PITCH_TABS: Array<{ key: PitchFormat; label: string }> = [
   { key: 'intro30Seconds', label: '30s Intro' },
@@ -159,7 +160,9 @@ export default function InterviewProjectsPage() {
     if (generateMutation.isPending) return;
     const chosenKey =
       selectedExtracted ||
-      (extractedProjects[0] ? `${extractedProjects[0].profileId}::${extractedProjects[0].project.id}` : '');
+      (extractedProjects[0]
+        ? `${extractedProjects[0].profileId}::${extractedProjects[0].project.id}`
+        : '');
     if (!chosenKey) return;
     const [profileId, projectId] = chosenKey.split('::');
     if (!profileId || !projectId) return;
@@ -186,7 +189,9 @@ export default function InterviewProjectsPage() {
         );
       }
     } catch (err) {
-      setErrorMsg(err instanceof ApiClientError ? err.message : 'Could not build project deep dive.');
+      setErrorMsg(
+        err instanceof ApiClientError ? err.message : 'Could not build project deep dive.',
+      );
     }
   }
 
@@ -230,22 +235,25 @@ export default function InterviewProjectsPage() {
           `Saved "${res.guide.projectTitle}" deep dive (${res.creditCharged} credits used).`,
       );
     } catch (err) {
-      setErrorMsg(err instanceof ApiClientError ? err.message : 'Check your project inputs and GitHub URL.');
+      setErrorMsg(
+        err instanceof ApiClientError ? err.message : 'Check your project inputs and GitHub URL.',
+      );
     }
   }
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
+      <InterviewSubNav />
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             Project Deep Dive & Explain My Project
           </h1>
           <p className="text-sm text-slate-600">
-            Prepare 15-section architecture defense notes, timed explanations (Simple / Technical / Hinglish), and trade-off follow-ups grounded in real project facts.
+            Prepare 15-section architecture defense notes, timed explanations (Simple / Technical /
+            Hinglish), and trade-off follow-ups grounded in real project facts.
           </p>
         </div>
-        <InterviewSubNav />
       </div>
 
       {/* Selector & Manual Toggle */}
@@ -258,7 +266,8 @@ export default function InterviewProjectsPage() {
                 Select Resume Project or Add Project Details
               </CardTitle>
               <CardDescription>
-                Grounded strictly in your extracted projects or manual documentation. Proposed improvements never claim unbuilt features.
+                Grounded strictly in your extracted projects or manual documentation. Proposed
+                improvements never claim unbuilt features.
               </CardDescription>
             </div>
             <Button
@@ -288,7 +297,9 @@ export default function InterviewProjectsPage() {
                 className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
               >
                 {extractedProjects.length === 0 ? (
-                  <option value="">No analyzed resume projects yet — add one manually or analyze resume</option>
+                  <option value="">
+                    No analyzed resume projects yet — add one manually or analyze resume
+                  </option>
                 ) : (
                   extractedProjects.map((item) => (
                     <option
@@ -324,7 +335,10 @@ export default function InterviewProjectsPage() {
           </form>
 
           {showManualForm && (
-            <form className="space-y-3 rounded-xl border border-indigo-100 bg-indigo-50/30 p-4" onSubmit={handleManualSubmit}>
+            <form
+              className="space-y-3 rounded-xl border border-indigo-100 bg-indigo-50/30 p-4"
+              onSubmit={handleManualSubmit}
+            >
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block space-y-1 text-xs">
                   <span className="font-medium text-slate-700">Project title</span>
@@ -339,7 +353,9 @@ export default function InterviewProjectsPage() {
                   />
                 </label>
                 <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Technical stack (comma-separated)</span>
+                  <span className="font-medium text-slate-700">
+                    Technical stack (comma-separated)
+                  </span>
                   <input
                     aria-label="Manual project stack"
                     required
@@ -453,7 +469,11 @@ export default function InterviewProjectsPage() {
                 />
               </label>
 
-              <Button type="submit" disabled={generateMutation.isPending} className="bg-indigo-600 text-white hover:bg-indigo-700">
+              <Button
+                type="submit"
+                disabled={generateMutation.isPending}
+                className="bg-indigo-600 text-white hover:bg-indigo-700"
+              >
                 {generateMutation.isPending ? <Spinner /> : <Sparkles className="mr-1.5 h-4 w-4" />}
                 Save & generate deep dive
               </Button>
@@ -461,12 +481,18 @@ export default function InterviewProjectsPage() {
           )}
 
           {banner && (
-            <p role="status" className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs text-teal-800">
+            <p
+              role="status"
+              className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs text-teal-800"
+            >
               {banner}
             </p>
           )}
           {errorMsg && (
-            <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+            <p
+              role="alert"
+              className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
+            >
               {errorMsg}
             </p>
           )}
@@ -480,7 +506,8 @@ export default function InterviewProjectsPage() {
       ) : guides.length === 0 ? (
         <Card>
           <CardContent className="p-8 text-center text-sm text-slate-500">
-            No project deep-dive guides saved yet. Choose an analyzed resume project above or click “Add manual project”.
+            No project deep-dive guides saved yet. Choose an analyzed resume project above or click
+            “Add manual project”.
           </CardContent>
         </Card>
       ) : (
@@ -523,10 +550,15 @@ export default function InterviewProjectsPage() {
                         Explain My Project — {activeGuide.projectTitle}
                       </CardTitle>
                       <CardDescription>
-                        Switch style (Simple English, Technical English, Hinglish) and length cleanly.
+                        Switch style (Simple English, Technical English, Hinglish) and length
+                        cleanly.
                       </CardDescription>
                     </div>
-                    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Explanation language style">
+                    <div
+                      className="flex flex-wrap gap-1.5"
+                      role="group"
+                      aria-label="Explanation language style"
+                    >
                       {(Object.keys(STYLE_LABELS) as ExplainProjectLanguageStyle[]).map((style) => (
                         <Button
                           key={style}
@@ -565,10 +597,15 @@ export default function InterviewProjectsPage() {
 
                   {activeGuide.frequentlyAskedQuestions.length > 0 && (
                     <div className="space-y-2 border-t border-indigo-100 pt-3 text-xs">
-                      <p className="font-semibold text-slate-800">Frequently asked project questions</p>
+                      <p className="font-semibold text-slate-800">
+                        Frequently asked project questions
+                      </p>
                       <div className="grid gap-2 md:grid-cols-3">
                         {activeGuide.frequentlyAskedQuestions.map((faq, i) => (
-                          <div key={i} className="rounded-lg border border-slate-200 bg-white p-2.5">
+                          <div
+                            key={i}
+                            className="rounded-lg border border-slate-200 bg-white p-2.5"
+                          >
                             <p className="font-semibold text-slate-900">{faq.question}</p>
                             <p className="mt-1 text-slate-600">{faq.suggestedStructure}</p>
                           </div>
@@ -632,7 +669,8 @@ export default function InterviewProjectsPage() {
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-base">
                     <HelpCircle className="h-4 w-4 text-teal-600" />
-                    Trade-off & Architecture Defense Questions ({activeGuide.defenseQuestions.length})
+                    Trade-off & Architecture Defense Questions (
+                    {activeGuide.defenseQuestions.length})
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="grid gap-3 md:grid-cols-2">

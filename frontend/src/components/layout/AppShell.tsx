@@ -40,7 +40,7 @@ import {
 } from 'lucide-react';
 import { logout, useSession } from '@/api/client';
 import { useMutation } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -123,6 +123,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   const showInterviewChildren = expanded && (interviewPinnedOpen || interviewHover || onInterview);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [mobileInterviewOpen, setMobileInterviewOpen] = useState(onInterview);
+  useEffect(() => {
+    setMobileNavOpen(false);
+    setPinned(false);
+    setHover(false);
+    setInterviewHover(false);
+  }, [user?.id]);
   const { data: health, isLoading, isError } = useHealthQuery();
 
   const statusBadge = isLoading ? (
@@ -141,13 +147,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 
   return (
-    <div className={'flex min-h-screen bg-background ' + (onAutomation ? '' : 'pilot-workspace')}>
+    <div data-screen={onAutomation?undefined:location.pathname.split('/').slice(1,3).join('-')} className={'flex min-h-screen bg-background ' + (onAutomation ? '' : 'pilot-workspace')}>
       {/* Desktop Sidebar */}
       {!onAutomation && <ActivityTracker />}
       <div className="sticky top-0 z-30 hidden h-dvh w-16 shrink-0 lg:block">
         <aside
           className={cn(
-            'absolute inset-y-0 left-0 flex flex-col overflow-hidden border-r bg-white motion-safe:transition-[width] motion-safe:duration-150',
+            'absolute inset-y-0 left-0 flex flex-col overflow-hidden border-r motion-safe:transition-[width] motion-safe:duration-200',
+            onAutomation ? 'bg-white' : 'border-indigo-200/70 bg-slate-50/90 backdrop-blur-md',
             expanded ? 'w-60 shadow-xl shadow-indigo-950/10' : 'w-16',
           )}
           onPointerEnter={(e) => {
@@ -430,7 +437,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-16 items-center justify-between border-b bg-card px-4 sm:px-6">
+        <header
+          className={cn(
+            'flex h-16 items-center justify-between border-b px-4 sm:px-6',
+            onAutomation
+              ? 'bg-card'
+              : 'sticky top-0 z-20 border-indigo-200/60 bg-white/85 backdrop-blur-md transition-colors duration-200',
+          )}
+        >
           <div className="flex items-center gap-3">
             <Button
               variant="outline"

@@ -1,3 +1,5 @@
+import { Flight } from '@/components/Flight';
+import { triggerLoginRocket } from '@/components/RocketLaunch';
 import type { z } from 'zod';
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
@@ -47,8 +49,10 @@ function AuthForm({ mode, hash }: { mode: Mode; hash: string }) {
   const action = useMutation({
     mutationFn: async (data: Record<string, string>) => {
       const result = await publicPost(mode, data);
-      if (mode === 'login' || mode === 'signup') setSession(AuthSessionSchema.parse(result));
-      else if (mode === 'verify-email') {
+      if (mode === 'login' || mode === 'signup') {
+        if (mode === 'login') triggerLoginRocket();
+        setSession(AuthSessionSchema.parse(result));
+      } else if (mode === 'verify-email') {
         if (user) {
           try {
             updateUser(AuthUserSchema.parse(await authorized('/auth/me')));
@@ -69,8 +73,23 @@ function AuthForm({ mode, hash }: { mode: Mode; hash: string }) {
     ...(['login', 'signup', 'reset-password'].includes(mode) ? ['password'] : []),
   ];
   return (
-    <main className="grid min-h-screen place-items-center bg-gradient-to-br from-cyan-100 via-indigo-50 to-fuchsia-100 px-4 py-10">
-      <div className="w-full max-w-md">
+    <main className="access">
+      <aside className="sky">
+        <div className="sky-caption">
+          AI JOBPILOT <span>✦</span> CAREER WORKSPACE
+        </div>
+        <Flight />
+        <div>
+          <p className="sky-head">
+            Find your next
+            <br /> <em>opportunity.</em>
+          </p>
+          <p className="sky-description">
+            Discover roles, tailor your application and rehearse the interview in one place.
+          </p>
+        </div>
+      </aside>
+      <div className="access-form">
         <div className="mb-7 flex items-center justify-center gap-2 font-bold">
           <Brand />
         </div>
