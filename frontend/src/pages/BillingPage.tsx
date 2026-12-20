@@ -376,14 +376,11 @@ export default function BillingPage() {
       </ToolDrawer>
 
       {u.maxSearchesPerDay !== undefined && (
-        <ToolDrawer
-          title="Feature usage &amp; allowances"
-          label={
-            <>
-              <Gauge size={16} /> Feature usage &amp; allowances
-            </>
-          }
-        >
+        <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-foreground">
+            <Gauge size={16} className="text-primary" />
+            Feature usage &amp; allowances
+          </h2>
           <Quotas
             rows={[
               ['Daily quick searches', u.dailySearchesUsed ?? 0, u.maxSearchesPerDay],
@@ -408,7 +405,7 @@ export default function BillingPage() {
               ],
             ]}
           />
-        </ToolDrawer>
+        </section>
       )}
 
       <h2 className="text-lg font-semibold">Compare plans</h2>

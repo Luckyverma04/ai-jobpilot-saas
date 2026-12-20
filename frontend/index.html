@@ -10,6 +10,11 @@
       (function () {
         try {
           var stored; try { stored = localStorage.getItem('jobpilot-theme'); } catch {}
+          var pal; try { pal = localStorage.getItem('jobpilot-palette'); } catch {}
+          var palette =
+            pal === 'indigo' || pal === 'burgundy' || pal === 'emerald' || pal === 'amber'
+              ? pal
+              : 'indigo';
           var mode =
             stored === 'light' || stored === 'dark' || stored === 'system' ? stored : 'system';
           var prefersDark =
@@ -17,11 +22,22 @@
             window.matchMedia('(prefers-color-scheme: dark)').matches;
           var isDark = mode === 'dark' || (mode === 'system' && prefersDark);
           document.documentElement.classList.toggle('dark', isDark);
+          if (palette === 'indigo') {
+            document.documentElement.removeAttribute('data-palette');
+          } else {
+            document.documentElement.setAttribute('data-palette', palette);
+          }
           document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
-var bg=isDark?'#070b1a':'#f5f7ff';
-document.documentElement.style.backgroundColor=bg;
-document.querySelector('meta[name="theme-color"]').content=bg;
-document.querySelector('meta[name="color-scheme"]').content=isDark?'dark':'light';
+          var paletteBgs = {
+            indigo: ['#f5f7ff', '#070b1a'],
+            burgundy: ['#f6eee2', '#140606'],
+            emerald: ['#f2f7f4', '#06130e'],
+            amber: ['#faf3eb', '#120d08'],
+          };
+          var bg = paletteBgs[palette][isDark ? 1 : 0];
+          document.documentElement.style.backgroundColor = bg;
+          document.querySelector('meta[name="theme-color"]').content = bg;
+          document.querySelector('meta[name="color-scheme"]').content = isDark ? 'dark' : 'light';
         } catch (e) {}
       })();
     </script>

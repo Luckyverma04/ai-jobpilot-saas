@@ -1,5 +1,4 @@
 import { Quotas } from '@/components/WorkspaceTools';
-import { ToolDrawer } from '@/components/ToolDrawer';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router-dom';
 import { z } from 'zod';
@@ -266,88 +265,83 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
             </CardContent>
           </Card>
 
-          <ToolDrawer title="Coding and design history">
-            {' '}
-            <Card className="border-border shadow-sm">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-lg">
-                  <Activity className="h-5 w-5 text-violet-600" />
-                  Coding and design activity
-                </CardTitle>
-                <CardDescription>
-                  Saved problem-solving and system architecture attempts.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                {!d.practice.length ? (
-                  <p className="rounded-xl border border-dashed border-border bg-muted/50 p-5 text-sm text-muted-foreground">
-                    No attempts saved.
-                  </p>
-                ) : (
-                  d.practice.map((x, i) => (
-                    <div
-                      key={i}
-                      className="flex items-center justify-between rounded-xl border border-border px-3.5 py-2.5 text-sm"
-                    >
-                      <span className="font-medium text-foreground">{x.exerciseId}</span>
-                      <span className="text-xs text-muted-foreground">{x.createdAt.slice(0, 10)}</span>
-                    </div>
-                  ))
-                )}
-              </CardContent>
-            </Card>
-          </ToolDrawer>
+          <Card className="border-border shadow-sm">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-lg">
+                <Activity className="h-5 w-5 text-violet-600" />
+                Coding and design activity
+              </CardTitle>
+              <CardDescription>
+                Saved problem-solving and system architecture attempts.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {!d.practice.length ? (
+                <p className="rounded-xl border border-dashed border-border bg-muted/50 p-5 text-sm text-muted-foreground">
+                  No attempts saved.
+                </p>
+              ) : (
+                d.practice.map((x, i) => (
+                  <div
+                    key={i}
+                    className="flex items-center justify-between rounded-xl border border-border px-3.5 py-2.5 text-sm"
+                  >
+                    <span className="font-medium text-foreground">{x.exerciseId}</span>
+                    <span className="text-xs text-muted-foreground">{x.createdAt.slice(0, 10)}</span>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
         </div>
       ) : (
         <>
           {next}
-          <ToolDrawer title="Practice metrics" label={<>Practice metrics</>}>
-            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-              {[
-                {
-                  name: 'Completed mocks',
-                  value: d.completed,
-                  icon: CheckCircle2,
-                  tone: 'bg-teal-500/10 text-teal-700 dark:text-teal-300',
-                },
-                {
-                  name: 'Bank questions practiced',
-                  value: d.practiced,
-                  icon: Sparkles,
-                  tone: 'bg-primary/10 text-primary',
-                },
-                {
-                  name: 'Answers submitted',
-                  value: d.answered,
-                  icon: MessageSquare,
-                  tone: 'bg-sky-50 text-sky-600',
-                },
-                {
-                  name: 'Average assessment',
-                  value: d.average === null ? '—' : d.average + '%',
-                  icon: Award,
-                  tone: 'bg-violet-50 text-violet-600',
-                },
-              ].map((stat) => {
-                const StatIcon = stat.icon;
-                return (
-                  <Card key={stat.name} className="border-border shadow-sm">
-                    <CardContent className="flex items-center justify-between p-4">
-                      <div>
-                        <p className="text-xs font-medium text-muted-foreground">{stat.name}</p>
-                        <strong className="mt-1 block text-2xl font-bold tabular-nums text-foreground">
-                          {stat.value}
-                        </strong>
-                      </div>
-                      <span className={`grid h-10 w-10 place-items-center rounded-xl ${stat.tone}`}>
-                        <StatIcon className="h-5 w-5" />
-                      </span>
-                    </CardContent>
-                  </Card>
-                );
-              })}
-            </div>
-          </ToolDrawer>
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            {[
+              {
+                name: 'Completed mocks',
+                value: d.completed,
+                icon: CheckCircle2,
+                tone: 'bg-teal-500/10 text-teal-700 dark:text-teal-300',
+              },
+              {
+                name: 'Bank questions practiced',
+                value: d.practiced,
+                icon: Sparkles,
+                tone: 'bg-primary/10 text-primary',
+              },
+              {
+                name: 'Answers submitted',
+                value: d.answered,
+                icon: MessageSquare,
+                tone: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
+              },
+              {
+                name: 'Average assessment',
+                value: d.average === null ? '—' : d.average + '%',
+                icon: Award,
+                tone: 'bg-violet-500/15 text-violet-700 dark:text-violet-300',
+              },
+            ].map((stat) => {
+              const StatIcon = stat.icon;
+              return (
+                <Card key={stat.name} className="border-border shadow-sm">
+                  <CardContent className="flex items-center justify-between p-4">
+                    <div>
+                      <p className="text-xs font-medium text-muted-foreground">{stat.name}</p>
+                      <strong className="mt-1 block text-2xl font-bold tabular-nums text-foreground">
+                        {stat.value}
+                      </strong>
+                    </div>
+                    <span className={`grid h-10 w-10 place-items-center rounded-xl ${stat.tone}`}>
+                      <StatIcon className="h-5 w-5" />
+                    </span>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
 
           <Card className="border-border shadow-sm">
             <CardHeader>
@@ -362,22 +356,23 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
                     practice progress, not hiring probability.
                   </CardDescription>
                 </div>
-                <Badge className="bg-primary/10 text-primary hover:bg-primary/10 text-sm px-3 py-1">
+                <Badge className="bg-primary/10 px-3 py-1 text-sm text-primary hover:bg-primary/10">
                   {r.score === null ? insufficient : `${r.score}% Readiness`}
                 </Badge>
               </div>
             </CardHeader>
             <CardContent className="space-y-4">
               <Bars items={r.dimensions} />
-              <ToolDrawer title="How scores work" label={<>How scores work · {d.version}</>}>
-                <p className="mt-2 leading-relaxed">
+              <div className="rounded-xl border border-border/70 bg-muted/40 p-3.5 text-xs text-muted-foreground">
+                <p className="font-semibold text-foreground">How scores work · {d.version}</p>
+                <p className="mt-1 leading-relaxed">
                   Latest score per question or turn in the 300 most recent bank and completed mock
                   assessments. Requires three items across two dimensions. Coding and technical
                   dimensions for engineers and system design for senior roles carry double weight.
                   Trend and average include retries. Limited feedback cannot verify code
                   correctness.
                 </p>
-              </ToolDrawer>
+              </div>
               {d.jobs.length > 0 && (
                 <div className="space-y-1.5 pt-1">
                   <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -424,34 +419,32 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
             </Card>
           </div>
 
-          <ToolDrawer title="Practice allowances">
-            <Card className="border-border shadow-sm">
-              <CardHeader>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <CardTitle className="text-base">
-                      {meter.name} plan allowances · daily unless stated · UTC
-                    </CardTitle>
-                    <CardDescription>
-                      Recent session history retention: {meter.limits.history} sessions
-                    </CardDescription>
-                  </div>
-                  <Button asChild size="sm" variant="outline">
-                    <Link to="/billing">Compare plans and credits</Link>
-                  </Button>
+          <Card className="border-border shadow-sm">
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="text-base">
+                    {meter.name} plan allowances · daily unless stated · UTC
+                  </CardTitle>
+                  <CardDescription>
+                    Recent session history retention: {meter.limits.history} sessions
+                  </CardDescription>
                 </div>
-              </CardHeader>
-              <CardContent>
-                <Quotas
-                  rows={Object.entries(meter.used).map(([k, v]) => [
-                    labels[k] ?? k,
-                    v,
-                    meter.limits[k] ?? 1,
-                  ])}
-                />
-              </CardContent>
-            </Card>
-          </ToolDrawer>
+                <Button asChild size="sm" variant="outline">
+                  <Link to="/billing">Compare plans and credits</Link>
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <Quotas
+                rows={Object.entries(meter.used).map(([k, v]) => [
+                  labels[k] ?? k,
+                  v,
+                  meter.limits[k] ?? 1,
+                ])}
+              />
+            </CardContent>
+          </Card>
         </>
       )}
     </div>

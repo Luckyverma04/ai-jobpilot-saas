@@ -822,3 +822,38 @@ it('persists class-based theme across routes including /automation and opens glo
   act(() => setSession(null));
   expect(document.documentElement).not.toHaveClass('dark');
 });
+
+it('renders SettingsPage inline sections with theme switch, UI state reset, and verification status', () => {
+  localStorage.clear();
+  signIn();
+  localStorage.setItem('jobpilot:display:' + userId, JSON.stringify({ compact: true }));
+  renderWithClient(
+    <ThemeProvider>
+      <SettingsPage />
+    </ThemeProvider>,
+  );
+
+  expect(screen.getByRole('heading', { name: /Account & verification/i })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: /Appearance & theme/i })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: /Workspace preferences/i })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: /Password security/i })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: /Session & danger zone/i })).toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).toBeNull();
+
+  const darkBtn = screen.getByRole('button', { name: 'Dark' });
+  fireEvent.click(darkBtn);
+  expect(darkBtn).toHaveAttribute('aria-pressed', 'true');
+  expect(document.documentElement).toHaveClass('dark');
+
+  const burgundyBtn = screen.getByRole('button', { name: /Burgundy & Champagne/i });
+  fireEvent.click(burgundyBtn);
+  expect(burgundyBtn).toHaveAttribute('aria-pressed', 'true');
+  expect(document.documentElement).toHaveAttribute('data-palette', 'burgundy');
+  expect(localStorage.getItem('jobpilot-palette')).toBe('burgundy');
+
+  fireEvent.click(screen.getByRole('button', { name: /Reset UI state/i }));
+  expect(screen.getByText(/Reset 1 saved browser preference entries/i)).toBeInTheDocument();
+  expect(localStorage.getItem('jobpilot:display:' + userId)).toBeNull();
+  act(() => setSession(null));
+  document.documentElement.removeAttribute('data-palette');
+});

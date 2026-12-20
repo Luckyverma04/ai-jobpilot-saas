@@ -1,4 +1,5 @@
 import { cn } from '@/utils/cn';
+import { useTheme, type ColorPalette } from '@/components/theme/ThemeProvider';
 
 export type BackgroundVariant = 'app' | 'interview' | 'automation';
 
@@ -6,6 +7,12 @@ const ORB_PALETTES: Record<BackgroundVariant, [string, string, string]> = {
   app: ['bg-[#6366f1]', 'bg-[#8b5cf6]', 'bg-[#22d3ee]'],
   interview: ['bg-[#8b5cf6]', 'bg-[#d946ef]', 'bg-[#38bdf8]'],
   automation: ['bg-[#14b8a6]', 'bg-[#10b981]', 'bg-[#6366f1]'],
+};
+
+const PALETTE_OVERRIDES: Partial<Record<ColorPalette, [string, string, string]>> = {
+  burgundy: ['bg-[#590907]', 'bg-[#E8D2B5]', 'bg-[#A5A79B]'],
+  emerald: ['bg-[#1B4332]', 'bg-[#52B788]', 'bg-[#A5A79B]'],
+  amber: ['bg-[#9A3412]', 'bg-[#E8D2B5]', 'bg-[#D97706]'],
 };
 
 const GRAIN_DATA_URI =
@@ -25,7 +32,8 @@ function resolveOptionalBg(variant: BackgroundVariant, mode: 'light' | 'dark'): 
 }
 
 export function PageBackground({ variant }: { variant: BackgroundVariant }) {
-  const [orb1, orb2, orb3] = ORB_PALETTES[variant];
+  const { palette } = useTheme();
+  const [orb1, orb2, orb3] = PALETTE_OVERRIDES[palette] ?? ORB_PALETTES[variant];
   const lightAsset = resolveOptionalBg(variant, 'light');
   const darkAsset = resolveOptionalBg(variant, 'dark');
 

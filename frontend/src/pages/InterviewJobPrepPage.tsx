@@ -1,4 +1,3 @@
-import { ToolDrawer } from '@/components/ToolDrawer';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { InterviewDifficulty, JobPrepSkillItemDto } from '@jobpilot/shared';
@@ -424,57 +423,54 @@ export default function InterviewJobPrepPage() {
             </CardContent>
           </Card>
 
-          <ToolDrawer title="Job shortcuts and recent sets">
-            {' '}
-            <div className="space-y-4 ">
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    <Compass className="h-4 w-4 text-teal-700 dark:text-teal-300" />
-                    Pick from Jobs or Matches
-                  </CardTitle>
-                  <CardDescription>
-                    Click “Prepare for Interview” on any job listing or scored match card.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="flex flex-wrap gap-2">
-                  <Button asChild variant="outline" size="sm">
-                    <Link to="/matches">Open Matches</Link>
-                  </Button>
-                  <Button asChild variant="outline" size="sm">
-                    <Link to="/jobs">Browse Jobs</Link>
-                  </Button>
-                </CardContent>
-              </Card>
+          <div className="space-y-4">
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Compass className="h-4 w-4 text-teal-700 dark:text-teal-300" />
+                  Pick from Jobs or Matches
+                </CardTitle>
+                <CardDescription>
+                  Click “Prepare for Interview” on any job listing or scored match card.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-wrap gap-2">
+                <Button asChild variant="outline" size="sm">
+                  <Link to="/matches">Open Matches</Link>
+                </Button>
+                <Button asChild variant="outline" size="sm">
+                  <Link to="/jobs">Browse Jobs</Link>
+                </Button>
+              </CardContent>
+            </Card>
 
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-base">Recent job prep sets</CardTitle>
-                  <CardDescription>
-                    Resume previous job-specific preparation reports.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-2 text-xs">
-                  {jobSets.length === 0 ? (
-                    <p className="text-muted-foreground">No job preparation reports yet.</p>
-                  ) : (
-                    jobSets.map((set) => (
-                      <Link
-                        key={set.id}
-                        to={`/interview/jobs/${set.jobId}`}
-                        className="block rounded-lg border border-border p-2.5 transition hover:border-primary/35 hover:bg-primary/10"
-                      >
-                        <p className="font-semibold text-foreground">{set.title}</p>
-                        <p className="text-muted-foreground">
-                          {set.questionCount} questions · {set.difficulty}
-                        </p>
-                      </Link>
-                    ))
-                  )}
-                </CardContent>
-              </Card>
-            </div>
-          </ToolDrawer>
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Recent job prep sets</CardTitle>
+                <CardDescription>
+                  Resume previous job-specific preparation reports.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2 text-xs">
+                {jobSets.length === 0 ? (
+                  <p className="text-muted-foreground">No job preparation reports yet.</p>
+                ) : (
+                  jobSets.map((set) => (
+                    <Link
+                      key={set.id}
+                      to={`/interview/jobs/${set.jobId}`}
+                      className="block rounded-lg border border-border p-2.5 transition hover:border-primary/35 hover:bg-primary/10"
+                    >
+                      <p className="font-semibold text-foreground">{set.title}</p>
+                      <p className="text-muted-foreground">
+                        {set.questionCount} questions · {set.difficulty}
+                      </p>
+                    </Link>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+          </div>
         </div>
       </div>
     );
@@ -678,45 +674,42 @@ export default function InterviewJobPrepPage() {
           </Card>
 
           {/* Logistics & Eligibility separated from technical readiness */}
-          <ToolDrawer title="Logistics and compensation">
-            {' '}
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                  <Info className="h-4 w-4 text-muted-foreground" />
-                  Job Logistics & Compensation Alignment (Separate from Technical Competency)
-                </CardTitle>
-                <CardDescription className="text-xs">
-                  Location, salary, and tenure constraints do not reduce your ability to prepare for
-                  the technical interviews.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="grid gap-3 sm:grid-cols-3">
-                {report.logisticsNotes.map((note) => (
-                  <div
-                    key={note.dimension}
-                    className="rounded-xl border border-border bg-muted/50 p-3 text-xs"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-foreground">{note.dimension}</span>
-                      <Badge
-                        variant={
-                          note.status === 'ALIGNED'
-                            ? 'success'
-                            : note.status === 'NOT_ALIGNED'
-                              ? 'warning'
-                              : 'outline'
-                        }
-                      >
-                        {note.status.replace('_', ' ')}
-                      </Badge>
-                    </div>
-                    <p className="mt-1.5 text-muted-foreground">{note.summary}</p>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+                <Info className="h-4 w-4 text-muted-foreground" />
+                Job Logistics &amp; Compensation Alignment (Separate from Technical Competency)
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Location, salary, and tenure constraints do not reduce your ability to prepare for
+                the technical interviews.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-3 sm:grid-cols-3">
+              {report.logisticsNotes.map((note) => (
+                <div
+                  key={note.dimension}
+                  className="rounded-xl border border-border bg-muted/50 p-3 text-xs"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-foreground">{note.dimension}</span>
+                    <Badge
+                      variant={
+                        note.status === 'ALIGNED'
+                          ? 'success'
+                          : note.status === 'NOT_ALIGNED'
+                            ? 'warning'
+                            : 'outline'
+                      }
+                    >
+                      {note.status.replace('_', ' ')}
+                    </Badge>
                   </div>
-                ))}
-              </CardContent>
-            </Card>
-          </ToolDrawer>
+                  <p className="mt-1.5 text-muted-foreground">{note.summary}</p>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
 
           {/* 4-column Skill Evidence Breakdown */}
           <section className="grid gap-4 md:grid-cols-2">

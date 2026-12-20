@@ -1,4 +1,3 @@
-import { ToolDrawer } from '@/components/ToolDrawer';
 import { Sheet } from '@/components/ResultTools';
 import { PrepLink } from '@/components/interview/PracticePreferences';
 import { Loader } from '@/components/ui/Loader';
@@ -189,15 +188,18 @@ function Sync({
   submit: (data: FormData) => void;
 }) {
   return (
-    <ToolDrawer title="Sync to professional profile" label={<>Sync to professional profile</>}>
+    <details className="rounded-xl border border-border/70 bg-muted/35 p-3 text-sm">
+      <summary className="cursor-pointer font-medium text-foreground">
+        Sync to professional profile
+      </summary>
       <form
-        className="mt-4 space-y-3 text-sm"
+        className="mt-3 space-y-3 text-sm"
         onSubmit={(e) => {
           e.preventDefault();
           submit(new FormData(e.currentTarget));
         }}
       >
-        <p>
+        <p className="text-muted-foreground">
           Choose saved sections to copy. Account email stays unchanged. Entries needing more precise
           dates will be skipped.
         </p>
@@ -215,7 +217,7 @@ function Sync({
         </label>
         <Button disabled={busy || !version.parsedData}>Sync selected sections</Button>
       </form>
-    </ToolDrawer>
+    </details>
   );
 }
 export function ResumePage() {

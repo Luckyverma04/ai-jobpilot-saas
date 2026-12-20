@@ -751,9 +751,7 @@ export function DashboardPage() {
       )}
 
       {query.data && <Overview data={query.data} />}
-      <ToolDrawer title="Advanced analytics" label={<>Advanced analytics</>}>
-        <AdvancedAnalyticsSection />
-      </ToolDrawer>
+      <AdvancedAnalyticsSection />
       {health.data && (
         <footer className="flex flex-wrap items-center gap-3 border-t pt-4 text-xs text-muted-foreground">
           <span>Express API Server</span>

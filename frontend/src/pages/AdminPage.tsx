@@ -1429,58 +1429,52 @@ function AiControlCenterPanel() {
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <ToolDrawer title="Provider failures">
-          {' '}
-          <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
-            <h3 className="font-semibold text-foreground">Recent AI Failures</h3>
-            {!data.recentFailures.length ? (
-              <p className="text-sm text-muted-foreground">No failed AI requests logged.</p>
-            ) : (
-              <ul className="divide-y divide-border text-xs">
-                {data.recentFailures.map((f) => (
-                  <li key={f.id} className="flex items-center justify-between gap-2 py-2">
-                    <div>
-                      <strong className="text-foreground">
-                        {f.vendor}:{f.model}
-                      </strong>{' '}
-                      · {f.operation} · {f.errorKind ?? 'ERROR'}
-                      {f.httpStatus ? ` (HTTP ${f.httpStatus})` : ''}
-                    </div>
-                    <span className="text-muted-foreground">
-                      {f.latencyMs}ms · {new Date(f.createdAt).toLocaleTimeString()}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </ToolDrawer>
+        <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
+          <h3 className="font-semibold text-foreground">Recent AI Failures</h3>
+          {!data.recentFailures.length ? (
+            <p className="text-sm text-muted-foreground">No failed AI requests logged.</p>
+          ) : (
+            <ul className="divide-y divide-border text-xs">
+              {data.recentFailures.map((f) => (
+                <li key={f.id} className="flex items-center justify-between gap-2 py-2">
+                  <div>
+                    <strong className="text-foreground">
+                      {f.vendor}:{f.model}
+                    </strong>{' '}
+                    · {f.operation} · {f.errorKind ?? 'ERROR'}
+                    {f.httpStatus ? ` (HTTP ${f.httpStatus})` : ''}
+                  </div>
+                  <span className="text-muted-foreground">
+                    {f.latencyMs}ms · {new Date(f.createdAt).toLocaleTimeString()}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
 
-        <ToolDrawer title="Audit history">
-          {' '}
-          <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
-            <h3 className="font-semibold text-foreground">Sanitized Admin Audit Log</h3>
-            {!data.auditEvents.length ? (
-              <p className="text-sm text-muted-foreground">
-                No administrative changes recorded yet.
-              </p>
-            ) : (
-              <ul className="divide-y divide-border text-xs">
-                {data.auditEvents.map((a) => (
-                  <li key={a.id} className="py-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <strong className="text-foreground">{a.action}</strong>
-                      <span className="text-muted-foreground">
-                        {new Date(a.createdAt).toLocaleString()}
-                      </span>
-                    </div>
-                    <p className="text-muted-foreground">{a.summary}</p>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </ToolDrawer>
+        <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
+          <h3 className="font-semibold text-foreground">Sanitized Admin Audit Log</h3>
+          {!data.auditEvents.length ? (
+            <p className="text-sm text-muted-foreground">
+              No administrative changes recorded yet.
+            </p>
+          ) : (
+            <ul className="divide-y divide-border text-xs">
+              {data.auditEvents.map((a) => (
+                <li key={a.id} className="py-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <strong className="text-foreground">{a.action}</strong>
+                    <span className="text-muted-foreground">
+                      {new Date(a.createdAt).toLocaleString()}
+                    </span>
+                  </div>
+                  <p className="text-muted-foreground">{a.summary}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </div>
     </div>
   );
@@ -1520,57 +1514,52 @@ function SystemAndSourcesPanel() {
     <div className="space-y-6">
       {sysQuery.data && (
         <>
-          <ToolDrawer title="Service health" label={<>Service health</>}>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div className="rounded-xl border border-border bg-card p-4 text-sm">
-                <span className="text-xs text-muted-foreground">API Server</span>
-                <strong className="mt-1 flex items-center gap-1.5 text-base">
-                  <CheckCircle2 size={15} className="text-emerald-600 dark:text-emerald-400" />
-                  {sysQuery.data.systemHealth.api.toUpperCase()}
-                </strong>
-              </div>
-              <div className="rounded-xl border border-border bg-card p-4 text-sm">
-                <span className="text-xs text-muted-foreground">PostgreSQL</span>
-                <strong className="mt-1 flex items-center gap-1.5 text-base">
-                  <Database size={15} className="text-primary" />
-                  {sysQuery.data.systemHealth.database.toUpperCase()}
-                </strong>
-              </div>
-              <div className="rounded-xl border border-border bg-card p-4 text-sm">
-                <span className="text-xs text-muted-foreground">Redis Cache</span>
-                <strong className="mt-1 block text-base">
-                  {sysQuery.data.systemHealth.redisConnected ? 'CONNECTED' : 'LOCAL / DB FALLBACK'}
-                </strong>
-              </div>
-              <div className="rounded-xl border border-border bg-card p-4 text-sm">
-                <span className="text-xs text-muted-foreground">General Workers</span>
-                <strong className="mt-1 block text-base">
-                  {sysQuery.data.systemHealth.workersEnabled ? 'ACTIVE' : 'DISABLED (SAFE)'}
-                </strong>
-              </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="rounded-xl border border-border bg-card p-4 text-sm">
+              <span className="text-xs text-muted-foreground">API Server</span>
+              <strong className="mt-1 flex items-center gap-1.5 text-base">
+                <CheckCircle2 size={15} className="text-emerald-600 dark:text-emerald-400" />
+                {sysQuery.data.systemHealth.api.toUpperCase()}
+              </strong>
             </div>
-          </ToolDrawer>
+            <div className="rounded-xl border border-border bg-card p-4 text-sm">
+              <span className="text-xs text-muted-foreground">PostgreSQL</span>
+              <strong className="mt-1 flex items-center gap-1.5 text-base">
+                <Database size={15} className="text-primary" />
+                {sysQuery.data.systemHealth.database.toUpperCase()}
+              </strong>
+            </div>
+            <div className="rounded-xl border border-border bg-card p-4 text-sm">
+              <span className="text-xs text-muted-foreground">Redis Cache</span>
+              <strong className="mt-1 block text-base">
+                {sysQuery.data.systemHealth.redisConnected ? 'CONNECTED' : 'LOCAL / DB FALLBACK'}
+              </strong>
+            </div>
+            <div className="rounded-xl border border-border bg-card p-4 text-sm">
+              <span className="text-xs text-muted-foreground">General Workers</span>
+              <strong className="mt-1 block text-base">
+                {sysQuery.data.systemHealth.workersEnabled ? 'ACTIVE' : 'DISABLED (SAFE)'}
+              </strong>
+            </div>
+          </div>
 
-          <ToolDrawer title="Plan and credit history">
-            {' '}
-            <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm">
-              <h3 className="font-semibold text-foreground">Recent Plan &amp; Credit Events</h3>
-              <ul className="divide-y divide-border text-xs">
-                {sysQuery.data.recentBillingEvents.map((e) => (
-                  <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                    <div>
-                      <strong className="text-foreground">{e.email}</strong> ({e.planCode}) ·{' '}
-                      {e.description}
-                    </div>
-                    <div className="tabular-nums">
-                      <span className="font-semibold">{e.delta > 0 ? `+${e.delta}` : e.delta}</span>{' '}
-                      (bal {e.balance}) · {new Date(e.createdAt).toLocaleString()}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          </ToolDrawer>
+          <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm">
+            <h3 className="font-semibold text-foreground">Recent Plan &amp; Credit Events</h3>
+            <ul className="divide-y divide-border text-xs">
+              {sysQuery.data.recentBillingEvents.map((e) => (
+                <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <div>
+                    <strong className="text-foreground">{e.email}</strong> ({e.planCode}) ·{' '}
+                    {e.description}
+                  </div>
+                  <div className="tabular-nums">
+                    <span className="font-semibold">{e.delta > 0 ? `+${e.delta}` : e.delta}</span>{' '}
+                    (bal {e.balance}) · {new Date(e.createdAt).toLocaleString()}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
         </>
       )}
 
@@ -1657,34 +1646,34 @@ export default function AdminPage() {
 
       {tab === 'users' && (
         <div className="space-y-4">
-          <ToolDrawer title="User filters and totals">
-            {o && (
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-                {Object.entries({
-                  Users: o.totalUsers,
-                  Pro: o.proUsers,
-                  Scale: o.scaleUsers,
-                  Complimentary: o.complimentaryUsers,
-                  Applications: o.totalApplications,
-                }).map(([label, value]) => (
-                  <div className="rounded-xl border border-border bg-card p-3 text-sm" key={label}>
-                    <span className="text-muted-foreground">{label}</span>
-                    <strong className="block text-xl text-foreground">{value}</strong>
-                  </div>
-                ))}
-              </div>
-            )}
+          {o && (
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+              {Object.entries({
+                Users: o.totalUsers,
+                Pro: o.proUsers,
+                Scale: o.scaleUsers,
+                Complimentary: o.complimentaryUsers,
+                Applications: o.totalApplications,
+              }).map(([label, value]) => (
+                <div className="rounded-xl border border-border bg-card p-3 text-sm" key={label}>
+                  <span className="text-muted-foreground">{label}</span>
+                  <strong className="block text-xl text-foreground">{value}</strong>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="flex flex-wrap items-end justify-between gap-3 rounded-2xl border border-border bg-card p-4 shadow-sm backdrop-blur-md">
             <form
-              className="flex flex-wrap items-end gap-3"
+              className="flex flex-1 flex-wrap items-end gap-3"
               onSubmit={(e) => {
                 e.preventDefault();
                 setSearch(String(new FormData(e.currentTarget).get('search')));
                 setPage(1);
               }}
             >
-              <label className="min-w-0 flex-1">
+              <label className="min-w-0 flex-1 text-xs font-medium text-muted-foreground">
                 Name or email
-                <input className="field" name="search" maxLength={160} />
+                <input className="field mt-1" name="search" maxLength={160} />
               </label>
               <select
                 aria-label="Filter by plan"
@@ -1714,6 +1703,7 @@ export default function AdminPage() {
               </Button>
             </form>
             <Button
+              variant="secondary"
               loading={list.isFetching || overview.isFetching}
               onClick={() => {
                 void list.refetch();
@@ -1722,7 +1712,7 @@ export default function AdminPage() {
             >
               Refresh users and totals
             </Button>
-          </ToolDrawer>
+          </div>
           {overview.isLoading && <Loader label="Loading account overview…" />}
           {(overview.isError || list.isError) && (
             <p role="alert">Could not load account data. Refresh and try again.</p>

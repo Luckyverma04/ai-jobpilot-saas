@@ -1050,75 +1050,72 @@ export function InterviewMockPage() {
         </Card>
 
         {/* Session History */}
-        <ToolDrawer title="Session history">
-          {' '}
-          <Card className="">
-            <CardHeader>
-              <CardTitle className="text-lg">Recent Mock Sessions</CardTitle>
-              <CardDescription>
-                Resume paused sessions or review completed interview transcripts.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {sessionsQuery.isLoading ? (
-                <div className="space-y-2">
-                  <Skeleton className="h-16 w-full" />
-                  <Skeleton className="h-16 w-full" />
-                </div>
-              ) : sessions.length === 0 ? (
-                <p className="rounded-lg border border-dashed border-border p-4 text-xs text-muted-foreground">
-                  No mock interview sessions recorded yet. Configure your role and click Start Mock
-                  Interview.
-                </p>
-              ) : (
-                sessions.map((s) => (
-                  <div
-                    key={s.id}
-                    className="flex flex-col gap-2 rounded-lg border border-border bg-muted/35 p-3 text-xs"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="font-semibold text-foreground">
-                          {s.targetRole ?? 'Interview Session'}
-                          {s.companyName ? ` @ ${s.companyName}` : ''}
-                        </p>
-                        <p className="text-muted-foreground">
-                          {s.interviewType.replace('_', ' ')} · {s.difficulty} · {s.language} ·{' '}
-                          {s.turnCount} turn(s)
-                        </p>
-                      </div>
-                      <Badge
-                        variant="outline"
-                        className={STATUS_BADGE[s.status] ?? 'bg-muted text-muted-foreground'}
-                      >
-                        {s.status.replace('_', ' ')}
-                      </Badge>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">Recent Mock Sessions</CardTitle>
+            <CardDescription>
+              Resume paused sessions or review completed interview transcripts.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {sessionsQuery.isLoading ? (
+              <div className="space-y-2">
+                <Skeleton className="h-16 w-full" />
+                <Skeleton className="h-16 w-full" />
+              </div>
+            ) : sessions.length === 0 ? (
+              <p className="rounded-lg border border-dashed border-border p-4 text-xs text-muted-foreground">
+                No mock interview sessions recorded yet. Configure your role and click Start Mock
+                Interview.
+              </p>
+            ) : (
+              sessions.map((s) => (
+                <div
+                  key={s.id}
+                  className="flex flex-col gap-2 rounded-lg border border-border bg-muted/35 p-3 text-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-semibold text-foreground">
+                        {s.targetRole ?? 'Interview Session'}
+                        {s.companyName ? ` @ ${s.companyName}` : ''}
+                      </p>
+                      <p className="text-muted-foreground">
+                        {s.interviewType.replace('_', ' ')} · {s.difficulty} · {s.language} ·{' '}
+                        {s.turnCount} turn(s)
+                      </p>
                     </div>
-                    <div className="flex items-center justify-between gap-2 pt-1">
-                      <Button asChild size="sm" variant="secondary">
-                        <Link to={`/interview/mock/${s.id}`}>
-                          {s.status === 'PAUSED' || s.status === 'IN_PROGRESS'
-                            ? 'Resume'
-                            : 'Review'}
-                        </Link>
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        aria-label={`Delete session ${s.targetRole ?? s.id}`}
-                        disabled={deleteSession.isPending}
-                        onClick={() => void deleteSession.mutateAsync(s.id)}
-                      >
-                        <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
-                      </Button>
-                    </div>
+                    <Badge
+                      variant="outline"
+                      className={STATUS_BADGE[s.status] ?? 'bg-muted text-muted-foreground'}
+                    >
+                      {s.status.replace('_', ' ')}
+                    </Badge>
                   </div>
-                ))
-              )}
-            </CardContent>
-          </Card>
-        </ToolDrawer>
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <Button asChild size="sm" variant="secondary">
+                      <Link to={`/interview/mock/${s.id}`}>
+                        {s.status === 'PAUSED' || s.status === 'IN_PROGRESS'
+                          ? 'Resume'
+                          : 'Review'}
+                      </Link>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Delete session ${s.targetRole ?? s.id}`}
+                      disabled={deleteSession.isPending}
+                      onClick={() => void deleteSession.mutateAsync(s.id)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
+                    </Button>
+                  </div>
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
       </div>
     </div>
   );

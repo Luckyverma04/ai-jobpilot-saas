@@ -1,4 +1,3 @@
-import { ToolDrawer } from '@/components/ToolDrawer';
 import { usePracticeDefaults } from '@/components/interview/PracticePreferences';
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
@@ -214,43 +213,41 @@ function Roadmap() {
             ) : (
               <p>Plan complete. Review any topic below.</p>
             )}
-            <ToolDrawer title="Plan reminders and priorities">
-              <div className="flex flex-wrap gap-4">
-                <button
-                  className={link}
+            <div className="flex flex-wrap items-center gap-4 border-t border-border/60 pt-3 text-sm">
+              <button
+                className={link}
+                disabled={save.isPending}
+                onClick={() => {
+                  setRemind(plan.reminders);
+                  setProfile(plan.profileId);
+                  setShow(true);
+                }}
+              >
+                Replan
+              </button>
+              <label className="inline-flex items-center gap-1.5 text-foreground">
+                <input
+                  type="checkbox"
                   disabled={save.isPending}
-                  onClick={() => {
-                    setRemind(plan.reminders);
-                    setProfile(plan.profileId);
-                    setShow(true);
-                  }}
-                >
-                  Replan
-                </button>
-                <label>
-                  <input
-                    type="checkbox"
-                    disabled={save.isPending}
-                    checked={plan.reminders}
-                    onChange={(e) =>
-                      save.mutate({
-                        version: plan.version,
-                        reminders: e.target.checked,
-                      })
-                    }
-                  />{' '}
-                  Daily in-app reminders on visit
-                </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={filter}
-                    onChange={(e) => setFilter(e.target.checked)}
-                  />{' '}
-                  Priority topics only
-                </label>
-              </div>
-            </ToolDrawer>
+                  checked={plan.reminders}
+                  onChange={(e) =>
+                    save.mutate({
+                      version: plan.version,
+                      reminders: e.target.checked,
+                    })
+                  }
+                />
+                Daily in-app reminders on visit
+              </label>
+              <label className="inline-flex items-center gap-1.5 text-foreground">
+                <input
+                  type="checkbox"
+                  checked={filter}
+                  onChange={(e) => setFilter(e.target.checked)}
+                />
+                Priority topics only
+              </label>
+            </div>
             {save.isPending && <Loader label="Saving changes…" />}
           </section>
           {plan.tasks
@@ -385,88 +382,89 @@ function Companies() {
   ];
   return (
     <>
-      <ToolDrawer title="Company and role settings">
-        <section className={panel}>
-          <p className="font-semibold text-primary">Generated practice · Original scenarios</p>
-          <p>
-            These exercises do not describe verified past questions or hiring rounds. No company
-            reports have been verified here.
-          </p>
-          <div className="grid sm:grid-cols-2 gap-4">
-            <label>
-              Company
-              <select
-                className={field}
-                value={choice}
-                onChange={(e) => {
-                  pick(e.target.value);
-                  setNote('');
-                  setTopic('');
-                }}
-              >
-                {Object.keys(focuses).map((x) => (
-                  <option key={x}>{x}</option>
-                ))}
-              </select>
-            </label>
-            {choice === 'Custom' && (
-              <label>
-                Company name
-                <input
-                  maxLength={160}
-                  className={field}
-                  value={custom}
-                  onChange={(e) => setCustom(e.target.value)}
-                />
-              </label>
-            )}
-            <label>
-              Role
-              <input
-                maxLength={120}
-                className={field}
-                value={role}
-                onChange={(e) => setRole(e.target.value)}
-              />
-            </label>
-            <label>
-              Scenario override
-              <input
-                maxLength={180}
-                className={field}
-                placeholder={focuses[choice]}
-                value={topic}
-                onChange={(e) => setTopic(e.target.value)}
-              />
-            </label>
-          </div>
-          <label className="block">
-            Candidate-reported experience · Unverified, temporary notes
-            <textarea
+      <section className={panel}>
+        <p className="font-semibold text-primary">Generated practice · Original scenarios</p>
+        <p className="text-sm text-muted-foreground">
+          These exercises do not describe verified past questions or hiring rounds. No company
+          reports have been verified here.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label>
+            Company
+            <select
               className={field}
-              maxLength={1000}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
+              value={choice}
+              onChange={(e) => {
+                pick(e.target.value);
+                setNote('');
+                setTopic('');
+              }}
+            >
+              {Object.keys(focuses).map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+          </label>
+          {choice === 'Custom' && (
+            <label>
+              Company name
+              <input
+                maxLength={160}
+                className={field}
+                value={custom}
+                onChange={(e) => setCustom(e.target.value)}
+              />
+            </label>
+          )}
+          <label>
+            Role
+            <input
+              maxLength={120}
+              className={field}
+              value={role}
+              onChange={(e) => setRole(e.target.value)}
             />
           </label>
-          {company && role.trim() && (
-            <Link
-              className={link}
-              to={'/interview/mock?' + new URLSearchParams({ company, role: role.trim() })}
-            >
-              Start a mock for {company} →
-            </Link>
-          )}
-        </section>
-      </ToolDrawer>
+          <label>
+            Scenario override
+            <input
+              maxLength={180}
+              className={field}
+              placeholder={focuses[choice]}
+              value={topic}
+              onChange={(e) => setTopic(e.target.value)}
+            />
+          </label>
+        </div>
+        <label className="block">
+          Candidate-reported experience · Unverified, temporary notes
+          <textarea
+            className={field}
+            maxLength={1000}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+        </label>
+        {company && role.trim() && (
+          <Link
+            className={link}
+            to={'/interview/mock?' + new URLSearchParams({ company, role: role.trim() })}
+          >
+            Start a mock for {company} →
+          </Link>
+        )}
+      </section>
       <div className="grid gap-4 md:grid-cols-2">
         {rounds.map(([name, question, tip]) => (
           <article key={name} className={panel}>
             <h2 className="font-bold text-foreground">{name}</h2>
             <p>{question}</p>
-            <ToolDrawer title="Answer guidance" label={<>Answer guidance</>}>
-              {tip}
-            </ToolDrawer>
+            <details className="rounded-xl border border-border/70 bg-muted/40 p-3 text-sm">
+              <summary className="cursor-pointer font-medium text-foreground">
+                Answer guidance
+              </summary>
+              <p className="mt-2 text-muted-foreground">{tip}</p>
+            </details>
           </article>
         ))}
       </div>
@@ -511,9 +509,10 @@ function Exercise({ id, max }: { id: string; max: number }) {
         <h2 className="font-bold text-xl">{item.prompt}</h2>
         <p className="rounded-xl border border-primary/20 bg-primary/10 p-3 text-foreground">{item.example}</p>
         <p>{item.constraint}</p>
-        <ToolDrawer title="Hint" label={<>Hint</>}>
-          {item.hint}
-        </ToolDrawer>
+        <details className="rounded-xl border border-border/70 bg-muted/40 p-3 text-sm">
+          <summary className="cursor-pointer font-medium text-foreground">Hint</summary>
+          <p className="mt-2 text-muted-foreground">{item.hint}</p>
+        </details>
         {item.kind === 'SYSTEM_DESIGN' && (
           <section className="space-y-3 rounded-lg border border-border bg-muted/40 p-4">
             <h3>Sketch a request path</h3>
@@ -569,10 +568,15 @@ function Exercise({ id, max }: { id: string; max: number }) {
           {review.isPending ? 'Reviewing…' : review.isSuccess ? 'Saved' : 'Review and save'}
         </Button>
         {review.error && <Failure error={review.error} />}
-        <ToolDrawer title="Solution and trade-offs" label={<>Solution and trade-offs</>}>
-          <p>{item.solution}</p>
-          <p>{item.complexity}</p>
-        </ToolDrawer>
+        <details className="rounded-xl border border-border/70 bg-muted/40 p-3 text-sm">
+          <summary className="cursor-pointer font-medium text-foreground">
+            Solution and trade-offs
+          </summary>
+          <div className="mt-2 space-y-2 text-muted-foreground">
+            <p>{item.solution}</p>
+            <p className="font-medium text-foreground">{item.complexity}</p>
+          </div>
+        </details>
       </article>
       <section className={panel}>
         <h2 className="font-bold">Recent attempts · last 10</h2>
@@ -580,27 +584,39 @@ function Exercise({ id, max }: { id: string; max: number }) {
         {history.error && <Failure error={history.error} retry={() => void history.refetch()} />}
         {!history.data?.length && !history.isLoading && <p>No saved attempts yet.</p>}
         {history.data?.map((a) => (
-          <div key={a.requestId}>
-            <ToolDrawer
-              title="Attempt feedback"
-              label={
-                <>
-                  {new Date(a.createdAt).toLocaleString()} · Rubric {a.review.score}/100
-                </>
-              }
-            >
-              <p className="text-sm">
+          <details
+            key={a.requestId}
+            className="rounded-xl border border-border bg-muted/30 p-3 text-sm"
+          >
+            <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 font-medium text-foreground">
+              <span>
+                {new Date(a.createdAt).toLocaleString()} · Rubric {a.review.score}/100
+              </span>
+              <button
+                type="button"
+                className={link}
+                disabled={review.isPending}
+                onClick={(e) => {
+                  e.preventDefault();
+                  change(a.answer.slice(0, max));
+                }}
+              >
+                Retry this answer
+              </button>
+            </summary>
+            <div className="mt-3 space-y-2 text-xs text-muted-foreground">
+              <p>
                 Limited feedback based on written evidence. This does not verify correctness.
               </p>
-              <pre className="whitespace-pre-wrap break-words rounded border border-border bg-muted/40 p-3 text-foreground">
+              <pre className="whitespace-pre-wrap break-words rounded border border-border bg-card p-3 text-foreground">
                 {a.answer}
               </pre>
-              <div className="flex flex-wrap gap-2 py-2">
+              <div className="flex flex-wrap gap-2 py-1">
                 {a.review.dimensions.map((d) => (
                   <span
                     key={d.name}
                     className={
-                      'rounded-full px-2 text-sm ' +
+                      'rounded-full px-2 py-0.5 text-xs ' +
                       (d.covered
                         ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                         : 'bg-amber-500/15 text-amber-800 dark:text-amber-300')
@@ -620,15 +636,8 @@ function Exercise({ id, max }: { id: string; max: number }) {
               ].map((line, k) => (
                 <p key={k}>{line}</p>
               ))}
-            </ToolDrawer>{' '}
-            <button
-              className={link}
-              disabled={review.isPending}
-              onClick={() => change(a.answer.slice(0, max))}
-            >
-              Retry this answer
-            </button>
-          </div>
+            </div>
+          </details>
         ))}
       </section>
     </>
@@ -639,7 +648,7 @@ function Practice({ design, max }: { design: boolean; max: number }) {
   const [id, pick] = useState<string>(options[0]!.id);
   return (
     <>
-      <ToolDrawer title="Choose practice topic">
+      <section className={panel}>
         <label className="block font-bold">
           Practice topic
           <select value={id} onChange={(e) => pick(e.target.value)} className={field}>
@@ -650,7 +659,7 @@ function Practice({ design, max }: { design: boolean; max: number }) {
             ))}
           </select>
         </label>
-      </ToolDrawer>
+      </section>
       <div className="studio-panes">
         <Exercise key={id} id={id} max={max} />
       </div>
