@@ -4,11 +4,13 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './index.css';
 import './workspace.css';
+import { canonicalSite } from './api/site';
 
-// The legacy Render API is suspended. Move before mounting React or refreshing a session.
-if (window.location.origin === 'https://ai-jobpilot-web.onrender.com') {
+// Resolve production deployment aliases before any session or email request.
+const site = canonicalSite(window.location.origin, import.meta.env.VITE_JOBPILOT_PRODUCTION === 'yes');
+if (site) {
   const { pathname, search, hash } = window.location;
-  window.location.replace('https://ai-jobpilot-saas.vercel.app' + pathname + search + hash);
+  window.location.replace(site + pathname + search + hash);
 } else {
   const rootElement = document.getElementById('root');
   if (!rootElement) {

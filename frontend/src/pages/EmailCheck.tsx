@@ -41,10 +41,15 @@ export function EmailCheck({ email, id }: { email: string; id: string }) {
       say('');
       if (kind === 'exit') return logout();
       if (kind === 'send') {
+        try {
+          await authorized('/auth/resend-verification', 'POST', {});
+        } catch (error) {
+          await status.refetch();
+          throw error;
+        }
         tick(60);
-        await authorized('/auth/resend-verification', 'POST', {});
         setCode('');
-        say('New code requested. Use only the newest email.');
+        say('New code requested. Check your inbox and spam folder for the latest email.');
         void status.refetch();
         return;
       }
@@ -99,19 +104,33 @@ export function EmailCheck({ email, id }: { email: string; id: string }) {
           also use the verification link in the same email.
         </p>
         {status.isPending ? (
-          <p role="status">Checking delivery status…</p>
+          <p role="status">Checking for an active code…</p>
         ) : status.isError ? (
           <p role="alert">
             Could not check your code. <button onClick={() => void status.refetch()}>Retry</button>
           </p>
         ) : (
           !status.data.available &&
-          !message && (
-            <p role="status">
-              No active code. Delivery may have failed or your code expired. Request a new one
-              below.
-            </p>
+          !message &&
+          !(busy && action.variables === 'send') &&
+          !action.error && (
+            <p role="status">No active code. Select Resend code to request a new email.</p>
           )
+        )}
+        <Button
+          className="w-full"
+          variant={status.data?.available ? 'outline' : 'default'}
+          loading={busy && action.variables === 'send'}
+          disabled={busy || wait > 0 || status.isPending}
+          onClick={() => action.mutate('send')}
+        >
+          {wait ? 'Resend in ' + wait + 's' : 'Resend code'}
+        </Button>
+        {message && <p role="status">{message}</p>}
+        {action.error && (
+          <p role="alert" className="text-sm text-destructive">
+            {action.error.message}
+          </p>
         )}
         <form
           className="space-y-3"
@@ -140,23 +159,10 @@ export function EmailCheck({ email, id }: { email: string; id: string }) {
             Verify and continue
           </Button>
         </form>
-        {message && <p role="status">{message}</p>}
-        {action.error && (
-          <p role="alert" className="text-sm text-destructive">
-            {action.error.message}
-          </p>
-        )}
         <p className="text-sm text-muted-foreground">
           No email? Check Spam and Promotions, then confirm the address above.
         </p>
         <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            disabled={busy || wait > 0 || status.isPending}
-            onClick={() => action.mutate('send')}
-          >
-            {wait ? 'Resend in ' + wait + 's' : 'Resend code'}
-          </Button>
           <Button variant="outline" disabled={busy} onClick={() => action.mutate('check')}>
             I verified via link
           </Button>

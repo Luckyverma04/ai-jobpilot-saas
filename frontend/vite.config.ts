@@ -4,6 +4,11 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   plugins: [react()],
+  define: {
+    'import.meta.env.VITE_JOBPILOT_PRODUCTION': JSON.stringify(
+      process.env.VERCEL_ENV === 'production' ? 'yes' : 'no',
+    ),
+  },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

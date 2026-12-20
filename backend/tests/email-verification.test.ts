@@ -112,3 +112,30 @@ it('keeps access restricted when mail fails and exposes delivery status', async 
     ).body.data.available,
   ).toBe(false);
 });
+
+it('issues a replacement on login for an expired pending account only once', async () => {
+  const email = 'expired@example.org';
+  const account = await signup(email);
+  const login = () =>
+    api
+      .post(auth + 'login')
+      .send({ email, password })
+      .expect(200);
+  const count = vi.mocked(deliver).mock.calls.length;
+  await login();
+  expect(deliver).toHaveBeenCalledTimes(count);
+  await db.verificationToken.updateMany({
+    where: { userId: account.body.data.user.id },
+    data: { createdAt: new Date(Date.now() - 660000) },
+  });
+  const [signedIn] = await Promise.all([login(), login()]);
+  expect(deliver).toHaveBeenCalledTimes(count + 1);
+  const code = vi.mocked(deliver).mock.calls.at(-1)![3];
+  await api
+    .post(auth + 'verify-code')
+    .set('Authorization', 'Bearer ' + signedIn.body.data.accessToken)
+    .send({ code })
+    .expect(200);
+  await login();
+  expect(deliver).toHaveBeenCalledTimes(count + 1);
+}, 20000);

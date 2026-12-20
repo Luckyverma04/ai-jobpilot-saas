@@ -24,9 +24,11 @@ it('routes pending users to their code and unlocks only after server confirmatio
   localStorage.removeItem('verification-read:' + user.id);
   setSession({ user, accessToken: 'test' });
   let verified = false;
+  let requests = 0;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/resend-verification')) requests++;
       if (url.endsWith('/verify-code')) verified = JSON.parse(String(init.body)).code === '123456';
       return {
         status: 200,
@@ -35,7 +37,7 @@ it('routes pending users to their code and unlocks only after server confirmatio
           data: url.endsWith('/me')
             ? { ...user, emailVerified: verified }
             : url.endsWith('/verification')
-              ? { available: true, retryAfter: 0 }
+              ? { available: requests > 0, retryAfter: requests ? 60 : 0 }
               : { ok: true },
         }),
       };
@@ -56,6 +58,14 @@ it('routes pending users to their code and unlocks only after server confirmatio
   );
   const input = await screen.findByLabelText('Verification code');
   expect(screen.queryByText('Private profile')).toBeNull();
+  await screen.findByText(/No active code/);
+  const resend = screen.getByRole('button', { name: 'Resend code' });
+  expect(resend.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(requests).toBe(0);
+  fireEvent.click(resend);
+  await screen.findByText(/New code requested/);
+  expect(requests).toBe(1);
+  expect((resend as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: /1 unread/ }));
   expect(screen.queryByRole('button', { name: /1 unread/ })).toBeNull();
   fireEvent.click(screen.getByText(/Verify your email to unlock/));

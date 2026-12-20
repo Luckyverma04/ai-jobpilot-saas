@@ -50,11 +50,21 @@ export async function login(req: Request, { email, password }: LoginDto) {
     await rotate(req, true).catch((e) => {
       if (!(e instanceof AppError && e.statusCode === 401)) throw e;
     });
-  return db().$transaction(async (tx) => {
+  const result = await db().$transaction(async (tx) => {
     const current = await lock(tx, user.id);
     if (current.passwordHash !== user.passwordHash) throw denied();
     return issue(tx, current, req);
   }, txOptions);
+  // Only successful password login may request a replacement. Refresh never sends mail.
+  if (!result.session.user.emailVerified) {
+    try {
+      await resendVerification(user.id, true);
+    } catch (error) {
+      // Keep the pending session so the user can retry from the verification screen.
+      if (!(error instanceof AppError && [409, 429, 503].includes(error.statusCode))) throw error;
+    }
+  }
+  return result;
 }
 export async function forgot(email: string) {
   const user = await db().user.findFirst({ where: { email, ...active } });
@@ -150,27 +160,33 @@ const latest = (tx: Prisma.TransactionClient, id: string) =>
     where: { userId: id, type: 'EMAIL_VERIFY' },
     orderBy: { createdAt: 'desc' },
   });
+function hasActiveCode(row: Awaited<ReturnType<typeof latest>>) {
+  return (
+    !!row &&
+    !row.usedAt &&
+    row.expiresAt.getTime() > Date.now() &&
+    row.tokenHash.startsWith('otp1:') &&
+    row.createdAt.getTime() + lifetime > Date.now() &&
+    !row.tokenHash.startsWith('otp1:' + maxAttempts + ':')
+  );
+}
 export async function verificationStatus(id: string) {
   const row = await latest(db(), id);
   return {
-    available:
-      !!row &&
-      !row.usedAt &&
-      row.tokenHash.startsWith('otp1:') &&
-      row.createdAt.getTime() + lifetime > Date.now() &&
-      !row.tokenHash.startsWith('otp1:' + maxAttempts + ':'),
+    available: hasActiveCode(row),
     retryAfter: Math.max(
       0,
       Math.ceil(((row?.createdAt.getTime() ?? 0) + resendDelay - Date.now()) / 1000),
     ),
   };
 }
-export async function resendVerification(id: string) {
-  const { email, token } = await db().$transaction(async (tx) => {
+export async function resendVerification(id: string, onlyIfMissing = false) {
+  const pending = await db().$transaction(async (tx) => {
     const user = await lock(tx, id);
     if (user.emailVerified)
       throw new AppError(409, 'ALREADY_VERIFIED', 'Email already verified. Check your status.');
     const last = await latest(tx, id);
+    if (onlyIfMissing && hasActiveCode(last)) return null;
     if (last && last.createdAt.getTime() + resendDelay > Date.now())
       throw new AppError(429, 'WAIT', 'Please wait a minute before requesting another code.');
     if (
@@ -185,7 +201,8 @@ export async function resendVerification(id: string) {
       throw new AppError(429, 'WAIT', 'Too many requests. Please try again in an hour.');
     return { email: user.email, token: await makeToken(tx, id, 'EMAIL_VERIFY') };
   }, txOptions);
-  if (!(await sendVerification(id, email, token, true)))
+  if (!pending) return { ok: true };
+  if (!(await sendVerification(id, pending.email, pending.token, !onlyIfMissing)))
     throw new AppError(
       503,
       'MAIL_UNAVAILABLE',
