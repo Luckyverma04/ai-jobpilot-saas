@@ -93,9 +93,9 @@ export function InterviewProfileForm({
   }
 
   return (
-    <Card className="border-indigo-100 shadow-sm">
+    <Card className="border-border shadow-sm">
       <CardHeader>
-        <CardTitle className="text-slate-900">
+        <CardTitle className="text-foreground">
           {editingProfile ? 'Edit preparation profile' : 'Create preparation profile'}
         </CardTitle>
         <CardDescription>
@@ -106,13 +106,13 @@ export function InterviewProfileForm({
         <form className="space-y-4" onSubmit={handleSubmit} noValidate>
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block space-y-1.5 text-sm">
-              <span className="font-medium text-slate-700">Resume (optional)</span>
+              <span className="font-medium text-foreground">Resume (optional)</span>
               <select
                 aria-label="Resume"
                 value={resumeId}
                 onChange={(e) => setResumeId(e.target.value)}
                 disabled={pending}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                className="field"
               >
                 <option value="">Role-only (no resume attached)</option>
                 {resumes.map((r) => (
@@ -125,7 +125,7 @@ export function InterviewProfileForm({
             </label>
 
             <label className="block space-y-1.5 text-sm">
-              <span className="font-medium text-slate-700">Target role *</span>
+              <span className="font-medium text-foreground">Target role *</span>
               <input
                 type="text"
                 aria-label="Target role"
@@ -134,18 +134,18 @@ export function InterviewProfileForm({
                 onChange={(e) => setTargetRole(e.target.value)}
                 disabled={pending}
                 maxLength={120}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                className="field"
               />
             </label>
 
             <label className="block space-y-1.5 text-sm">
-              <span className="font-medium text-slate-700">Experience level</span>
+              <span className="font-medium text-foreground">Experience level</span>
               <select
                 aria-label="Experience level"
                 value={experienceLevel}
                 onChange={(e) => setExperienceLevel(e.target.value)}
                 disabled={pending}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                className="field"
               >
                 <option value="">Unspecified</option>
                 {Object.entries(EXPERIENCE_LABELS).map(([val, label]) => (
@@ -158,13 +158,13 @@ export function InterviewProfileForm({
 
             <div className="grid grid-cols-2 gap-3">
               <label className="block space-y-1.5 text-sm">
-                <span className="font-medium text-slate-700">Difficulty</span>
+                <span className="font-medium text-foreground">Difficulty</span>
                 <select
                   aria-label="Difficulty"
                   value={difficulty}
                   onChange={(e) => setDifficulty(e.target.value as InterviewDifficulty)}
                   disabled={pending}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                  className="field"
                 >
                   <option value="BEGINNER">Beginner</option>
                   <option value="INTERMEDIATE">Intermediate</option>
@@ -173,13 +173,13 @@ export function InterviewProfileForm({
               </label>
 
               <label className="block space-y-1.5 text-sm">
-                <span className="font-medium text-slate-700">Language</span>
+                <span className="font-medium text-foreground">Language</span>
                 <select
                   aria-label="Interview language"
                   value={language}
                   onChange={(e) => setLanguage(e.target.value as InterviewLanguage)}
                   disabled={pending}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                  className="field"
                 >
                   <option value="ENGLISH">English</option>
                   <option value="HINDI">Hindi</option>
@@ -191,7 +191,7 @@ export function InterviewProfileForm({
 
           {validationError && (
             <p
-              className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700"
+              className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
               role="alert"
             >
               {validationError}
@@ -200,7 +200,7 @@ export function InterviewProfileForm({
 
           {serverError && !validationError && (
             <p
-              className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700"
+              className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
               role="alert"
             >
               {serverError}
@@ -208,16 +208,12 @@ export function InterviewProfileForm({
           )}
 
           <div className="save-strip flex flex-wrap items-center gap-2 pt-1">
-            <Button
-              type="submit"
-              disabled={pending}
-              className="bg-indigo-600 text-white hover:bg-indigo-700"
-            >
+            <Button type="submit" disabled={pending}>
               {pending ? <Spinner /> : null}
               {editingProfile ? 'Save changes' : 'Create profile'}
             </Button>
             {editingProfile && (
-              <Button type="button" variant="outline" onClick={onCancelEdit} disabled={pending}>
+              <Button type="button" variant="secondary" onClick={onCancelEdit} disabled={pending}>
                 Cancel
               </Button>
             )}

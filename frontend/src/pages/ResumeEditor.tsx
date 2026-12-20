@@ -137,8 +137,8 @@ export function ResumeEditor({
   }
   return (
     <fieldset disabled={busy} className="min-w-0 space-y-4">
-      <div className="rounded-xl border bg-white p-4">
-        <h3 className="mb-4 font-semibold">Personal details</h3>
+      <div className="rounded-2xl border border-border bg-card p-5 backdrop-blur-md">
+        <h3 className="mb-4 font-semibold text-foreground">Personal details</h3>
         <Fields keys={basics} row={draft.basics as Row} onChange={(v) => update('basics', v)} />
         <div className="mt-3">
           <Fields
@@ -151,14 +151,14 @@ export function ResumeEditor({
       {Object.entries(sections).map(([section, keys]) => {
         const rows = draft[section] as Row[];
         return (
-          <section className="space-y-3 rounded-xl border bg-white p-4" key={section}>
+          <section className="space-y-3 rounded-2xl border border-border bg-card p-5 backdrop-blur-md" key={section}>
             <div className="flex items-center justify-between">
-              <h3 className="font-semibold">
+              <h3 className="font-semibold text-foreground">
                 {label(section)} ({rows.length})
               </h3>
               <Button
                 size="sm"
-                variant="outline"
+                variant="secondary"
                 onClick={() =>
                   update(section, [
                     ...rows,
@@ -174,7 +174,7 @@ export function ResumeEditor({
               </Button>
             </div>
             {rows.map((r, i) => (
-              <div key={i} className="space-y-2 border-t pt-3">
+              <div key={i} className="space-y-2 border-t border-border pt-3">
                 <Fields
                   keys={keys}
                   row={r}
@@ -188,7 +188,7 @@ export function ResumeEditor({
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="text-red-700"
+                  className="text-destructive"
                   onClick={() =>
                     update(
                       section,
@@ -204,7 +204,7 @@ export function ResumeEditor({
         );
       })}
       {error && (
-        <p role="alert" className="text-sm text-red-700">
+        <p role="alert" className="text-sm text-destructive">
           {error}
         </p>
       )}

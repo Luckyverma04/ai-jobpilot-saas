@@ -16,14 +16,14 @@ import { Loader } from '@/components/ui/Loader';
 import { Button } from '@/components/ui/button';
 import { InterviewSubNav } from '@/components/interview/InterviewSubNav';
 import { useInterviewDashboard, useInterviewFeatures } from '@/components/interview/useInterview';
+import { PageHeader } from '@/components/ui/PagePrimitives';
 
-const panel = 'rounded-2xl border border-indigo-100/80 bg-white p-5 sm:p-6 shadow-sm space-y-4';
-const field =
-  'block mt-1.5 w-full rounded-lg bg-white px-3 py-2 border border-slate-300 text-sm font-normal text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200';
-const link = 'font-semibold text-indigo-700 hover:text-indigo-900 underline underline-offset-4';
+const panel = 'rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-sm backdrop-blur-md space-y-4';
+const field = 'field';
+const link = 'font-semibold text-primary hover:underline underline-offset-4';
 function Failure({ error, retry }: { error: Error; retry?: () => void }) {
   return (
-    <div role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-900">
+    <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-destructive">
       {error.message}{' '}
       {retry && (
         <button className={link} onClick={retry}>
@@ -176,7 +176,7 @@ function Roadmap() {
             <input type="checkbox" checked={remind} onChange={(e) => setRemind(e.target.checked)} />{' '}
             Remind me in the app when I visit Interview Prep and tasks are due.
           </label>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-muted-foreground">
             Uses recent feedback and job gaps. Replanning replaces this schedule and uses completed
             topics for revision.
           </p>
@@ -258,15 +258,17 @@ function Roadmap() {
             .map((t) => (
               <article key={t.id} className={panel}>
                 <div className="flex flex-wrap items-center gap-3">
-                  <span className="rounded-full bg-indigo-50 px-3 py-1 text-indigo-900">
+                  <span className="rounded-full bg-primary/10 px-3 py-1 text-primary">
                     {t.date} · {t.minutes} min
                   </span>
-                  {t.priority === 'High' && <span className="text-amber-800">High priority</span>}
+                  {t.priority === 'High' && (
+                    <span className="text-amber-800 dark:text-amber-300">High priority</span>
+                  )}
                   <strong>{t.done ? 'Completed' : t.topic}</strong>
                 </div>
                 {t.done && <h3>{t.topic}</h3>}
                 <p>{t.objective}</p>
-                <p className="rounded-lg bg-slate-50 p-3">{t.question}</p>
+                <p className="rounded-lg border border-border bg-muted/40 p-3">{t.question}</p>
                 <div className="flex flex-wrap items-center gap-4">
                   <Link className={link} to={t.resource}>
                     Practice resources
@@ -385,7 +387,7 @@ function Companies() {
     <>
       <ToolDrawer title="Company and role settings">
         <section className={panel}>
-          <p className="text-indigo-800 font-semibold">Generated practice · Original scenarios</p>
+          <p className="font-semibold text-primary">Generated practice · Original scenarios</p>
           <p>
             These exercises do not describe verified past questions or hiring rounds. No company
             reports have been verified here.
@@ -460,7 +462,7 @@ function Companies() {
       <div className="grid gap-4 md:grid-cols-2">
         {rounds.map(([name, question, tip]) => (
           <article key={name} className={panel}>
-            <h2 className="font-bold text-indigo-900">{name}</h2>
+            <h2 className="font-bold text-foreground">{name}</h2>
             <p>{question}</p>
             <ToolDrawer title="Answer guidance" label={<>Answer guidance</>}>
               {tip}
@@ -507,13 +509,13 @@ function Exercise({ id, max }: { id: string; max: number }) {
     <>
       <article className={panel}>
         <h2 className="font-bold text-xl">{item.prompt}</h2>
-        <p className="bg-indigo-50 p-3 rounded-xl text-indigo-900">{item.example}</p>
+        <p className="rounded-xl border border-primary/20 bg-primary/10 p-3 text-foreground">{item.example}</p>
         <p>{item.constraint}</p>
         <ToolDrawer title="Hint" label={<>Hint</>}>
           {item.hint}
         </ToolDrawer>
         {item.kind === 'SYSTEM_DESIGN' && (
-          <section className="rounded-lg bg-slate-50 p-4 space-y-3">
+          <section className="space-y-3 rounded-lg border border-border bg-muted/40 p-4">
             <h3>Sketch a request path</h3>
             <div className="flex flex-wrap gap-2">
               {['Gateway', 'Service', 'Queue', 'Worker', 'Cache', 'Database', 'Storage'].map(
@@ -521,7 +523,7 @@ function Exercise({ id, max }: { id: string; max: number }) {
                   <button
                     key={x}
                     aria-pressed={layers.includes(x)}
-                    className="rounded border px-3 py-1 aria-pressed:bg-indigo-700 aria-pressed:text-white"
+                    className="rounded border border-border bg-card px-3 py-1 text-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground"
                     onClick={() =>
                       setLayers((old) =>
                         old.includes(x) ? old.filter((y) => y !== x) : [...old, x],
@@ -556,7 +558,7 @@ function Exercise({ id, max }: { id: string; max: number }) {
             onChange={(e) => change(e.target.value)}
           />
         </label>
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-muted-foreground">
           Private saved attempts. Local rubric feedback only. Code is never executed. Do not include
           secrets.
         </p>
@@ -590,7 +592,7 @@ function Exercise({ id, max }: { id: string; max: number }) {
               <p className="text-sm">
                 Limited feedback based on written evidence. This does not verify correctness.
               </p>
-              <pre className="whitespace-pre-wrap break-words rounded bg-slate-50 p-3">
+              <pre className="whitespace-pre-wrap break-words rounded border border-border bg-muted/40 p-3 text-foreground">
                 {a.answer}
               </pre>
               <div className="flex flex-wrap gap-2 py-2">
@@ -599,7 +601,9 @@ function Exercise({ id, max }: { id: string; max: number }) {
                     key={d.name}
                     className={
                       'rounded-full px-2 text-sm ' +
-                      (d.covered ? 'bg-teal-50 text-teal-900' : 'bg-amber-50 text-amber-950')
+                      (d.covered
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                        : 'bg-amber-500/15 text-amber-800 dark:text-amber-300')
                     }
                   >
                     {d.name} · {d.covered ? 'mentioned' : 'review'}
@@ -676,14 +680,12 @@ export default function PreparationPage() {
       </p>
     );
   return (
-    <div className="mx-auto max-w-6xl space-y-6 pb-10 text-slate-900">
+    <div className="space-y-6 pb-10 text-foreground">
       <InterviewSubNav />
-      <header className="rounded-2xl border border-indigo-200/70 bg-gradient-to-br from-indigo-700 via-indigo-600 to-violet-700 p-6 text-white shadow-md">
-        <p className="inline-flex rounded-full bg-white/15 px-3 py-1 text-xs font-medium uppercase tracking-wider text-indigo-100">
-          Interview Prep
-        </p>
-        <h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">{titles[mode]}</h1>
-      </header>
+      <PageHeader
+        title={titles[mode] ?? 'Interview Preparation'}
+        subtitle="Interview Copilot practice module grounded in your profile and saved history."
+      />
       {practice ? (
         <Practice key={mode} design={mode === 'system-design'} max={flags.data.maxAnswerLength} />
       ) : mode === 'companies' ? (

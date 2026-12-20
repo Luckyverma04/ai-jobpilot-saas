@@ -31,6 +31,7 @@ import { Badge } from '@/components/ui/badge';
 import { Loader, LoadingCards } from '@/components/ui/Loader';
 import { ImportJobs } from './ImportJobs';
 import { SourcesPanel, display } from './SourcesPanel';
+import { PageHeader, Section } from '@/components/ui/PagePrimitives';
 
 function compensation(job: JobListingDto) {
   const { salaryMin: min, salaryMax: max, salaryCurrency: currency } = job;
@@ -84,7 +85,7 @@ export function JobInfo({ job }: { job: JobListingDto }) {
           </Badge>
         )}
         {job.employmentType && <Badge variant="info">{display(job.employmentType)}</Badge>}
-        <Badge variant="violet" className="border-violet-200 bg-violet-50 text-violet-900">
+        <Badge variant="violet">
           Experience ·{' '}
           {job.experienceLabel ||
             (job.experienceLevel ? display(job.experienceLevel) : 'Not listed')}
@@ -95,24 +96,24 @@ export function JobInfo({ job }: { job: JobListingDto }) {
           </time>
         )}
       </div>
-      <h2 className="break-words text-lg font-semibold tracking-tight text-slate-900">
+      <h2 className="break-words text-lg font-semibold tracking-tight text-foreground">
         {job.title}
       </h2>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-muted-foreground">
         {job.companyName && (
-          <span className="inline-flex items-center gap-1.5 break-words font-medium text-slate-800">
-            <Building2 className="h-3.5 w-3.5 text-indigo-500" />
+          <span className="inline-flex items-center gap-1.5 break-words font-medium text-foreground">
+            <Building2 className="h-3.5 w-3.5 text-primary" />
             {job.companyName}
           </span>
         )}
         {job.location && (
           <span className="flex min-w-0 items-center gap-1">
-            <MapPin className="shrink-0 text-slate-400" size={14} />
+            <MapPin className="shrink-0 text-muted-foreground" size={14} />
             {job.location}
           </span>
         )}
         {compensation(job) && (
-          <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+          <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
             {compensation(job)}
           </span>
         )}
@@ -162,7 +163,7 @@ function Details({
               <a
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-sm font-medium text-indigo-600 underline hover:text-indigo-700"
+                className="text-sm font-medium text-primary underline hover:opacity-80"
                 href={job.jobUrl}
               >
                 Original posting
@@ -179,8 +180,8 @@ function Details({
             )}
             {job.requirements.length > 0 && (
               <section>
-                <h3 className="mb-2 font-semibold text-slate-900">Requirements</h3>
-                <ul className="list-disc space-y-1 pl-5 text-sm text-slate-700">
+                <h3 className="mb-2 font-semibold text-foreground">Requirements</h3>
+                <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
                   {job.requirements.map((s, i) => (
                     <li key={i}>{s}</li>
                   ))}
@@ -188,8 +189,8 @@ function Details({
               </section>
             )}
             <section>
-              <h3 className="mb-2 font-semibold text-slate-900">Description</h3>
-              <p className="whitespace-pre-wrap text-sm leading-6 text-slate-700">
+              <h3 className="mb-2 font-semibold text-foreground">Description</h3>
+              <p className="whitespace-pre-wrap text-sm leading-6 text-muted-foreground">
                 {job.description || 'See the original posting for details.'}
               </p>
             </section>
@@ -298,24 +299,24 @@ export function JobsPage() {
   const pages = data ? Math.ceil(data.total / data.limit) : 0;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Job discovery</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Browse public postings across global and India tech boards and keep a private shortlist.
-          </p>
-        </div>
-        {data && (
-          <Badge variant="secondary" className="px-3 py-1 text-xs">
-            <Sparkles size={12} /> {data.total.toLocaleString()} active listings
-          </Badge>
-        )}
-      </header>
+    <div className="space-y-6">
+      <PageHeader
+        title="Job"
+        accent="discovery"
+        subtitle="Browse public postings across global and India tech boards and keep a private shortlist."
+        icon={BriefcaseBusiness}
+        badge={
+          data ? (
+            <Badge className="bg-primary/10 text-primary">
+              <Sparkles size={12} /> {data.total.toLocaleString()} active listings
+            </Badge>
+          ) : undefined
+        }
+      />
 
-      <nav aria-label="Discovery views" className="flex flex-wrap gap-2 border-b pb-3">
+      <nav aria-label="Discovery views" className="flex flex-wrap gap-2 border-b border-border pb-3">
         <Button
-          variant={!sourcesTab ? 'default' : 'outline'}
+          variant={!sourcesTab ? 'default' : 'secondary'}
           size="sm"
           aria-pressed={!sourcesTab}
           onClick={() => setSourcesTab(false)}
@@ -324,7 +325,7 @@ export function JobsPage() {
           Job feed
         </Button>
         <Button
-          variant={sourcesTab ? 'default' : 'outline'}
+          variant={sourcesTab ? 'default' : 'secondary'}
           size="sm"
           aria-pressed={sourcesTab}
           onClick={() => setSourcesTab(true)}
@@ -338,7 +339,7 @@ export function JobsPage() {
         (sources.isError ? (
           <p
             role="alert"
-            className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"
+            className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive"
           >
             Could not load sources. <Button onClick={() => void sources.refetch()}>Retry</Button>
           </p>
@@ -352,7 +353,7 @@ export function JobsPage() {
         <Button
           type="button"
           size="sm"
-          variant="outline"
+          variant="secondary"
           className="sm:ml-auto"
           aria-haspopup="dialog"
           aria-expanded={filtersOpen}
@@ -365,7 +366,7 @@ export function JobsPage() {
         <Sheet open={filtersOpen} title="Search & filter jobs" close={() => setFiltersOpen(false)}>
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             loading={jobs.isFetching}
             disabled={jobs.isFetching}
             onClick={() => void jobs.refetch()}
@@ -375,7 +376,7 @@ export function JobsPage() {
           <ImportJobs />
           <form
             ref={form}
-            className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+            className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm"
             onSubmit={(e) => {
               e.preventDefault();
               track('search');
@@ -385,7 +386,7 @@ export function JobsPage() {
           >
             <QuickFilters initialIndia={options.india} change={search} />
             <div className="grid items-end gap-3 md:grid-cols-[2fr_1fr_auto]">
-              <label className="text-sm font-medium text-slate-800">
+              <label className="text-sm font-medium text-foreground">
                 Search jobs
                 <input
                   name="q"
@@ -394,7 +395,7 @@ export function JobsPage() {
                   placeholder="Title, company, skill or keyword"
                 />
               </label>
-              <label className="text-sm font-medium text-slate-800">
+              <label className="text-sm font-medium text-foreground">
                 Location
                 <input
                   name="location"
@@ -408,14 +409,14 @@ export function JobsPage() {
                 Search
               </Button>
             </div>
-            <div className="flex flex-wrap items-center gap-4 border-t pt-3">
+            <div className="flex flex-wrap items-center gap-4 border-t border-border pt-3">
               {(['remoteOnly', 'useMyPreferences'] as const).map((name) => (
                 <label
                   key={name}
-                  className="flex cursor-pointer items-center gap-2 text-sm text-slate-700"
+                  className="flex cursor-pointer items-center gap-2 text-sm text-foreground"
                 >
                   <input
-                    className="accent-indigo-600"
+                    className="accent-primary"
                     type="checkbox"
                     name={name}
                     value="true"
@@ -430,7 +431,7 @@ export function JobsPage() {
             {Object.entries(choices).map(([name, [label, values]]) => {
               const keyName = name as keyof typeof choices;
               return (
-                <label key={name} className="block min-w-0 font-medium text-slate-800">
+                <label key={name} className="block min-w-0 font-medium text-foreground">
                   {label}
                   <select
                     className="field"
@@ -451,11 +452,11 @@ export function JobsPage() {
                 </label>
               );
             })}
-            <div className="space-y-2 border-t pt-3">
+            <div className="space-y-2 border-t border-border pt-3">
               {(['savedOnly', 'includeExpired'] as const).map((name) => (
-                <label key={name} className="flex cursor-pointer items-center gap-2 text-slate-700">
+                <label key={name} className="flex cursor-pointer items-center gap-2 text-foreground">
                   <input
-                    className="accent-indigo-600"
+                    className="accent-primary"
                     type="checkbox"
                     checked={extra[name]}
                     onChange={(e) => updateExtra({ [name]: e.target.checked })}
@@ -506,7 +507,7 @@ export function JobsPage() {
         {jobs.isError && (
           <p
             role="alert"
-            className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"
+            className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive"
           >
             Could not load jobs. <Button onClick={() => void jobs.refetch()}>Retry</Button>
           </p>
@@ -514,31 +515,33 @@ export function JobsPage() {
         {save.error && (
           <p
             role="alert"
-            className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800"
+            className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
           >
             {save.error.message}
           </p>
         )}
 
         {data && data.total === 0 && (
-          <div className="space-y-3 rounded-2xl border border-dashed border-indigo-200 bg-gradient-to-b from-indigo-50/40 to-white px-5 py-12 text-center">
-            <BriefcaseBusiness size={34} className="mx-auto text-indigo-600" />
-            <h2 className="text-lg font-semibold text-slate-900">
-              {emptySources ? 'No boards synced yet' : 'No jobs found'}
-            </h2>
-            <p className="mx-auto max-w-md text-sm text-muted-foreground">
-              {emptySources
-                ? 'Add and sync a public Greenhouse, Lever, Ashby, SmartRecruiters or Workable board, or a JSON feed.'
-                : 'Try different filters, clear location restrictions, or check your source health.'}
-            </p>
-            <Button variant="outline" onClick={() => setSourcesTab(true)}>
-              Manage sources
-            </Button>
-          </div>
+          <Section className="text-center">
+            <div className="space-y-3 py-6">
+              <BriefcaseBusiness size={34} className="mx-auto text-primary" />
+              <h2 className="text-lg font-semibold text-foreground">
+                {emptySources ? 'No boards synced yet' : 'No jobs found'}
+              </h2>
+              <p className="mx-auto max-w-md text-sm text-muted-foreground">
+                {emptySources
+                  ? 'Add and sync a public Greenhouse, Lever, Ashby, SmartRecruiters or Workable board, or a JSON feed.'
+                  : 'Try different filters, clear location restrictions, or check your source health.'}
+              </p>
+              <Button variant="secondary" onClick={() => setSourcesTab(true)}>
+                Manage sources
+              </Button>
+            </div>
+          </Section>
         )}
 
         {data && data.total > 0 && (
-          <p className="text-sm font-medium text-slate-600">
+          <p className="text-sm font-medium text-muted-foreground">
             {data.total} {data.total === 1 ? 'job' : 'jobs'} · Page {page} of {pages}
           </p>
         )}
@@ -556,7 +559,7 @@ export function JobsPage() {
             {data?.items.map((job) => (
               <article
                 key={job.id}
-                className="space-y-4 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm transition hover:border-indigo-200 hover:shadow-md"
+                className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md transition hover:border-primary/40 hover:shadow-md"
               >
                 <Pick id={job.id} label={job.title} />
                 <JobInfo job={job} />
@@ -582,10 +585,10 @@ export function JobsPage() {
                     )}
                   </div>
                 )}
-                <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+                <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
                   <Button
                     size="sm"
-                    variant="outline"
+                    variant="secondary"
                     aria-haspopup="dialog"
                     aria-expanded={selected === job.id}
                     onClick={() => setSelected(job.id)}
@@ -601,7 +604,7 @@ export function JobsPage() {
                     onClick={() => save.mutate(job)}
                   >
                     <Bookmark
-                      className={job.isSaved ? 'fill-current text-indigo-600' : ''}
+                      className={job.isSaved ? 'fill-current text-primary' : ''}
                       size={15}
                     />
                     {job.isSaved ? 'Saved' : 'Save'}

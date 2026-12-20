@@ -11,8 +11,8 @@ export function Brand({ compact = false }: { compact?: boolean }) {
         <path fill="#2dd4bf" d="m8 31 8-9 2 5-5 4z" />
       </svg>
       {!compact && (
-        <span className="text-lg font-bold tracking-tight text-slate-950">
-          <span className="text-indigo-700">AI</span> JobPilot
+        <span className="text-lg font-bold tracking-tight text-foreground">
+          <span className="text-primary">AI</span> JobPilot
         </span>
       )}
     </span>

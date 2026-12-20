@@ -1,5 +1,6 @@
+import { ThemeProvider } from './theme/ThemeProvider';
 import { AppShell } from './layout/AppShell';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -56,7 +57,7 @@ afterEach(() => {
 });
 
 describe('InterviewSubNav drawer & primary strip', () => {
-  it('renders at most 4 primary tabs and opens the drawer via button and Alt+I with filter and shortcuts', async () => {
+  it('renders shared interview tabs and opens the studio drawer via button and Alt+I with filter and shortcuts', async () => {
     signIn();
     vi.stubGlobal(
       'fetch',
@@ -116,9 +117,9 @@ describe('InterviewSubNav drawer & primary strip', () => {
     renderWithClient(<InterviewSubNav />);
 
     const nav = screen.getByRole('navigation', { name: 'Interview Preparation sections' });
-    expect(nav.querySelectorAll('a').length).toBe(4);
+    expect(nav.querySelectorAll('a').length).toBe(11);
     expect(screen.getByRole('link', { name: 'Overview' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Study Plan' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Roadmap' })).toBeInTheDocument();
     expect(screen.queryByText('Interview Prep Studio')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Open Interview Prep menu' }));
@@ -137,10 +138,15 @@ describe('InterviewSubNav drawer & primary strip', () => {
     expect(screen.getByText(/Redis caching/)).toBeInTheDocument();
 
     expect(screen.getByRole('progressbar')).toHaveAttribute('value', '2');
-    const searchInput = screen.getByRole('searchbox', { name: 'Filter Interview Prep modules' });
+    const studioDialog = screen.getByRole('dialog', { name: 'Interview Prep Studio' });
+    const searchInput = within(studioDialog).getByRole('searchbox', {
+      name: 'Filter Interview Prep modules',
+    });
     fireEvent.change(searchInput, { target: { value: 'System Design' } });
-    expect(screen.getByRole('link', { name: /System Design/i })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /Companies Deep Dive/i })).not.toBeInTheDocument();
+    expect(within(studioDialog).getByRole('link', { name: /System Design/i })).toBeInTheDocument();
+    expect(
+      within(studioDialog).queryByRole('link', { name: /Companies Deep Dive/i }),
+    ).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Pin System Design' }));
     expect(screen.getByRole('button', { name: 'Pin System Design' })).toHaveAttribute(
@@ -752,26 +758,67 @@ describe('Admin Footprint, Storage Isolation, and Destructive UI Sanity', () => 
   });
 });
 
-it('restores only the current account theme and starts with the quota panel closed', () => {
+it('persists class-based theme across routes including /automation and opens global command search', () => {
+  localStorage.clear();
+  document.documentElement.classList.remove('dark');
   vi.stubGlobal(
     'fetch',
     vi.fn(() => jsonResponse({})),
   );
   signIn();
-  const view = renderWithClient(
-    <AppShell>
-      <p>Workspace</p>
-    </AppShell>,
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { container } = render(
+    <ThemeProvider>
+      <MemoryRouter initialEntries={['/automation']}>
+        <QueryClientProvider client={client}>
+          <AppShell>
+            <p>Automation Workspace</p>
+          </AppShell>
+        </QueryClientProvider>
+      </MemoryRouter>
+    </ThemeProvider>,
   );
-  const theme = () => view.container.querySelector('.pilot-workspace')?.getAttribute('data-theme');
-  expect(theme()).toBe('light');
+  expect(container.querySelector('[data-bg-variant="automation"]')).toBeInTheDocument();
+  expect(document.documentElement.classList.contains('dark')).toBe(false);
   expect(screen.queryByRole('dialog')).toBeNull();
-  fireEvent.click(screen.getByLabelText('Switch to dark mode'));
-  expect(theme()).toBe('dark');
+
+  fireEvent.click(screen.getByRole('button', { name: /Theme:/i }));
+  fireEvent.click(screen.getByRole('menuitemradio', { name: 'Dark' }));
+
+  expect(document.documentElement.classList.contains('dark')).toBe(true);
+  expect(localStorage.getItem('jobpilot-theme')).toBe('dark');
   act(() => signIn('550e8400-e29b-41d4-a716-446655440005'));
-  expect(theme()).toBe('light');
+  expect(document.documentElement).not.toHaveClass('dark');
   act(() => signIn());
-  expect(theme()).toBe('dark');
+  expect(document.documentElement).toHaveClass('dark');
+  const mobileLauncher = screen.getByRole('button', { name: 'Open navigation' });
+  mobileLauncher.focus();
+  fireEvent.click(mobileLauncher);
+  expect(screen.getByRole('button', { name: 'Close navigation' })).toHaveFocus();
+  expect(document.body.style.overflow).toBe('hidden');
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(mobileLauncher).toHaveFocus();
+  expect(document.body.style.overflow).not.toBe('hidden');
+
+  cleanup();
+  const nextView = render(
+    <ThemeProvider>
+      <MemoryRouter initialEntries={['/interview']}>
+        <QueryClientProvider client={client}>
+          <AppShell>
+            <p>Interview Workspace</p>
+          </AppShell>
+        </QueryClientProvider>
+      </MemoryRouter>
+    </ThemeProvider>,
+  );
+  expect(nextView.container.querySelector('[data-bg-variant="interview"]')).toBeInTheDocument();
+  expect(document.documentElement.classList.contains('dark')).toBe(true);
+
+  fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+  expect(screen.getByRole('dialog', { name: 'Quick page navigation' })).toBeInTheDocument();
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(screen.queryByRole('dialog', { name: 'Quick page navigation' })).toBeNull();
   act(() => setSession(null));
-  expect(theme()).toBe('light');
+  expect(document.documentElement).not.toHaveClass('dark');
 });

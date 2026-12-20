@@ -9,16 +9,16 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
     return (
       <main
         role="alert"
-        className="mx-auto mt-20 max-w-md space-y-4 rounded-2xl border border-rose-200 bg-white p-8 shadow-xl"
+        className="mx-auto mt-20 max-w-md space-y-4 rounded-2xl border border-destructive/30 bg-card p-8 text-foreground shadow-xl backdrop-blur-md"
       >
         <h1 className="text-xl font-bold">This page could not load</h1>
-        <p>
+        <p className="text-sm text-muted-foreground">
           Reload the page or return to your dashboard. Check recent activity before repeating an
           action.
         </p>
         <div className="flex gap-4">
           <button
-            className="rounded-lg bg-primary px-4 py-2 text-white"
+            className="rounded-lg bg-primary px-4 py-2 text-primary-foreground"
             onClick={() => window.location.reload()}
           >
             Reload page

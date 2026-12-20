@@ -4,7 +4,8 @@ import { PrepLink } from '@/components/interview/PracticePreferences';
 import { Loader } from '@/components/ui/Loader';
 import { useEffect, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
-import { SlidersHorizontal } from 'lucide-react';
+import { SlidersHorizontal, Send } from 'lucide-react';
+import { PageHeader } from '@/components/ui/PagePrimitives';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ApplicationSchema,
@@ -97,7 +98,9 @@ function Studio({
         {row.confirmationCode && <strong>Confirmation {row.confirmationCode}</strong>}
       </div>
       {row.errorMessage && (
-        <p className="rounded-lg bg-amber-50 p-3 text-amber-900">{row.errorMessage}</p>
+        <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-amber-800 dark:text-amber-300">
+          {row.errorMessage}
+        </p>
       )}
       <fieldset disabled={busy || !draft} className="space-y-4">
         <label className="block">
@@ -352,24 +355,25 @@ export default function ApplicationsPage() {
   const data = list.data;
   const error = action.error ?? detail.error ?? list.error ?? resumes.error;
   return (
-    <main className="space-y-5">
-      <h1 className="text-3xl font-bold tracking-tight">Applications</h1>
-      <p className="text-sm text-slate-600">
-        Check your resume, answers and cover letter before applying.
-      </p>
-      <div className="flex flex-wrap items-center gap-2 pb-1">
-        <Button
-          size="sm"
-          variant="outline"
-          aria-haspopup="dialog"
-          aria-expanded={statusSheetOpen}
-          onClick={() => setStatusSheetOpen(true)}
-        >
-          <SlidersHorizontal size={14} />
-          Search & filters {status ? ' · ' + display(status) : ''}{' '}
-          {search ? ' · ' + search.slice(0, 16) : ''}
-        </Button>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Applications"
+        subtitle="Check your resume, answers and cover letter before applying."
+        icon={Send}
+        actions={
+          <Button
+            size="sm"
+            variant="secondary"
+            aria-haspopup="dialog"
+            aria-expanded={statusSheetOpen}
+            onClick={() => setStatusSheetOpen(true)}
+          >
+            <SlidersHorizontal size={14} />
+            Search & filters {status ? ' · ' + display(status) : ''}{' '}
+            {search ? ' · ' + search.slice(0, 16) : ''}
+          </Button>
+        }
+      />
       {statusSheetOpen && (
         <Sheet title="Search & filter applications" close={() => setStatusSheetOpen(false)}>
           <Button
@@ -590,6 +594,6 @@ export default function ApplicationsPage() {
           )}
         </Sheet>
       )}{' '}
-    </main>
+    </div>
   );
 }

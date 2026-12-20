@@ -111,3 +111,25 @@ it('saves the draft and tracks manual submission', async () => {
   });
   await waitFor(() => expect(screen.getByLabelText('Cover letter')).toBeDisabled());
 });
+
+it('navigates modes without sending a PATCH and requires confirmation for live submissions', async () => {
+  const mock = mount(true);
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  try {
+    const radios = await screen.findAllByRole('radio');
+    const selected = screen.getByRole('radio', { checked: true });
+    fireEvent.keyDown(selected, { key: 'ArrowRight' });
+    expect(radios[1]).toHaveFocus();
+    fireEvent.keyDown(radios[1]!, { key: 'End' });
+    expect(radios.at(-1)).toHaveFocus();
+    fireEvent.click(radios.at(-1)!);
+    fireEvent.change(screen.getByLabelText('Submission mode'), {
+      target: { value: 'AUTO_SUBMIT' },
+    });
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(mock.mock.calls.filter(([, init]) => init.method === 'PATCH')).toHaveLength(0);
+    expect(selected).toHaveAttribute('aria-checked', 'true');
+  } finally {
+    confirm.mockRestore();
+  }
+});

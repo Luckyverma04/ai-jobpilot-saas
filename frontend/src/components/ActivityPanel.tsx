@@ -23,11 +23,11 @@ export function ActivityPanel() {
   });
   const d = report.data;
   return (
-    <section className="min-w-0 space-y-4 rounded-2xl border border-indigo-100 bg-white p-4 shadow-sm">
+    <section className="min-w-0 space-y-4 rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-sm backdrop-blur-md">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-lg font-bold">Workspace activity</h2>
-          <p className="text-sm text-slate-600">
+          <h2 className="text-lg font-bold text-foreground">Workspace activity</h2>
+          <p className="text-sm text-muted-foreground">
             Last 30 days · Browser-reported visits and actions, including attempts
           </p>
         </div>
@@ -80,8 +80,8 @@ export function ActivityPanel() {
                     key={key}
                     className={
                       i
-                        ? 'rounded-lg bg-teal-50 px-2 py-1 text-teal-900'
-                        : 'rounded-lg bg-indigo-50 px-2 py-1 text-indigo-900'
+                        ? 'rounded-lg border border-teal-500/25 bg-teal-500/10 px-2 py-1 text-teal-800 dark:text-teal-200'
+                        : 'rounded-lg border border-primary/20 bg-primary/10 px-2 py-1 text-primary'
                     }
                   >
                     {key} · {count}
@@ -89,17 +89,19 @@ export function ActivityPanel() {
                 ))}
               </div>
             ))}
-            <ul className="divide-y">
+            <ul className="divide-y divide-border">
               {d.items.map((r) => (
                 <li
                   className="grid gap-1 py-2 text-sm sm:grid-cols-[2fr_1fr_1fr_1fr_2fr]"
                   key={r.id}
                 >
-                  <strong className="break-all">{r.email}</strong>
-                  <span>{r.route}</span>
-                  <span className="font-medium text-indigo-800">{r.action}</span>
-                  <span>{r.device}</span>
-                  <time dateTime={r.createdAt}>{new Date(r.createdAt).toLocaleString()}</time>
+                  <strong className="break-all text-foreground">{r.email}</strong>
+                  <span className="text-foreground">{r.route}</span>
+                  <span className="font-medium text-primary">{r.action}</span>
+                  <span className="text-muted-foreground">{r.device}</span>
+                  <time className="text-muted-foreground" dateTime={r.createdAt}>
+                    {new Date(r.createdAt).toLocaleString()}
+                  </time>
                 </li>
               ))}
             </ul>

@@ -28,7 +28,7 @@ export function PrepLink({ href, label }: { href: string; label: string }) {
   const flags = useInterviewFeatures(),
     user = useSession();
   return user?.emailVerified && flags.data?.prepEnabled ? (
-    <a className="text-sm font-semibold text-indigo-700 underline" href={href}>
+    <a className="text-sm font-semibold text-primary underline" href={href}>
       {label}
     </a>
   ) : null;
@@ -49,7 +49,7 @@ export function PracticePreferences() {
   });
   if (!user?.emailVerified || !flags.data?.prepEnabled) return null;
   return (
-    <section className="space-y-3 rounded-xl border bg-white p-4">
+    <section className="space-y-3 rounded-xl border border-border bg-card p-4 text-foreground">
       <h2 className="font-semibold">Interview preferences</h2>
       <p>
         Defaults for new profiles and plans on this browser. Change reminders for an existing plan

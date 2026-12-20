@@ -127,11 +127,11 @@ export function VoicePractice({
     }
   }
   const style =
-    'rounded-lg border border-indigo-200 bg-white px-3 py-2 font-medium disabled:opacity-50';
+    'rounded-lg border border-border bg-card px-3 py-2 font-medium text-foreground disabled:opacity-50';
   return (
     <section
       aria-label="Voice practice"
-      className="space-y-3 rounded-xl bg-indigo-50 p-4 text-sm text-indigo-950"
+      className="space-y-3 rounded-xl border border-primary/25 bg-primary/10 p-4 text-sm text-foreground"
     >
       <strong>Optional voice practice</strong>
       <p>
@@ -200,7 +200,7 @@ export function VoicePractice({
               : 'Edit the transcript before adding it to your answer.'}
           </p>
           <textarea
-            className="w-full rounded-lg p-2"
+            className="field"
             aria-label="Speech transcript"
             readOnly={recording}
             value={transcript}

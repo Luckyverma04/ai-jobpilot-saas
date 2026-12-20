@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { ApiClientError, useSession } from '@/api/client';
 import { InterviewSubNav } from '@/components/interview/InterviewSubNav';
+import { PageHeader } from '@/components/ui/PagePrimitives';
 import {
   useCreateManualJobPrep,
   useGenerateJobPrep,
@@ -47,17 +48,17 @@ function SkillBucketCard({
   tone: 'emerald' | 'amber' | 'indigo' | 'rose';
 }) {
   const styles = {
-    emerald: 'border-emerald-200 bg-emerald-50/40 text-emerald-950',
-    amber: 'border-amber-200 bg-amber-50/40 text-amber-950',
-    indigo: 'border-indigo-200 bg-indigo-50/40 text-indigo-950',
-    rose: 'border-slate-200 bg-slate-50/70 text-slate-900',
+    emerald: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-950 dark:text-emerald-100',
+    amber: 'border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300',
+    indigo: 'border-primary/35 bg-primary/10 text-foreground',
+    rose: 'border-border bg-muted/50 text-foreground',
   }[tone];
 
   const badgeTone = {
-    emerald: 'border-emerald-200 bg-emerald-100/80 text-emerald-900',
-    amber: 'border-amber-200 bg-amber-100/80 text-amber-900',
-    indigo: 'border-indigo-200 bg-indigo-100/80 text-indigo-900',
-    rose: 'border-slate-300 bg-white text-slate-800',
+    emerald: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+    amber: 'border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300',
+    indigo: 'border-primary/35 bg-primary/10 text-foreground',
+    rose: 'border-border bg-card text-foreground',
   }[tone];
 
   return (
@@ -73,16 +74,16 @@ function SkillBucketCard({
       </CardHeader>
       <CardContent className="space-y-2.5 text-xs">
         {items.length === 0 ? (
-          <p className="text-slate-500">None detected for this job description.</p>
+          <p className="text-muted-foreground">None detected for this job description.</p>
         ) : (
           items.map((item) => (
             <div
               key={item.canonicalKey}
-              className="rounded-lg border border-white/80 bg-white p-2.5 shadow-xs"
+              className="rounded-lg border border-white/80 bg-card p-2.5 shadow-xs"
             >
-              <p className="font-semibold text-slate-900">{item.name}</p>
-              <p className="mt-0.5 text-slate-600">{item.evidence}</p>
-              <p className="mt-1 text-[11px] text-slate-500">{item.note}</p>
+              <p className="font-semibold text-foreground">{item.name}</p>
+              <p className="mt-0.5 text-muted-foreground">{item.evidence}</p>
+              <p className="mt-1 text-[11px] text-muted-foreground">{item.note}</p>
             </div>
           ))
         )}
@@ -264,25 +265,20 @@ export default function InterviewJobPrepPage() {
     const jobSets = (dashboard?.recentQuestionSets ?? []).filter((s) => Boolean(s.jobId));
 
     return (
-      <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
+      <div className="space-y-6">
         <InterviewSubNav />
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-              Job & Skill Gap Preparation
-            </h1>
-            <p className="text-sm text-slate-600">
-              Compare any job description against your resume evidence, inspect skill gaps, and
-              build a targeted prep plan.
-            </p>
-          </div>
-        </div>
+        <PageHeader
+          title="Job & Skill Gap"
+          accent="Preparation"
+          subtitle="Compare any job description against your resume evidence, inspect skill gaps, and build a targeted prep plan."
+          icon={BriefcaseBusiness}
+        />
 
         <div className="grid gap-6 ">
-          <Card className="border-indigo-100 shadow-sm ">
+          <Card className="border-border shadow-sm ">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
-                <FileText className="h-4 w-4 text-indigo-600" />
+                <FileText className="h-4 w-4 text-primary" />
                 Prepare from a Manual Job Description
               </CardTitle>
               <CardDescription>
@@ -293,7 +289,7 @@ export default function InterviewJobPrepPage() {
               <form className="space-y-4" onSubmit={handleManualSubmit}>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="block space-y-1 text-xs">
-                    <span className="font-medium text-slate-700">Job title</span>
+                    <span className="font-medium text-muted-foreground">Job title</span>
                     <input
                       aria-label="Job title"
                       required
@@ -302,11 +298,11 @@ export default function InterviewJobPrepPage() {
                       placeholder="e.g. Backend Software Engineer"
                       value={manualTitle}
                       onChange={(e) => setManualTitle(e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                      className="w-full rounded-lg border border-border px-3 py-2 text-sm"
                     />
                   </label>
                   <label className="block space-y-1 text-xs">
-                    <span className="font-medium text-slate-700">Company</span>
+                    <span className="font-medium text-muted-foreground">Company</span>
                     <input
                       aria-label="Company"
                       required
@@ -314,25 +310,25 @@ export default function InterviewJobPrepPage() {
                       placeholder="e.g. Razorpay"
                       value={manualCompany}
                       onChange={(e) => setManualCompany(e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                      className="w-full rounded-lg border border-border px-3 py-2 text-sm"
                     />
                   </label>
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="block space-y-1 text-xs">
-                    <span className="font-medium text-slate-700">Location (optional)</span>
+                    <span className="font-medium text-muted-foreground">Location (optional)</span>
                     <input
                       aria-label="Job location"
                       maxLength={160}
                       placeholder="e.g. Bengaluru / Remote"
                       value={manualLocation}
                       onChange={(e) => setManualLocation(e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                      className="w-full rounded-lg border border-border px-3 py-2 text-sm"
                     />
                   </label>
                   <label className="block space-y-1 text-xs">
-                    <span className="font-medium text-slate-700">Posting URL (optional HTTPS)</span>
+                    <span className="font-medium text-muted-foreground">Posting URL (optional HTTPS)</span>
                     <input
                       aria-label="Posting URL"
                       type="url"
@@ -340,19 +336,19 @@ export default function InterviewJobPrepPage() {
                       placeholder="https://company.com/careers/..."
                       value={manualUrl}
                       onChange={(e) => setManualUrl(e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                      className="w-full rounded-lg border border-border px-3 py-2 text-sm"
                     />
                   </label>
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="block space-y-1 text-xs">
-                    <span className="font-medium text-slate-700">Compare with resume</span>
+                    <span className="font-medium text-muted-foreground">Compare with resume</span>
                     <select
                       aria-label="Manual prep resume"
                       value={manualResumeId}
                       onChange={(e) => setManualResumeId(e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                      className="w-full rounded-lg border border-border bg-card px-2.5 py-2 text-sm"
                     >
                       <option value="">Default / latest resume</option>
                       {resumes.map((r) => (
@@ -363,12 +359,12 @@ export default function InterviewJobPrepPage() {
                     </select>
                   </label>
                   <label className="block space-y-1 text-xs">
-                    <span className="font-medium text-slate-700">Question difficulty</span>
+                    <span className="font-medium text-muted-foreground">Question difficulty</span>
                     <select
                       aria-label="Manual prep difficulty"
                       value={manualDifficulty}
                       onChange={(e) => setManualDifficulty(e.target.value as InterviewDifficulty)}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                      className="w-full rounded-lg border border-border bg-card px-2.5 py-2 text-sm"
                     >
                       <option value="BEGINNER">Beginner</option>
                       <option value="INTERMEDIATE">Intermediate</option>
@@ -378,7 +374,7 @@ export default function InterviewJobPrepPage() {
                 </div>
 
                 <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Job description</span>
+                  <span className="font-medium text-muted-foreground">Job description</span>
                   <textarea
                     aria-label="Job description"
                     required
@@ -388,12 +384,12 @@ export default function InterviewJobPrepPage() {
                     placeholder="Paste requirements, skills, and role responsibilities…"
                     value={manualDesc}
                     onChange={(e) => setManualDesc(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 p-3 text-sm"
+                    className="w-full rounded-lg border border-border p-3 text-sm"
                   />
                 </label>
 
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+                  <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
                     <input
                       type="checkbox"
                       checked={manualUseAi}
@@ -409,7 +405,7 @@ export default function InterviewJobPrepPage() {
                   <Button
                     type="submit"
                     disabled={createManual.isPending}
-                    className="bg-indigo-600 text-white hover:bg-indigo-700"
+                    className="bg-primary text-primary-foreground hover:bg-primary/90"
                   >
                     {createManual.isPending ? <Spinner /> : <Sparkles className="mr-1.5 h-4 w-4" />}
                     Analyze JD & prepare
@@ -419,7 +415,7 @@ export default function InterviewJobPrepPage() {
                 {actionError && (
                   <p
                     role="alert"
-                    className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
+                    className="rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs text-destructive"
                   >
                     {actionError}
                   </p>
@@ -434,7 +430,7 @@ export default function InterviewJobPrepPage() {
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-base">
-                    <Compass className="h-4 w-4 text-teal-600" />
+                    <Compass className="h-4 w-4 text-teal-700 dark:text-teal-300" />
                     Pick from Jobs or Matches
                   </CardTitle>
                   <CardDescription>
@@ -460,16 +456,16 @@ export default function InterviewJobPrepPage() {
                 </CardHeader>
                 <CardContent className="space-y-2 text-xs">
                   {jobSets.length === 0 ? (
-                    <p className="text-slate-500">No job preparation reports yet.</p>
+                    <p className="text-muted-foreground">No job preparation reports yet.</p>
                   ) : (
                     jobSets.map((set) => (
                       <Link
                         key={set.id}
                         to={`/interview/jobs/${set.jobId}`}
-                        className="block rounded-lg border border-slate-200 p-2.5 transition hover:border-indigo-300 hover:bg-indigo-50/40"
+                        className="block rounded-lg border border-border p-2.5 transition hover:border-primary/35 hover:bg-primary/10"
                       >
-                        <p className="font-semibold text-slate-900">{set.title}</p>
-                        <p className="text-slate-500">
+                        <p className="font-semibold text-foreground">{set.title}</p>
+                        <p className="text-muted-foreground">
                           {set.questionCount} questions · {set.difficulty}
                         </p>
                       </Link>
@@ -486,19 +482,14 @@ export default function InterviewJobPrepPage() {
 
   // Specific Job Preparation Report: /interview/jobs/:jobId
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
+    <div className="space-y-6">
       <InterviewSubNav />
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Job Interview Preparation
-          </h1>
-          <p className="text-sm text-slate-600">
-            Evidence-grounded skill gaps, project alignment, study sequence, and tailored practice
-            questions.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Job Interview"
+        accent="Preparation"
+        subtitle="Evidence-grounded skill gaps, project alignment, study sequence, and tailored practice questions."
+        icon={BriefcaseBusiness}
+      />
 
       {reportLoading ? (
         <div className="space-y-4">
@@ -525,12 +516,12 @@ export default function InterviewJobPrepPage() {
       ) : (
         <>
           {/* Header summary & Match score */}
-          <Card className="border-indigo-200 bg-gradient-to-r from-indigo-50/60 via-white to-violet-50/50 shadow-sm">
+          <Card className="border-primary/25 bg-primary/5 shadow-sm">
             <CardContent className="space-y-4 p-5">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="outline" className="border-indigo-200 bg-white text-indigo-800">
+                    <Badge variant="outline" className="border-primary/35 bg-card text-primary">
                       {report.job.isPrivateImport ? 'Private manual JD' : report.job.sourcePlatform}
                     </Badge>
                     {report.job.experienceLabel && (
@@ -538,17 +529,17 @@ export default function InterviewJobPrepPage() {
                     )}
                     {report.job.isExpired && <Badge variant="destructive">Expired posting</Badge>}
                   </div>
-                  <h2 className="text-xl font-bold text-slate-900">{report.job.title}</h2>
-                  <p className="flex flex-wrap items-center gap-3 text-sm text-slate-600">
+                  <h2 className="text-xl font-bold text-foreground">{report.job.title}</h2>
+                  <p className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
                     {report.job.companyName && (
-                      <span className="inline-flex items-center gap-1 font-medium text-slate-800">
-                        <BriefcaseBusiness className="h-3.5 w-3.5 text-indigo-600" />
+                      <span className="inline-flex items-center gap-1 font-medium text-foreground">
+                        <BriefcaseBusiness className="h-3.5 w-3.5 text-primary" />
                         {report.job.companyName}
                       </span>
                     )}
                     {report.job.location && (
                       <span className="inline-flex items-center gap-1">
-                        <MapPin className="h-3.5 w-3.5 text-slate-400" />
+                        <MapPin className="h-3.5 w-3.5 text-muted-foreground" />
                         {report.job.location}
                       </span>
                     )}
@@ -556,12 +547,12 @@ export default function InterviewJobPrepPage() {
                 </div>
 
                 <div className="flex items-center gap-3">
-                  <div className="rounded-xl border border-indigo-200 bg-white px-4 py-2 text-center shadow-xs">
-                    <p className="text-[11px] font-medium uppercase text-slate-500">Match Score</p>
-                    <p className="text-2xl font-bold tabular-nums text-indigo-700">
+                  <div className="rounded-xl border border-primary/35 bg-card px-4 py-2 text-center shadow-xs">
+                    <p className="text-[11px] font-medium uppercase text-muted-foreground">Match Score</p>
+                    <p className="text-2xl font-bold tabular-nums text-primary">
                       {report.matchSummary.score}%
                     </p>
-                    <p className="text-[11px] text-slate-500">
+                    <p className="text-[11px] text-muted-foreground">
                       Skills {report.matchSummary.skillMatchPct}%
                     </p>
                   </div>
@@ -573,7 +564,7 @@ export default function InterviewJobPrepPage() {
                   {report.matchSummary.whyMatched.map((reason) => (
                     <span
                       key={reason}
-                      className="rounded-full border border-indigo-100 bg-white px-2.5 py-1 text-slate-700"
+                      className="rounded-full border border-border bg-card px-2.5 py-1 text-muted-foreground"
                     >
                       {reason}
                     </span>
@@ -582,9 +573,9 @@ export default function InterviewJobPrepPage() {
               )}
 
               {/* Resume selector & Question Generator toolbar */}
-              <div className="flex flex-wrap items-end gap-3 border-t border-indigo-100 pt-4">
+              <div className="flex flex-wrap items-end gap-3 border-t border-border pt-4">
                 <label className="min-w-[200px] space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Selected resume</span>
+                  <span className="font-medium text-muted-foreground">Selected resume</span>
                   <select
                     aria-label="Select resume for job prep"
                     value={report.selectedResume?.id ?? ''}
@@ -594,7 +585,7 @@ export default function InterviewJobPrepPage() {
                       else next.delete('resumeId');
                       setSearchParams(next);
                     }}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                    className="w-full rounded-lg border border-border bg-card px-2.5 py-2 text-sm"
                   >
                     {report.availableResumes.length === 0 ? (
                       <option value="">No uploaded resumes yet</option>
@@ -609,12 +600,12 @@ export default function InterviewJobPrepPage() {
                 </label>
 
                 <label className="space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Difficulty</span>
+                  <span className="font-medium text-muted-foreground">Difficulty</span>
                   <select
                     aria-label="Job prep difficulty"
                     value={difficulty}
                     onChange={(e) => setDifficulty(e.target.value as InterviewDifficulty)}
-                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                    className="rounded-lg border border-border bg-card px-2.5 py-2 text-sm"
                   >
                     <option value="BEGINNER">Beginner</option>
                     <option value="INTERMEDIATE">Intermediate</option>
@@ -623,7 +614,7 @@ export default function InterviewJobPrepPage() {
                 </label>
 
                 <label className="w-20 space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Questions</span>
+                  <span className="font-medium text-muted-foreground">Questions</span>
                   <input
                     type="number"
                     aria-label="Job prep question count"
@@ -631,11 +622,11 @@ export default function InterviewJobPrepPage() {
                     max={features.maxQuestions}
                     value={count}
                     onChange={(e) => setCount(Number(e.target.value) || 5)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                    className="w-full rounded-lg border border-border bg-card px-2.5 py-2 text-sm"
                   />
                 </label>
 
-                <label className="inline-flex items-center gap-1.5 pb-2 text-xs text-slate-700">
+                <label className="inline-flex items-center gap-1.5 pb-2 text-xs text-muted-foreground">
                   <input
                     type="checkbox"
                     checked={useAi}
@@ -650,7 +641,7 @@ export default function InterviewJobPrepPage() {
                     type="button"
                     disabled={generatePrep.isPending}
                     onClick={() => void handleGenerateJobQuestions(false)}
-                    className="bg-indigo-600 text-white hover:bg-indigo-700"
+                    className="bg-primary text-primary-foreground hover:bg-primary/90"
                   >
                     {generatePrep.isPending ? <Spinner /> : <Sparkles className="mr-1.5 h-4 w-4" />}
                     Generate targeted questions
@@ -659,7 +650,7 @@ export default function InterviewJobPrepPage() {
               </div>
 
               {!report.selectedResume && (
-                <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                <p className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
                   Upload or parse a resume first for project- and skill-level gap evidence.{' '}
                   <Link to="/resumes" className="font-semibold underline">
                     Go to Resumes
@@ -670,7 +661,7 @@ export default function InterviewJobPrepPage() {
               {banner && (
                 <p
                   role="status"
-                  className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs text-teal-800"
+                  className="rounded-lg border border-teal-500/30 bg-teal-500/10 px-3 py-2 text-xs text-teal-700 dark:text-teal-300"
                 >
                   {banner}
                 </p>
@@ -678,7 +669,7 @@ export default function InterviewJobPrepPage() {
               {actionError && (
                 <p
                   role="alert"
-                  className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
+                  className="rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs text-destructive"
                 >
                   {actionError}
                 </p>
@@ -692,7 +683,7 @@ export default function InterviewJobPrepPage() {
             <Card>
               <CardHeader className="pb-2">
                 <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                  <Info className="h-4 w-4 text-slate-500" />
+                  <Info className="h-4 w-4 text-muted-foreground" />
                   Job Logistics & Compensation Alignment (Separate from Technical Competency)
                 </CardTitle>
                 <CardDescription className="text-xs">
@@ -704,10 +695,10 @@ export default function InterviewJobPrepPage() {
                 {report.logisticsNotes.map((note) => (
                   <div
                     key={note.dimension}
-                    className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs"
+                    className="rounded-xl border border-border bg-muted/50 p-3 text-xs"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold text-slate-800">{note.dimension}</span>
+                      <span className="font-semibold text-foreground">{note.dimension}</span>
                       <Badge
                         variant={
                           note.status === 'ALIGNED'
@@ -720,7 +711,7 @@ export default function InterviewJobPrepPage() {
                         {note.status.replace('_', ' ')}
                       </Badge>
                     </div>
-                    <p className="mt-1.5 text-slate-600">{note.summary}</p>
+                    <p className="mt-1.5 text-muted-foreground">{note.summary}</p>
                   </div>
                 ))}
               </CardContent>
@@ -760,12 +751,12 @@ export default function InterviewJobPrepPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base">
-                  <ClipboardList className="h-4 w-4 text-indigo-600" />
+                  <ClipboardList className="h-4 w-4 text-primary" />
                   Recommended Preparation Order
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-3 text-xs">
-                <ol className="list-decimal space-y-2 pl-4 text-slate-700">
+                <ol className="list-decimal space-y-2 pl-4 text-muted-foreground">
                   {report.recommendedPreparationOrder.map((step, i) => (
                     <li key={i}>{step}</li>
                   ))}
@@ -773,7 +764,7 @@ export default function InterviewJobPrepPage() {
 
                 {report.likelyTechnicalTopics.length > 0 && (
                   <div className="border-t pt-3">
-                    <p className="mb-1.5 font-semibold text-slate-800">Likely technical topics</p>
+                    <p className="mb-1.5 font-semibold text-foreground">Likely technical topics</p>
                     <div className="flex flex-wrap gap-1.5">
                       {report.likelyTechnicalTopics.map((topic) => (
                         <Badge key={topic} variant="secondary">
@@ -789,24 +780,24 @@ export default function InterviewJobPrepPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base">
-                  <BookOpen className="h-4 w-4 text-teal-600" />
+                  <BookOpen className="h-4 w-4 text-teal-700 dark:text-teal-300" />
                   Suggested Study Checklist
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-3 text-xs">
                 {report.suggestedStudyResources.length === 0 ? (
-                  <p className="text-slate-500">All listed skills are strongly evidenced.</p>
+                  <p className="text-muted-foreground">All listed skills are strongly evidenced.</p>
                 ) : (
                   report.suggestedStudyResources.map((res) => (
-                    <div key={res.topic} className="rounded-lg border border-slate-200 p-2.5">
+                    <div key={res.topic} className="rounded-lg border border-border p-2.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-slate-900">{res.topic}</span>
+                        <span className="font-semibold text-foreground">{res.topic}</span>
                         <Badge variant={res.priority === 'HIGH' ? 'warning' : 'outline'}>
                           {res.priority}
                         </Badge>
                       </div>
-                      <p className="mt-0.5 text-slate-600">{res.reason}</p>
-                      <ul className="mt-1 list-disc space-y-0.5 pl-4 text-slate-500">
+                      <p className="mt-0.5 text-muted-foreground">{res.reason}</p>
+                      <ul className="mt-1 list-disc space-y-0.5 pl-4 text-muted-foreground">
                         {res.focusPoints.map((fp, idx) => (
                           <li key={idx}>{fp}</li>
                         ))}
@@ -824,21 +815,21 @@ export default function InterviewJobPrepPage() {
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-base">
-                    <FolderGit2 className="h-4 w-4 text-indigo-600" />
+                    <FolderGit2 className="h-4 w-4 text-primary" />
                     Relevant Resume Projects
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3 text-xs">
                   {report.relevantProjects.length === 0 ? (
-                    <p className="text-slate-500">
+                    <p className="text-muted-foreground">
                       Run Resume Intelligence on your profile to match specific projects to this
                       job.
                     </p>
                   ) : (
                     report.relevantProjects.map((proj) => (
-                      <div key={proj.id} className="rounded-lg border border-slate-200 p-3">
-                        <p className="font-semibold text-slate-900">{proj.title}</p>
-                        <p className="mt-0.5 text-slate-600">{proj.purpose}</p>
+                      <div key={proj.id} className="rounded-lg border border-border p-3">
+                        <p className="font-semibold text-foreground">{proj.title}</p>
+                        <p className="mt-0.5 text-muted-foreground">{proj.purpose}</p>
                         {proj.matchedTechnologies.length > 0 && (
                           <div className="mt-2 flex flex-wrap gap-1">
                             {proj.matchedTechnologies.map((t) => (
@@ -849,7 +840,7 @@ export default function InterviewJobPrepPage() {
                           </div>
                         )}
                         {proj.talkingPoints.length > 0 && (
-                          <ul className="mt-2 list-disc space-y-0.5 pl-4 text-slate-600">
+                          <ul className="mt-2 list-disc space-y-0.5 pl-4 text-muted-foreground">
                             {proj.talkingPoints.map((tp, idx) => (
                               <li key={idx}>{tp}</li>
                             ))}
@@ -870,11 +861,11 @@ export default function InterviewJobPrepPage() {
                 </CardHeader>
                 <CardContent className="text-xs">
                   {report.jobRequirements.length === 0 ? (
-                    <p className="text-slate-500">
+                    <p className="text-muted-foreground">
                       No explicit requirement bullets parsed from description.
                     </p>
                   ) : (
-                    <ul className="list-disc space-y-1.5 pl-4 text-slate-700">
+                    <ul className="list-disc space-y-1.5 pl-4 text-muted-foreground">
                       {report.jobRequirements.map((req, idx) => (
                         <li key={idx}>{req}</li>
                       ))}
@@ -889,7 +880,7 @@ export default function InterviewJobPrepPage() {
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
-                <HelpCircle className="h-4 w-4 text-indigo-600" />
+                <HelpCircle className="h-4 w-4 text-primary" />
                 Job-Specific Practice Questions
               </CardTitle>
               <CardDescription>
@@ -900,7 +891,7 @@ export default function InterviewJobPrepPage() {
             </CardHeader>
             <CardContent className="space-y-3">
               {report.potentialQuestions.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-600">
+                <div className="rounded-xl border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
                   No question set generated for this job yet. Click “Generate targeted questions”
                   above to build one using deterministic rules (0 credits).
                 </div>
@@ -908,7 +899,7 @@ export default function InterviewJobPrepPage() {
                 report.potentialQuestions.map((q) => {
                   const revealed = Boolean(revealedIds[q.id]);
                   return (
-                    <div key={q.id} className="space-y-2 rounded-xl border border-slate-200 p-4">
+                    <div key={q.id} className="space-y-2 rounded-xl border border-border p-4">
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="space-y-1">
                           <div className="flex flex-wrap gap-1.5">
@@ -916,7 +907,7 @@ export default function InterviewJobPrepPage() {
                             <Badge variant="secondary">{q.topic}</Badge>
                             <Badge variant="outline">{q.difficulty}</Badge>
                           </div>
-                          <p className="text-sm font-semibold text-slate-900">{q.questionText}</p>
+                          <p className="text-sm font-semibold text-foreground">{q.questionText}</p>
                         </div>
                         <div className="flex gap-1.5">
                           <Button
@@ -947,7 +938,7 @@ export default function InterviewJobPrepPage() {
                               })
                             }
                           >
-                            <CheckCircle2 className="mr-1 h-3.5 w-3.5 text-teal-600" />
+                            <CheckCircle2 className="mr-1 h-3.5 w-3.5 text-teal-700 dark:text-teal-300" />
                             {q.practicedAt ? `Practiced (${q.practiceCount})` : 'Mark as practiced'}
                           </Button>
                         </div>
@@ -973,7 +964,7 @@ export default function InterviewJobPrepPage() {
                           )}
                         </Button>
                         {revealed && q.answerGuidance.length > 0 && (
-                          <ul className="mt-2 list-disc space-y-1 rounded-lg bg-indigo-50/50 p-3 pl-6 text-xs text-slate-700">
+                          <ul className="mt-2 list-disc space-y-1 rounded-lg bg-primary/10 p-3 pl-6 text-xs text-muted-foreground">
                             {q.answerGuidance.map((tip, idx) => (
                               <li key={idx}>{tip}</li>
                             ))}

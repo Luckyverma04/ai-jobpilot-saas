@@ -22,6 +22,7 @@ import {
 } from '@jobpilot/shared';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { PageHeader } from '@/components/ui/PagePrimitives';
 import { SourcesPanel } from './SourcesPanel';
 import {
   Activity,
@@ -52,9 +53,9 @@ function Account({ row }: { row: AdminUserDto }) {
   });
   const suspended = row.accountStatus === 'SUSPENDED';
   return (
-    <article className="space-y-3 rounded-xl border bg-white p-5 shadow-sm">
+    <article className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
       <div className="flex flex-wrap items-center gap-2">
-        <strong className="break-all">{row.email}</strong>
+        <strong className="break-all text-foreground">{row.email}</strong>
         <Badge>{row.planCode}</Badge>
         {row.complimentary && <Badge variant="success">Complimentary</Badge>}
         {suspended && <Badge variant="destructive">Suspended</Badge>}
@@ -64,14 +65,14 @@ function Account({ row }: { row: AdminUserDto }) {
           </Badge>
         )}
       </div>
-      <p className="text-sm text-slate-700">
+      <p className="text-sm text-muted-foreground">
         {row.fullName || 'No name'} · {row.aiCreditsRemaining} AI credits ·{' '}
         {row.dailyApplicationsUsed}/{row.maxApplicationsPerDay} apps today ·{' '}
         {row.dailySearchesUsed ?? 0} searches · {row.dailyMatchRunsUsed ?? 0} matches ·{' '}
         {row.applicationCount} total applications
       </p>
       {row.adminNote && (
-        <p className="rounded bg-slate-50 px-2.5 py-1 text-xs text-slate-600">
+        <p className="rounded bg-muted/50 px-2.5 py-1 text-xs text-muted-foreground">
           Admin note: {row.adminNote}
         </p>
       )}
@@ -136,7 +137,7 @@ function Account({ row }: { row: AdminUserDto }) {
             <div
               role="alertdialog"
               aria-label={'Confirm suspend ' + row.email}
-              className="mb-3 space-y-2 rounded-xl border border-rose-200 bg-rose-50/80 p-3 text-xs text-rose-950"
+              className="mb-3 space-y-2 rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive"
             >
               <p className="font-medium">
                 Suspend {row.email}? This revokes active sessions until reactivated.
@@ -165,7 +166,7 @@ function Account({ row }: { row: AdminUserDto }) {
               </div>
             </div>
           )}
-          <div className="mt-3 space-y-3 rounded-lg border bg-slate-50/70 p-3">
+          <div className="mt-3 space-y-3 rounded-lg border border-border bg-muted/40 p-3">
             <div className="flex flex-wrap items-end gap-2 text-sm">
               <label>
                 Premium validity (days)
@@ -310,7 +311,7 @@ function Account({ row }: { row: AdminUserDto }) {
               <div
                 role="alertdialog"
                 aria-label={'Confirm reset limits for ' + row.email}
-                className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/90 p-3 text-xs text-amber-950"
+                className="space-y-2 rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300"
               >
                 <p className="font-medium">
                   Reset custom application &amp; feature limits for {row.email} back to plan
@@ -350,7 +351,7 @@ function Account({ row }: { row: AdminUserDto }) {
       )}
       {change.isError && <p role="alert">Could not update access. Refresh and try again.</p>}
       {change.isSuccess && (
-        <p role="status" className="text-sm text-emerald-800">
+        <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">
           Access updated
         </p>
       )}
@@ -428,12 +429,12 @@ function ProviderCard({
   const busy = saveKey.isPending || updateCfg.isPending || testConn.isPending;
 
   return (
-    <article className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    <article className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
       <div className="space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-base font-semibold text-slate-900">{card.name}</h3>
+              <h3 className="text-base font-semibold text-foreground">{card.name}</h3>
               <Badge
                 variant={
                   card.role === 'PRIMARY'
@@ -458,16 +459,16 @@ function ProviderCard({
           title="Usage &amp; cost"
           label={<>Usage &amp; cost · {card.observedRequestsToday} requests</>}
         >
-          <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 text-xs sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2 rounded-xl border border-border bg-muted/40 p-3 text-xs sm:grid-cols-4">
             <div>
               <span className="text-muted-foreground">Credential</span>
-              <strong className="mt-0.5 block font-mono text-slate-800">
+              <strong className="mt-0.5 block font-mono text-foreground">
                 {card.keyMask ? `${card.keyMask} (${card.keySource})` : 'Not set'}
               </strong>
             </div>
             <div>
               <span className="text-muted-foreground">Requests today</span>
-              <strong className="mt-0.5 block tabular-nums text-slate-900">
+              <strong className="mt-0.5 block tabular-nums text-foreground">
                 {card.observedRequestsToday} / {card.dailyRequestBudget}
               </strong>
               <span className="text-[11px] text-muted-foreground">
@@ -476,14 +477,14 @@ function ProviderCard({
             </div>
             <div>
               <span className="text-muted-foreground">Success / Fail</span>
-              <strong className="mt-0.5 block tabular-nums text-slate-900">
+              <strong className="mt-0.5 block tabular-nums text-foreground">
                 {card.successfulCallsToday} / {card.failedCallsToday}
               </strong>
               <span className="text-[11px] text-muted-foreground">Avg: {card.avgLatencyMs} ms</span>
             </div>
             <div>
               <span className="text-muted-foreground">Tokens &amp; Est. Cost</span>
-              <strong className="mt-0.5 block tabular-nums text-slate-900">
+              <strong className="mt-0.5 block tabular-nums text-foreground">
                 ${card.estimatedCostMonthUsd.toFixed(4)} / ${card.monthlySpendLimitUsd}
               </strong>
               <span className="text-[11px] text-muted-foreground">
@@ -503,7 +504,7 @@ function ProviderCard({
               : ''}
           </p>
           {card.lastError && (
-            <p className="rounded bg-rose-50 px-2 py-1 text-rose-800">
+            <p className="rounded border border-destructive/30 bg-destructive/10 px-2 py-1 text-destructive">
               Last error ({card.lastErrorKind ?? 'ERROR'}): {card.lastError}
             </p>
           )}
@@ -512,7 +513,7 @@ function ProviderCard({
         <div className="flex flex-wrap gap-2">
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
             disabled={busy}
             onClick={() => updateCfg.mutate({ enabled: !card.enabled })}
           >
@@ -521,7 +522,7 @@ function ProviderCard({
           </Button>
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
             disabled={busy || !card.hasApiKey}
             loading={testConn.isPending}
             onClick={() => testConn.mutate()}
@@ -531,7 +532,7 @@ function ProviderCard({
         </div>
 
         {testNotice && (
-          <p role="status" className="rounded bg-indigo-50 px-2.5 py-1.5 text-xs text-indigo-900">
+          <p role="status" className="rounded border border-primary/25 bg-primary/10 px-2.5 py-1.5 text-xs text-primary">
             {testNotice}
           </p>
         )}
@@ -672,7 +673,7 @@ function ProviderCard({
         </form>
 
         {(saveKey.error || updateCfg.error || testConn.error) && (
-          <p role="alert" className="text-xs text-rose-700">
+          <p role="alert" className="text-xs text-destructive">
             {(saveKey.error || updateCfg.error || testConn.error)?.message}
           </p>
         )}
@@ -798,12 +799,12 @@ function GeminiKeyPoolSection({
   return (
     <section
       aria-label="Gemini API Keys"
-      className="space-y-4 rounded-2xl border border-indigo-200/80 bg-white/95 p-5 shadow-sm"
+      className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="flex items-center gap-2 text-base font-semibold text-slate-900">
-            <KeyRound size={17} className="text-indigo-600" />
+          <h3 className="flex items-center gap-2 text-base font-semibold text-foreground">
+            <KeyRound size={17} className="text-primary" />
             Gemini API Keys &amp; Rotation Alerts
           </h3>
           <p className="text-xs text-muted-foreground">
@@ -815,7 +816,7 @@ function GeminiKeyPoolSection({
           <Button
             type="button"
             size="sm"
-            variant={dailyReminderEnabled ? 'default' : 'outline'}
+            variant={dailyReminderEnabled ? 'default' : 'secondary'}
             disabled={busy}
             onClick={() =>
               saveAlertPrefs.mutate({
@@ -829,7 +830,7 @@ function GeminiKeyPoolSection({
           <Button
             type="button"
             size="sm"
-            variant="outline"
+            variant="secondary"
             disabled={busy}
             loading={sendTestAlert.isPending}
             onClick={() => sendTestAlert.mutate('DAILY_REMINDER')}
@@ -840,7 +841,7 @@ function GeminiKeyPoolSection({
       </div>
 
       <form
-        className="grid gap-3 rounded-xl border border-slate-200/90 bg-slate-50/70 p-3 text-xs sm:grid-cols-[1.5fr_0.8fr_auto]"
+        className="grid gap-3 rounded-xl border border-border bg-muted/40 p-3 text-xs sm:grid-cols-[1.5fr_0.8fr_auto]"
         onSubmit={(e) => {
           e.preventDefault();
           if (!busy)
@@ -850,7 +851,7 @@ function GeminiKeyPoolSection({
             });
         }}
       >
-        <label className="font-medium text-slate-700">
+        <label className="font-medium text-foreground">
           Admin alert email override
           <input
             type="email"
@@ -860,7 +861,7 @@ function GeminiKeyPoolSection({
             placeholder="Default: verified admin accounts"
           />
         </label>
-        <label className="font-medium text-slate-700">
+        <label className="font-medium text-foreground">
           Reminder UTC hour (0-23)
           <input
             type="number"
@@ -872,14 +873,14 @@ function GeminiKeyPoolSection({
           />
         </label>
         <div className="flex items-end gap-2">
-          <Button size="sm" variant="outline" disabled={busy} loading={saveAlertPrefs.isPending}>
+          <Button size="sm" variant="secondary" disabled={busy} loading={saveAlertPrefs.isPending}>
             Save alert settings
           </Button>
         </div>
       </form>
 
       {lastReminderDateKey && (
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-muted-foreground">
           Last daily reminder attempt for {lastReminderDateKey} UTC.
         </p>
       )}
@@ -887,7 +888,11 @@ function GeminiKeyPoolSection({
       {sendTestAlert.data && (
         <p
           role="status"
-          className={sendTestAlert.data.sent ? 'text-sm text-teal-800' : 'text-sm text-amber-800'}
+          className={
+            sendTestAlert.data.sent
+              ? 'text-sm text-teal-700 dark:text-teal-300'
+              : 'text-sm text-amber-800 dark:text-amber-300'
+          }
         >
           {!sendTestAlert.data.sent && sendTestAlert.data.recipients > 0
             ? 'SMTP unavailable. No email sent.'
@@ -898,7 +903,7 @@ function GeminiKeyPoolSection({
       )}
 
       {feedback && (
-        <p role="status" className="text-sm text-emerald-800">
+        <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">
           {feedback}
         </p>
       )}
@@ -908,7 +913,7 @@ function GeminiKeyPoolSection({
         removeKey.error ||
         saveAlertPrefs.error ||
         sendTestAlert.error) && (
-        <p role="alert" className="text-xs text-rose-700">
+        <p role="alert" className="text-xs text-destructive">
           {
             (
               addKey.error ||
@@ -926,14 +931,14 @@ function GeminiKeyPoolSection({
           {keys.map((k) => (
             <div
               key={k.id}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-3 py-2.5 text-xs"
             >
               <div className="min-w-0 space-y-0.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <strong className="text-slate-900">
+                  <strong className="text-foreground">
                     #{k.priority} · {k.label}
                   </strong>
-                  <span className="font-mono text-slate-600">{k.keyMask}</span>
+                  <span className="font-mono text-muted-foreground">{k.keyMask}</span>
                   <Badge
                     variant={
                       k.healthStatus === 'HEALTHY'
@@ -948,10 +953,10 @@ function GeminiKeyPoolSection({
                       : k.healthStatus.replace(/_/g, ' ')}
                   </Badge>
                 </div>
-                <p className="text-slate-500">
+                <p className="text-muted-foreground">
                   {k.requestsToday} / {k.dailyLimit} requests today (UTC){' '}
                   {k.cooldownUntil && (
-                    <span className="block text-amber-800">
+                    <span className="block text-amber-800 dark:text-amber-300">
                       Cooldown until {new Date(k.cooldownUntil).toLocaleString()}
                     </span>
                   )}
@@ -990,7 +995,7 @@ function GeminiKeyPoolSection({
                   Test key
                 </Button>
                 {confirmReset === k.id ? (
-                  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2">
+                  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/35 bg-amber-500/10 p-2 text-foreground">
                     <p>Reset only this local counter? Provider limits and cooldowns still apply.</p>
                     <Button
                       size="sm"
@@ -1054,7 +1059,7 @@ function GeminiKeyPoolSection({
                     type="button"
                     size="sm"
                     variant="ghost"
-                    className="text-rose-700"
+                    className="text-destructive"
                     disabled={busy}
                     onClick={() => {
                       setConfirmReset(null);
@@ -1175,10 +1180,10 @@ function AiControlCenterPanel() {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+      <section className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-semibold text-slate-900">
+            <h2 className="text-lg font-semibold text-foreground">
               AI Cost Protection &amp; Global Controls
             </h2>
             <p className="text-xs text-muted-foreground">
@@ -1244,7 +1249,7 @@ function AiControlCenterPanel() {
           >
             Paid Providers Opt-in: {data.settings.paidProvidersEnabled ? 'ENABLED' : 'BLOCKED'}
           </Button>
-          <label className="ml-auto flex items-center gap-2 text-xs text-slate-600">
+          <label className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
             Re-auth password (optional if recent)
             <input
               type="password"
@@ -1257,7 +1262,7 @@ function AiControlCenterPanel() {
           </label>
         </div>
         {toggleGlobal.error && (
-          <p role="alert" className="text-xs text-rose-700">
+          <p role="alert" className="text-xs text-destructive">
             {toggleGlobal.error.message}
           </p>
         )}
@@ -1267,7 +1272,7 @@ function AiControlCenterPanel() {
         .filter((e) => e.action === 'GEMINI_ALERT_TEST')
         .slice(0, 1)
         .map((e) => (
-          <p key={e.id} className="text-xs text-slate-600">
+          <p key={e.id} className="text-xs text-muted-foreground">
             Last test · {new Date(e.createdAt).toLocaleString()} ·{' '}
             {e.summary.startsWith('SMTP accepted')
               ? 'SMTP accepted'
@@ -1299,9 +1304,9 @@ function AiControlCenterPanel() {
         ))}
       </div>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+      <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-semibold text-slate-900">Global Subscription Tier Allowances</h3>
+          <h3 className="font-semibold text-foreground">Global Subscription Tier Allowances</h3>
           <select
             aria-label="Plan tier to configure"
             className="field w-36"
@@ -1415,7 +1420,7 @@ function AiControlCenterPanel() {
               Update {selectedPlanEdit} allowances
             </Button>
             {savePlanAllowances.isSuccess && (
-              <span role="status" className="text-emerald-700">
+              <span role="status" className="text-emerald-700 dark:text-emerald-300">
                 Allowances saved
               </span>
             )}
@@ -1426,16 +1431,16 @@ function AiControlCenterPanel() {
       <div className="grid gap-4 lg:grid-cols-2">
         <ToolDrawer title="Provider failures">
           {' '}
-          <section className="rounded-2xl border bg-white p-5 shadow-sm space-y-3">
-            <h3 className="font-semibold text-slate-900">Recent AI Failures</h3>
+          <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
+            <h3 className="font-semibold text-foreground">Recent AI Failures</h3>
             {!data.recentFailures.length ? (
               <p className="text-sm text-muted-foreground">No failed AI requests logged.</p>
             ) : (
-              <ul className="divide-y text-xs">
+              <ul className="divide-y divide-border text-xs">
                 {data.recentFailures.map((f) => (
                   <li key={f.id} className="flex items-center justify-between gap-2 py-2">
                     <div>
-                      <strong className="text-slate-800">
+                      <strong className="text-foreground">
                         {f.vendor}:{f.model}
                       </strong>{' '}
                       · {f.operation} · {f.errorKind ?? 'ERROR'}
@@ -1453,23 +1458,23 @@ function AiControlCenterPanel() {
 
         <ToolDrawer title="Audit history">
           {' '}
-          <section className="rounded-2xl border bg-white p-5 shadow-sm space-y-3">
-            <h3 className="font-semibold text-slate-900">Sanitized Admin Audit Log</h3>
+          <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
+            <h3 className="font-semibold text-foreground">Sanitized Admin Audit Log</h3>
             {!data.auditEvents.length ? (
               <p className="text-sm text-muted-foreground">
                 No administrative changes recorded yet.
               </p>
             ) : (
-              <ul className="divide-y text-xs">
+              <ul className="divide-y divide-border text-xs">
                 {data.auditEvents.map((a) => (
                   <li key={a.id} className="py-2">
                     <div className="flex items-center justify-between gap-2">
-                      <strong className="text-slate-800">{a.action}</strong>
+                      <strong className="text-foreground">{a.action}</strong>
                       <span className="text-muted-foreground">
                         {new Date(a.createdAt).toLocaleString()}
                       </span>
                     </div>
-                    <p className="text-slate-600">{a.summary}</p>
+                    <p className="text-muted-foreground">{a.summary}</p>
                   </li>
                 ))}
               </ul>
@@ -1517,27 +1522,27 @@ function SystemAndSourcesPanel() {
         <>
           <ToolDrawer title="Service health" label={<>Service health</>}>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div className="rounded-xl border bg-white p-4 text-sm">
+              <div className="rounded-xl border border-border bg-card p-4 text-sm">
                 <span className="text-xs text-muted-foreground">API Server</span>
                 <strong className="mt-1 flex items-center gap-1.5 text-base">
-                  <CheckCircle2 size={15} className="text-emerald-600" />
+                  <CheckCircle2 size={15} className="text-emerald-600 dark:text-emerald-400" />
                   {sysQuery.data.systemHealth.api.toUpperCase()}
                 </strong>
               </div>
-              <div className="rounded-xl border bg-white p-4 text-sm">
+              <div className="rounded-xl border border-border bg-card p-4 text-sm">
                 <span className="text-xs text-muted-foreground">PostgreSQL</span>
                 <strong className="mt-1 flex items-center gap-1.5 text-base">
-                  <Database size={15} className="text-indigo-600" />
+                  <Database size={15} className="text-primary" />
                   {sysQuery.data.systemHealth.database.toUpperCase()}
                 </strong>
               </div>
-              <div className="rounded-xl border bg-white p-4 text-sm">
+              <div className="rounded-xl border border-border bg-card p-4 text-sm">
                 <span className="text-xs text-muted-foreground">Redis Cache</span>
                 <strong className="mt-1 block text-base">
                   {sysQuery.data.systemHealth.redisConnected ? 'CONNECTED' : 'LOCAL / DB FALLBACK'}
                 </strong>
               </div>
-              <div className="rounded-xl border bg-white p-4 text-sm">
+              <div className="rounded-xl border border-border bg-card p-4 text-sm">
                 <span className="text-xs text-muted-foreground">General Workers</span>
                 <strong className="mt-1 block text-base">
                   {sysQuery.data.systemHealth.workersEnabled ? 'ACTIVE' : 'DISABLED (SAFE)'}
@@ -1548,13 +1553,13 @@ function SystemAndSourcesPanel() {
 
           <ToolDrawer title="Plan and credit history">
             {' '}
-            <section className="rounded-2xl border bg-white p-5 shadow-sm space-y-3">
-              <h3 className="font-semibold text-slate-900">Recent Plan &amp; Credit Events</h3>
-              <ul className="divide-y text-xs">
+            <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm">
+              <h3 className="font-semibold text-foreground">Recent Plan &amp; Credit Events</h3>
+              <ul className="divide-y divide-border text-xs">
                 {sysQuery.data.recentBillingEvents.map((e) => (
                   <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                     <div>
-                      <strong className="text-slate-900">{e.email}</strong> ({e.planCode}) ·{' '}
+                      <strong className="text-foreground">{e.email}</strong> ({e.planCode}) ·{' '}
                       {e.description}
                     </div>
                     <div className="tabular-nums">
@@ -1604,46 +1609,51 @@ export default function AdminPage() {
   const o = overview.data,
     d = list.data;
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">Manage access &amp; AI control</h1>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap gap-2" role="tablist" aria-label="Admin sections">
-            {(
-              [
-                ['users', 'Users & Plans', Users],
-                ['footprint', 'Footprint', PieChart],
-                ['ai', 'AI Control Center', Bot],
-                ['system', 'Sources & Billing', Sparkles],
-              ] as const
-            ).map(([id, label, Icon]) => (
-              <Button
-                key={id}
-                role="tab"
-                aria-selected={tab === id}
-                size="sm"
-                variant={tab === id ? 'default' : 'outline'}
-                onClick={() => setTab(id)}
-              >
-                <Icon size={15} />
-                {label}
-              </Button>
-            ))}
+    <div className="space-y-6">
+      <PageHeader
+        title="Manage access"
+        accent="& AI control"
+        subtitle="Administer user entitlements, workspace footprint telemetry, AI budgets, and job sources."
+        icon={ShieldAlert}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap gap-2" role="tablist" aria-label="Admin sections">
+              {(
+                [
+                  ['users', 'Users & Plans', Users],
+                  ['footprint', 'Footprint', PieChart],
+                  ['ai', 'AI Control Center', Bot],
+                  ['system', 'Sources & Billing', Sparkles],
+                ] as const
+              ).map(([id, label, Icon]) => (
+                <Button
+                  key={id}
+                  role="tab"
+                  aria-selected={tab === id}
+                  size="sm"
+                  variant={tab === id ? 'default' : 'secondary'}
+                  onClick={() => setTab(id)}
+                >
+                  <Icon size={15} />
+                  {label}
+                </Button>
+              ))}
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              aria-haspopup="dialog"
+              aria-expanded={activityOpen}
+              aria-controls={activityOpen ? activitySheetId : undefined}
+              onClick={() => setActivityOpen(true)}
+            >
+              <Activity size={15} />
+              Activity logs
+            </Button>
           </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            aria-haspopup="dialog"
-            aria-expanded={activityOpen}
-            aria-controls={activityOpen ? activitySheetId : undefined}
-            onClick={() => setActivityOpen(true)}
-          >
-            <Activity size={15} />
-            Activity logs
-          </Button>
-        </div>
-      </div>
+        }
+      />
 
       {tab === 'users' && (
         <div className="space-y-4">
@@ -1657,9 +1667,9 @@ export default function AdminPage() {
                   Complimentary: o.complimentaryUsers,
                   Applications: o.totalApplications,
                 }).map(([label, value]) => (
-                  <div className="rounded-xl border bg-white p-3 text-sm" key={label}>
-                    {label}
-                    <strong className="block text-xl">{value}</strong>
+                  <div className="rounded-xl border border-border bg-card p-3 text-sm" key={label}>
+                    <span className="text-muted-foreground">{label}</span>
+                    <strong className="block text-xl text-foreground">{value}</strong>
                   </div>
                 ))}
               </div>

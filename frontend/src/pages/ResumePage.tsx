@@ -17,6 +17,7 @@ import { authorized, useSession } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ResumeEditor } from './ResumeEditor';
+import { PageHeader } from '@/components/ui/PagePrimitives';
 
 type UploadTarget = ResumeDto | 'new';
 function UploadDialog({
@@ -65,7 +66,7 @@ function UploadDialog({
         e.preventDefault();
         if (!busy) onClose();
       }}
-      className="m-auto w-[94vw] max-w-lg rounded-2xl p-6 shadow-xl backdrop:bg-slate-950/40"
+      className="m-auto w-[94vw] max-w-lg rounded-2xl border border-border bg-card p-6 text-foreground shadow-xl backdrop:bg-slate-950/50"
     >
       <form
         className="space-y-4"
@@ -130,7 +131,7 @@ function UploadDialog({
           configured AI provider. Review the results before syncing.
         </p>
         {(warning || error) && (
-          <p role="alert" className="text-sm text-red-700">
+          <p role="alert" className="text-sm text-destructive">
             {warning || error}
           </p>
         )}
@@ -319,27 +320,26 @@ export function ResumePage() {
     });
   }
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Resumes</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Keep private originals, review AI extractions and manage versions.
-          </p>
-        </div>
-        <Button
-          disabled={busy || !limits.data}
-          onClick={() => {
-            if (discard()) {
-              action.reset();
-              setTarget('new');
-            }
-          }}
-        >
-          <UploadCloud size={17} />
-          Upload resume
-        </Button>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Resumes"
+        subtitle="Keep private originals, review AI extractions and manage versions."
+        icon={FileText}
+        actions={
+          <Button
+            disabled={busy || !limits.data}
+            onClick={() => {
+              if (discard()) {
+                action.reset();
+                setTarget('new');
+              }
+            }}
+          >
+            <UploadCloud size={17} />
+            Upload resume
+          </Button>
+        }
+      />
       {target && (
         <UploadDialog
           target={target}
@@ -356,8 +356,8 @@ export function ResumePage() {
       {!target && (busy || action.error || action.data) && (
         <div
           className={
-            'sticky top-2 z-10 rounded-lg border bg-white p-3 text-sm shadow-sm ' +
-            (action.error ? 'text-red-700' : 'text-primary')
+            'sticky top-2 z-10 rounded-xl border border-border bg-card p-3 text-sm shadow-sm backdrop-blur-md ' +
+            (action.error ? 'text-destructive' : 'text-primary')
           }
           role={action.error ? 'alert' : 'status'}
         >
@@ -368,7 +368,7 @@ export function ResumePage() {
         <p role="alert">
           Could not load resumes.{' '}
           <Button
-            variant="outline"
+            variant="secondary"
             onClick={() => {
               void list.refetch();
               void limits.refetch();
@@ -381,9 +381,9 @@ export function ResumePage() {
       {limits.isLoading && <Loader label="Checking upload limits…" />}
       {list.isLoading && <Loader label="Loading resumes…" />}
       {list.data?.length === 0 && (
-        <div className="rounded-2xl border border-dashed bg-white px-6 py-16 text-center">
+        <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-16 text-center backdrop-blur-md">
           <FileText className="mx-auto mb-4 text-primary" size={36} />
-          <h2 className="font-semibold">No resumes yet</h2>
+          <h2 className="font-semibold text-foreground">No resumes yet</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Upload your first PDF or DOCX to start a version history.
           </p>
@@ -403,7 +403,7 @@ export function ResumePage() {
               <article
                 key={r.id}
                 className={
-                  'min-w-0 space-y-3 rounded-xl border bg-white p-5 shadow-sm ' +
+                  'min-w-0 space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md ' +
                   (selected === r.id ? 'border-primary ring-1 ring-primary' : '')
                 }
               >
@@ -573,7 +573,7 @@ export function ResumePage() {
                   </Sheet>
                 )}
                 {version.aiModel === 'DETERMINISTIC_FALLBACK' && (
-                  <p className="rounded-lg bg-blue-50 p-3 text-sm">
+                  <p className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-3 text-sm text-foreground">
                     Local extraction only reads labeled skills. Check your details and add missing
                     experience before syncing.
                   </p>
@@ -581,7 +581,7 @@ export function ResumePage() {
                 {version.parseError && (
                   <p
                     role="alert"
-                    className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+                    className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300"
                   >
                     {version.parseError}. You can still review the original text and enter
                     corrections manually.
@@ -592,7 +592,7 @@ export function ResumePage() {
                     <Button
                       key={title}
                       size="sm"
-                      variant={preview === !!i ? 'default' : 'outline'}
+                      variant={preview === !!i ? 'default' : 'secondary'}
                       onClick={() => setPreview(!!i)}
                     >
                       {title}
@@ -600,7 +600,7 @@ export function ResumePage() {
                   ))}
                 </div>
                 {preview && (
-                  <pre className="max-h-[65vh] overflow-auto whitespace-pre-wrap break-words rounded-xl border bg-white p-5 font-sans text-sm leading-6">
+                  <pre className="max-h-[65vh] overflow-auto whitespace-pre-wrap break-words rounded-xl border border-border bg-card p-5 font-sans text-sm leading-6 text-foreground">
                     {version.extractedText}
                   </pre>
                 )}
@@ -686,8 +686,8 @@ export function ResumePage() {
               )}
               <Button
                 size="sm"
-                variant="outline"
-                className="text-red-700"
+                variant="secondary"
+                className="text-destructive"
                 disabled={busy}
                 onClick={() => {
                   const targetResume = actionsFor;

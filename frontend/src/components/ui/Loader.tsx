@@ -11,7 +11,7 @@ export function Loader({ label }: { label: string }) {
   return (
     <span
       role="status"
-      className="inline-flex items-center gap-2 py-2 text-sm font-medium text-indigo-800"
+      className="inline-flex items-center gap-2 py-2 text-sm font-medium text-primary"
     >
       <Spinner />
       {label}

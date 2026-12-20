@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Check, Coins, Gauge, ReceiptText, WalletCards } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Sheet } from '@/components/ResultTools';
+import { PageHeader } from '@/components/ui/PagePrimitives';
 type PaymentResult = {
   razorpay_payment_id: string;
   razorpay_order_id: string;
@@ -107,7 +108,7 @@ function Plan({
       <ul className="flex-1 space-y-2.5 border-t pt-4 text-sm">
         {[...new Set(featureLines)].map((f) => (
           <li key={f} className="flex gap-2">
-            <Check size={16} className="mt-0.5 shrink-0 text-emerald-600" />
+            <Check size={16} className="mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
             <span>{f}</span>
           </li>
         ))}
@@ -237,25 +238,28 @@ export default function BillingPage() {
         : 'Test gateway mode'
       : 'Read only';
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="space-y-6">
       {checkout.isPending && <Loader label="Opening secure checkout…" />}
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-2xl font-bold tracking-tight">Plans, credits &amp; usage</h2>
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">{modeBadge}</Badge>
+      <PageHeader
+        title="Plans, credits"
+        accent="& usage"
+        subtitle="Manage your subscription allowance, monthly AI credits, and transaction ledger."
+        icon={WalletCards}
+        badge={<Badge variant="outline">{modeBadge}</Badge>}
+        actions={
           <Button
             type="button"
             size="sm"
-            variant="outline"
+            variant="secondary"
             aria-expanded={ledgerOpen}
             onClick={() => setLedgerOpen(true)}
           >
             <ReceiptText size={14} />
             Ledger &amp; credit rules
           </Button>
-        </div>
-      </header>
-      <p className="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950">
+        }
+      />
+      <p className="rounded-xl border border-primary/25 bg-primary/10 p-4 text-sm text-foreground">
         {sandbox
           ? 'Test changes update your account balance. No payment will be taken.'
           : gatewayActive
@@ -270,22 +274,22 @@ export default function BillingPage() {
       {checkout.data && <p role="status">Payment verified. Your plan is updated.</p>}
       {query.isError && <p role="alert">Unable to refresh your usage.</p>}
       {mutation.isSuccess && (
-        <p role="status" className="text-emerald-700">
+        <p role="status" className="text-emerald-700 dark:text-emerald-300">
           Sandbox account updated.
         </p>
       )}
       <ToolDrawer title="Subscription and account totals">
         {' '}
         <section className="grid gap-4 md:grid-cols-3">
-          <div className="space-y-3 rounded-xl bg-slate-900 p-5 text-white">
-            <WalletCards />
-            <h3 className="text-sm">Current subscription</h3>
+          <div className="space-y-3 rounded-xl border border-primary/35 bg-primary/10 p-5 text-foreground">
+            <WalletCards className="text-primary" />
+            <h3 className="text-sm text-muted-foreground">Current subscription</h3>
             <strong className="block text-2xl">
               {s.planCode} · {s.status}
               {s.complimentary ? ' · Complimentary' : ''}
             </strong>
-            <p className="text-xs">Allowance renews {date(s.currentPeriodEnd)}</p>
-            {s.adminNote && <p className="text-xs text-slate-300">{s.adminNote}</p>}
+            <p className="text-xs text-muted-foreground">Allowance renews {date(s.currentPeriodEnd)}</p>
+            {s.adminNote && <p className="text-xs text-muted-foreground">{s.adminNote}</p>}
           </div>
           <div className="space-y-3 rounded-xl border bg-card p-5">
             <h3 className="text-sm text-muted-foreground">AI credits remaining</h3>
@@ -440,10 +444,10 @@ export default function BillingPage() {
 
       {ledgerOpen && (
         <Sheet title="Credit rules & account ledger" close={() => setLedgerOpen(false)}>
-          <section className="space-y-2 rounded-xl border bg-slate-50/60 p-4">
+          <section className="space-y-2 rounded-xl border border-border bg-muted/40 p-4">
             <div className="flex items-center gap-2">
-              <Coins size={18} className="text-indigo-600" />
-              <h3 className="text-base font-semibold">AI credit accounting rules</h3>
+              <Coins size={18} className="text-primary" />
+              <h3 className="text-base font-semibold text-foreground">AI credit accounting rules</h3>
             </div>
             <p className="text-xs text-muted-foreground">
               Credits are provider-independent and only charged on validated, successful AI
@@ -461,17 +465,17 @@ export default function BillingPage() {
               ].map(([op, cost]) => (
                 <div
                   key={op}
-                  className="flex items-center justify-between rounded-lg border bg-white px-3 py-2"
+                  className="flex items-center justify-between rounded-lg border border-border bg-card px-3 py-2"
                 >
-                  <span className="text-slate-700">{op}</span>
-                  <strong className="text-slate-900">{cost}</strong>
+                  <span className="text-muted-foreground">{op}</span>
+                  <strong className="text-foreground">{cost}</strong>
                 </div>
               ))}
             </div>
           </section>
 
-          <section className="space-y-2 rounded-xl border bg-white p-4">
-            <h3 className="text-base font-semibold">Recent account activity</h3>
+          <section className="space-y-2 rounded-xl border border-border bg-card p-4">
+            <h3 className="text-base font-semibold text-foreground">Recent account activity</h3>
             <Button
               variant="outline"
               size="sm"
@@ -524,7 +528,7 @@ export default function BillingPage() {
       <dialog
         ref={dialog}
         aria-labelledby="billing-confirm"
-        className="w-[90vw] max-w-md space-y-4 rounded-xl p-6 shadow-xl backdrop:bg-slate-950/40"
+        className="w-[90vw] max-w-md space-y-4 rounded-xl border border-border bg-card p-6 text-foreground shadow-xl backdrop:bg-slate-950/50"
         onCancel={(e) => {
           if (mutation.isPending) e.preventDefault();
         }}

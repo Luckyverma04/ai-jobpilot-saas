@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { Loader } from '@/components/ui/Loader';
 import { RocketLaunch } from '@/components/RocketLaunch';
 import { useEffect, useState } from 'react';
@@ -9,27 +10,31 @@ import { AuthPage } from '@/pages/AuthPage';
 import { PreferencesPage } from '@/pages/PreferencesPage';
 import { ProfilePage, SettingsPage } from '@/pages/ProfilePage';
 
-import ProgressPage from '@/pages/InterviewProgress';
-import AdminPage from '@/pages/AdminPage';
+const ProgressPage = lazy(() => import('@/pages/InterviewProgress'));
+const AdminPage = lazy(() => import('@/pages/AdminPage'));
 import { MatchesPage } from '@/pages/MatchesPage';
 import { JobsPage } from '@/pages/JobsPage';
-import { DashboardPage } from '@/pages/DashboardPage';
+const DashboardPage = lazy(async () => ({
+  default: (await import('@/pages/DashboardPage')).DashboardPage,
+}));
 import { ResumePage } from '@/pages/ResumePage';
 import Applications from '@/pages/ApplicationsPage';
 import Billing from '@/pages/BillingPage';
-import PreparationPage from '@/pages/PreparationPage';
-import InterviewPage from '@/pages/InterviewPage';
-import InterviewQuestionsPage from '@/pages/InterviewQuestionsPage';
-import InterviewJobPrepPage from '@/pages/InterviewJobPrepPage';
-import InterviewLibraryPage from '@/pages/InterviewLibraryPage';
-import InterviewProjectsPage from '@/pages/InterviewProjectsPage';
-import InterviewMockPage from '@/pages/InterviewMockPage';
+const PreparationPage = lazy(() => import('@/pages/PreparationPage'));
+const InterviewPage = lazy(() => import('@/pages/InterviewPage'));
+const InterviewQuestionsPage = lazy(() => import('@/pages/InterviewQuestionsPage'));
+const InterviewJobPrepPage = lazy(() => import('@/pages/InterviewJobPrepPage'));
+const InterviewLibraryPage = lazy(() => import('@/pages/InterviewLibraryPage'));
+const InterviewProjectsPage = lazy(() => import('@/pages/InterviewProjectsPage'));
+const InterviewMockPage = lazy(() => import('@/pages/InterviewMockPage'));
 import Automation from '@/pages/AutomationPage';
 
 export function ProtectedRoute() {
   return useSession() ? (
     <AppShell>
-      <Outlet />
+      <Suspense fallback={<Loader label="Opening workspace…" />}>
+        <Outlet />
+      </Suspense>
     </AppShell>
   ) : (
     <Navigate to="/login" replace />
@@ -63,44 +68,44 @@ export function AppRouter() {
     <>
       <RocketLaunch />
       <Routes>
-      <Route element={<GuestRoute />}>
-        <Route path="/login" element={<AuthPage mode="login" />} />
-        <Route path="/signup" element={<AuthPage mode="signup" />} />
-        <Route path="/forgot-password" element={<AuthPage mode="forgot-password" />} />
-      </Route>
-      <Route path="/reset-password" element={<AuthPage mode="reset-password" />} />
-      <Route path="/verify-email" element={<AuthPage mode="verify-email" />} />
-      <Route element={<ProtectedRoute />}>
-        <Route path="/" element={<Navigate to="/dashboard" replace />} />
-        <Route path="/dashboard" element={<DashboardPage />} />
-        <Route path="/jobs" element={<JobsPage />} />
-        <Route path="/preferences" element={<PreferencesPage />} />
-        <Route path="/matching" element={<Navigate to="/matches" replace />} />
-        <Route path="/matches" element={<MatchesPage />} />
-        <Route path="/resumes" element={<ResumePage />} />
-        <Route path="/applications" element={<Applications />} />
-        <Route path="/automation" element={<Automation />} />
-        {user?.isAdmin === true && <Route path="/admin" element={<AdminPage />} />}
-        <Route path="/profile" element={<ProfilePage />} />
-        <Route path="/billing" element={<Billing />} />
-        {['analytics', 'history'].map((section) => (
-          <Route key={section} path={'/interview/' + section} element={<ProgressPage />} />
-        ))}
-        {['roadmap', 'companies', 'coding', 'system-design'].map((section) => (
-          <Route key={section} path={'/interview/' + section} element={<PreparationPage />} />
-        ))}
-        <Route path="/interview" element={<InterviewPage />} />
-        <Route path="/interview/questions" element={<InterviewQuestionsPage />} />
-        <Route path="/interview/jobs" element={<InterviewJobPrepPage />} />
-        <Route path="/interview/jobs/:jobId" element={<InterviewJobPrepPage />} />
-        <Route path="/interview/library" element={<InterviewLibraryPage />} />
-        <Route path="/interview/projects" element={<InterviewProjectsPage />} />
-        <Route path="/interview/mock" element={<InterviewMockPage />} />
-        <Route path="/interview/mock/:sessionId" element={<InterviewMockPage />} />
-        <Route path="/settings" element={<SettingsPage />} />
-      </Route>
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+        <Route element={<GuestRoute />}>
+          <Route path="/login" element={<AuthPage mode="login" />} />
+          <Route path="/signup" element={<AuthPage mode="signup" />} />
+          <Route path="/forgot-password" element={<AuthPage mode="forgot-password" />} />
+        </Route>
+        <Route path="/reset-password" element={<AuthPage mode="reset-password" />} />
+        <Route path="/verify-email" element={<AuthPage mode="verify-email" />} />
+        <Route element={<ProtectedRoute />}>
+          <Route path="/" element={<Navigate to="/dashboard" replace />} />
+          <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/jobs" element={<JobsPage />} />
+          <Route path="/preferences" element={<PreferencesPage />} />
+          <Route path="/matching" element={<Navigate to="/matches" replace />} />
+          <Route path="/matches" element={<MatchesPage />} />
+          <Route path="/resumes" element={<ResumePage />} />
+          <Route path="/applications" element={<Applications />} />
+          <Route path="/automation" element={<Automation />} />
+          {user?.isAdmin === true && <Route path="/admin" element={<AdminPage />} />}
+          <Route path="/profile" element={<ProfilePage />} />
+          <Route path="/billing" element={<Billing />} />
+          {['analytics', 'history'].map((section) => (
+            <Route key={section} path={'/interview/' + section} element={<ProgressPage />} />
+          ))}
+          {['roadmap', 'companies', 'coding', 'system-design'].map((section) => (
+            <Route key={section} path={'/interview/' + section} element={<PreparationPage />} />
+          ))}
+          <Route path="/interview" element={<InterviewPage />} />
+          <Route path="/interview/questions" element={<InterviewQuestionsPage />} />
+          <Route path="/interview/jobs" element={<InterviewJobPrepPage />} />
+          <Route path="/interview/jobs/:jobId" element={<InterviewJobPrepPage />} />
+          <Route path="/interview/library" element={<InterviewLibraryPage />} />
+          <Route path="/interview/projects" element={<InterviewProjectsPage />} />
+          <Route path="/interview/mock" element={<InterviewMockPage />} />
+          <Route path="/interview/mock/:sessionId" element={<InterviewMockPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
     </>
   );
 }

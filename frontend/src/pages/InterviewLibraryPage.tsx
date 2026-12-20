@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { ApiClientError, useSession } from '@/api/client';
 import { InterviewSubNav } from '@/components/interview/InterviewSubNav';
+import { PageHeader } from '@/components/ui/PagePrimitives';
 import {
   useAddKnowledgeDocument,
   useDeleteKnowledgeDocument,
@@ -210,32 +211,26 @@ export default function InterviewLibraryPage() {
   const searchResult = searchMutation.data;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
+    <div className="space-y-6">
       <InterviewSubNav />
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Learning Library & RAG Retrieval
-          </h1>
-          <p className="text-sm text-slate-600">
-            Index private notes, PDFs, Markdown docs, or transcripts and retrieve verifiable
-            citations by page or timestamp.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Learning Library & RAG Retrieval"
+        subtitle="Index private notes, PDFs, Markdown docs, or transcripts and retrieve verifiable citations by page or timestamp."
+        icon={BookOpen}
+      />
 
       {/* Knowledge Search & Citations */}
       <ToolDrawer title="Search library and citations">
-        <Card className="border-indigo-100 shadow-sm">
+        <Card className="border-border shadow-sm">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <Search className="h-4 w-4 text-indigo-600" />
+              <Search className="h-4 w-4 text-primary" />
               Search Knowledge Base
             </CardTitle>
             <CardDescription>
               Searches only your private documents and administrator-approved shared study
               resources. Mode:{' '}
-              <strong className="text-slate-700">{library?.retrievalMode ?? 'keyword'}</strong>
+              <strong className="text-muted-foreground">{library?.retrievalMode ?? 'keyword'}</strong>
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -248,13 +243,13 @@ export default function InterviewLibraryPage() {
                 placeholder="Ask about Redis locks, indexing, project architecture, or concepts…"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                className="min-w-[240px] flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                className="min-w-[240px] flex-1 rounded-lg border border-border px-3 py-2 text-sm"
               />
               <select
                 aria-label="Filter library by topic"
                 value={topicFilter}
                 onChange={(e) => setTopicFilter(e.target.value)}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                className="rounded-lg border border-border bg-card px-2.5 py-2 text-sm"
               >
                 <option value="">All topics</option>
                 {(library?.topics ?? []).map((t) => (
@@ -266,7 +261,7 @@ export default function InterviewLibraryPage() {
               <Button
                 type="submit"
                 disabled={searchMutation.isPending || query.trim().length < 2}
-                className="bg-indigo-600 text-white hover:bg-indigo-700"
+                className="bg-primary text-primary-foreground hover:bg-primary/90"
               >
                 {searchMutation.isPending ? <Spinner /> : <Search className="mr-1.5 h-4 w-4" />}
                 Search sources
@@ -276,7 +271,7 @@ export default function InterviewLibraryPage() {
             {banner && (
               <p
                 role="status"
-                className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs text-teal-800"
+                className="rounded-lg border border-teal-500/30 bg-teal-500/10 px-3 py-2 text-xs text-teal-700 dark:text-teal-300"
               >
                 {banner}
               </p>
@@ -284,7 +279,7 @@ export default function InterviewLibraryPage() {
             {errorMsg && (
               <p
                 role="alert"
-                className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
+                className="rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs text-destructive"
               >
                 {errorMsg}
               </p>
@@ -292,9 +287,9 @@ export default function InterviewLibraryPage() {
 
             {searchResult && (
               <div className="space-y-3 border-t pt-4">
-                <p className="text-xs font-medium text-slate-700">{searchResult.message}</p>
+                <p className="text-xs font-medium text-muted-foreground">{searchResult.message}</p>
                 {!searchResult.found ? (
-                  <div className="rounded-xl border border-dashed border-slate-200 p-4 text-xs text-slate-600">
+                  <div className="rounded-xl border border-dashed border-border p-4 text-xs text-muted-foreground">
                     No indexed source matched "{searchResult.query}". Upload notes or add text below
                     to index relevant study material.
                   </div>
@@ -303,11 +298,11 @@ export default function InterviewLibraryPage() {
                     {searchResult.items.map((cit) => (
                       <div
                         key={cit.chunkId}
-                        className="rounded-xl border border-indigo-100 bg-indigo-50/30 p-3.5 text-xs"
+                        className="rounded-xl border border-border bg-primary/10 p-3.5 text-xs"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-semibold text-slate-900">{cit.title}</span>
+                            <span className="font-semibold text-foreground">{cit.title}</span>
                             <Badge variant="outline">{cit.sourceType}</Badge>
                             <Badge variant="secondary">{cit.locationLabel}</Badge>
                             {cit.videoId && (
@@ -317,11 +312,11 @@ export default function InterviewLibraryPage() {
                               </Badge>
                             )}
                           </div>
-                          <span className="font-medium text-indigo-700">
+                          <span className="font-medium text-primary">
                             Relevance {Math.round(cit.score * 100)}%
                           </span>
                         </div>
-                        <p className="mt-2 whitespace-pre-line leading-relaxed text-slate-700">
+                        <p className="mt-2 whitespace-pre-line leading-relaxed text-muted-foreground">
                           {cit.excerpt}
                         </p>
                       </div>
@@ -341,7 +336,7 @@ export default function InterviewLibraryPage() {
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
-                <FileText className="h-4 w-4 text-indigo-600" />
+                <FileText className="h-4 w-4 text-primary" />
                 Add Private Study Note or Project Doc
               </CardTitle>
               <CardDescription>
@@ -353,7 +348,7 @@ export default function InterviewLibraryPage() {
               <form className="space-y-3" onSubmit={handleAddNote}>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="block space-y-1 text-xs">
-                    <span className="font-medium text-slate-700">Title</span>
+                    <span className="font-medium text-muted-foreground">Title</span>
                     <input
                       aria-label="Note title"
                       required
@@ -362,29 +357,29 @@ export default function InterviewLibraryPage() {
                       placeholder="e.g. Redis Rate Limiting Notes"
                       value={noteTitle}
                       onChange={(e) => setNoteTitle(e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm"
+                      className="w-full rounded-lg border border-border px-2.5 py-2 text-sm"
                     />
                   </label>
                   <label className="block space-y-1 text-xs">
-                    <span className="font-medium text-slate-700">Topic</span>
+                    <span className="font-medium text-muted-foreground">Topic</span>
                     <input
                       aria-label="Note topic"
                       maxLength={120}
                       value={noteTopic}
                       onChange={(e) => setNoteTopic(e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm"
+                      className="w-full rounded-lg border border-border px-2.5 py-2 text-sm"
                     />
                   </label>
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="block space-y-1 text-xs">
-                    <span className="font-medium text-slate-700">Source type</span>
+                    <span className="font-medium text-muted-foreground">Source type</span>
                     <select
                       aria-label="Note source type"
                       value={noteType}
                       onChange={(e) => setNoteType(e.target.value as KnowledgeSourceType)}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                      className="w-full rounded-lg border border-border bg-card px-2.5 py-2 text-sm"
                     >
                       <option value="NOTES">Interview notes</option>
                       <option value="MARKDOWN">Markdown notes</option>
@@ -393,20 +388,20 @@ export default function InterviewLibraryPage() {
                     </select>
                   </label>
                   <label className="block space-y-1 text-xs">
-                    <span className="font-medium text-slate-700">Video ID (optional)</span>
+                    <span className="font-medium text-muted-foreground">Video ID (optional)</span>
                     <input
                       aria-label="Optional video ID"
                       maxLength={120}
                       placeholder="e.g. lec-04"
                       value={noteVideoId}
                       onChange={(e) => setNoteVideoId(e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm"
+                      className="w-full rounded-lg border border-border px-2.5 py-2 text-sm"
                     />
                   </label>
                 </div>
 
                 <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Content</span>
+                  <span className="font-medium text-muted-foreground">Content</span>
                   <textarea
                     aria-label="Study note content"
                     required
@@ -415,14 +410,14 @@ export default function InterviewLibraryPage() {
                     placeholder="Paste technical notes, trade-offs, or markdown sections…"
                     value={noteContent}
                     onChange={(e) => setNoteContent(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 p-2.5 text-sm"
+                    className="w-full rounded-lg border border-border p-2.5 text-sm"
                   />
                 </label>
 
                 <Button
                   type="submit"
                   disabled={addMutation.isPending}
-                  className="bg-indigo-600 text-white hover:bg-indigo-700"
+                  className="bg-primary text-primary-foreground hover:bg-primary/90"
                 >
                   {addMutation.isPending ? <Spinner /> : <BookOpen className="mr-1.5 h-4 w-4" />}
                   Index study note
@@ -434,7 +429,7 @@ export default function InterviewLibraryPage() {
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
-                <Upload className="h-4 w-4 text-teal-600" />
+                <Upload className="h-4 w-4 text-teal-700 dark:text-teal-300" />
                 Upload Document or Transcript
               </CardTitle>
               <CardDescription>
@@ -446,36 +441,36 @@ export default function InterviewLibraryPage() {
               <form className="space-y-3" onSubmit={handleUploadSubmit}>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="block space-y-1 text-xs">
-                    <span className="font-medium text-slate-700">Document title (optional)</span>
+                    <span className="font-medium text-muted-foreground">Document title (optional)</span>
                     <input
                       aria-label="Upload title"
                       maxLength={200}
                       placeholder="Uses filename if blank"
                       value={uploadTitle}
                       onChange={(e) => setUploadTitle(e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm"
+                      className="w-full rounded-lg border border-border px-2.5 py-2 text-sm"
                     />
                   </label>
                   <label className="block space-y-1 text-xs">
-                    <span className="font-medium text-slate-700">Topic</span>
+                    <span className="font-medium text-muted-foreground">Topic</span>
                     <input
                       aria-label="Upload topic"
                       maxLength={120}
                       value={uploadTopic}
                       onChange={(e) => setUploadTopic(e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm"
+                      className="w-full rounded-lg border border-border px-2.5 py-2 text-sm"
                     />
                   </label>
                 </div>
 
                 <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Select file</span>
+                  <span className="font-medium text-muted-foreground">Select file</span>
                   <input
                     ref={fileInputRef}
                     type="file"
                     aria-label="Knowledge file input"
                     accept=".pdf,.md,.markdown,.txt,.json,.vtt,.srt"
-                    className="block w-full rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-xs"
+                    className="block w-full rounded-lg border border-dashed border-border bg-muted/50 px-3 py-2 text-xs"
                   />
                 </label>
 
@@ -514,7 +509,7 @@ export default function InterviewLibraryPage() {
           ) : libError ? (
             <Button onClick={() => void refetchLib()}>Retry loading library</Button>
           ) : filteredDocs.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
+            <div className="rounded-xl border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
               No learning documents indexed yet. Add study notes or upload a PDF/transcript above.
             </div>
           ) : (
@@ -522,28 +517,28 @@ export default function InterviewLibraryPage() {
               {filteredDocs.map((doc) => (
                 <div
                   key={doc.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-3.5 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3.5 text-xs"
                 >
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-sm font-semibold text-slate-900">{doc.title}</span>
+                      <span className="text-sm font-semibold text-foreground">{doc.title}</span>
                       <Badge variant="outline">{doc.sourceType}</Badge>
                       <Badge variant="secondary">{doc.topic}</Badge>
                       <Badge variant="outline" className="gap-1">
                         {doc.visibility === 'ADMIN_APPROVED_SHARED' ? (
                           <>
-                            <ShieldCheck className="h-3 w-3 text-teal-600" />
+                            <ShieldCheck className="h-3 w-3 text-teal-700 dark:text-teal-300" />
                             Shared
                           </>
                         ) : (
                           <>
-                            <Lock className="h-3 w-3 text-slate-500" />
+                            <Lock className="h-3 w-3 text-muted-foreground" />
                             Private
                           </>
                         )}
                       </Badge>
                     </div>
-                    <p className="text-slate-500">
+                    <p className="text-muted-foreground">
                       {doc.chunkCount} chunks · v{doc.contentVersion}
                       {doc.originalFileName ? ` · ${doc.originalFileName}` : ''}
                     </p>
@@ -581,7 +576,7 @@ export default function InterviewLibraryPage() {
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className="text-rose-700 hover:bg-rose-50"
+                          className="text-destructive hover:bg-destructive/10"
                           disabled={deleteMutation.isPending}
                           onClick={() => void deleteMutation.mutateAsync(doc.id)}
                         >

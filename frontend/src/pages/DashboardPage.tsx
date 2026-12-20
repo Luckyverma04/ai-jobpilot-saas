@@ -30,6 +30,7 @@ import { useHealthQuery } from '@/hooks/useHealthQuery';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { UsageMeter, useUsageMeter } from '@/components/UsageMeter';
+import { PageHeader, Section, StatCard } from '@/components/ui/PagePrimitives';
 import { display } from './SourcesPanel';
 
 const series = [
@@ -51,7 +52,7 @@ function Trend({ days }: { days: DashboardAnalyticsDto['dailyActivity'] }) {
   const point = days[index];
   if (!peak || !point)
     return (
-      <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-10 text-center text-sm text-muted-foreground">
+      <div className="rounded-xl border border-dashed border-border bg-muted/40 px-4 py-10 text-center text-sm text-muted-foreground">
         No matches or applications in this period yet. Sync jobs and run matching to populate daily
         trends.
       </div>
@@ -59,12 +60,12 @@ function Trend({ days }: { days: DashboardAnalyticsDto['dailyActivity'] }) {
   const x = (i: number) => (100 * i) / (days.length - 1);
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-3 rounded-lg bg-slate-50 px-3 py-2 text-xs">
-        <strong className="text-slate-900">{stamp(point.date)} UTC</strong>
+      <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs">
+        <strong className="text-foreground">{stamp(point.date)} UTC</strong>
         {series.map(([k, label, color]) => (
-          <span key={k} className="inline-flex items-center gap-1.5 text-slate-700">
+          <span key={k} className="inline-flex items-center gap-1.5 text-muted-foreground">
             <span style={{ background: color }} className="inline-block size-2.5 rounded-full" />
-            {label} <b className="text-slate-900">{point[k]}</b>
+            {label} <b className="text-foreground">{point[k]}</b>
           </span>
         ))}
       </div>
@@ -75,7 +76,7 @@ function Trend({ days }: { days: DashboardAnalyticsDto['dailyActivity'] }) {
             <div
               key={n}
               style={{ bottom: n * 100 + '%' }}
-              className="absolute w-full border-t border-dashed border-slate-200"
+              className="absolute w-full border-t border-dashed border-border"
             >
               <span className="absolute -left-8 -top-2 w-7 text-right text-xs text-muted-foreground">
                 {peak * n}
@@ -103,7 +104,7 @@ function Trend({ days }: { days: DashboardAnalyticsDto['dailyActivity'] }) {
           ))}
         </svg>
         <div
-          className="absolute h-full border-l border-indigo-300"
+          className="absolute h-full border-l border-primary/40"
           style={{ left: x(index) + '%' }}
         />
         {series.map(([k, , color]) => (
@@ -151,7 +152,7 @@ function Trend({ days }: { days: DashboardAnalyticsDto['dailyActivity'] }) {
 
 function Panel({
   title,
-  accent = 'bg-indigo-500',
+  accent = 'bg-primary',
   to,
   children,
 }: {
@@ -161,23 +162,26 @@ function Panel({
   children: ReactNode;
 }) {
   return (
-    <section className="min-w-0 space-y-4 rounded-2xl border border-slate-200/90 bg-card p-5 shadow-sm">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
+    <Section
+      title={
+        <span className="inline-flex items-center gap-2.5">
           <span className={`h-2.5 w-2.5 rounded-full ${accent}`} />
-          <h3 className="font-semibold tracking-tight text-slate-900">{title}</h3>
-        </div>
-        {to && (
+          <span>{title}</span>
+        </span>
+      }
+      actions={
+        to ? (
           <Link
-            className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-indigo-600 transition hover:bg-indigo-50"
+            className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-primary transition hover:bg-primary/10"
             to={to}
           >
             View all <ArrowUpRight size={14} />
           </Link>
-        )}
-      </div>
+        ) : undefined
+      }
+    >
       {children}
-    </section>
+    </Section>
   );
 }
 
@@ -187,10 +191,10 @@ function Bars({ rows, total, color }: { rows: [string, number][]; total: number;
       {rows.map(([label, value]) => (
         <div key={label}>
           <div className="mb-1.5 flex items-start justify-between gap-3 text-sm">
-            <span className="break-words font-medium text-slate-700">{label}</span>
-            <b className="tabular-nums text-slate-900">{value}</b>
+            <span className="break-words font-medium text-foreground">{label}</span>
+            <b className="tabular-nums text-foreground">{value}</b>
           </div>
-          <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+          <div className="h-2 overflow-hidden rounded-full bg-muted">
             <div
               className={'h-full rounded-full transition-all ' + color}
               style={{
@@ -215,64 +219,64 @@ function Overview({ data }: { data: DashboardAnalyticsDto }) {
       value: k.matchedJobsCount,
       to: '/matches',
       icon: Target,
-      tone: 'border-t-indigo-500 hover:border-indigo-300',
-      iconTone: 'bg-indigo-50 text-indigo-600',
+      tone: 'border-t-primary hover:border-primary/40',
+      iconTone: 'bg-primary/10 text-primary',
     },
     {
       label: 'Strong matches',
       value: k.strongMatchesCount,
       to: '/matches',
       icon: Sparkles,
-      tone: 'border-t-emerald-500 hover:border-emerald-300',
-      iconTone: 'bg-emerald-50 text-emerald-600',
+      tone: 'border-t-emerald-500 hover:border-emerald-500/40',
+      iconTone: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
     },
     {
       label: 'Submitted applications',
       value: k.submittedApplications,
       to: '/applications',
       icon: Send,
-      tone: 'border-t-violet-500 hover:border-violet-300',
-      iconTone: 'bg-violet-50 text-violet-600',
+      tone: 'border-t-violet-500 hover:border-violet-500/40',
+      iconTone: 'bg-violet-500/15 text-violet-700 dark:text-violet-300',
     },
     {
       label: 'Needs manual action',
       value: k.needsManualActionCount,
       to: '/applications',
       icon: AlertCircle,
-      tone: 'border-t-amber-500 hover:border-amber-300',
-      iconTone: 'bg-amber-50 text-amber-700',
+      tone: 'border-t-amber-500 hover:border-amber-500/40',
+      iconTone: 'bg-amber-500/15 text-amber-800 dark:text-amber-300',
     },
     {
       label: 'Interview rate',
       value: k.interviewRatePct + '%',
       to: '/applications',
       icon: TrendingUp,
-      tone: 'border-t-sky-500 hover:border-sky-300',
-      iconTone: 'bg-sky-50 text-sky-600',
+      tone: 'border-t-sky-500 hover:border-sky-500/40',
+      iconTone: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
     },
     {
       label: 'Daily quota',
       value: k.dailyApplicationsUsed + ' / ' + k.maxApplicationsPerDay,
       to: '/automation',
       icon: Gauge,
-      tone: 'border-t-teal-500 hover:border-teal-300',
-      iconTone: 'bg-teal-50 text-teal-600',
+      tone: 'border-t-teal-500 hover:border-teal-500/40',
+      iconTone: 'bg-teal-500/15 text-teal-700 dark:text-teal-300',
     },
     {
       label: 'AI credits remaining',
       value: k.aiCreditsRemaining,
       to: '/billing',
       icon: Coins,
-      tone: 'border-t-fuchsia-500 hover:border-fuchsia-300',
-      iconTone: 'bg-fuchsia-50 text-fuchsia-600',
+      tone: 'border-t-fuchsia-500 hover:border-fuchsia-500/40',
+      iconTone: 'bg-fuchsia-500/15 text-fuchsia-700 dark:text-fuchsia-300',
     },
     {
       label: 'Automation',
       value: k.automationState,
       to: '/automation',
       icon: Bot,
-      tone: 'border-t-slate-400 hover:border-slate-300',
-      iconTone: 'bg-slate-100 text-slate-700',
+      tone: 'border-t-muted-foreground/60 hover:border-primary/40',
+      iconTone: 'bg-muted text-muted-foreground',
     },
   ] as const;
 
@@ -293,32 +297,35 @@ function Overview({ data }: { data: DashboardAnalyticsDto }) {
             </>
           }
         >
-          <section className="rounded-2xl border border-indigo-200/80 bg-gradient-to-r from-indigo-50 via-white to-violet-50 p-5 text-indigo-950 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-semibold text-indigo-950">Set up your job search</h3>
-              <Badge variant="secondary">Quick onboarding</Badge>
-            </div>
-            <div className="mt-3 flex flex-wrap gap-4 text-sm">
+          <Section
+            title="Set up your job search"
+            actions={<Badge variant="secondary">Quick onboarding</Badge>}
+          >
+            <div className="flex flex-wrap gap-3 text-sm">
               {steps.map(([label, done, to]) => (
                 <Link
                   key={label}
                   to={to}
                   className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 font-medium transition ${
                     done
-                      ? 'border-emerald-200 bg-emerald-50/80 text-emerald-800'
-                      : 'border-indigo-200 bg-white text-indigo-900 hover:border-indigo-400'
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                      : 'border-border bg-muted/40 text-foreground hover:border-primary/40'
                   }`}
                 >
                   {done ? (
-                    <CheckCircle2 size={16} className="text-emerald-600" aria-label="Completed" />
+                    <CheckCircle2
+                      size={16}
+                      className="text-emerald-600 dark:text-emerald-400"
+                      aria-label="Completed"
+                    />
                   ) : (
-                    <Circle size={16} className="text-indigo-500" aria-label="Pending" />
+                    <Circle size={16} className="text-primary" aria-label="Pending" />
                   )}
                   {label}
                 </Link>
               ))}
             </div>
-          </section>
+          </Section>
         </ToolDrawer>
       )}
       <div className="overview-tools">
@@ -378,7 +385,7 @@ function Overview({ data }: { data: DashboardAnalyticsDto }) {
                         {card.value}
                       </Badge>
                     ) : (
-                      <strong className="text-2xl font-bold tracking-tight tabular-nums text-slate-900">
+                      <strong className="text-2xl font-bold tracking-tight tabular-nums text-foreground">
                         {card.value}
                       </strong>
                     )}
@@ -402,28 +409,36 @@ function Overview({ data }: { data: DashboardAnalyticsDto }) {
           )}
         </Sheet>
       )}
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-white px-4 py-2.5 text-sm text-muted-foreground shadow-sm">
-        <Link to="/jobs" className="font-medium text-indigo-600 hover:underline">
+      <Link className="block rounded-xl border border-primary/30 bg-card px-4 py-3 text-sm font-semibold text-primary hover:underline" to={k.matchedJobsCount?'/matches':k.totalDiscoveredJobs?'/preferences':'/jobs'}>
+{k.strongMatchesCount?'Review '+k.strongMatchesCount+' strong '+(k.strongMatchesCount===1?'match':'matches'):k.matchedJobsCount?'Review your matches':k.totalDiscoveredJobs?'Check your job preferences':'Discover your first job'} →</Link>
+<div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <StatCard label="Matched jobs" value={k.matchedJobsCount} icon={Target} />
+        <StatCard label="Strong matches" value={k.strongMatchesCount} icon={Sparkles} />
+        <StatCard label="Submitted applications" value={k.submittedApplications} icon={Send} />
+        <StatCard label="AI credits remaining" value={k.aiCreditsRemaining} icon={Coins} />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm text-muted-foreground shadow-sm backdrop-blur-md">
+        <Link to="/jobs" className="font-medium text-primary hover:underline">
           {k.totalDiscoveredJobs} active catalog {k.totalDiscoveredJobs === 1 ? 'job' : 'jobs'}
         </Link>
-        <span className="text-slate-300">·</span>
-        <Link
-          to="/jobs"
-          className="font-medium text-slate-700 hover:text-indigo-600 hover:underline"
-        >
+        <span className="text-border">·</span>
+        <Link to="/jobs" className="font-medium text-foreground hover:text-primary hover:underline">
           {k.savedJobsCount} saved
         </Link>
-        <span className="text-slate-300">·</span>
+        <span className="text-border">·</span>
         <span>{k.averageMatchScore}% average match</span>
-        <span className="text-slate-300">·</span>
+        <span className="text-border">·</span>
         <span>
           {k.totalApplications} {k.totalApplications === 1 ? 'application' : 'applications'}
         </span>
-        <span className="text-slate-300">·</span>
-        <span className="font-medium text-emerald-700">{k.offerCount} offers</span>
+        <span className="text-border">·</span>
+        <span className="font-medium text-emerald-700 dark:text-emerald-300">
+          {k.offerCount} offers
+        </span>
         <Button
           size="sm"
-          variant="outline"
+          variant="secondary"
           aria-haspopup="dialog"
           onClick={() => showInsights(true)}
         >
@@ -479,14 +494,14 @@ function Overview({ data }: { data: DashboardAnalyticsDto }) {
             {!data.recentApplications.length && (
               <p className="text-sm text-muted-foreground">No applications yet.</p>
             )}
-            <div className="divide-y">
+            <div className="divide-y divide-border">
               {data.recentApplications.map((a) => (
                 <Link
                   key={a.id}
-                  className="block space-y-1.5 py-3 text-sm first:pt-0 last:pb-0 hover:text-indigo-600"
+                  className="block space-y-1.5 py-3 text-sm first:pt-0 last:pb-0 hover:text-primary"
                   to={'/applications?id=' + a.id}
                 >
-                  <strong className="block break-words text-slate-900">{a.title}</strong>
+                  <strong className="block break-words text-foreground">{a.title}</strong>
                   <p className="text-xs text-muted-foreground">
                     {a.companyName} · {stamp(a.updatedAt)}
                   </p>
@@ -499,7 +514,7 @@ function Overview({ data }: { data: DashboardAnalyticsDto }) {
             {!data.recentAutomationEvents.length && (
               <p className="text-sm text-muted-foreground">
                 No automation events yet.{' '}
-                <a href="/applications" className="font-medium text-indigo-600 underline">
+                <a href="/applications" className="font-medium text-primary underline">
                   Review drafts
                 </a>
               </p>
@@ -508,9 +523,9 @@ function Overview({ data }: { data: DashboardAnalyticsDto }) {
               {data.recentAutomationEvents.map((e) => (
                 <div
                   key={e.id}
-                  className="rounded-lg border-l-2 border-indigo-400 bg-slate-50/80 py-1.5 pl-3 pr-2 text-sm"
+                  className="rounded-lg border-l-2 border-primary bg-muted/45 py-1.5 pl-3 pr-2 text-sm"
                 >
-                  <p className="break-words text-slate-800">{e.message}</p>
+                  <p className="break-words text-foreground">{e.message}</p>
                   <time className="text-xs text-muted-foreground">
                     {new Date(e.createdAt).toLocaleString()}
                   </time>
@@ -540,20 +555,17 @@ function AdvancedAnalyticsSection() {
   if (!user || !meter.data) return null;
   if (!meter.data.advancedAnalytics) {
     return (
-      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-indigo-50/50 p-4 text-sm">
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-primary/5 p-4 text-sm">
         <div>
-          <strong className="text-slate-900">Advanced Analytics</strong>
-          <p className="text-xs text-slate-600">
+          <strong className="text-foreground">Advanced Analytics</strong>
+          <p className="text-xs text-muted-foreground">
             Source-level match scores and recommendation breakdowns are unlocked on Pro and Scale
             plans.
           </p>
         </div>
-        <Link
-          to="/billing"
-          className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
-        >
-          Upgrade to Pro
-        </Link>
+        <Button asChild size="sm">
+          <Link to="/billing">Upgrade to Pro</Link>
+        </Button>
       </section>
     );
   }
@@ -617,43 +629,42 @@ export function DashboardPage() {
       ),
   });
   return (
-    <div className="mx-auto max-w-7xl space-y-5">
-      <header className="flight-banner flex flex-wrap items-center justify-between gap-4 rounded-2xl border bg-gradient-to-r from-indigo-50/70 via-white to-violet-50/60 p-5 shadow-sm">
-        <Flight small />
-        <div>
-          <h2 className="text-2xl font-bold tracking-tight text-slate-900">
-            AI JobPilot Dashboard
-          </h2>
-          <p className="text-sm text-muted-foreground">Account totals and daily activity in UTC</p>
-        </div>
-        <div
-          className="flex flex-wrap items-center gap-1.5 rounded-xl border bg-white p-1 shadow-sm"
-          role="group"
-          aria-label="Daily activity range"
-        >
-          {[7, 30, 90].map((n) => (
+    <div className="space-y-6">
+      <PageHeader
+        title="AI JobPilot Dashboard"
+        subtitle="Account totals and daily activity in UTC"
+        icon={TrendingUp}
+        badge={<Flight small />}
+        actions={
+          <div
+            className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-card p-1 shadow-sm"
+            role="group"
+            aria-label="Daily activity range"
+          >
+            {[7, 30, 90].map((n) => (
+              <Button
+                size="sm"
+                key={n}
+                aria-pressed={n === range}
+                variant={range === n ? 'default' : 'ghost'}
+                onClick={() => setRange(n)}
+              >
+                {n}d
+              </Button>
+            ))}
             <Button
               size="sm"
-              key={n}
-              aria-pressed={n === range}
-              variant={range === n ? 'default' : 'ghost'}
-              onClick={() => setRange(n)}
+              variant="secondary"
+              aria-expanded={toolsOpen}
+              aria-label="Dashboard actions & export"
+              onClick={() => setToolsOpen(true)}
             >
-              {n}d
+              <SlidersHorizontal size={14} />
+              Tools
             </Button>
-          ))}
-          <Button
-            size="sm"
-            variant="outline"
-            aria-expanded={toolsOpen}
-            aria-label="Dashboard actions & export"
-            onClick={() => setToolsOpen(true)}
-          >
-            <SlidersHorizontal size={14} />
-            Tools
-          </Button>
-        </div>
-      </header>
+          </div>
+        }
+      />
       {toolsOpen && (
         <Sheet
           busy={csv.exporting}
@@ -661,14 +672,14 @@ export function DashboardPage() {
           close={() => setToolsOpen(false)}
         >
           <div className="space-y-4 text-sm">
-            <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-              <p className="font-semibold text-slate-900">Export analytics CSV</p>
-              <p className="text-xs text-slate-600">
+            <div className="space-y-2 rounded-xl border border-border bg-muted/40 p-4">
+              <p className="font-semibold text-foreground">Export analytics CSV</p>
+              <p className="text-xs text-muted-foreground">
                 Download your {range}-day UTC matches and application counts cleanly as CSV.
               </p>
               <Button
                 size="sm"
-                variant="outline"
+                variant="secondary"
                 loading={csv.exporting}
                 disabled={csv.exporting || !query.data?.dailyActivity.length || query.isFetching}
                 onClick={() =>
@@ -694,13 +705,13 @@ export function DashboardPage() {
                 <p role="alert">Analytics unavailable. Use refresh below to retry.</p>
               )}
             </div>
-            <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-              <p className="font-semibold text-slate-900">Refresh dashboard metrics</p>
-              <p className="text-xs text-slate-600">
+            <div className="space-y-2 rounded-xl border border-border bg-muted/40 p-4">
+              <p className="font-semibold text-foreground">Refresh dashboard metrics</p>
+              <p className="text-xs text-muted-foreground">
                 Refresh activity for this date range and check system health.
               </p>
               <Button
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 aria-label="Refresh dashboard"
                 loading={query.isFetching || health.isFetching}
@@ -733,7 +744,7 @@ export function DashboardPage() {
       {query.isError && (
         <p
           role="alert"
-          className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800"
+          className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive"
         >
           Could not refresh analytics. Please retry.
         </p>

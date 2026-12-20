@@ -96,7 +96,7 @@ function AuthForm({ mode, hash }: { mode: Mode; hash: string }) {
         <section className="rounded-2xl border bg-card p-6 shadow-sm sm:p-9">
           <h1 className="mb-5 text-2xl font-semibold tracking-tight">{title}</h1>
           {message ? (
-            <p role="status" className="text-emerald-800">
+            <p role="status" className="text-emerald-700 dark:text-emerald-300">
               {message}
             </p>
           ) : (
@@ -122,17 +122,17 @@ function AuthForm({ mode, hash }: { mode: Mode; hash: string }) {
                     <small>At least 10 characters, up to 72 UTF-8 bytes.</small>
                   )}
                   {errors[name] && (
-                    <span className="block text-red-700">{errors[name]?.message}</span>
+                    <span className="block text-destructive">{errors[name]?.message}</span>
                   )}
                 </label>
               ))}
               {errors.token && (
-                <p role="alert" className="text-sm text-red-700">
+                <p role="alert" className="text-sm text-destructive">
                   Invalid link. Open the complete link from your email.
                 </p>
               )}
               {action.error && (
-                <p role="alert" className="text-sm text-red-700">
+                <p role="alert" className="text-sm text-destructive">
                   {action.error.message}
                 </p>
               )}

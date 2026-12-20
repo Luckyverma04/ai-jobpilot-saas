@@ -38,16 +38,16 @@ export function InterviewProfileList({
   const [confirmId, setConfirmId] = useState<string | null>(null);
 
   return (
-    <Card className="border-slate-200/80 shadow-sm">
+    <Card className="border-border shadow-sm">
       <CardHeader>
-        <CardTitle className="text-slate-900">Saved preparation profiles</CardTitle>
+        <CardTitle className="text-foreground">Saved preparation profiles</CardTitle>
         <CardDescription>
           Profiles link your resume version with target role, difficulty, and interview language.
         </CardDescription>
       </CardHeader>
       <CardContent>
         {profiles.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-sm text-muted-foreground">
+          <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
             No preparation profiles created yet. Use the form above to configure your first role.
           </p>
         ) : (
@@ -60,16 +60,16 @@ export function InterviewProfileList({
                 <li
                   key={profile.id}
                   className={`flex flex-col justify-between gap-3 rounded-xl border p-4 sm:flex-row sm:items-center ${
-                    isSelected ? 'border-indigo-300 bg-indigo-50/40' : 'border-slate-200 bg-slate-50/50'
+                    isSelected ? 'border-primary/50 bg-primary/10' : 'border-border bg-muted/35'
                   }`}
                 >
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-slate-900">{profile.targetRole}</span>
-                      <Badge variant="outline" className="border-indigo-200 bg-indigo-50 text-indigo-700">
+                      <span className="font-semibold text-foreground">{profile.targetRole}</span>
+                      <Badge variant="outline" className="border-primary/30 bg-primary/10 text-primary">
                         {DIFFICULTY_LABELS[profile.preferredDifficulty]}
                       </Badge>
-                      <Badge variant="outline" className="border-violet-200 bg-violet-50 text-violet-700">
+                      <Badge variant="violet">
                         {LANGUAGE_LABELS[profile.preferredLanguage]}
                       </Badge>
                       {profile.experienceLevel && (
@@ -91,10 +91,9 @@ export function InterviewProfileList({
                     <Button
                       type="button"
                       size="sm"
-                      variant={isSelected ? 'default' : 'outline'}
+                      variant={isSelected ? 'default' : 'secondary'}
                       onClick={() => onSelect(profile)}
                       disabled={Boolean(deletingId)}
-                      className={isSelected ? 'bg-indigo-600 text-white hover:bg-indigo-700' : undefined}
                     >
                       {isSelected ? 'Selected' : 'Inspect intelligence'}
                     </Button>
@@ -142,7 +141,7 @@ export function InterviewProfileList({
                         disabled={Boolean(deletingId)}
                         aria-label={`Delete ${profile.targetRole}`}
                       >
-                        <Trash2 className="mr-1.5 h-3.5 w-3.5 text-rose-600" />
+                        <Trash2 className="mr-1.5 h-3.5 w-3.5 text-destructive" />
                         Delete
                       </Button>
                     )}

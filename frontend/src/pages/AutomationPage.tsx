@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Bot, Cpu, Gauge, ShieldAlert } from 'lucide-react';
 import {
   QueueStatusSchema,
   QueueReceiptSchema,
@@ -11,21 +12,78 @@ import {
 import { authorized, useSession } from '@/api/client';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Field, PageHeader, Section, StatCard } from '@/components/ui/PagePrimitives';
 import { display } from './SourcesPanel';
+
+type ControlSegment = {
+  id: AutomationState.STOPPED | AutomationState.PAUSED | SubmissionMode;
+  label: string;
+  code: string;
+  description: string;
+  warning?: boolean;
+};
+
+const CONTROL_SEGMENTS: ControlSegment[] = [
+  {
+    id: AutomationState.STOPPED,
+    label: 'Stopped',
+    code: 'STOPPED',
+    description: 'Halts all automation runs and blocks queued submit checks.',
+  },
+  {
+    id: AutomationState.PAUSED,
+    label: 'Paused',
+    code: 'PAUSED',
+    description: 'Temporarily suspends browser runs while preserving drafts.',
+  },
+  {
+    id: SubmissionMode.SEARCH_ONLY,
+    label: 'Search only',
+    code: 'SEARCH_ONLY',
+    description: 'Discovers and scores matching roles without filling forms.',
+  },
+  {
+    id: SubmissionMode.FILL_ONLY,
+    label: 'Fill only',
+    code: 'FILL_ONLY',
+    description: 'Prepares tailored application forms without submitting.',
+  },
+  {
+    id: SubmissionMode.REVIEW_BEFORE_SUBMIT,
+    label: 'Review before submit',
+    code: 'REVIEW_BEFORE_SUBMIT',
+    description: 'Fills applications and waits for your explicit approval.',
+  },
+  {
+    id: SubmissionMode.AUTO_SUBMIT,
+    label: 'Auto submit',
+    code: 'AUTO_SUBMIT',
+    description: 'Permits unattended live submissions up to your daily limit.',
+    warning: true,
+  },
+];
+
 export function Timeline({ items }: { items: AutomationLogDto[] }) {
   return (
-    <ol className="border-l pl-4 space-y-3 text-sm">
+    <ol className="space-y-3 border-l border-border pl-4 text-sm">
       {items.map((l) => (
         <li key={l.id}>
           <time className="block text-xs text-muted-foreground">
             {new Date(l.createdAt).toLocaleString()}
           </time>
-          <span className={l.level === 'WARN' ? 'text-amber-800' : ''}>{l.message}</span>
+          <span
+            className={
+              l.level === 'WARN' ? 'text-amber-700 dark:text-amber-300' : 'text-foreground'
+            }
+          >
+            {l.message}
+          </span>
         </li>
       ))}
     </ol>
   );
 }
+
 export function useActivity(page: number) {
   const user = useSession();
   return useQuery({
@@ -37,6 +95,7 @@ export function useActivity(page: number) {
     refetchInterval: 15000,
   });
 }
+
 function QueuePanel({ active }: { active: boolean }) {
   const user = useSession();
   const client = useQueryClient();
@@ -60,10 +119,12 @@ function QueuePanel({ active }: { active: boolean }) {
   const connected = !isError && data?.redisConnected;
   const enabled = connected && data?.workersEnabled;
   const disabled = !enabled || !active || push.isPending;
+
   return (
-    <section className="space-y-4 rounded-xl border bg-card p-5 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl font-semibold">Background queues</h2>
+    <Section
+      title="Redis & worker health"
+      description="Live BullMQ connection state, background queue counts, and manual enqueue controls."
+      actions={
         <div className="flex flex-wrap gap-2">
           <Badge variant={connected ? 'success' : 'secondary'}>
             Redis · {isLoading ? 'Checking' : connected ? 'Connected' : 'Offline / Fallback'}
@@ -72,27 +133,36 @@ function QueuePanel({ active }: { active: boolean }) {
             Workers · {enabled ? 'Connected' : 'Offline'}
           </Badge>
         </div>
-      </div>
+      }
+    >
       {!isLoading && !enabled && (
-        <p className="text-sm text-muted-foreground">
+        <div className="rounded-xl border border-border bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
           Background runs are unavailable. Direct actions in Jobs, Matches and Applications still
           work with your current settings.
-        </p>
+        </div>
       )}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {data?.queues.map(({ name, counts: c }) => (
-          <div className="rounded-lg bg-muted/50 p-3" key={name}>
-            <strong className="text-sm">{display(name)}</strong>
-            <p className="text-xs mt-2">
+          <div
+            className="rounded-xl border border-border bg-muted/40 p-4 transition-colors"
+            key={name}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <strong className="text-sm font-semibold text-foreground">{display(name)}</strong>
+              <Cpu className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">
               {c.WAITING} queued · {c.ACTIVE} running · {c.DELAYED} delayed
             </p>
-            <p className="text-xs mt-1">
+            <p className="mt-1 text-xs text-muted-foreground">
               {c.COMPLETED} completed · {c.FAILED} failed · {c.PAUSED} manual
             </p>
           </div>
         ))}
       </div>
-      <div className="flex flex-wrap gap-3">
+
+      <div className="flex flex-wrap items-center gap-3">
         <Button
           disabled={disabled || !user?.isAdmin}
           title="Only administrators can sync shared boards"
@@ -100,51 +170,64 @@ function QueuePanel({ active }: { active: boolean }) {
         >
           Queue Job Sync
         </Button>
-        <Button variant="outline" disabled={disabled} onClick={() => push.mutate('matching')}>
+        <Button variant="secondary" disabled={disabled} onClick={() => push.mutate('matching')}>
           Queue Job Matching
         </Button>
+        <p className="text-sm text-muted-foreground">
+          {active
+            ? 'Sync checks all active sources. Matching checks recent jobs and may use AI credits.'
+            : 'Set automation to Active to queue a run.'}
+        </p>
       </div>
-      <p className="text-sm text-muted-foreground">
-        {active
-          ? 'Sync checks all active sources. Matching checks recent jobs and may use AI credits.'
-          : 'Set automation to Active to queue a run.'}
-      </p>
-      {push.error && <p role="alert">{push.error.message}</p>}
+
+      {push.error && (
+        <p role="alert" className="text-sm font-medium text-destructive">
+          {push.error.message}
+        </p>
+      )}
       {push.data && (
-        <p role="status">
+        <p role="status" className="text-sm font-medium text-emerald-700 dark:text-emerald-300">
           {display(push.data.queue)} {push.data.deduplicated ? 'already queued' : 'accepted'}.
         </p>
       )}
-      {data?.tasks.map((t) => (
-        <div
-          key={t.id}
-          className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm"
-        >
-          <span>
-            {display(t.taskType)} · {new Date(t.createdAt).toLocaleString()}
-          </span>
-          <Badge
-            variant={
-              t.status === 'FAILED'
-                ? 'destructive'
-                : t.status === 'COMPLETED'
-                  ? 'success'
-                  : 'secondary'
-            }
-          >
-            {display(t.status)}
-          </Badge>
-          {t.errorMessage && <p className="w-full text-muted-foreground">{t.errorMessage}</p>}
+
+      {Boolean(data?.tasks.length) && (
+        <div className="divide-y divide-border rounded-xl border border-border bg-muted/20">
+          {data?.tasks.map((t) => (
+            <div
+              key={t.id}
+              className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm"
+            >
+              <span className="text-foreground">
+                {display(t.taskType)} · {new Date(t.createdAt).toLocaleString()}
+              </span>
+              <Badge
+                variant={
+                  t.status === 'FAILED'
+                    ? 'destructive'
+                    : t.status === 'COMPLETED'
+                      ? 'success'
+                      : 'secondary'
+                }
+              >
+                {display(t.status)}
+              </Badge>
+              {t.errorMessage && (
+                <p className="w-full text-xs text-muted-foreground">{t.errorMessage}</p>
+              )}
+            </div>
+          ))}
         </div>
-      ))}
-    </section>
+      )}
+    </Section>
   );
 }
+
 export default function AutomationPage() {
   const [page, setPage] = useState(1);
   const { data, isError } = useActivity(page);
-  const client = useQueryClient(),
-    user = useSession();
+  const client = useQueryClient();
+  const user = useSession();
   const action = useMutation({
     mutationFn: async (body: Record<string, string>) =>
       authorized('/job-preferences/automation-state', 'PATCH', body),
@@ -156,102 +239,273 @@ export default function AutomationPage() {
       );
     },
   });
+
+  const activeSegmentId =
+    data?.automationState === AutomationState.ACTIVE ? data.submissionMode : data?.automationState;
+
+  function requestMode(payload: Record<string, string>) {
+    if (action.isPending || !data) return;
+    if (
+      (payload.submissionMode ?? data.submissionMode) === SubmissionMode.AUTO_SUBMIT &&
+      payload.automationState !== AutomationState.STOPPED &&
+      payload.automationState !== AutomationState.PAUSED &&
+      !window.confirm('Allow automatic submission of live applications?')
+    )
+      return;
+    action.mutate(payload);
+  }
+  const selectSegment = (seg: ControlSegment) => {
+    if (action.isPending || seg.id === activeSegmentId) return;
+    if (seg.id === AutomationState.STOPPED || seg.id === AutomationState.PAUSED) {
+      if (data?.automationState !== seg.id) {
+        requestMode({ automationState: seg.id });
+      }
+      return;
+    }
+    const payload: Record<string, string> = { submissionMode: seg.id };
+    if (data?.automationState !== AutomationState.ACTIVE) {
+      payload.automationState = AutomationState.ACTIVE;
+    }
+    requestMode(payload);
+  };
+
   return (
-    <main className="space-y-6">
-      <h1 className="text-3xl font-bold tracking-tight">Automation control center</h1>
-      {isError && <p role="alert">Unable to load automation settings.</p>}
-      {action.error && <p role="alert">{action.error.message}</p>}
+    <div className="space-y-6">
+      <PageHeader
+        title="Automation"
+        accent="control center"
+        subtitle="Manage background queue health, submission guardrails, daily limits, and run history."
+        icon={Bot}
+        badge={
+          data ? (
+            <Badge variant={data.automationState === 'ACTIVE' ? 'success' : 'secondary'}>
+              {data.automationState}
+            </Badge>
+          ) : undefined
+        }
+      />
+
+      {isError && (
+        <p
+          role="alert"
+          className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          Unable to load automation settings.
+        </p>
+      )}
+      {action.error && (
+        <p
+          role="alert"
+          className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          {action.error.message}
+        </p>
+      )}
+
       {data ? (
         <>
-          <section className="grid gap-6 rounded-xl border bg-card p-5 shadow-sm md:grid-cols-2">
-            <div className="space-y-4">
-              <Badge variant={data.automationState === 'ACTIVE' ? 'success' : 'secondary'}>
-                {data.automationState}
-              </Badge>
-              <div className="flex flex-wrap gap-2">
-                {Object.values(AutomationState).map((s) => (
-                  <Button
-                    variant={s === data.automationState ? 'default' : 'outline'}
-                    disabled={action.isPending || data.automationState === s}
-                    key={s}
-                    onClick={() => action.mutate({ automationState: s })}
-                  >
-                    {display(s)}
-                  </Button>
-                ))}
-              </div>
-              <label className="block text-sm">
-                Submission mode
-                <select
-                  className="field"
-                  value={data.submissionMode}
-                  disabled={action.isPending}
-                  onChange={(e) => action.mutate({ submissionMode: e.target.value })}
-                >
-                  {Object.values(SubmissionMode).map((m) => (
-                    <option key={m} value={m}>
-                      {display(m)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <p className="text-sm text-muted-foreground">
-                Browser runs start in Applications. Auto submit permits real submissions. Pause or
-                stop blocks new runs and pending submit checks.
-              </p>
-            </div>
-            <div className="space-y-3 rounded-lg bg-muted/50 p-5">
-              <h2 className="font-medium">Daily browser submissions</h2>
-              <p className="text-3xl font-bold">
-                {data.dailyApplicationsUsed} / {data.maxApplicationsPerDay}
-              </p>
-              <progress
-                className="w-full"
-                aria-label="Daily quota"
-                value={data.dailyApplicationsUsed}
-                max={data.maxApplicationsPerDay || 1}
-              />
-              <p className="text-sm">
-                Resets at midnight UTC.{' '}
-                <a className="underline" href="/preferences">
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <StatCard
+              label="Engine state"
+              value={display(data.automationState)}
+              hint="Global execution gate"
+              icon={Bot}
+            />
+            <StatCard
+              label="Submission mode"
+              value={display(data.submissionMode)}
+              hint="Active workflow profile"
+              icon={ShieldAlert}
+            />
+            <StatCard
+              label="Daily browser submissions"
+              value={`${data.dailyApplicationsUsed} / ${data.maxApplicationsPerDay}`}
+              hint="Resets at midnight UTC"
+              icon={Gauge}
+            >
+              <div className="space-y-2 pt-1">
+                <progress
+                  className="h-2 w-full overflow-hidden rounded-full"
+                  aria-label="Daily quota"
+                  value={data.dailyApplicationsUsed}
+                  max={data.maxApplicationsPerDay || 1}
+                />
+                <a className="text-xs font-medium text-primary underline" href="/preferences">
                   Edit limit
                 </a>
-              </p>
-            </div>
-          </section>
-          <QueuePanel active={data.automationState === 'ACTIVE'} />
-          <h2 className="text-xl font-semibold">Recent runs</h2>
-          {!data.total && (
-            <div>
-              <p>No runs yet.</p>
-              <a className="text-primary underline" href="/applications">
-                Review an application to get started
-              </a>
-            </div>
-          )}
-          {data.items.map((t) => (
-            <section className="space-y-4 rounded-xl border bg-card p-5" key={t.id}>
-              <div className="flex flex-wrap justify-between gap-2">
-                <strong>{display(t.taskType)}</strong>
-                <Badge variant="outline">{display(t.status)}</Badge>
               </div>
-              <Timeline items={t.logs} />
-            </section>
-          ))}
-          {data.total > 15 && (
-            <div className="flex gap-3">
-              <Button disabled={page === 1} onClick={() => setPage(page - 1)}>
-                Previous
-              </Button>
-              <Button disabled={page * 15 >= data.total} onClick={() => setPage(page + 1)}>
-                Next
-              </Button>
+            </StatCard>
+            <StatCard
+              label="Recorded runs"
+              value={data.total}
+              hint="Logged worker & browser tasks"
+              icon={Cpu}
+            />
+          </div>
+
+          <Section
+            title="Mode selector"
+            description="Choose whether automation is stopped, paused, or running under a specific submission guardrail."
+            actions={
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant={
+                    data.automationState === AutomationState.ACTIVE ? 'default' : 'secondary'
+                  }
+                  disabled={action.isPending || data.automationState === AutomationState.ACTIVE}
+                  onClick={() => requestMode({ automationState: AutomationState.ACTIVE })}
+                >
+                  Active
+                </Button>
+                <div className="min-w-[190px]">
+                  <Field label="Submission mode" htmlFor="automation-submission-mode">
+                    <select
+                      id="automation-submission-mode"
+                      className="field"
+                      value={data.submissionMode}
+                      disabled={action.isPending}
+                      onChange={(e) => requestMode({ submissionMode: e.target.value })}
+                    >
+                      {Object.values(SubmissionMode).map((m) => (
+                        <option key={m} value={m}>
+                          {display(m)}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                </div>
+              </div>
+            }
+          >
+            <div
+              role="radiogroup"
+              aria-label="Automation mode selector"
+              onKeyDown={(e) => {
+                const items = Array.from(
+                  e.currentTarget.querySelectorAll<HTMLButtonElement>('[role=radio]'),
+                );
+                if (
+                  !['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Home', 'End'].includes(
+                    e.key,
+                  )
+                )
+                  return;
+                e.preventDefault();
+                const i = items.indexOf(e.target as HTMLButtonElement);
+                const next =
+                  e.key === 'Home'
+                    ? 0
+                    : e.key === 'End'
+                      ? items.length - 1
+                      : (i + (/Right|Down/.test(e.key) ? 1 : -1) + items.length) % items.length;
+                items[next]?.focus();
+              }}
+              className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
+            >
+              {CONTROL_SEGMENTS.map((seg) => {
+                const selected = activeSegmentId === seg.id;
+                return (
+                  <button
+                    key={seg.id}
+                    type="button"
+                    role="radio"
+                    tabIndex={selected ? 0 : -1}
+                    aria-checked={selected}
+                    disabled={action.isPending}
+                    onClick={() => selectSegment(seg)}
+                    className={`flex flex-col items-start gap-1.5 rounded-xl border p-4 text-left transition-all ${
+                      seg.warning
+                        ? selected
+                          ? 'border-amber-500/70 bg-amber-500/15 text-foreground shadow-sm ring-2 ring-amber-500/30'
+                          : 'border-amber-500/40 bg-amber-500/5 text-foreground hover:border-amber-500/60 hover:bg-amber-500/10'
+                        : selected
+                          ? 'border-primary/60 bg-primary/10 text-foreground shadow-sm ring-2 ring-primary/25'
+                          : 'border-border bg-muted/35 text-foreground hover:border-primary/35 hover:bg-muted/60'
+                    }`}
+                  >
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <span className="text-sm font-semibold">{seg.label}</span>
+                      <Badge variant={seg.warning ? 'warning' : selected ? 'default' : 'outline'}>
+                        {seg.warning ? 'Caution' : seg.code}
+                      </Badge>
+                    </div>
+                    <span className="text-xs leading-relaxed text-muted-foreground">
+                      {seg.description}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-          )}
+            <p className="text-xs text-muted-foreground">
+              Use arrow keys to explore modes and Space to apply. Browser runs start in
+              Applications. Auto submit permits live submissions; Pause or Stop blocks new runs and
+              pending submit checks.
+            </p>
+          </Section>
+
+          <QueuePanel active={data.automationState === 'ACTIVE'} />
+
+          <Section
+            title="Recent runs"
+            description="Chronological log of automation tasks and queue executions."
+            actions={
+              data.total > 15 ? (
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={page === 1}
+                    onClick={() => setPage(page - 1)}
+                  >
+                    Previous
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={page * 15 >= data.total}
+                    onClick={() => setPage(page + 1)}
+                  >
+                    Next
+                  </Button>
+                </div>
+              ) : undefined
+            }
+          >
+            {!data.total ? (
+              <div className="rounded-xl border border-dashed border-border bg-muted/30 p-6 text-sm text-muted-foreground">
+                <p className="font-medium text-foreground">No runs yet.</p>
+                <a className="mt-1 inline-block text-primary underline" href="/applications">
+                  Review an application to get started
+                </a>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {data.items.map((t) => (
+                  <div
+                    className="space-y-3 rounded-xl border border-border bg-muted/30 p-4"
+                    key={t.id}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <strong className="text-sm font-semibold text-foreground">
+                        {display(t.taskType)}
+                      </strong>
+                      <Badge variant="outline">{display(t.status)}</Badge>
+                    </div>
+                    <Timeline items={t.logs} />
+                  </div>
+                ))}
+              </div>
+            )}
+          </Section>
         </>
       ) : (
-        !isError && <p>Loading activity…</p>
+        !isError && (
+          <Section title="Loading automation settings">
+            <p className="text-sm text-muted-foreground">Loading activity…</p>
+          </Section>
+        )
       )}
-    </main>
+    </div>
   );
 }

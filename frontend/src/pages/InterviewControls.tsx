@@ -78,7 +78,7 @@ export function InterviewControls() {
       .map(([name, v]) => (
         <label
           key={name}
-          className="flex items-center justify-between gap-2 rounded-lg bg-indigo-50 p-3"
+          className="flex items-center justify-between gap-2 rounded-lg border border-primary/20 bg-primary/10 p-3 text-foreground"
         >
           {name.replace(/[A-Z]/g, (x) => ' ' + x.toLowerCase())}
           {typeof v === 'boolean' ? (
@@ -86,7 +86,7 @@ export function InterviewControls() {
           ) : (
             <input
               type="number"
-              className="w-20 rounded border p-1"
+              className="w-20 rounded border border-input bg-background p-1 text-foreground"
               name={prefix + name}
               defaultValue={Number(v)}
               required
@@ -97,7 +97,7 @@ export function InterviewControls() {
         </label>
       ));
   return (
-    <section className="space-y-4 rounded-2xl border bg-white p-5 text-sm">
+    <section className="space-y-4 rounded-2xl border border-border bg-card p-5 text-sm shadow-sm backdrop-blur-md">
       <h2 className="text-xl font-bold">Interview controls</h2>
       <p>
         {d.sessions} sessions · {d.evaluations} assessments · {d.failures} failed operations ·{' '}
@@ -162,7 +162,7 @@ export function InterviewControls() {
             />
           </label>
           <div className="save-strip">
-            <button className="rounded-lg bg-indigo-700 px-4 py-2 text-white">
+            <button className="rounded-lg bg-primary px-4 py-2 text-primary-foreground">
               {save.isPending ? 'Saving…' : 'Save interview policy'}
             </button>
           </div>

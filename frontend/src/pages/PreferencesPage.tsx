@@ -23,6 +23,7 @@ import { authorized, useSession } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
+import { PageHeader } from '@/components/ui/PagePrimitives';
 
 const base = '/job-preferences';
 const labels = {
@@ -55,7 +56,7 @@ export function PreferencesPage() {
   });
   if (preferences.isError || resumes.isError)
     return (
-      <div role="alert" className="space-y-4 rounded-xl border bg-white p-6">
+      <div role="alert" className="space-y-4 rounded-2xl border border-border bg-card p-6">
         <p>Could not load job preferences or resumes.</p>
         <Button
           variant="outline"
@@ -137,7 +138,7 @@ function PreferencesForm({
   function error(name: keyof JobPreferenceDto) {
     const issue = errors[name];
     return issue ? (
-      <span role="alert" className="mt-1 block text-xs text-red-700">
+      <span role="alert" className="mt-1 block text-xs text-destructive">
         {issue.message ?? 'Check the values in this field.'}
       </span>
     ) : null;
@@ -165,7 +166,7 @@ function PreferencesForm({
           {values.map((v) => (
             <label key={v} className="cursor-pointer">
               <input className="peer sr-only" type="checkbox" value={v} {...register(name)} />
-              <span className="inline-flex rounded-full border bg-white px-3 py-1.5 text-sm text-slate-600 peer-checked:border-blue-400 peer-checked:bg-blue-50 peer-checked:text-blue-800 peer-focus-visible:ring-2">
+              <span className="inline-flex rounded-full border border-border bg-card px-3 py-1.5 text-sm text-muted-foreground peer-checked:border-primary/50 peer-checked:bg-primary/15 peer-checked:text-primary peer-focus-visible:ring-2">
                 {format(v)}
               </span>
             </label>
@@ -178,7 +179,7 @@ function PreferencesForm({
   return (
     <form
       noValidate
-      className="mx-auto max-w-5xl space-y-5 pb-4"
+      className="space-y-6 pb-4"
       onChange={() => save.reset()}
       onSubmit={handleSubmit(
         (values) => {
@@ -199,26 +200,26 @@ function PreferencesForm({
         },
       )}
     >
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Job preferences</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Choose roles and locations, then set your daily application limit.
-          </p>
-        </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => setTargetingOpen(true)}
-          aria-expanded={targetingOpen}
-          aria-haspopup="dialog"
-          aria-controls="preferences-targeting-sheet"
-        >
-          <SlidersHorizontal size={15} />
-          Company & keyword exclusions
-        </Button>
-      </header>
+      <PageHeader
+        title="Job"
+        accent="preferences"
+        subtitle="Choose roles and locations, then set your daily application limit."
+        icon={SlidersHorizontal}
+        actions={
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => setTargetingOpen(true)}
+            aria-expanded={targetingOpen}
+            aria-haspopup="dialog"
+            aria-controls="preferences-targeting-sheet"
+          >
+            <SlidersHorizontal size={15} />
+            Company & keyword exclusions
+          </Button>
+        }
+      />
       <fieldset disabled={save.isPending} className="min-w-0 space-y-5">
         <Card>
           <CardHeader>
@@ -281,7 +282,7 @@ function PreferencesForm({
                 {error('salaryMax')}
               </label>
             </div>
-            <div className="rounded-lg bg-slate-50 p-4">
+            <div className="rounded-lg border border-border bg-muted/40 p-4">
               <div className="flex justify-between gap-2 text-sm font-medium">
                 <label htmlFor="score">Minimum match score</label>
                 <output className="font-bold text-primary">{score}%</output>
@@ -291,7 +292,7 @@ function PreferencesForm({
                 type="range"
                 min={0}
                 max={100}
-                className="mt-3 w-full accent-blue-600"
+                className="mt-3 w-full accent-primary"
                 {...register('minMatchScore', { valueAsNumber: true })}
               />
               {error('minMatchScore')}
@@ -419,7 +420,7 @@ function PreferencesForm({
               </label>
             </div>
             {mode === SubmissionMode.AUTO_SUBMIT && (
-              <p className="text-sm text-amber-800">
+              <p className="text-sm text-amber-800 dark:text-amber-300">
                 Auto submit can send a real application when you start a run.
               </p>
             )}
@@ -453,14 +454,14 @@ function PreferencesForm({
           </CardContent>
         </Card>
       </fieldset>
-      <div className="save-strip sticky bottom-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white p-4 shadow-md">
+      <div className="save-strip sticky bottom-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4 shadow-md backdrop-blur-md">
         <div className="text-sm">
           {save.error ? (
-            <p role="alert" className="text-red-700">
+            <p role="alert" className="text-destructive">
               {save.error.message}
             </p>
           ) : save.isSuccess ? (
-            <p role="status" className="text-emerald-700">
+            <p role="status" className="text-emerald-700 dark:text-emerald-300">
               Preferences saved
             </p>
           ) : isDirty ? (

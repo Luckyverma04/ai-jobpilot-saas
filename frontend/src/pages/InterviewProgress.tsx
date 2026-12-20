@@ -22,6 +22,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Loader } from '@/components/ui/Loader';
+import { PageHeader } from '@/components/ui/PagePrimitives';
 const metric = z.number().int().min(0).max(100);
 const points = z.array(z.object({ name: z.string(), score: metric }));
 const evidence = z.object({
@@ -65,7 +66,7 @@ const schema = z.object({
   ),
   practice: z.array(z.object({ exerciseId: z.string(), createdAt: z.string() })),
 });
-const link = 'font-semibold text-indigo-700 hover:text-indigo-900 underline underline-offset-4';
+const link = 'font-semibold text-primary hover:text-foreground underline underline-offset-4';
 const insufficient = 'Complete more practice sessions to calculate readiness.';
 function Bars({ items }: { items: z.infer<typeof points> }) {
   return items.length ? (
@@ -73,19 +74,19 @@ function Bars({ items }: { items: z.infer<typeof points> }) {
       {items.map(({ name, score }) => (
         <li key={name} className="space-y-1.5">
           <div className="flex items-center justify-between gap-2 text-sm">
-            <span className="truncate font-medium text-slate-700">{name}</span>
+            <span className="truncate font-medium text-muted-foreground">{name}</span>
             <Badge
               variant="outline"
               className={
                 score < 60
-                  ? 'border-amber-200 bg-amber-50 text-amber-800'
-                  : 'border-teal-200 bg-teal-50 text-teal-800'
+                  ? 'border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300'
+                  : 'border-teal-500/30 bg-teal-500/10 text-teal-700 dark:text-teal-300'
               }
             >
               {score}%
             </Badge>
           </div>
-          <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
+          <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted/50">
             <div
               role="progressbar"
               aria-label={name}
@@ -105,7 +106,7 @@ function Bars({ items }: { items: z.infer<typeof points> }) {
       ))}
     </ul>
   ) : (
-    <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-4 text-sm text-slate-500">
+    <p className="rounded-xl border border-dashed border-border bg-muted/50 p-4 text-sm text-muted-foreground">
       No assessments yet. Complete a mock interview or practice question to see analytics.
     </p>
   );
@@ -140,53 +141,43 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
   const weak = d.topics.find((t) => t.score < 60);
   const studyPct = learning.total ? Math.round((learning.done / learning.total) * 100) : 0;
   const next = (
-    <section className="relative overflow-hidden rounded-2xl border border-indigo-300/40 bg-gradient-to-br from-indigo-700 via-indigo-600 to-violet-700 p-6 text-white shadow-md">
+    <section className="relative overflow-hidden rounded-2xl border border-primary/30 bg-primary/10 p-6 text-foreground shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-2">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-medium text-indigo-100">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-primary/25 bg-card px-3 py-1 text-xs font-medium text-primary">
             <CalendarCheck2 className="h-3.5 w-3.5" />
             Study Progress
           </div>
-          <h2 className="text-xl font-bold">Interview preparation</h2>
-          <p className="text-sm text-indigo-100">
-            {learning.done} of {learning.total} study tasks complete ({studyPct}
-            %)
+          <h2 className="text-xl font-bold text-foreground">Interview preparation</h2>
+          <p className="text-sm text-muted-foreground">
+            {learning.done} of {learning.total} study tasks complete ({studyPct}%)
           </p>
           {learning.next && (
-            <p className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-medium text-white">
+            <p className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground">
               Next · {learning.next.date} · {learning.next.topic}
             </p>
           )}
           {weak && (
-            <p className="text-xs font-medium text-amber-200">
+            <p className="text-xs font-medium text-amber-800 dark:text-amber-3000 dark:text-amber-300">
               Suggested focus: Review {weak.name} with a worked example.
             </p>
           )}
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button
-            asChild
-            size="sm"
-            className="bg-white font-semibold text-indigo-700 shadow-sm hover:bg-indigo-50"
-          >
+          <Button asChild size="sm">
             <Link to={d.active ? '/interview/mock/' + d.active : '/interview/roadmap'}>
               {d.active ? 'Resume interview' : 'Open study plan'}
             </Link>
           </Button>
-          <Button
-            asChild
-            size="sm"
-            variant="outline"
-            className="border-white/30 bg-white/10 text-white hover:bg-white/20 hover:text-white"
-          >
+          <Button asChild size="sm" variant="secondary">
             <Link to="/interview/analytics">Review progress</Link>
           </Button>
         </div>
       </div>
-      <div className="mt-4 h-2 w-full overflow-hidden rounded-full bg-white/20">
+      <div className="mt-4 h-2 w-full overflow-hidden rounded-full bg-muted">
         <div
           style={{ width: `${studyPct}%` }}
-          className="h-full rounded-full bg-teal-300 transition-all"
+          className="h-full rounded-full bg-teal-500/100 transition-all"
         />
       </div>
     </section>
@@ -213,45 +204,45 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
     evaluations: 'AI evaluations',
   };
   return (
-    <main className="mx-auto max-w-6xl space-y-6 pb-10 text-slate-900">
+    <div className="space-y-6 pb-10 text-foreground">
       <InterviewSubNav />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-            {history ? 'Practice history' : 'Interview progress'}
-          </h1>
-          <p className="text-sm text-slate-600">
-            {history
-              ? 'Review completed mock interviews and saved coding or system design sessions.'
-              : 'Track practice consistency, readiness across rubrics, and daily quota consumption.'}
-          </p>
-        </div>
-        {!history && (
-          <Button asChild size="sm" variant="outline">
-            <a
-              download="practice-summary.json"
-              href={'data:application/json;charset=utf-8,' + encodeURIComponent(report)}
-            >
-              <Download className="mr-1.5 h-4 w-4" />
-              Download anonymous summary
-            </a>
-          </Button>
-        )}
-      </div>
+      <PageHeader
+        title={history ? 'Practice' : 'Interview'}
+        accent={history ? 'history' : 'progress'}
+        subtitle={
+          history
+            ? 'Review completed mock interviews and saved coding or system design sessions.'
+            : 'Track practice consistency, readiness across rubrics, and daily quota consumption.'
+        }
+        icon={history ? HistoryIcon : BarChart3}
+        actions={
+          !history ? (
+            <Button asChild size="sm" variant="secondary">
+              <a
+                download="practice-summary.json"
+                href={'data:application/json;charset=utf-8,' + encodeURIComponent(report)}
+              >
+                <Download className="mr-1.5 h-4 w-4" />
+                Download anonymous summary
+              </a>
+            </Button>
+          ) : undefined
+        }
+      />
 
       {history ? (
         <div className="grid gap-6 lg:grid-cols-2">
-          <Card className="border-indigo-100/80 shadow-sm">
+          <Card className="border-border shadow-sm">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-lg">
-                <HistoryIcon className="h-5 w-5 text-indigo-600" />
+                <HistoryIcon className="h-5 w-5 text-primary" />
                 Recent interviews
               </CardTitle>
               <CardDescription>Click any session to review or continue.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-2">
               {!d.history.length ? (
-                <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-5 text-sm text-slate-600">
+                <div className="rounded-xl border border-dashed border-border bg-muted/50 p-5 text-sm text-muted-foreground">
                   No mock interviews yet.{' '}
                   <Link className={link} to="/interview/mock">
                     Start your first mock
@@ -261,13 +252,13 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
                 d.history.map((x) => (
                   <Link
                     key={x.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white p-3.5 text-sm transition hover:border-indigo-300 hover:bg-indigo-50/40"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card p-3.5 text-sm transition hover:border-primary/35 hover:bg-primary/10"
                     to={'/interview/mock/' + x.id}
                   >
-                    <span className="font-semibold text-slate-900">{x.targetRole}</span>
+                    <span className="font-semibold text-foreground">{x.targetRole}</span>
                     <div className="flex items-center gap-2">
                       <Badge variant="outline">{x.status}</Badge>
-                      <span className="text-xs text-slate-500">{x.createdAt.slice(0, 10)}</span>
+                      <span className="text-xs text-muted-foreground">{x.createdAt.slice(0, 10)}</span>
                     </div>
                   </Link>
                 ))
@@ -277,7 +268,7 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
 
           <ToolDrawer title="Coding and design history">
             {' '}
-            <Card className="border-indigo-100/80 shadow-sm">
+            <Card className="border-border shadow-sm">
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-lg">
                   <Activity className="h-5 w-5 text-violet-600" />
@@ -289,17 +280,17 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
               </CardHeader>
               <CardContent className="space-y-2">
                 {!d.practice.length ? (
-                  <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-5 text-sm text-slate-500">
+                  <p className="rounded-xl border border-dashed border-border bg-muted/50 p-5 text-sm text-muted-foreground">
                     No attempts saved.
                   </p>
                 ) : (
                   d.practice.map((x, i) => (
                     <div
                       key={i}
-                      className="flex items-center justify-between rounded-xl border border-slate-200/80 px-3.5 py-2.5 text-sm"
+                      className="flex items-center justify-between rounded-xl border border-border px-3.5 py-2.5 text-sm"
                     >
-                      <span className="font-medium text-slate-800">{x.exerciseId}</span>
-                      <span className="text-xs text-slate-500">{x.createdAt.slice(0, 10)}</span>
+                      <span className="font-medium text-foreground">{x.exerciseId}</span>
+                      <span className="text-xs text-muted-foreground">{x.createdAt.slice(0, 10)}</span>
                     </div>
                   ))
                 )}
@@ -317,13 +308,13 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
                   name: 'Completed mocks',
                   value: d.completed,
                   icon: CheckCircle2,
-                  tone: 'bg-teal-50 text-teal-600',
+                  tone: 'bg-teal-500/10 text-teal-700 dark:text-teal-300',
                 },
                 {
                   name: 'Bank questions practiced',
                   value: d.practiced,
                   icon: Sparkles,
-                  tone: 'bg-indigo-50 text-indigo-600',
+                  tone: 'bg-primary/10 text-primary',
                 },
                 {
                   name: 'Answers submitted',
@@ -340,11 +331,11 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
               ].map((stat) => {
                 const StatIcon = stat.icon;
                 return (
-                  <Card key={stat.name} className="border-indigo-100/80 shadow-sm">
+                  <Card key={stat.name} className="border-border shadow-sm">
                     <CardContent className="flex items-center justify-between p-4">
                       <div>
-                        <p className="text-xs font-medium text-slate-500">{stat.name}</p>
-                        <strong className="mt-1 block text-2xl font-bold tabular-nums text-slate-900">
+                        <p className="text-xs font-medium text-muted-foreground">{stat.name}</p>
+                        <strong className="mt-1 block text-2xl font-bold tabular-nums text-foreground">
                           {stat.value}
                         </strong>
                       </div>
@@ -358,12 +349,12 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
             </div>
           </ToolDrawer>
 
-          <Card className="border-indigo-100/80 shadow-sm">
+          <Card className="border-border shadow-sm">
             <CardHeader>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <CardTitle className="flex items-center gap-2 text-lg">
-                    <Target className="h-5 w-5 text-indigo-600" />
+                    <Target className="h-5 w-5 text-primary" />
                     Practice readiness
                   </CardTitle>
                   <CardDescription>
@@ -371,7 +362,7 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
                     practice progress, not hiring probability.
                   </CardDescription>
                 </div>
-                <Badge className="bg-indigo-50 text-indigo-800 hover:bg-indigo-50 text-sm px-3 py-1">
+                <Badge className="bg-primary/10 text-primary hover:bg-primary/10 text-sm px-3 py-1">
                   {r.score === null ? insufficient : `${r.score}% Readiness`}
                 </Badge>
               </div>
@@ -389,14 +380,14 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
               </ToolDrawer>
               {d.jobs.length > 0 && (
                 <div className="space-y-1.5 pt-1">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     Job-specific readiness
                   </p>
                   <div className="flex flex-wrap gap-2">
                     {d.jobs.map((j, i) => (
                       <Link
                         key={j.id}
-                        className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-indigo-700 hover:border-indigo-300"
+                        className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-primary hover:border-primary/35"
                         to={'/interview/jobs/' + j.id}
                       >
                         Job {i + 1} · {j.score === null ? insufficient : j.score + '%'}
@@ -409,10 +400,10 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
           </Card>
 
           <div className="grid gap-5 md:grid-cols-2">
-            <Card className="border-indigo-100/80 shadow-sm">
+            <Card className="border-border shadow-sm">
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base">
-                  <BarChart3 className="h-4 w-4 text-indigo-600" />
+                  <BarChart3 className="h-4 w-4 text-primary" />
                   Topics · weakest to strongest
                 </CardTitle>
               </CardHeader>
@@ -420,10 +411,10 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
                 <Bars items={d.topics} />
               </CardContent>
             </Card>
-            <Card className="border-indigo-100/80 shadow-sm">
+            <Card className="border-border shadow-sm">
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base">
-                  <Activity className="h-4 w-4 text-teal-600" />
+                  <Activity className="h-4 w-4 text-teal-700 dark:text-teal-300" />
                   Recent practice days
                 </CardTitle>
               </CardHeader>
@@ -434,7 +425,7 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
           </div>
 
           <ToolDrawer title="Practice allowances">
-            <Card className="border-indigo-100/80 shadow-sm">
+            <Card className="border-border shadow-sm">
               <CardHeader>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -463,6 +454,6 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
           </ToolDrawer>
         </>
       )}
-    </main>
+    </div>
   );
 }

@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { ApiClientError, useSession } from '@/api/client';
 import { InterviewSubNav } from '@/components/interview/InterviewSubNav';
+import { PageHeader, Section } from '@/components/ui/PagePrimitives';
 import {
   useCreateMockSession,
   useDeleteMockSession,
@@ -69,12 +70,12 @@ const LANGUAGES: Array<{ value: InterviewLanguage; label: string }> = [
 ];
 
 const STATUS_BADGE: Record<string, string> = {
-  CREATED: 'border-indigo-200 bg-indigo-50 text-indigo-800',
-  IN_PROGRESS: 'border-teal-200 bg-teal-50 text-teal-800',
-  PAUSED: 'border-amber-200 bg-amber-50 text-amber-800',
-  COMPLETED: 'border-emerald-200 bg-emerald-50 text-emerald-800',
-  ABANDONED: 'border-slate-200 bg-slate-100 text-slate-700',
-  FAILED: 'border-rose-200 bg-rose-50 text-rose-800',
+  CREATED: 'border-primary/30 bg-primary/10 text-primary',
+  IN_PROGRESS: 'border-teal-500/30 bg-teal-500/15 text-teal-700 dark:text-teal-300',
+  PAUSED: 'border-amber-500/35 bg-amber-500/15 text-amber-800 dark:text-amber-300',
+  COMPLETED: 'border-emerald-500/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+  ABANDONED: 'border-border bg-muted text-muted-foreground',
+  FAILED: 'border-destructive/35 bg-destructive/10 text-destructive',
 };
 
 function formatDuration(seconds: number) {
@@ -250,13 +251,13 @@ export function InterviewMockPage() {
 
   if (!features?.prepEnabled) {
     return (
-      <Card className="border-amber-200 bg-amber-50/70">
+      <Card className="border-amber-500/35 bg-amber-500/10">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-amber-900">
+          <CardTitle className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
             <AlertTriangle className="h-5 w-5" />
             Interview Preparation is currently disabled
           </CardTitle>
-          <CardDescription className="text-amber-800">
+          <CardDescription className="text-muted-foreground">
             Ask an administrator to enable <code>ENABLE_INTERVIEW_PREP</code> before starting mock
             interviews.
           </CardDescription>
@@ -267,10 +268,12 @@ export function InterviewMockPage() {
 
   if (!user?.emailVerified) {
     return (
-      <Card className="border-amber-200 bg-amber-50/70">
+      <Card className="border-amber-500/35 bg-amber-500/10">
         <CardHeader>
-          <CardTitle className="text-amber-900">Verify your email to use Mock Interview</CardTitle>
-          <CardDescription className="text-amber-800">
+          <CardTitle className="text-amber-800 dark:text-amber-300">
+            Verify your email to use Mock Interview
+          </CardTitle>
+          <CardDescription className="text-muted-foreground">
             Email verification is required before launching interactive mock interview sessions.
           </CardDescription>
         </CardHeader>
@@ -289,41 +292,42 @@ export function InterviewMockPage() {
     const primaryCount = activeSession
       ? activeSession.turns.filter((t) => t.turnKind === 'PRIMARY').length
       : 0;
+    const latestEvaluatedTurn = activeSession
+      ? [...activeSession.turns].reverse().find((t) => Boolean(t.latestEvaluation))
+      : undefined;
+    const latestRubricEval = latestEvaluatedTurn?.latestEvaluation ?? null;
 
     return (
       <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-              Interactive Mock Interview
-            </h1>
-            <p className="text-sm text-slate-600">
-              Server-authoritative session state with automatic save, pause/resume recovery, and
-              adaptive follow-ups.
-            </p>
-          </div>
-          <Button asChild variant="outline" size="sm">
-            <Link to="/interview/mock">
-              <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
-              All Sessions / New Setup
-            </Link>
-          </Button>
-        </div>
-
         <InterviewSubNav />
+
+        <PageHeader
+          title="Interactive"
+          accent="Mock Interview"
+          subtitle="Server-authoritative session state with automatic save, pause/resume recovery, and adaptive follow-ups."
+          icon={MessageSquare}
+          actions={
+            <Button asChild variant="secondary" size="sm">
+              <Link to="/interview/mock">
+                <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                All Sessions / New Setup
+              </Link>
+            </Button>
+          }
+        />
 
         {sessionQuery.isLoading ? (
           <Skeleton className="h-64 w-full" />
         ) : sessionQuery.isError || !activeSession ? (
-          <Card className="border-rose-200 bg-rose-50/70">
+          <Card className="border-destructive/35 bg-destructive/10">
             <CardHeader>
-              <CardTitle className="text-rose-900">Mock session could not be loaded</CardTitle>
-              <CardDescription className="text-rose-800">
+              <CardTitle className="text-destructive">Mock session could not be loaded</CardTitle>
+              <CardDescription className="text-muted-foreground">
                 It may have been deleted or belongs to another account.
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <Button asChild variant="outline" size="sm">
+              <Button asChild variant="secondary" size="sm">
                 <Link to="/interview/mock">Return to Mock Interview Setup</Link>
               </Button>
             </CardContent>
@@ -333,7 +337,7 @@ export function InterviewMockPage() {
             {errorBanner ? (
               <div
                 role="alert"
-                className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+                className="flex items-center gap-2 rounded-lg border border-destructive/35 bg-destructive/10 px-4 py-3 text-sm text-destructive"
               >
                 <AlertTriangle className="h-4 w-4 shrink-0" />
                 {errorBanner}
@@ -343,19 +347,19 @@ export function InterviewMockPage() {
             {statusNotice ? (
               <div
                 role="status"
-                className="flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900"
+                className="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/10 px-4 py-3 text-sm text-foreground"
               >
-                <Sparkles className="h-4 w-4 shrink-0 text-indigo-600" />
+                <Sparkles className="h-4 w-4 shrink-0 text-primary" />
                 {statusNotice}
               </div>
             ) : null}
 
             {/* Session Header Bar */}
-            <Card className="border-indigo-100">
+            <Card className="border-border">
               <CardContent className="flex flex-wrap items-center justify-between gap-4 pt-5">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-slate-900">
+                    <span className="font-semibold text-foreground">
                       {activeSession.targetRole ?? 'General Software Role'}
                     </span>
                     {activeSession.companyName ? (
@@ -364,7 +368,7 @@ export function InterviewMockPage() {
                     <Badge
                       variant="outline"
                       className={
-                        STATUS_BADGE[activeSession.status] ?? 'bg-slate-100 text-slate-700'
+                        STATUS_BADGE[activeSession.status] ?? 'bg-muted text-muted-foreground'
                       }
                     >
                       {activeSession.status.replace('_', ' ')}
@@ -374,7 +378,7 @@ export function InterviewMockPage() {
                     </Badge>
                     <Badge variant="outline">{activeSession.language}</Badge>
                   </div>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-muted-foreground">
                     Topic{' '}
                     {Math.min(primaryCount, activeSession.targetQuestionCount ?? primaryCount)} of{' '}
                     {activeSession.targetQuestionCount ?? primaryCount} ·{' '}
@@ -385,10 +389,10 @@ export function InterviewMockPage() {
 
                 <div className="flex flex-wrap items-center gap-2">
                   <span
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-muted/50 px-3 py-1.5 text-xs font-medium text-foreground"
                     aria-label="Session timer"
                   >
-                    <Clock className="h-3.5 w-3.5 text-indigo-600" />
+                    <Clock className="h-3.5 w-3.5 text-primary" />
                     {formatDuration(elapsedSeconds)} / {activeSession.durationMinutes ?? 20}m
                   </span>
 
@@ -494,173 +498,169 @@ export function InterviewMockPage() {
               </CardContent>
             </Card>
 
-            {/* Current Active Question or Completed Summary */}
-            {isFinished ? (
-              <Card className="border-emerald-200 bg-emerald-50/50">
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-emerald-950">
-                    <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-                    Interview Summary ({activeSession.status})
-                  </CardTitle>
-                  <CardDescription className="text-emerald-900">
-                    {activeSession.summaryFeedback ??
-                      'Session finished. Review your recorded answers below.'}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="flex flex-wrap gap-3">
-                  <Button asChild size="sm">
-                    <Link to="/interview/mock">Start Another Mock Interview</Link>
-                  </Button>
-                  <Button asChild size="sm" variant="outline">
-                    <Link to="/interview">Back to Overview</Link>
-                  </Button>
-                </CardContent>
-              </Card>
-            ) : isPaused ? (
-              <Card className="border-amber-200 bg-amber-50/60">
-                <CardHeader>
-                  <CardTitle className="text-amber-950">Mock interview paused</CardTitle>
-                  <CardDescription className="text-amber-900">
-                    Click Resume whenever you are ready to answer Turn #
-                    {activeTurn?.turnNumber ?? 1}.
-                  </CardDescription>
-                </CardHeader>
-              </Card>
-            ) : activeTurn ? (
-              <Card className="border-indigo-200 shadow-sm">
-                <CardHeader>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Badge className="bg-indigo-600 text-white">
-                        Turn #{activeTurn.turnNumber}
-                      </Badge>
-                      {activeTurn.turnKind === 'FOLLOW_UP' ? (
-                        <Badge
-                          className="border-amber-200 bg-amber-50 text-amber-800"
-                          variant="outline"
-                        >
-                          Adaptive Follow-up
-                        </Badge>
-                      ) : null}
-                      {activeTurn.topic ? (
-                        <Badge variant="outline">{activeTurn.topic}</Badge>
-                      ) : null}
-                    </div>
-                  </div>
-                  <CardTitle className="pt-2 text-lg leading-snug text-slate-900">
-                    {activeTurn.questionText ?? 'Explain your approach to this topic.'}
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="mock-answer-input"
-                      className="flex items-center justify-between text-xs font-medium text-slate-700"
-                    >
-                      <span>Your answer (specific examples and trade-offs work best)</span>
-                      <span>
-                        {answerText.length} / {maxAnswerLength}
-                      </span>
-                    </label>
-                    {features.voiceEnabled && activeSession && (
-                      <VoicePractice
-                        key={activeTurn.id}
-                        language={activeSession.language}
-                        question={activeTurn.questionText ?? 'Explain your approach to this topic.'}
-                        remaining={maxAnswerLength - answerText.length - (answerText ? 1 : 0)}
-                        append={(text) =>
-                          setAnswerText((prev) => (prev ? prev + ' ' + text : text))
-                        }
-                      />
-                    )}
-                    <textarea
-                      id="mock-answer-input"
-                      rows={6}
-                      maxLength={maxAnswerLength}
-                      value={answerText}
-                      onChange={(e) => setAnswerText(e.target.value)}
-                      placeholder="Structure your answer clearly: problem, trade-offs you considered, and concrete steps or outcome..."
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200"
-                    />
-                  </div>
-
-                  <div className="save-strip flex flex-wrap items-center justify-between gap-3">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={submitAnswer.isPending}
-                      onClick={() => void handleSubmitTurn(true)}
-                    >
-                      <SkipForward className="mr-1.5 h-4 w-4" />
-                      Skip Question
-                    </Button>
-                    <Button
-                      type="button"
-                      disabled={submitAnswer.isPending || answerText.trim().length === 0}
-                      onClick={() => void handleSubmitTurn(false)}
-                    >
-                      {submitAnswer.isPending ? (
-                        <span className="inline-flex items-center gap-2">
-                          <Spinner />
-                          Submitting…
-                        </span>
-                      ) : (
-                        'Submit Answer'
-                      )}
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            ) : null}
-
-            {/* Saved Turn History */}
-            <ToolDrawer title="Transcript and progress">
-              {' '}
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-base">Conversation Transcript & Progress</CardTitle>
-                  <CardDescription>
-                    Every submitted turn and follow-up prompt is persisted server-side for refresh
-                    recovery.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  {activeSession.turns.map((turn) => (
-                    <div
-                      key={turn.id}
-                      className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 text-sm"
-                    >
+            {/* Two-column Interview Workbench: Question/Chat Left, Rubric & Feedback Right */}
+            <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.95fr)]">
+              <div className="min-w-0 space-y-6">
+                {isFinished ? (
+                  <Card className="border-emerald-500/35 bg-emerald-500/10">
+                    <CardHeader>
+                      <CardTitle className="flex items-center gap-2 text-emerald-700 dark:text-emerald-300">
+                        <CheckCircle2 className="h-5 w-5" />
+                        Interview Summary ({activeSession.status})
+                      </CardTitle>
+                      <CardDescription className="text-foreground">
+                        {activeSession.summaryFeedback ??
+                          'Session finished. Review your recorded answers below.'}
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="flex flex-wrap gap-3">
+                      <Button asChild size="sm">
+                        <Link to="/interview/mock">Start Another Mock Interview</Link>
+                      </Button>
+                      <Button asChild size="sm" variant="secondary">
+                        <Link to="/interview">Back to Overview</Link>
+                      </Button>
+                    </CardContent>
+                  </Card>
+                ) : isPaused ? (
+                  <Card className="border-amber-500/35 bg-amber-500/10">
+                    <CardHeader>
+                      <CardTitle className="text-amber-800 dark:text-amber-300">
+                        Mock interview paused
+                      </CardTitle>
+                      <CardDescription className="text-muted-foreground">
+                        Click Resume whenever you are ready to answer Turn #
+                        {activeTurn?.turnNumber ?? 1}.
+                      </CardDescription>
+                    </CardHeader>
+                  </Card>
+                ) : activeTurn ? (
+                  <Card className="border-primary/30 shadow-sm">
+                    <CardHeader>
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-semibold text-slate-900">
-                            Turn #{turn.turnNumber}
-                          </span>
-                          {turn.turnKind === 'FOLLOW_UP' ? (
-                            <Badge
-                              variant="outline"
-                              className="border-amber-200 bg-amber-50 text-amber-800"
-                            >
-                              Follow-up
-                            </Badge>
+                        <div className="flex items-center gap-2">
+                          <Badge>Turn #{activeTurn.turnNumber}</Badge>
+                          {activeTurn.turnKind === 'FOLLOW_UP' ? (
+                            <Badge variant="warning">Adaptive Follow-up</Badge>
                           ) : null}
-                          {turn.topic ? <Badge variant="secondary">{turn.topic}</Badge> : null}
-                          {turn.isSkipped ? <Badge variant="outline">Skipped</Badge> : null}
+                          {activeTurn.topic ? (
+                            <Badge variant="outline">{activeTurn.topic}</Badge>
+                          ) : null}
                         </div>
-                        <span className="text-xs text-slate-500">
-                          {turn.submittedAt
-                            ? `Submitted ${new Date(turn.submittedAt).toLocaleTimeString()}`
-                            : 'Awaiting response'}
-                        </span>
                       </div>
-                      <p className="mt-2 font-medium text-slate-800">{turn.questionText}</p>
-                      {turn.candidateAnswer ? (
-                        <p className="mt-2 whitespace-pre-wrap rounded-md border border-slate-200 bg-white p-2.5 text-xs text-slate-700">
-                          {turn.candidateAnswer}
-                        </p>
-                      ) : null}
-                      {turn.feedbackSummary ? (
-                        <p className="mt-2 text-xs text-teal-800">{turn.feedbackSummary}</p>
-                      ) : null}
+                      <CardTitle className="pt-2 text-lg leading-snug text-foreground">
+                        {activeTurn.questionText ?? 'Explain your approach to this topic.'}
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="mock-answer-input"
+                          className="flex items-center justify-between text-xs font-medium text-muted-foreground"
+                        >
+                          <span>Your answer (specific examples and trade-offs work best)</span>
+                          <span>
+                            {answerText.length} / {maxAnswerLength}
+                          </span>
+                        </label>
+                        {features.voiceEnabled && activeSession && (
+                          <VoicePractice
+                            key={activeTurn.id}
+                            language={activeSession.language}
+                            question={
+                              activeTurn.questionText ?? 'Explain your approach to this topic.'
+                            }
+                            remaining={maxAnswerLength - answerText.length - (answerText ? 1 : 0)}
+                            append={(text) =>
+                              setAnswerText((prev) => (prev ? prev + ' ' + text : text))
+                            }
+                          />
+                        )}
+                        <textarea
+                          id="mock-answer-input"
+                          rows={6}
+                          maxLength={maxAnswerLength}
+                          value={answerText}
+                          onChange={(e) => setAnswerText(e.target.value)}
+                          placeholder="Structure your answer clearly: problem, trade-offs you considered, and concrete steps or outcome..."
+                          className="field min-h-[140px]"
+                        />
+                      </div>
+
+                      <div className="save-strip flex flex-wrap items-center justify-between gap-3">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={submitAnswer.isPending}
+                          onClick={() => void handleSubmitTurn(true)}
+                        >
+                          <SkipForward className="mr-1.5 h-4 w-4" />
+                          Skip Question
+                        </Button>
+                        <Button
+                          type="button"
+                          disabled={submitAnswer.isPending || answerText.trim().length === 0}
+                          onClick={() => void handleSubmitTurn(false)}
+                        >
+                          {submitAnswer.isPending ? (
+                            <span className="inline-flex items-center gap-2">
+                              <Spinner />
+                              Submitting…
+                            </span>
+                          ) : (
+                            'Submit Answer'
+                          )}
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                ) : null}
+
+                {/* Saved Turn History */}
+                <ToolDrawer title="Transcript and progress">
+                  {' '}
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">Conversation Transcript & Progress</CardTitle>
+                      <CardDescription>
+                        Every submitted turn and follow-up prompt is persisted server-side for
+                        refresh recovery.
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      {activeSession.turns.map((turn) => (
+                        <div
+                          key={turn.id}
+                          className="rounded-lg border border-border bg-muted/40 p-3.5 text-sm"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-semibold text-foreground">
+                                Turn #{turn.turnNumber}
+                              </span>
+                              {turn.turnKind === 'FOLLOW_UP' ? (
+                                <Badge variant="warning">Follow-up</Badge>
+                              ) : null}
+                              {turn.topic ? <Badge variant="secondary">{turn.topic}</Badge> : null}
+                              {turn.isSkipped ? <Badge variant="outline">Skipped</Badge> : null}
+                            </div>
+                            <span className="text-xs text-muted-foreground">
+                              {turn.submittedAt
+                                ? `Submitted ${new Date(turn.submittedAt).toLocaleTimeString()}`
+                                : 'Awaiting response'}
+                            </span>
+                          </div>
+                          <p className="mt-2 font-medium text-foreground">{turn.questionText}</p>
+                          {turn.candidateAnswer ? (
+                            <p className="mt-2 whitespace-pre-wrap rounded-md border border-border bg-card p-2.5 text-xs text-foreground">
+                              {turn.candidateAnswer}
+                            </p>
+                          ) : null}
+                          {turn.feedbackSummary ? (
+                            <p className="mt-2 text-xs text-teal-700 dark:text-teal-300">
+                              {turn.feedbackSummary}
+                            </p>
+                          ) : null}
 
                       {/* Phase 8: Answer Evaluation, Retry & Previous Attempt Comparison */}
                       {turn.submittedAt ? (
@@ -727,6 +727,84 @@ export function InterviewMockPage() {
                 </CardContent>
               </Card>
             </ToolDrawer>
+              </div>
+
+              <aside className="min-w-0 space-y-4 lg:sticky lg:top-24">
+                <Section
+                  title="Rubric & live feedback"
+                  description="Dimension breakdown, covered strengths, missing concepts, and actionable coaching."
+                >
+                  {latestRubricEval ? (
+                    <div className="space-y-3 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-foreground">
+                          Rubric rating · {latestRubricEval.score} / 100
+                        </span>
+                        <Badge variant="outline">
+                          Turn #{latestEvaluatedTurn?.turnNumber} · Attempt #
+                          {latestRubricEval.attemptNumber}
+                        </Badge>
+                      </div>
+                      <div className="space-y-2">
+                        {latestRubricEval.dimensionScores.map((dim) => (
+                          <div
+                            key={dim.dimension}
+                            className="rounded-lg border border-border bg-muted/40 p-2.5"
+                          >
+                            <div className="flex items-center justify-between font-medium text-foreground">
+                              <span>
+                                {dim.dimension} ({dim.weightPct}%)
+                              </span>
+                              <span>{dim.score}/100</span>
+                            </div>
+                            <p className="mt-0.5 text-[11px] text-muted-foreground">
+                              {dim.rationale}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                      {latestRubricEval.strengths.length > 0 && (
+                        <div>
+                          <p className="font-semibold text-emerald-700 dark:text-emerald-300">
+                            Strengths
+                          </p>
+                          <ul className="mt-1 list-disc space-y-0.5 pl-4 text-muted-foreground">
+                            {latestRubricEval.strengths.map((item) => (
+                              <li key={item}>{item}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {latestRubricEval.missingConcepts.length > 0 && (
+                        <div>
+                          <p className="font-semibold text-amber-800 dark:text-amber-300">
+                            Concepts to reinforce
+                          </p>
+                          <ul className="mt-1 list-disc space-y-0.5 pl-4 text-muted-foreground">
+                            {latestRubricEval.missingConcepts.map((item) => (
+                              <li key={item}>{item}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-3 text-xs text-muted-foreground">
+                      <p>
+                        Submit an answer on the left and trigger evaluation in{' '}
+                        <strong className="text-foreground">Transcript and progress</strong> to see
+                        rubric scoring and concept coverage here.
+                      </p>
+                      <ul className="list-disc space-y-1 pl-4">
+                        <li>State concrete scope, constraints, and real project trade-offs.</li>
+                        <li>Address failure modes, latency/scalability, and security bounds.</li>
+                        <li>Never cite unverified metrics or production ownership.</li>
+                      </ul>
+                    </div>
+                  )}
+                </Section>
+              </aside>
+            </div>
           </>
         )}
       </div>
@@ -738,36 +816,31 @@ export function InterviewMockPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flight-banner flex flex-wrap items-center justify-between gap-3">
-        <Flight small />
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Interactive AI Mock Interview
-          </h1>
-          <p className="text-sm text-slate-600">
-            Practice one question at a time with adaptive follow-up prompts, pause/resume recovery,
-            and deterministic zero-cost operation.
-          </p>
-        </div>
-      </div>
-
       <InterviewSubNav />
+
+      <PageHeader
+        title="Interactive"
+        accent="AI Mock Interview"
+        subtitle="Practice one question at a time with adaptive follow-up prompts, pause/resume recovery, and deterministic zero-cost operation."
+        icon={MessageSquare}
+        badge={<Flight small />}
+      />
 
       {errorBanner ? (
         <div
           role="alert"
-          className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+          className="flex items-center gap-2 rounded-lg border border-destructive/35 bg-destructive/10 px-4 py-3 text-sm text-destructive"
         >
           <AlertTriangle className="h-4 w-4 shrink-0" />
           {errorBanner}
         </div>
       ) : null}
 
-      <div className="grid gap-6 ">
-        <Card className="border-indigo-100 ">
+      <div className="grid gap-6">
+        <Card className="border-border">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-lg">
-              <MessageSquare className="h-5 w-5 text-indigo-600" />
+              <MessageSquare className="h-5 w-5 text-primary" />
               Configure Mock Session
             </CardTitle>
             <CardDescription>
@@ -778,7 +851,7 @@ export function InterviewMockPage() {
           <CardContent>
             <form onSubmit={handleStartSession} className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
-                <label className="space-y-1 text-xs font-medium text-slate-700">
+                <label className="space-y-1 text-xs font-medium text-muted-foreground">
                   <span>Interview Profile (optional)</span>
                   <select
                     aria-label="Interview Profile"
@@ -794,7 +867,7 @@ export function InterviewMockPage() {
                         setLanguage(matched.preferredLanguage);
                       }
                     }}
-                    className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                    className="field"
                   >
                     <option value="">No saved profile</option>
                     {(dashboard.data?.profiles ?? []).map((p) => (
@@ -805,13 +878,13 @@ export function InterviewMockPage() {
                   </select>
                 </label>
 
-                <label className="space-y-1 text-xs font-medium text-slate-700">
+                <label className="space-y-1 text-xs font-medium text-muted-foreground">
                   <span>Resume</span>
                   <select
                     aria-label="Resume"
                     value={selectedResumeId}
                     onChange={(e) => setSelectedResumeId(e.target.value)}
-                    className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                    className="field"
                   >
                     <option value="">General / No specific resume</option>
                     {(dashboard.data?.resumes ?? []).map((r) => (
@@ -824,7 +897,7 @@ export function InterviewMockPage() {
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
-                <label className="space-y-1 text-xs font-medium text-slate-700">
+                <label className="space-y-1 text-xs font-medium text-muted-foreground">
                   <span>Target Role</span>
                   <input
                     type="text"
@@ -832,11 +905,11 @@ export function InterviewMockPage() {
                     value={targetRole}
                     onChange={(e) => setTargetRole(e.target.value)}
                     placeholder="e.g. Backend Engineer"
-                    className="h-9 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-900"
+                    className="field"
                   />
                 </label>
 
-                <label className="space-y-1 text-xs font-medium text-slate-700">
+                <label className="space-y-1 text-xs font-medium text-muted-foreground">
                   <span>Company (optional)</span>
                   <input
                     type="text"
@@ -844,19 +917,19 @@ export function InterviewMockPage() {
                     value={companyName}
                     onChange={(e) => setCompanyName(e.target.value)}
                     placeholder="e.g. Razorpay"
-                    className="h-9 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-900"
+                    className="field"
                   />
                 </label>
               </div>
 
               <div className="grid gap-4 sm:grid-cols-3">
-                <label className="space-y-1 text-xs font-medium text-slate-700">
+                <label className="space-y-1 text-xs font-medium text-muted-foreground">
                   <span>Interview Type</span>
                   <select
                     aria-label="Interview Type"
                     value={interviewType}
                     onChange={(e) => setInterviewType(e.target.value as InterviewType)}
-                    className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                    className="field"
                   >
                     {INTERVIEW_TYPES.map((t) => (
                       <option key={t.value} value={t.value}>
@@ -866,13 +939,13 @@ export function InterviewMockPage() {
                   </select>
                 </label>
 
-                <label className="space-y-1 text-xs font-medium text-slate-700">
+                <label className="space-y-1 text-xs font-medium text-muted-foreground">
                   <span>Difficulty</span>
                   <select
                     aria-label="Difficulty"
                     value={difficulty}
                     onChange={(e) => setDifficulty(e.target.value as InterviewDifficulty)}
-                    className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                    className="field"
                   >
                     {DIFFICULTIES.map((d) => (
                       <option key={d.value} value={d.value}>
@@ -882,13 +955,13 @@ export function InterviewMockPage() {
                   </select>
                 </label>
 
-                <label className="space-y-1 text-xs font-medium text-slate-700">
+                <label className="space-y-1 text-xs font-medium text-muted-foreground">
                   <span>Language</span>
                   <select
                     aria-label="Language"
                     value={language}
                     onChange={(e) => setLanguage(e.target.value as InterviewLanguage)}
-                    className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900"
+                    className="field"
                   >
                     {LANGUAGES.map((l) => (
                       <option key={l.value} value={l.value}>
@@ -900,7 +973,7 @@ export function InterviewMockPage() {
               </div>
 
               <div className="grid gap-4 sm:grid-cols-3">
-                <label className="space-y-1 text-xs font-medium text-slate-700">
+                <label className="space-y-1 text-xs font-medium text-muted-foreground">
                   <span>Number of Questions (1–{maxQuestionCap})</span>
                   <input
                     type="number"
@@ -913,11 +986,11 @@ export function InterviewMockPage() {
                         Math.max(1, Math.min(maxQuestionCap, Number(e.target.value) || 1)),
                       )
                     }
-                    className="h-9 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-900"
+                    className="field"
                   />
                 </label>
 
-                <label className="space-y-1 text-xs font-medium text-slate-700">
+                <label className="space-y-1 text-xs font-medium text-muted-foreground">
                   <span>Practice Duration (mins, max {maxDurationCap})</span>
                   <input
                     type="number"
@@ -930,11 +1003,11 @@ export function InterviewMockPage() {
                         Math.max(5, Math.min(maxDurationCap, Number(e.target.value) || 5)),
                       )
                     }
-                    className="h-9 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-900"
+                    className="field"
                   />
                 </label>
 
-                <label className="space-y-1 text-xs font-medium text-slate-700">
+                <label className="space-y-1 text-xs font-medium text-muted-foreground">
                   <span>Job ID (optional UUID)</span>
                   <input
                     type="text"
@@ -942,18 +1015,18 @@ export function InterviewMockPage() {
                     value={jobIdInput}
                     onChange={(e) => setJobIdInput(e.target.value)}
                     placeholder="From Job Prep link"
-                    className="h-9 w-full rounded-lg border border-slate-300 px-3 text-sm text-slate-900"
+                    className="field"
                   />
                 </label>
               </div>
 
               {features.aiEnabled ? (
-                <label className="flex items-center gap-2 rounded-lg border border-indigo-100 bg-indigo-50/60 px-3 py-2 text-xs text-indigo-950">
+                <label className="flex items-center gap-2 rounded-lg border border-primary/25 bg-primary/10 px-3 py-2 text-xs text-foreground">
                   <input
                     type="checkbox"
                     checked={useAi}
                     onChange={(e) => setUseAi(e.target.checked)}
-                    className="rounded border-indigo-300"
+                    className="rounded accent-primary"
                   />
                   <span>
                     Personalize upfront question set with AI (1 AI credit if successful; automatic
@@ -993,7 +1066,7 @@ export function InterviewMockPage() {
                   <Skeleton className="h-16 w-full" />
                 </div>
               ) : sessions.length === 0 ? (
-                <p className="rounded-lg border border-dashed border-slate-200 p-4 text-xs text-slate-500">
+                <p className="rounded-lg border border-dashed border-border p-4 text-xs text-muted-foreground">
                   No mock interview sessions recorded yet. Configure your role and click Start Mock
                   Interview.
                 </p>
@@ -1001,28 +1074,28 @@ export function InterviewMockPage() {
                 sessions.map((s) => (
                   <div
                     key={s.id}
-                    className="flex flex-col gap-2 rounded-lg border border-slate-200 p-3 text-xs"
+                    className="flex flex-col gap-2 rounded-lg border border-border bg-muted/35 p-3 text-xs"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <p className="font-semibold text-slate-900">
+                        <p className="font-semibold text-foreground">
                           {s.targetRole ?? 'Interview Session'}
                           {s.companyName ? ` @ ${s.companyName}` : ''}
                         </p>
-                        <p className="text-slate-500">
+                        <p className="text-muted-foreground">
                           {s.interviewType.replace('_', ' ')} · {s.difficulty} · {s.language} ·{' '}
                           {s.turnCount} turn(s)
                         </p>
                       </div>
                       <Badge
                         variant="outline"
-                        className={STATUS_BADGE[s.status] ?? 'bg-slate-100 text-slate-700'}
+                        className={STATUS_BADGE[s.status] ?? 'bg-muted text-muted-foreground'}
                       >
                         {s.status.replace('_', ' ')}
                       </Badge>
                     </div>
                     <div className="flex items-center justify-between gap-2 pt-1">
-                      <Button asChild size="sm" variant="outline">
+                      <Button asChild size="sm" variant="secondary">
                         <Link to={`/interview/mock/${s.id}`}>
                           {s.status === 'PAUSED' || s.status === 'IN_PROGRESS'
                             ? 'Resume'
@@ -1037,7 +1110,7 @@ export function InterviewMockPage() {
                         disabled={deleteSession.isPending}
                         onClick={() => void deleteSession.mutateAsync(s.id)}
                       >
-                        <Trash2 className="h-3.5 w-3.5 text-slate-500" />
+                        <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
                       </Button>
                     </div>
                   </div>
@@ -1088,7 +1161,7 @@ function TurnEvaluationBlock({
   const canEvaluateExisting = Boolean(turn.candidateAnswer?.trim());
 
   return (
-    <div className="mt-3 space-y-3 border-t border-slate-200 pt-3">
+    <div className="mt-3 space-y-3 border-t border-border pt-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           {canEvaluateExisting && !latest ? (
@@ -1106,7 +1179,7 @@ function TurnEvaluationBlock({
           <Button
             type="button"
             size="sm"
-            variant="outline"
+            variant="secondary"
             disabled={isPending}
             onClick={onToggleRetry}
           >
@@ -1122,12 +1195,12 @@ function TurnEvaluationBlock({
         </div>
 
         {aiEnabled ? (
-          <label className="flex items-center gap-1.5 text-[11px] text-slate-600">
+          <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
             <input
               type="checkbox"
               checked={useAiEval}
               onChange={(e) => onToggleAiEval(e.target.checked)}
-              className="rounded border-indigo-300"
+              className="rounded accent-primary"
             />
             <span>AI grade (1 credit if used)</span>
           </label>
@@ -1135,10 +1208,10 @@ function TurnEvaluationBlock({
       </div>
 
       {retryOpen ? (
-        <div className="space-y-2 rounded-lg border border-indigo-200 bg-white p-3">
+        <div className="space-y-2 rounded-lg border border-primary/25 bg-card p-3">
           <label
             htmlFor={`retry-input-${turn.id}`}
-            className="flex items-center justify-between text-xs font-medium text-slate-700"
+            className="flex items-center justify-between text-xs font-medium text-foreground"
           >
             <span>Improved response attempt (Turn #{turn.turnNumber})</span>
             <span>
@@ -1152,7 +1225,7 @@ function TurnEvaluationBlock({
             value={retryDraft}
             onChange={(e) => onChangeRetryDraft(e.target.value)}
             placeholder="Incorporate missing concepts, trade-offs, and failure handling..."
-            className="w-full rounded-md border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none"
+            className="field text-xs"
           />
           <Button
             type="button"
@@ -1166,18 +1239,18 @@ function TurnEvaluationBlock({
       ) : null}
 
       {latest ? (
-        <div className="space-y-3 rounded-lg border border-indigo-100 bg-white p-3.5 text-xs">
+        <div className="space-y-3 rounded-lg border border-border bg-card p-3.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge className="bg-indigo-600 text-white">Score {latest.score}/100</Badge>
+              <Badge>Score {latest.score}/100</Badge>
               <Badge variant="outline">Attempt #{latest.attemptNumber}</Badge>
               <Badge variant="secondary">{latest.rubricType.replace('_', ' ')} Rubric</Badge>
               <Badge
                 variant="outline"
                 className={
                   latest.evaluationMode === 'AI_ASSISTED'
-                    ? 'border-teal-200 bg-teal-50 text-teal-800'
-                    : 'border-amber-200 bg-amber-50 text-amber-900'
+                    ? 'border-teal-500/30 bg-teal-500/15 text-teal-700 dark:text-teal-300'
+                    : 'border-amber-500/35 bg-amber-500/15 text-amber-800 dark:text-amber-300'
                 }
               >
                 {latest.evaluationMode === 'AI_ASSISTED'
@@ -1189,8 +1262,8 @@ function TurnEvaluationBlock({
                   variant="outline"
                   className={
                     latest.scoreDelta >= 0
-                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                      : 'border-rose-200 bg-rose-50 text-rose-800'
+                      ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      : 'border-destructive/35 bg-destructive/10 text-destructive'
                   }
                 >
                   {latest.scoreDelta >= 0 ? `+${latest.scoreDelta}` : latest.scoreDelta} pts vs prev
@@ -1200,7 +1273,7 @@ function TurnEvaluationBlock({
           </div>
 
           {latest.uncertaintyNote ? (
-            <p className="rounded border border-amber-200 bg-amber-50/70 px-2.5 py-1.5 text-[11px] text-amber-900">
+            <p className="rounded border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-800 dark:text-amber-300">
               {latest.uncertaintyNote}
             </p>
           ) : null}
@@ -1209,31 +1282,31 @@ function TurnEvaluationBlock({
             {latest.dimensionScores.map((dim) => (
               <div
                 key={dim.dimension}
-                className="rounded border border-slate-100 bg-slate-50/80 p-2"
+                className="rounded border border-border bg-muted/40 p-2"
               >
-                <div className="flex items-center justify-between font-medium text-slate-800">
+                <div className="flex items-center justify-between font-medium text-foreground">
                   <span>
                     {dim.dimension} ({dim.weightPct}%)
                   </span>
                   <span>{dim.score}/100</span>
                 </div>
-                <p className="mt-0.5 text-[11px] text-slate-600">{dim.rationale}</p>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">{dim.rationale}</p>
               </div>
             ))}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <p className="font-semibold text-emerald-800">What was correct</p>
-              <ul className="mt-1 list-disc space-y-0.5 pl-4 text-slate-700">
+              <p className="font-semibold text-emerald-700 dark:text-emerald-300">What was correct</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4 text-muted-foreground">
                 {latest.strengths.map((s) => (
                   <li key={s}>{s}</li>
                 ))}
               </ul>
             </div>
             <div>
-              <p className="font-semibold text-amber-800">What was missing</p>
-              <ul className="mt-1 list-disc space-y-0.5 pl-4 text-slate-700">
+              <p className="font-semibold text-amber-800 dark:text-amber-300">What was missing</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4 text-muted-foreground">
                 {latest.missingConcepts.length ? (
                   latest.missingConcepts.map((m) => <li key={m}>{m}</li>)
                 ) : (
@@ -1244,9 +1317,9 @@ function TurnEvaluationBlock({
           </div>
 
           {latest.incorrectClaims.length > 0 ? (
-            <div className="rounded border border-rose-200 bg-rose-50/70 p-2.5">
-              <p className="font-semibold text-rose-900">Incorrect or inaccurate claims</p>
-              <ul className="mt-1 list-disc space-y-0.5 pl-4 text-rose-800">
+            <div className="rounded border border-destructive/35 bg-destructive/10 p-2.5">
+              <p className="font-semibold text-destructive">Incorrect or inaccurate claims</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4 text-destructive">
                 {latest.incorrectClaims.map((c) => (
                   <li key={c}>{c}</li>
                 ))}
@@ -1256,8 +1329,8 @@ function TurnEvaluationBlock({
 
           {latest.deductionReasons.length > 0 ? (
             <div>
-              <p className="font-semibold text-slate-800">Deduction reasons</p>
-              <ul className="mt-1 list-disc space-y-0.5 pl-4 text-slate-600">
+              <p className="font-semibold text-foreground">Deduction reasons</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4 text-muted-foreground">
                 {latest.deductionReasons.map((d) => (
                   <li key={d}>{d}</li>
                 ))}
@@ -1265,21 +1338,21 @@ function TurnEvaluationBlock({
             </div>
           ) : null}
 
-          <div className="rounded border border-indigo-100 bg-indigo-50/40 p-2.5">
-            <p className="font-semibold text-indigo-950">Suggested answer structure</p>
-            <p className="mt-1 whitespace-pre-wrap text-slate-700">{latest.improvedAnswer}</p>
+          <div className="rounded border border-primary/25 bg-primary/10 p-2.5">
+            <p className="font-semibold text-foreground">Suggested answer structure</p>
+            <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{latest.improvedAnswer}</p>
           </div>
 
           {latest.recommendedResources.length > 0 ? (
             <div>
-              <p className="flex items-center gap-1 font-semibold text-slate-800">
-                <BookOpen className="h-3.5 w-3.5 text-indigo-600" />
+              <p className="flex items-center gap-1 font-semibold text-foreground">
+                <BookOpen className="h-3.5 w-3.5 text-primary" />
                 Recommended learning resources
               </p>
               <ul className="mt-1 space-y-1">
                 {latest.recommendedResources.map((r, i) => (
-                  <li key={`${r.title}-${i}`} className="text-slate-600">
-                    <span className="font-medium text-slate-800">{r.title}</span>
+                  <li key={`${r.title}-${i}`} className="text-muted-foreground">
+                    <span className="font-medium text-foreground">{r.title}</span>
                     {r.pageNumber ? ` · Page ${r.pageNumber}` : ''}
                     {r.timestampLabel ? ` · ${r.timestampLabel}` : ''} — {r.note}
                   </li>
@@ -1289,13 +1362,13 @@ function TurnEvaluationBlock({
           ) : null}
 
           {compareOpen && previous ? (
-            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-              <p className="font-semibold text-slate-900">
+            <div className="rounded-lg border border-border bg-muted/40 p-3">
+              <p className="font-semibold text-foreground">
                 Previous Attempt Comparison (Attempt #{previous.attemptNumber}: {previous.score}/100
                 vs Attempt #{latest.attemptNumber}: {latest.score}/100)
               </p>
-              <p className="mt-1 text-slate-600">Previous answer:</p>
-              <p className="mt-1 whitespace-pre-wrap rounded border border-slate-200 bg-white p-2 text-slate-700">
+              <p className="mt-1 text-muted-foreground">Previous answer:</p>
+              <p className="mt-1 whitespace-pre-wrap rounded border border-border bg-card p-2 text-foreground">
                 {previous.answerSnapshot}
               </p>
             </div>

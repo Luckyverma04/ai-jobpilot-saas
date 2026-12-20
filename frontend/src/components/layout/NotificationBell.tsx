@@ -72,7 +72,7 @@ export function NotificationBell() {
       >
         <Bell size={19} />
         {options.alerts && !!data?.unreadCount && (
-          <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-primary px-1 text-xs leading-5 text-white">
+          <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-primary px-1 text-xs leading-5 text-primary-foreground">
             {data.unreadCount}
           </span>
         )}
@@ -80,7 +80,7 @@ export function NotificationBell() {
       <dialog
         ref={dialog}
         aria-label="Notifications"
-        className="my-0 ml-auto mr-0 h-dvh max-h-dvh w-full max-w-md overflow-auto bg-card text-card-foreground shadow-xl backdrop:bg-slate-950/30"
+        className="my-0 ml-auto mr-0 h-dvh max-h-dvh w-full max-w-md overflow-auto border-l border-border bg-card text-card-foreground shadow-xl backdrop-blur-xl backdrop:bg-background/60"
       >
         <div className="sticky top-0 space-y-4 border-b bg-card p-5">
           <div className="flex items-center justify-between">
@@ -135,11 +135,13 @@ export function NotificationBell() {
         {data?.items.map((n) => (
           <article
             key={n.id}
-            className={'space-y-1 border-b p-2 text-sm ' + (n.isRead ? '' : 'bg-blue-50/70')}
+            className={
+              'space-y-1 border-b border-border p-2 text-sm ' + (n.isRead ? '' : 'bg-primary/10')
+            }
           >
             <button
               type="button"
-              className="block w-full space-y-2 rounded-xl p-3 text-left transition hover:bg-indigo-100 focus-visible:ring-2 focus-visible:ring-indigo-600"
+              className="block w-full space-y-2 rounded-xl p-3 text-left transition hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
               disabled={action.isPending}
               onClick={() =>
                 n.isRead

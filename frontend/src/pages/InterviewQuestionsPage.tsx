@@ -22,6 +22,7 @@ import { PracticeAnswer } from '@/components/interview/PracticeAnswer';
 import { useQuery as usePromptQuery } from '@tanstack/react-query';
 import { authorized, ApiClientError, useSession } from '@/api/client';
 import { InterviewSubNav } from '@/components/interview/InterviewSubNav';
+import { PageHeader } from '@/components/ui/PagePrimitives';
 import {
   useGenerateInterviewQuestions,
   useInterviewDashboard,
@@ -127,7 +128,7 @@ export default function InterviewQuestionsPage() {
   if (featuresError || (canLoad && questionsError)) {
     return (
       <div className="mx-auto max-w-3xl p-6">
-        <Card className="border-rose-200">
+        <Card className="border-destructive/35">
           <CardHeader>
             <CardTitle>Question bank unavailable</CardTitle>
             <CardDescription>Could not load your interview questions.</CardDescription>
@@ -239,33 +240,30 @@ export default function InterviewQuestionsPage() {
           !!(search || categoryFilter || difficultyFilter || unansweredOnly || resumeFilter)
         }
       />
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Interview Question Bank
-          </h1>
-          <p className="text-sm text-slate-600">
-            Generate evidence-grounded practice questions, review guidance, and track answered
-            items.
-          </p>
-        </div>
-        {!!prompts.data?.length && (
-          <ToolDrawer title="Shared practice questions" label={<>Shared practice questions</>}>
-            <ol className="list-decimal space-y-2 pl-6">
-              {prompts.data.map((q, i) => (
-                <li key={i}>{q}</li>
-              ))}
-            </ol>
-          </ToolDrawer>
-        )}
-      </div>
+      <PageHeader
+        title="Interview"
+        accent="Question Bank"
+        subtitle="Generate evidence-grounded practice questions, review guidance, and track answered items."
+        icon={HelpCircle}
+        actions={
+          prompts.data?.length ? (
+            <ToolDrawer title="Shared practice questions" label={<>Shared practice questions</>}>
+              <ol className="list-decimal space-y-2 pl-6">
+                {prompts.data.map((q, i) => (
+                  <li key={i}>{q}</li>
+                ))}
+              </ol>
+            </ToolDrawer>
+          ) : undefined
+        }
+      />
 
       <div className="question-panes space-y-4 xl:space-y-0">
         {/* Generator Card */}
-        <Card className="border-indigo-100 shadow-sm">
+        <Card className="border-border shadow-sm">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <Sparkles className="h-4 w-4 text-indigo-600" />
+              <Sparkles className="h-4 w-4 text-primary" />
               Generate personalized practice set
             </CardTitle>
             <CardDescription>
@@ -277,7 +275,7 @@ export default function InterviewQuestionsPage() {
             <form className="space-y-4" onSubmit={handleGenerateSubmit}>
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                 <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Preparation profile</span>
+                  <span className="font-medium text-muted-foreground">Preparation profile</span>
                   <select
                     aria-label="Preparation profile"
                     value={activeProfile?.id ?? ''}
@@ -285,7 +283,7 @@ export default function InterviewQuestionsPage() {
                       setSelectedProfileId(e.target.value);
                       setSelectedProjectId('');
                     }}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                    className="w-full rounded-lg border border-border bg-card px-2.5 py-2 text-sm"
                   >
                     {profiles.length === 0 ? (
                       <option value="">Default role-based</option>
@@ -300,12 +298,12 @@ export default function InterviewQuestionsPage() {
                 </label>
 
                 <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Project focus (optional)</span>
+                  <span className="font-medium text-muted-foreground">Project focus (optional)</span>
                   <select
                     aria-label="Project focus"
                     value={selectedProjectId}
                     onChange={(e) => setSelectedProjectId(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                    className="w-full rounded-lg border border-border bg-card px-2.5 py-2 text-sm"
                   >
                     <option value="">All resume evidence</option>
                     {availableProjects.map((proj) => (
@@ -317,12 +315,12 @@ export default function InterviewQuestionsPage() {
                 </label>
 
                 <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Category</span>
+                  <span className="font-medium text-muted-foreground">Category</span>
                   <select
                     aria-label="Generation category"
                     value={genCategory}
                     onChange={(e) => setGenCategory(e.target.value as InterviewQuestionCategory)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                    className="w-full rounded-lg border border-border bg-card px-2.5 py-2 text-sm"
                   >
                     <option value="TECHNICAL">Technical</option>
                     <option value="PROJECT">Project</option>
@@ -334,12 +332,12 @@ export default function InterviewQuestionsPage() {
                 </label>
 
                 <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Question group</span>
+                  <span className="font-medium text-muted-foreground">Question group</span>
                   <select
                     aria-label="Question group"
                     value={genGroup}
                     onChange={(e) => setGenGroup(e.target.value as InterviewQuestionGroup | '')}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                    className="w-full rounded-lg border border-border bg-card px-2.5 py-2 text-sm"
                   >
                     <option value="">Auto mix for category</option>
                     {QUESTION_GROUPS.map((g) => (
@@ -352,12 +350,12 @@ export default function InterviewQuestionsPage() {
 
                 <div className="grid grid-cols-2 gap-2">
                   <label className="block space-y-1 text-xs">
-                    <span className="font-medium text-slate-700">Difficulty</span>
+                    <span className="font-medium text-muted-foreground">Difficulty</span>
                     <select
                       aria-label="Generation difficulty"
                       value={genDifficulty}
                       onChange={(e) => setGenDifficulty(e.target.value as InterviewDifficulty)}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm"
+                      className="w-full rounded-lg border border-border bg-card px-2 py-2 text-sm"
                     >
                       <option value="BEGINNER">Beginner</option>
                       <option value="INTERMEDIATE">Intermediate</option>
@@ -366,7 +364,7 @@ export default function InterviewQuestionsPage() {
                   </label>
 
                   <label className="block space-y-1 text-xs">
-                    <span className="font-medium text-slate-700">Count</span>
+                    <span className="font-medium text-muted-foreground">Count</span>
                     <input
                       type="number"
                       aria-label="Question count"
@@ -374,14 +372,14 @@ export default function InterviewQuestionsPage() {
                       max={features?.maxQuestions ?? 5}
                       value={genCount}
                       onChange={(e) => setGenCount(Number(e.target.value) || 5)}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                      className="w-full rounded-lg border border-border bg-card px-2.5 py-2 text-sm"
                     />
                   </label>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <label className="inline-flex items-center gap-2 text-xs text-slate-700">
+                <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
                   <input
                     type="checkbox"
                     checked={useAi}
@@ -398,7 +396,7 @@ export default function InterviewQuestionsPage() {
                   <Button
                     type="submit"
                     disabled={generateMutation.isPending}
-                    className="bg-indigo-600 text-white hover:bg-indigo-700"
+                    className="bg-primary text-primary-foreground hover:bg-primary/90"
                   >
                     {generateMutation.isPending ? (
                       <Spinner />
@@ -421,7 +419,7 @@ export default function InterviewQuestionsPage() {
 
               {banner && (
                 <p
-                  className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs text-teal-800"
+                  className="rounded-lg border border-teal-500/30 bg-teal-500/10 px-3 py-2 text-xs text-teal-700 dark:text-teal-300"
                   role="status"
                 >
                   {banner}
@@ -429,7 +427,7 @@ export default function InterviewQuestionsPage() {
               )}
               {errorMsg && (
                 <p
-                  className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
+                  className="rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs text-destructive"
                   role="alert"
                 >
                   {errorMsg}
@@ -462,14 +460,14 @@ export default function InterviewQuestionsPage() {
             <CardContent className="space-y-3 p-4">
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                 <label className="relative block sm:col-span-2">
-                  <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                  <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                   <input
                     type="search"
                     aria-label="Search questions"
                     placeholder="Search questions or topics…"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm"
+                    className="w-full rounded-lg border border-border py-2 pl-9 pr-3 text-sm"
                   />
                 </label>
 
@@ -477,7 +475,7 @@ export default function InterviewQuestionsPage() {
                   aria-label="Filter by topic"
                   value={topicFilter}
                   onChange={(e) => changeFilter('topic', e.target.value)}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                  className="rounded-lg border border-border bg-card px-2.5 py-2 text-sm"
                 >
                   <option value="">All topics</option>
                   {(questionsPage?.topics ?? []).map((t) => (
@@ -491,7 +489,7 @@ export default function InterviewQuestionsPage() {
                   aria-label="Filter by category"
                   value={categoryFilter}
                   onChange={(e) => setCategoryFilter(e.target.value)}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                  className="rounded-lg border border-border bg-card px-2.5 py-2 text-sm"
                 >
                   <option value="">All categories</option>
                   <option value="RESUME">Resume</option>
@@ -507,7 +505,7 @@ export default function InterviewQuestionsPage() {
                   aria-label="Filter by difficulty"
                   value={difficultyFilter}
                   onChange={(e) => setDifficultyFilter(e.target.value)}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                  className="rounded-lg border border-border bg-card px-2.5 py-2 text-sm"
                 >
                   <option value="">All difficulties</option>
                   <option value="BEGINNER">Beginner</option>
@@ -521,7 +519,7 @@ export default function InterviewQuestionsPage() {
                   aria-label="Filter by resume"
                   value={resumeFilter}
                   onChange={(e) => setResumeFilter(e.target.value)}
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                  className="rounded-lg border border-border bg-card px-2.5 py-1.5"
                 >
                   <option value="">All resumes</option>
                   {(questionsPage?.resumes ?? []).map((r) => (
@@ -579,27 +577,27 @@ export default function InterviewQuestionsPage() {
           {groupedByResume.map(([groupLabel, groupItems]) => (
             <section key={groupLabel} className="space-y-3">
               {groupByResume && (
-                <h2 className="text-sm font-semibold uppercase tracking-wide text-indigo-700">
+                <h2 className="text-sm font-semibold uppercase tracking-wide text-primary">
                   Resume group: {groupLabel} ({groupItems.length})
                 </h2>
               )}
               {groupItems.map((q) => {
                 const isRevealed = Boolean(revealedIds[q.id]);
                 return (
-                  <Card key={q.id} className="border-slate-200/90 shadow-sm">
+                  <Card key={q.id} className="border-border shadow-sm">
                     <CardContent className="space-y-3 p-5">
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="space-y-1.5">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <Badge
                               variant="outline"
-                              className="border-indigo-200 bg-indigo-50 text-indigo-800"
+                              className="border-primary/35 bg-primary/10 text-primary"
                             >
                               {q.category}
                             </Badge>
                             <Badge variant="outline">{q.difficulty}</Badge>
                             <Badge variant="secondary">{q.topic}</Badge>
-                            <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                               <Clock className="h-3 w-3" />
                               {q.estimatedAnswerSeconds}s
                             </span>
@@ -609,7 +607,7 @@ export default function InterviewQuestionsPage() {
                               </Badge>
                             )}
                           </div>
-                          <h3 className="text-base font-semibold text-slate-900">
+                          <h3 className="text-base font-semibold text-foreground">
                             {q.questionText}
                           </h3>
                         </div>
@@ -644,7 +642,7 @@ export default function InterviewQuestionsPage() {
                               })
                             }
                           >
-                            <CheckCircle2 className="mr-1 h-3.5 w-3.5 text-teal-600" />
+                            <CheckCircle2 className="mr-1 h-3.5 w-3.5 text-teal-700 dark:text-teal-300" />
                             {q.practicedAt ? `Practiced (${q.practiceCount})` : 'Mark as practiced'}
                           </Button>
                         </div>
@@ -652,11 +650,11 @@ export default function InterviewQuestionsPage() {
 
                       {q.expectedConcepts.length > 0 && (
                         <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                          <span className="font-medium text-slate-600">Expected concepts:</span>
+                          <span className="font-medium text-muted-foreground">Expected concepts:</span>
                           {q.expectedConcepts.map((c) => (
                             <span
                               key={c}
-                              className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-700"
+                              className="rounded-md bg-muted/50 px-2 py-0.5 text-muted-foreground"
                             >
                               {c}
                             </span>
@@ -665,7 +663,7 @@ export default function InterviewQuestionsPage() {
                       )}
 
                       {q.evidenceReferences && q.evidenceReferences.length > 0 && (
-                        <p className="text-xs text-slate-500">
+                        <p className="text-xs text-muted-foreground">
                           <strong>Resume evidence:</strong>{' '}
                           {q.evidenceReferences.map((e) => e.label).join(' · ')}
                         </p>
@@ -693,10 +691,10 @@ export default function InterviewQuestionsPage() {
                         </Button>
 
                         {isRevealed && (
-                          <div className="mt-2 space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/40 p-3 text-xs text-slate-700">
+                          <div className="mt-2 space-y-2 rounded-xl border border-border bg-primary/10 p-3 text-xs text-muted-foreground">
                             {q.answerGuidance.length > 0 && (
                               <div>
-                                <p className="font-semibold text-indigo-950">Answer guidance:</p>
+                                <p className="font-semibold text-foreground">Answer guidance:</p>
                                 <ul className="mt-1 list-disc space-y-1 pl-4">
                                   {q.answerGuidance.map((tip, i) => (
                                     <li key={i}>{tip}</li>
@@ -706,7 +704,7 @@ export default function InterviewQuestionsPage() {
                             )}
                             {q.followUpQuestions.length > 0 && (
                               <div>
-                                <p className="font-semibold text-indigo-950">Likely follow-ups:</p>
+                                <p className="font-semibold text-foreground">Likely follow-ups:</p>
                                 <ul className="mt-1 list-disc space-y-1 pl-4">
                                   {q.followUpQuestions.map((fu, i) => (
                                     <li key={i}>{fu}</li>

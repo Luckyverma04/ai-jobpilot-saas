@@ -40,7 +40,7 @@ function DonutChart({
             aria-label={`${title} donut chart`}
             className="h-full w-full -rotate-90"
           >
-            <circle cx="55" cy="55" r={r} fill="none" stroke="#e2e8f0" strokeWidth="16" />
+            <circle cx="55" cy="55" r={r} fill="none" stroke="var(--border)" strokeWidth="16" />
             {total > 0 &&
               slices.map((slice, idx) => {
                 const fraction = slice.count / total;
@@ -72,10 +72,10 @@ function DonutChart({
               })}
           </svg>
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-            <strong className="text-xl font-bold tabular-nums text-slate-900">
+            <strong className="text-xl font-bold tabular-nums text-foreground">
               {activeIndex !== null && slices[activeIndex] ? slices[activeIndex].count : total}
             </strong>
-            <span className="max-w-[78px] truncate text-[11px] font-medium text-slate-500">
+            <span className="max-w-[78px] truncate text-[11px] font-medium text-muted-foreground">
               {activeIndex !== null && slices[activeIndex] ? slices[activeIndex].label : 'events'}
             </span>
           </div>
@@ -93,17 +93,17 @@ function DonutChart({
                   onMouseLeave={() => setActiveIndex(null)}
                   onFocus={() => setActiveIndex(idx)}
                   onBlur={() => setActiveIndex(null)}
-                  className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-indigo-50/70"
+                  className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-primary/10"
                 >
                   <span className="flex min-w-0 items-center gap-2">
                     <span
                       className="inline-block size-2.5 shrink-0 rounded-full"
                       style={{ backgroundColor: color }}
                     />
-                    <span className="truncate font-medium text-slate-800">{slice.label}</span>
+                    <span className="truncate font-medium text-foreground">{slice.label}</span>
                   </span>
-                  <span className="shrink-0 tabular-nums text-slate-600">
-                    {slice.count} <span className="text-slate-400">({pct}%)</span>
+                  <span className="shrink-0 tabular-nums text-muted-foreground">
+                    {slice.count} <span className="opacity-75">({pct}%)</span>
                   </span>
                 </button>
               </li>
@@ -123,7 +123,7 @@ function FootprintTrendChart({ daily }: { daily: AdminFootprintDto['daily'] }) {
 
   if (!daily.length || daily.every((d) => d.events === 0)) {
     return (
-      <div className="rounded-xl border border-dashed border-slate-300/80 bg-slate-50/60 px-4 py-10 text-center text-sm text-slate-600">
+      <div className="rounded-xl border border-dashed border-border bg-muted/40 px-4 py-10 text-center text-sm text-muted-foreground">
         No daily events recorded in this filter window yet.
       </div>
     );
@@ -148,16 +148,16 @@ function FootprintTrendChart({ daily }: { daily: AdminFootprintDto['daily'] }) {
   return (
     <div className="space-y-3">
       {point && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-100 bg-indigo-50/50 px-3 py-2 text-xs">
-          <strong className="text-slate-900">{formatDate(point.date)} UTC</strong>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/20 bg-primary/10 px-3 py-2 text-xs">
+          <strong className="text-foreground">{formatDate(point.date)} UTC</strong>
           <div className="flex flex-wrap items-center gap-4">
-            <span className="inline-flex items-center gap-1.5 text-slate-700">
-              <span className="inline-block size-2.5 rounded-full bg-indigo-600" />
-              Events <strong className="text-slate-900">{point.events}</strong>
+            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+              <span className="inline-block size-2.5 rounded-full bg-primary" />
+              Events <strong className="text-foreground">{point.events}</strong>
             </span>
-            <span className="inline-flex items-center gap-1.5 text-slate-700">
-              <span className="inline-block size-2.5 rounded-full bg-teal-600" />
-              Active users <strong className="text-slate-900">{point.activeUsers}</strong>
+            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+              <span className="inline-block size-2.5 rounded-full bg-teal-500" />
+              Active users <strong className="text-foreground">{point.activeUsers}</strong>
             </span>
           </div>
         </div>
@@ -168,9 +168,9 @@ function FootprintTrendChart({ daily }: { daily: AdminFootprintDto['daily'] }) {
           <div
             key={tick}
             style={{ bottom: `${tick * 100}%` }}
-            className="absolute w-full border-t border-dashed border-slate-200"
+            className="absolute w-full border-t border-dashed border-border"
           >
-            <span className="absolute -left-9 -top-2 w-8 text-right text-[11px] tabular-nums text-slate-500">
+            <span className="absolute -left-9 -top-2 w-8 text-right text-[11px] tabular-nums text-muted-foreground">
               {Math.round(peak * tick)}
             </span>
           </div>
@@ -212,11 +212,11 @@ function FootprintTrendChart({ daily }: { daily: AdminFootprintDto['daily'] }) {
         {point && (
           <>
             <div
-              className="pointer-events-none absolute h-full border-l border-indigo-400/70"
+              className="pointer-events-none absolute h-full border-l border-primary/60"
               style={{ left: `${xPos(safeIndex)}%` }}
             />
             <span
-              className="pointer-events-none absolute size-2.5 -translate-x-1/2 translate-y-1/2 rounded-full border-2 border-white bg-indigo-600 shadow"
+              className="pointer-events-none absolute size-2.5 -translate-x-1/2 translate-y-1/2 rounded-full border-2 border-card bg-primary shadow"
               style={{
                 left: `${xPos(safeIndex)}%`,
                 bottom: `${(point.events / peak) * 92}%`,
@@ -236,7 +236,7 @@ function FootprintTrendChart({ daily }: { daily: AdminFootprintDto['daily'] }) {
         />
       </div>
 
-      <div className="ml-8 flex justify-between text-[11px] text-slate-500">
+      <div className="ml-8 flex justify-between text-[11px] text-muted-foreground">
         <span>{daily[0] ? formatDate(daily[0].date) : ''}</span>
         <span>{daily.length ? formatDate(daily[daily.length - 1]!.date) : ''}</span>
       </div>
@@ -285,9 +285,9 @@ export function AdminFootprintPanel({
 
   return (
     <section aria-label="Workspace footprint analytics" className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-200/70 bg-white/95 p-4 shadow-sm backdrop-blur-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 shadow-sm backdrop-blur-md">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex rounded-lg border border-slate-200 bg-slate-50/80 p-0.5">
+          <div className="flex rounded-lg border border-border bg-muted/50 p-0.5">
             {([7, 14, 30] as const).map((windowDays) => (
               <Button
                 key={windowDays}
@@ -302,7 +302,7 @@ export function AdminFootprintPanel({
             ))}
           </div>
 
-          <div className="flex rounded-lg border border-slate-200 bg-slate-50/80 p-0.5">
+          <div className="flex rounded-lg border border-border bg-muted/50 p-0.5">
             {(
               [
                 ['all', 'All devices'],
@@ -369,13 +369,13 @@ export function AdminFootprintPanel({
       {query.isError && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50/90 p-4 text-sm text-rose-900"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive"
         >
           <span>Could not load workspace footprint metrics.</span>
           <Button
             type="button"
             size="sm"
-            variant="outline"
+            variant="secondary"
             disabled={query.isFetching}
             onClick={() => void query.refetch()}
           >
@@ -385,7 +385,7 @@ export function AdminFootprintPanel({
       )}
 
       {d && !d.available && (
-        <p className="rounded-2xl border bg-white/95 p-5 text-sm text-slate-600 shadow-sm">
+        <p className="rounded-2xl border border-border bg-card p-5 text-sm text-muted-foreground shadow-sm">
           Footprint analytics storage is waiting for database migration completion.
         </p>
       )}
@@ -393,59 +393,59 @@ export function AdminFootprintPanel({
       {d && d.available && (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-            <div className="rounded-2xl border border-slate-200/90 bg-white/95 p-4 shadow-sm">
-              <span className="text-xs font-medium text-slate-500">Tracked events ({d.days}d)</span>
-              <strong className="mt-1 block text-2xl font-bold tabular-nums text-slate-900">
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm backdrop-blur-md">
+              <span className="text-xs font-medium text-muted-foreground">Tracked events ({d.days}d)</span>
+              <strong className="mt-1 block text-2xl font-bold tabular-nums text-foreground">
                 {d.totalEvents.toLocaleString()}
               </strong>
             </div>
-            <div className="rounded-2xl border border-slate-200/90 bg-white/95 p-4 shadow-sm">
-              <span className="text-xs font-medium text-slate-500">Active users</span>
-              <strong className="mt-1 block text-2xl font-bold tabular-nums text-indigo-700">
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm backdrop-blur-md">
+              <span className="text-xs font-medium text-muted-foreground">Active users</span>
+              <strong className="mt-1 block text-2xl font-bold tabular-nums text-primary">
                 {d.activeUsers.toLocaleString()}
               </strong>
             </div>
-            <div className="rounded-2xl border border-slate-200/90 bg-white/95 p-4 shadow-sm">
-              <span className="text-xs font-medium text-slate-500">Top route</span>
-              <strong className="mt-1 block truncate text-lg font-bold text-slate-900">
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm backdrop-blur-md">
+              <span className="text-xs font-medium text-muted-foreground">Top route</span>
+              <strong className="mt-1 block truncate text-lg font-bold text-foreground">
                 {d.routes[0] ? d.routes[0].label : '—'}
               </strong>
-              <span className="text-xs text-slate-500">
+              <span className="text-xs text-muted-foreground">
                 {d.routes[0] ? `${d.routes[0].count} visits/events` : 'No route data'}
               </span>
             </div>
-            <div className="rounded-2xl border border-slate-200/90 bg-white/95 p-4 shadow-sm">
-              <span className="text-xs font-medium text-slate-500">Top action</span>
-              <strong className="mt-1 block truncate text-lg font-bold text-slate-900">
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm backdrop-blur-md">
+              <span className="text-xs font-medium text-muted-foreground">Top action</span>
+              <strong className="mt-1 block truncate text-lg font-bold text-foreground">
                 {d.actions[0] ? d.actions[0].label : '—'}
               </strong>
-              <span className="text-xs text-slate-500">
+              <span className="text-xs text-muted-foreground">
                 {d.actions[0] ? `${d.actions[0].count} occurrences` : 'No action data'}
               </span>
             </div>
-            <div className="rounded-2xl border border-slate-200/90 bg-white/95 p-4 shadow-sm">
-              <span className="text-xs font-medium text-slate-500">Mobile footprint</span>
-              <strong className="mt-1 block text-2xl font-bold tabular-nums text-teal-700">
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm backdrop-blur-md">
+              <span className="text-xs font-medium text-muted-foreground">Mobile footprint</span>
+              <strong className="mt-1 block text-2xl font-bold tabular-nums text-teal-700 dark:text-teal-300">
                 {mobileShare}%
               </strong>
-              <span className="text-xs text-slate-500">{mobileCount} mobile events</span>
+              <span className="text-xs text-muted-foreground">{mobileCount} mobile events</span>
             </div>
           </div>
 
           {d.totalEvents === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white/90 p-10 text-center text-sm text-slate-600">
+            <div className="rounded-2xl border border-dashed border-border bg-card p-10 text-center text-sm text-muted-foreground">
               No workspace footprint events match these filters. Try widening the date window or
               clearing the email filter.
             </div>
           ) : (
             <div className="grid gap-5 lg:grid-cols-2">
-              <section className="space-y-4 rounded-2xl border border-slate-200/90 bg-white/95 p-5 shadow-sm">
+              <section className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <PieChart size={18} className="text-indigo-600" />
-                    <h2 className="text-base font-bold text-slate-900">Footprint distribution</h2>
+                    <PieChart size={18} className="text-primary" />
+                    <h2 className="text-base font-bold text-foreground">Footprint distribution</h2>
                   </div>
-                  <div className="flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                  <div className="flex rounded-lg border border-border bg-muted/50 p-0.5">
                     {(
                       [
                         ['actions', 'Actions'],
@@ -473,13 +473,13 @@ export function AdminFootprintPanel({
                 />
               </section>
 
-              <section className="space-y-4 rounded-2xl border border-slate-200/90 bg-white/95 p-5 shadow-sm">
+              <section className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <TrendingUp size={18} className="text-teal-600" />
-                    <h2 className="text-base font-bold text-slate-900">Daily footprint trend</h2>
+                    <TrendingUp size={18} className="text-teal-600 dark:text-teal-400" />
+                    <h2 className="text-base font-bold text-foreground">Daily footprint trend</h2>
                   </div>
-                  <span className="text-xs text-slate-500">Slide or arrow across days</span>
+                  <span className="text-xs text-muted-foreground">Slide or arrow across days</span>
                 </div>
                 <FootprintTrendChart daily={d.daily} />
               </section>

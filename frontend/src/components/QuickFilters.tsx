@@ -23,8 +23,8 @@ export function QuickFilters({
   change: (value: Partial<Values>) => void;
 }) {
   return (
-    <div className="grid gap-3 rounded-xl border border-indigo-100 bg-gradient-to-r from-indigo-50 via-white to-cyan-50 p-3 text-sm font-medium text-indigo-950 sm:grid-cols-2 xl:grid-cols-3">
-      <label>
+    <div className="grid gap-3 rounded-xl border border-border bg-muted/40 p-3.5 text-sm font-medium text-foreground sm:grid-cols-2 xl:grid-cols-3">
+      <label className="text-sm font-medium text-foreground">
         Target role
         <select
           name="role"
@@ -38,7 +38,7 @@ export function QuickFilters({
           ))}
         </select>
       </label>
-      <label>
+      <label className="text-sm font-medium text-foreground">
         Experience range
         <select
           name="experienceBand"
@@ -54,12 +54,12 @@ export function QuickFilters({
           ))}
         </select>
       </label>
-      <label className="flex items-center gap-2 self-end rounded-lg border border-teal-200 bg-teal-50 px-3 py-2.5 font-semibold text-teal-900">
+      <label className="flex h-10 cursor-pointer items-center gap-2 self-end rounded-lg border border-teal-500/30 bg-teal-500/10 px-3 text-sm font-semibold text-teal-800 dark:text-teal-200">
         <input
           type="checkbox"
           name="indiaOnly"
           value="true"
-          className="size-4 accent-teal-700"
+          className="size-4 accent-primary"
           defaultChecked={initialIndia}
           checked={values?.indiaOnly}
           onChange={(e) => change({ indiaOnly: e.target.checked })}

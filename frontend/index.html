@@ -4,9 +4,37 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>AI JobPilot — Automated Job Search & Application SaaS</title>
+    <meta name="color-scheme" content="light dark" />
+<meta name="theme-color" content="#f5f7ff" />
+<script>
+      (function () {
+        try {
+          var stored; try { stored = localStorage.getItem('jobpilot-theme'); } catch {}
+          var mode =
+            stored === 'light' || stored === 'dark' || stored === 'system' ? stored : 'system';
+          var prefersDark =
+            typeof window.matchMedia === 'function' &&
+            window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var isDark = mode === 'dark' || (mode === 'system' && prefersDark);
+          document.documentElement.classList.toggle('dark', isDark);
+          document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+var bg=isDark?'#070b1a':'#f5f7ff';
+document.documentElement.style.backgroundColor=bg;
+document.querySelector('meta[name="theme-color"]').content=bg;
+document.querySelector('meta[name="color-scheme"]').content=isDark?'dark':'light';
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="bg-background text-foreground antialiased">
-    <div id="root"><p role="status" style="text-align:center;padding:15vh 0;color:#4338ca;font:600 16px system-ui">Loading JobPilot…<br/><progress></progress></p></div>
+    <div id="root">
+      <p
+        role="status"
+        style="text-align: center; padding: 15vh 0; font: 600 16px system-ui"
+      >
+        Loading JobPilot…<br /><progress></progress>
+      </p>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

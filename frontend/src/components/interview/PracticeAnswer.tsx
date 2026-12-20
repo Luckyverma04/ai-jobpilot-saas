@@ -33,7 +33,7 @@ export function PracticeAnswer({ id, ai, max }: { id: string; ai: boolean; max: 
         <label>
           Answer
           <textarea
-            className="block w-full rounded-lg border p-2"
+            className="field"
             maxLength={max}
             value={answer}
             onChange={(e) => {
@@ -57,7 +57,7 @@ export function PracticeAnswer({ id, ai, max }: { id: string; ai: boolean; max: 
         )}
         <button
           type="button"
-          className="rounded bg-indigo-700 px-3 py-2 text-white disabled:opacity-50"
+          className="rounded-lg bg-primary px-3 py-2 text-primary-foreground disabled:opacity-50"
           disabled={answer.trim().length < 3 || submit.isSuccess}
           onClick={() => submit.mutate()}
         >
@@ -65,7 +65,7 @@ export function PracticeAnswer({ id, ai, max }: { id: string; ai: boolean; max: 
         </button>
       </fieldset>
       {submit.isError && (
-        <p role="alert">
+        <p role="alert" className="text-sm text-destructive">
           {submit.error.message}{' '}
           <a className="underline" href="/billing">
             Check allowances
@@ -82,7 +82,7 @@ export function PracticeAnswer({ id, ai, max }: { id: string; ai: boolean; max: 
           {result.evaluation.suggestedImprovements.map((line, i) => (
             <p key={i}>{line}</p>
           ))}
-          <a className="text-indigo-700 underline" href="/interview/analytics">
+          <a className="text-primary underline" href="/interview/analytics">
             Review progress
           </a>
         </div>

@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { UsageMeterSchema, type UsageMeterDto } from '@jobpilot/shared';
 import { authorized, useSession } from '@/api/client';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Coins, Gauge, Sparkles } from 'lucide-react';
 
 function MeterBar({
@@ -19,18 +20,18 @@ function MeterBar({
 }) {
   const pct = max === null || max <= 0 ? 0 : Math.min(100, Math.round((used / max) * 100));
   const barTone =
-    max !== null && used >= max ? 'bg-rose-500' : pct >= 80 ? 'bg-amber-500' : 'bg-indigo-600';
+    max !== null && used >= max ? 'bg-destructive' : pct >= 80 ? 'bg-amber-500' : 'bg-primary';
 
   return (
     <div className="space-y-1">
       <div className="flex items-center justify-between gap-2 text-xs">
-        <span className="font-medium text-slate-700">{label}</span>
-        <span className="tabular-nums text-slate-900">
+        <span className="font-medium text-muted-foreground">{label}</span>
+        <span className="tabular-nums font-medium text-foreground">
           {remainingLabel ?? (max === null ? `${used} / Unlimited` : `${used} of ${max}`)}
         </span>
       </div>
       {max !== null && (
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
+        <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
           <div
             className={`h-full rounded-full transition-all ${barTone}`}
             style={{ width: `${pct}%` }}
@@ -58,14 +59,16 @@ export function UsageMeter({ compact = false }: { compact?: boolean }) {
   if (!user) return null;
   if (!data)
     return compact ? null : isError ? (
-      <p role="alert">
+      <p role="alert" className="text-sm text-destructive">
         Usage unavailable.{' '}
-        <button disabled={isFetching} onClick={() => void refetch()}>
+        <button className="underline" disabled={isFetching} onClick={() => void refetch()}>
           Retry
         </button>
       </p>
     ) : (
-      <p role="status">Loading usage…</p>
+      <p role="status" className="text-sm text-muted-foreground">
+        Loading usage…
+      </p>
     );
 
   const totalAllowance = data.monthlyAllowance + data.bonusRemaining;
@@ -76,13 +79,13 @@ export function UsageMeter({ compact = false }: { compact?: boolean }) {
 
   if (compact) {
     return (
-      <div className="mx-2 mb-2 space-y-2 rounded-xl border border-slate-200 bg-slate-50/90 p-3 text-xs">
+      <div className="space-y-2 rounded-xl border border-border bg-muted/50 p-3 text-xs">
         <div className="flex items-center justify-between gap-1">
-          <span className="inline-flex items-center gap-1 font-semibold text-slate-800">
-            <Coins size={13} className="text-indigo-600" />
+          <span className="inline-flex items-center gap-1 font-semibold text-foreground">
+            <Coins size={13} className="text-primary" />
             {data.planCode}
           </span>
-          <Link to="/billing" className="font-semibold text-indigo-600 hover:underline">
+          <Link to="/billing" className="font-semibold text-primary hover:underline">
             {data.planCode === 'FREE' ? 'Upgrade' : 'Usage'}
           </Link>
         </div>
@@ -98,7 +101,7 @@ export function UsageMeter({ compact = false }: { compact?: boolean }) {
           max={data.maxSearchesPerDay}
         />
         <MeterBar label="Match runs" used={data.dailyMatchRunsUsed} max={data.maxMatchRunsPerDay} />
-        <p className="text-[11px] text-slate-500">
+        <p className="text-[11px] text-muted-foreground">
           Resets {resetText} ({data.resetTimezone})
         </p>
       </div>
@@ -108,15 +111,15 @@ export function UsageMeter({ compact = false }: { compact?: boolean }) {
   return (
     <section
       aria-label="Live plan usage meter"
-      className="space-y-4 rounded-2xl border border-indigo-100 bg-white p-5 shadow-sm"
+      className="space-y-4 rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-sm backdrop-blur-md"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-primary/10 text-primary">
             <Gauge size={16} />
           </span>
           <div>
-            <h3 className="text-sm font-semibold text-slate-900">Plan &amp; live usage meter</h3>
+            <h3 className="text-sm font-semibold text-foreground">Plan &amp; live usage meter</h3>
             <p className="text-xs text-muted-foreground">
               Daily counters reset at {new Date(data.dailyResetAt).toLocaleString()} (
               {data.resetTimezone})
@@ -128,13 +131,12 @@ export function UsageMeter({ compact = false }: { compact?: boolean }) {
             {data.planCode}
             {data.complimentary ? ' · Complimentary' : ''}
           </Badge>
-          <Link
-            to="/billing"
-            className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
-          >
-            <Sparkles size={12} />
-            {data.planCode === 'FREE' ? 'Upgrade plan' : 'Manage plan'}
-          </Link>
+          <Button asChild size="sm">
+            <Link to="/billing">
+              <Sparkles size={12} />
+              {data.planCode === 'FREE' ? 'Upgrade plan' : 'Manage plan'}
+            </Link>
+          </Button>
         </div>
       </div>
 

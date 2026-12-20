@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { ApiClientError, useSession } from '@/api/client';
 import { InterviewSubNav } from '@/components/interview/InterviewSubNav';
+import { PageHeader } from '@/components/ui/PagePrimitives';
 import {
   useDeleteProjectDeepDive,
   useGenerateProjectDeepDive,
@@ -243,27 +244,21 @@ export default function InterviewProjectsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
+    <div className="space-y-6">
       <InterviewSubNav />
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Project Deep Dive & Explain My Project
-          </h1>
-          <p className="text-sm text-slate-600">
-            Prepare 15-section architecture defense notes, timed explanations (Simple / Technical /
-            Hinglish), and trade-off follow-ups grounded in real project facts.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Project Deep Dive & Explain My Project"
+        subtitle="Prepare 15-section architecture defense notes, timed explanations (Simple / Technical / Hinglish), and trade-off follow-ups grounded in real project facts."
+        icon={FolderGit2}
+      />
 
       {/* Selector & Manual Toggle */}
-      <Card className="border-indigo-100 shadow-sm">
+      <Card className="border-border shadow-sm">
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <CardTitle className="flex items-center gap-2 text-base">
-                <FolderGit2 className="h-4 w-4 text-indigo-600" />
+                <FolderGit2 className="h-4 w-4 text-primary" />
                 Select Resume Project or Add Project Details
               </CardTitle>
               <CardDescription>
@@ -285,7 +280,7 @@ export default function InterviewProjectsPage() {
         <CardContent className="space-y-4">
           <form className="flex flex-wrap items-end gap-3" onSubmit={handleGenerateFromExtracted}>
             <label className="min-w-[260px] flex-1 space-y-1 text-xs">
-              <span className="font-medium text-slate-700">Extracted resume project</span>
+              <span className="font-medium text-muted-foreground">Extracted resume project</span>
               <select
                 aria-label="Extracted resume project"
                 value={
@@ -295,7 +290,7 @@ export default function InterviewProjectsPage() {
                     : '')
                 }
                 onChange={(e) => setSelectedExtracted(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                className="w-full rounded-lg border border-border bg-card px-2.5 py-2 text-sm"
               >
                 {extractedProjects.length === 0 ? (
                   <option value="">
@@ -315,7 +310,7 @@ export default function InterviewProjectsPage() {
               </select>
             </label>
 
-            <label className="inline-flex items-center gap-1.5 pb-2 text-xs text-slate-700">
+            <label className="inline-flex items-center gap-1.5 pb-2 text-xs text-muted-foreground">
               <input
                 type="checkbox"
                 checked={useAi}
@@ -328,7 +323,7 @@ export default function InterviewProjectsPage() {
             <Button
               type="submit"
               disabled={generateMutation.isPending || extractedProjects.length === 0}
-              className="bg-indigo-600 text-white hover:bg-indigo-700"
+              className="bg-primary text-primary-foreground hover:bg-primary/90"
             >
               {generateMutation.isPending ? <Spinner /> : <Sparkles className="mr-1.5 h-4 w-4" />}
               Generate deep dive
@@ -337,12 +332,12 @@ export default function InterviewProjectsPage() {
 
           {showManualForm && (
             <form
-              className="space-y-3 rounded-xl border border-indigo-100 bg-indigo-50/30 p-4"
+              className="space-y-3 rounded-xl border border-border bg-primary/10 p-4"
               onSubmit={handleManualSubmit}
             >
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Project title</span>
+                  <span className="font-medium text-muted-foreground">Project title</span>
                   <input
                     aria-label="Manual project title"
                     required
@@ -350,11 +345,11 @@ export default function InterviewProjectsPage() {
                     placeholder="e.g. PulseQueue Webhook Router"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                    className="w-full rounded-lg border border-border bg-card px-2.5 py-2 text-sm"
                   />
                 </label>
                 <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">
+                  <span className="font-medium text-muted-foreground">
                     Technical stack (comma-separated)
                   </span>
                   <input
@@ -363,13 +358,13 @@ export default function InterviewProjectsPage() {
                     placeholder="Node.js, PostgreSQL, Redis, TypeScript"
                     value={stackCsv}
                     onChange={(e) => setStackCsv(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                    className="w-full rounded-lg border border-border bg-card px-2.5 py-2 text-sm"
                   />
                 </label>
               </div>
 
               <label className="block space-y-1 text-xs">
-                <span className="font-medium text-slate-700">Problem & purpose</span>
+                <span className="font-medium text-muted-foreground">Problem & purpose</span>
                 <textarea
                   aria-label="Manual project purpose"
                   required
@@ -377,103 +372,103 @@ export default function InterviewProjectsPage() {
                   rows={2}
                   value={purpose}
                   onChange={(e) => setPurpose(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-white p-2 text-sm"
+                  className="w-full rounded-lg border border-border bg-card p-2 text-sm"
                 />
               </label>
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Your personal contribution</span>
+                  <span className="font-medium text-muted-foreground">Your personal contribution</span>
                   <textarea
                     aria-label="Personal contribution"
                     rows={2}
                     value={contribution}
                     onChange={(e) => setContribution(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white p-2 text-sm"
+                    className="w-full rounded-lg border border-border bg-card p-2 text-sm"
                   />
                 </label>
                 <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Architecture & data flow</span>
+                  <span className="font-medium text-muted-foreground">Architecture & data flow</span>
                   <textarea
                     aria-label="Architecture notes"
                     rows={2}
                     value={archNotes}
                     onChange={(e) => setArchNotes(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white p-2 text-sm"
+                    className="w-full rounded-lg border border-border bg-card p-2 text-sm"
                   />
                 </label>
                 <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Database & schema notes</span>
+                  <span className="font-medium text-muted-foreground">Database & schema notes</span>
                   <input
                     aria-label="Database notes"
                     value={dbNotes}
                     onChange={(e) => setDbNotes(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                    className="w-full rounded-lg border border-border bg-card px-2.5 py-2 text-sm"
                   />
                 </label>
                 <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">API & contract notes</span>
+                  <span className="font-medium text-muted-foreground">API & contract notes</span>
                   <input
                     aria-label="API notes"
                     value={apiNotes}
                     onChange={(e) => setApiNotes(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                    className="w-full rounded-lg border border-border bg-card px-2.5 py-2 text-sm"
                   />
                 </label>
                 <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Auth & security notes</span>
+                  <span className="font-medium text-muted-foreground">Auth & security notes</span>
                   <input
                     aria-label="Auth and security notes"
                     value={securityNotes}
                     onChange={(e) => setSecurityNotes(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                    className="w-full rounded-lg border border-border bg-card px-2.5 py-2 text-sm"
                   />
                 </label>
                 <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Performance & outcomes</span>
+                  <span className="font-medium text-muted-foreground">Performance & outcomes</span>
                   <input
                     aria-label="Performance notes"
                     value={perfNotes}
                     onChange={(e) => setPerfNotes(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                    className="w-full rounded-lg border border-border bg-card px-2.5 py-2 text-sm"
                   />
                 </label>
                 <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Deployment setup</span>
+                  <span className="font-medium text-muted-foreground">Deployment setup</span>
                   <input
                     aria-label="Deployment notes"
                     value={deployNotes}
                     onChange={(e) => setDeployNotes(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                    className="w-full rounded-lg border border-border bg-card px-2.5 py-2 text-sm"
                   />
                 </label>
                 <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Public GitHub URL (optional)</span>
+                  <span className="font-medium text-muted-foreground">Public GitHub URL (optional)</span>
                   <input
                     aria-label="Public GitHub repository URL"
                     type="url"
                     placeholder="https://github.com/owner/repo"
                     value={repoUrl}
                     onChange={(e) => setRepoUrl(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                    className="w-full rounded-lg border border-border bg-card px-2.5 py-2 text-sm"
                   />
                 </label>
               </div>
 
               <label className="block space-y-1 text-xs">
-                <span className="font-medium text-slate-700">Technical challenges overcome</span>
+                <span className="font-medium text-muted-foreground">Technical challenges overcome</span>
                 <input
                   aria-label="Technical challenges"
                   value={challengesNotes}
                   onChange={(e) => setChallengesNotes(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                  className="w-full rounded-lg border border-border bg-card px-2.5 py-2 text-sm"
                 />
               </label>
 
               <Button
                 type="submit"
                 disabled={generateMutation.isPending}
-                className="bg-indigo-600 text-white hover:bg-indigo-700"
+                className="bg-primary text-primary-foreground hover:bg-primary/90"
               >
                 {generateMutation.isPending ? <Spinner /> : <Sparkles className="mr-1.5 h-4 w-4" />}
                 Save & generate deep dive
@@ -484,7 +479,7 @@ export default function InterviewProjectsPage() {
           {banner && (
             <p
               role="status"
-              className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs text-teal-800"
+              className="rounded-lg border border-teal-500/30 bg-teal-500/10 px-3 py-2 text-xs text-teal-700 dark:text-teal-300"
             >
               {banner}
             </p>
@@ -492,7 +487,7 @@ export default function InterviewProjectsPage() {
           {errorMsg && (
             <p
               role="alert"
-              className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
+              className="rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs text-destructive"
             >
               {errorMsg}
             </p>
@@ -506,7 +501,7 @@ export default function InterviewProjectsPage() {
         <Button onClick={() => void refetchList()}>Retry loading guides</Button>
       ) : guides.length === 0 ? (
         <Card>
-          <CardContent className="p-8 text-center text-sm text-slate-500">
+          <CardContent className="p-8 text-center text-sm text-muted-foreground">
             No project deep-dive guides saved yet. Choose an analyzed resume project above or click
             “Add manual project”.
           </CardContent>
@@ -533,7 +528,7 @@ export default function InterviewProjectsPage() {
                   disabled={deleteMutation.isPending}
                   onClick={() => void deleteMutation.mutateAsync(g.id)}
                 >
-                  <Trash2 className="h-3.5 w-3.5 text-rose-600" />
+                  <Trash2 className="h-3.5 w-3.5 text-destructive" />
                 </Button>
               </div>
             ))}
@@ -542,12 +537,12 @@ export default function InterviewProjectsPage() {
           {activeGuide && (
             <div className="space-y-6">
               {/* Explain My Project */}
-              <Card className="border-indigo-200 bg-gradient-to-br from-indigo-50/50 via-white to-teal-50/40 shadow-sm">
+              <Card className="border-primary/25 bg-primary/5 shadow-sm">
                 <CardHeader>
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <CardTitle className="flex items-center gap-2 text-base">
-                        <MessageSquare className="h-4 w-4 text-indigo-600" />
+                        <MessageSquare className="h-4 w-4 text-primary" />
                         Explain My Project — {activeGuide.projectTitle}
                       </CardTitle>
                       <CardDescription>
@@ -591,24 +586,24 @@ export default function InterviewProjectsPage() {
                   </div>
 
                   {activeScriptSet && (
-                    <div className="rounded-xl border border-indigo-100 bg-white p-4 text-sm leading-relaxed text-slate-800 whitespace-pre-line">
+                    <div className="rounded-xl border border-border bg-card p-4 text-sm leading-relaxed text-foreground whitespace-pre-line">
                       {activeScriptSet[pitchFormat]}
                     </div>
                   )}
 
                   {activeGuide.frequentlyAskedQuestions.length > 0 && (
-                    <div className="space-y-2 border-t border-indigo-100 pt-3 text-xs">
-                      <p className="font-semibold text-slate-800">
+                    <div className="space-y-2 border-t border-border pt-3 text-xs">
+                      <p className="font-semibold text-foreground">
                         Frequently asked project questions
                       </p>
                       <div className="grid gap-2 md:grid-cols-3">
                         {activeGuide.frequentlyAskedQuestions.map((faq, i) => (
                           <div
                             key={i}
-                            className="rounded-lg border border-slate-200 bg-white p-2.5"
+                            className="rounded-lg border border-border bg-card p-2.5"
                           >
-                            <p className="font-semibold text-slate-900">{faq.question}</p>
-                            <p className="mt-1 text-slate-600">{faq.suggestedStructure}</p>
+                            <p className="font-semibold text-foreground">{faq.question}</p>
+                            <p className="mt-1 text-muted-foreground">{faq.suggestedStructure}</p>
                           </div>
                         ))}
                       </div>
@@ -621,7 +616,7 @@ export default function InterviewProjectsPage() {
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2 text-base">
-                    <Layers className="h-4 w-4 text-indigo-600" />
+                    <Layers className="h-4 w-4 text-primary" />
                     15-Section Deep Dive
                   </CardTitle>
                   <CardDescription>{activeGuide.futureImprovementsNote}</CardDescription>
@@ -632,12 +627,12 @@ export default function InterviewProjectsPage() {
                       key={sec.key}
                       className={
                         sec.isFutureProposal
-                          ? 'rounded-xl border border-amber-300 bg-amber-50/50 p-3.5 text-xs md:col-span-2'
-                          : 'rounded-xl border border-slate-200 bg-white p-3.5 text-xs'
+                          ? 'rounded-xl border border-amber-300 bg-amber-500/10 p-3.5 text-xs md:col-span-2'
+                          : 'rounded-xl border border-border bg-card p-3.5 text-xs'
                       }
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h3 className="text-sm font-semibold text-slate-900">{sec.title}</h3>
+                        <h3 className="text-sm font-semibold text-foreground">{sec.title}</h3>
                         {sec.isFutureProposal ? (
                           <Badge variant="warning" className="gap-1">
                             <AlertTriangle className="h-3 w-3" />
@@ -652,9 +647,9 @@ export default function InterviewProjectsPage() {
                           <Badge variant="outline">Verify factual detail</Badge>
                         )}
                       </div>
-                      <p className="mt-1.5 text-slate-700">{sec.content}</p>
+                      <p className="mt-1.5 text-muted-foreground">{sec.content}</p>
                       {sec.bulletPoints.length > 0 && (
-                        <ul className="mt-2 list-disc space-y-1 pl-4 text-slate-600">
+                        <ul className="mt-2 list-disc space-y-1 pl-4 text-muted-foreground">
                           {sec.bulletPoints.map((b, i) => (
                             <li key={i}>{b}</li>
                           ))}
@@ -671,18 +666,18 @@ export default function InterviewProjectsPage() {
                 <Card>
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2 text-base">
-                      <HelpCircle className="h-4 w-4 text-teal-600" />
+                      <HelpCircle className="h-4 w-4 text-teal-700 dark:text-teal-300" />
                       Trade-off & Architecture Defense Questions (
                       {activeGuide.defenseQuestions.length})
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="grid gap-3 md:grid-cols-2">
                     {activeGuide.defenseQuestions.map((dq, i) => (
-                      <div key={i} className="rounded-xl border border-slate-200 p-3.5 text-xs">
+                      <div key={i} className="rounded-xl border border-border p-3.5 text-xs">
                         <Badge variant="secondary">{dq.angle.replace(/_/g, ' ')}</Badge>
-                        <p className="mt-1.5 text-sm font-semibold text-slate-900">{dq.question}</p>
-                        <p className="mt-1 text-slate-500">{dq.whyAsked}</p>
-                        <ul className="mt-2 list-disc space-y-1 pl-4 text-slate-700">
+                        <p className="mt-1.5 text-sm font-semibold text-foreground">{dq.question}</p>
+                        <p className="mt-1 text-muted-foreground">{dq.whyAsked}</p>
+                        <ul className="mt-2 list-disc space-y-1 pl-4 text-muted-foreground">
                           {dq.answerApproach.map((a, idx) => (
                             <li key={idx}>{a}</li>
                           ))}

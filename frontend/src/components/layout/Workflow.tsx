@@ -53,25 +53,31 @@ export function Workflow({ id }: { id: string }) {
           to={s.path}
           aria-current={g && i === next ? 'step' : undefined}
           className={
-            'flex min-w-0 items-center gap-2 rounded-xl border p-2.5 text-xs shadow-sm transition hover:border-primary sm:p-3 ' +
-            (g && i === next ? 'border-blue-400 bg-blue-50' : 'bg-white')
+            'flex min-w-0 items-center gap-2 rounded-xl border border-border p-2.5 text-xs shadow-sm transition hover:border-primary sm:p-3 ' +
+            (g && i === next ? 'border-primary bg-primary/10' : 'bg-card')
           }
         >
           <span
             className={
               'grid h-6 w-6 shrink-0 place-items-center rounded-full font-bold ' +
               (s.done
-                ? 'bg-emerald-100 text-emerald-800'
+                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                 : g && i === next
-                  ? 'bg-primary text-white'
-                  : 'bg-slate-100')
+                  ? 'bg-primary text-primary-foreground'
+                  : 'bg-muted text-muted-foreground')
             }
           >
             {i + 1}
           </span>
           <span>
-            <strong className="block font-semibold">{s.label}</strong>
-            <span className={s.done ? 'text-emerald-800' : 'text-slate-600'}>
+            <strong className="block font-semibold text-foreground">{s.label}</strong>
+            <span
+              className={
+                s.done
+                  ? 'text-emerald-700 dark:text-emerald-300'
+                  : 'text-muted-foreground'
+              }
+            >
               {isError ? (
                 'View step'
               ) : !g ? (

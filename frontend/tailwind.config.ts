@@ -1,39 +1,43 @@
 import type { Config } from 'tailwindcss';
 
+function cssVarColor(name: string) {
+  return `color-mix(in srgb, var(${name}) calc(<alpha-value> * 100%), transparent)`;
+}
+
 const config: Config = {
-  darkMode: ['class'],
+  darkMode: 'class',
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
       colors: {
-        border: 'hsl(var(--border))',
-        input: 'hsl(var(--input))',
-        ring: 'hsl(var(--ring))',
-        background: 'hsl(var(--background))',
-        foreground: 'hsl(var(--foreground))',
+        border: cssVarColor('--border'),
+        input: cssVarColor('--input'),
+        ring: cssVarColor('--ring'),
+        background: cssVarColor('--background'),
+        foreground: cssVarColor('--foreground'),
         primary: {
-          DEFAULT: 'hsl(var(--primary))',
-          foreground: 'hsl(var(--primary-foreground))',
+          DEFAULT: cssVarColor('--primary'),
+          foreground: cssVarColor('--primary-foreground'),
         },
         secondary: {
-          DEFAULT: 'hsl(var(--secondary))',
-          foreground: 'hsl(var(--secondary-foreground))',
+          DEFAULT: cssVarColor('--secondary'),
+          foreground: cssVarColor('--secondary-foreground'),
         },
         destructive: {
-          DEFAULT: 'hsl(var(--destructive))',
-          foreground: 'hsl(var(--destructive-foreground))',
+          DEFAULT: cssVarColor('--destructive'),
+          foreground: cssVarColor('--destructive-foreground'),
         },
         muted: {
-          DEFAULT: 'hsl(var(--muted))',
-          foreground: 'hsl(var(--muted-foreground))',
+          DEFAULT: cssVarColor('--muted'),
+          foreground: cssVarColor('--muted-foreground'),
         },
         accent: {
-          DEFAULT: 'hsl(var(--accent))',
-          foreground: 'hsl(var(--accent-foreground))',
+          DEFAULT: cssVarColor('--accent'),
+          foreground: cssVarColor('--accent-foreground'),
         },
         card: {
-          DEFAULT: 'hsl(var(--card))',
-          foreground: 'hsl(var(--card-foreground))',
+          DEFAULT: cssVarColor('--card'),
+          foreground: cssVarColor('--card-foreground'),
         },
       },
       borderRadius: {

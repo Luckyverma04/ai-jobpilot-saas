@@ -3,7 +3,7 @@ import { LogoutButton } from '@/components/WorkspaceTools';
 import { PracticePreferences } from '@/components/interview/PracticePreferences';
 import { WorkspaceSettings } from '@/components/Workspace';
 import { Loader } from '@/components/ui/Loader';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { z } from 'zod';
@@ -22,7 +22,8 @@ import { authorized, useSession, setSession, updateUser } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Sheet } from '@/components/ResultTools';
-import { SlidersHorizontal } from 'lucide-react';
+import { SlidersHorizontal, UserCheck, Settings } from 'lucide-react';
+import { PageHeader } from '@/components/ui/PagePrimitives';
 
 const basic = [
   'fullName',
@@ -120,6 +121,7 @@ function Form({
       ];
     }),
   );
+  const controlId = useId();
   const {
     register,
     handleSubmit,
@@ -148,23 +150,28 @@ function Form({
     >
       {fields.map((name) => {
         const type = fieldType(name);
-        const props = register(name, {
-          setValueAs: (v: unknown) => {
-            if (name === 'current') return Boolean(v);
-            if (['preferredJobTitles', 'preferredCountries'].includes(name)) {
-              if (v == null) return [];
-              return String(v)
-                .split(',')
-                .map((s) => s.trim())
-                .filter(Boolean);
-            }
-            if (v == null || (typeof v === 'string' && v.trim() === '')) return null;
-            if (name === 'visaSponsorshipRequired') return v === 'Yes';
-            return type === 'number' ? Number(v) : v;
-          },
-        });
+        const props = {
+          id: controlId + name,
+          'aria-invalid': !!errors[name],
+          'aria-describedby': errors[name] ? controlId + name + '-error' : undefined,
+          ...register(name, {
+            setValueAs: (v: unknown) => {
+              if (name === 'current') return Boolean(v);
+              if (['preferredJobTitles', 'preferredCountries'].includes(name)) {
+                if (v == null) return [];
+                return String(v)
+                  .split(',')
+                  .map((s) => s.trim())
+                  .filter(Boolean);
+              }
+              if (v == null || (typeof v === 'string' && v.trim() === '')) return null;
+              if (name === 'visaSponsorshipRequired') return v === 'Yes';
+              return type === 'number' ? Number(v) : v;
+            },
+          }),
+        };
         return (
-          <label key={name} className="min-w-0 text-sm font-medium">
+          <label htmlFor={controlId + name} key={name} className="min-w-0 text-sm font-medium">
             {label[name] ??
               name.charAt(0).toUpperCase() +
                 name.slice(1).replace(/[A-Z]/g, (c) => ' ' + c.toLowerCase())}
@@ -190,7 +197,11 @@ function Form({
               />
             )}
             {errors[name] && (
-              <span className="mt-1 block text-xs text-red-700">
+              <span
+                id={controlId + name + '-error'}
+                role="alert"
+                className="mt-1 block text-xs text-destructive"
+              >
                 {String(errors[name]?.message)}
               </span>
             )}
@@ -204,7 +215,7 @@ function Form({
         {!cancel && (
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             disabled={mutation.isPending}
             onClick={() => {
               reset(defaults);
@@ -215,17 +226,17 @@ function Form({
           </Button>
         )}
         {cancel && (
-          <Button type="button" variant="outline" onClick={cancel}>
+          <Button type="button" variant="secondary" onClick={cancel}>
             Cancel
           </Button>
         )}
         {mutation.isSuccess && (
-          <span role="status" className="text-sm text-emerald-800">
+          <span role="status" className="text-sm text-emerald-700 dark:text-emerald-300">
             Saved
           </span>
         )}
         {mutation.error && (
-          <span role="alert" className="text-sm text-red-700">
+          <span role="alert" className="text-sm text-destructive">
             {mutation.error.message}
           </span>
         )}
@@ -283,7 +294,7 @@ function Manager({
             </Button>
             <Button
               variant="ghost"
-              className="text-red-700"
+              className="text-destructive"
               size="sm"
               disabled={deletion.isPending}
               onClick={() => {
@@ -295,12 +306,12 @@ function Manager({
           </div>
         ))}
         {deletion.error && (
-          <p role="alert" className="text-sm text-red-700">
+          <p role="alert" className="text-sm text-destructive">
             {deletion.error.message}
           </p>
         )}
         {message && (
-          <p role="status" className="text-sm text-emerald-800">
+          <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">
             {message}
           </p>
         )}
@@ -362,25 +373,25 @@ export function ProfilePage() {
     await reload();
   };
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Professional profile</h1>
-          <p className="text-sm text-slate-600">
-            Add your skills and recent work so matches reflect your experience.
-          </p>
-        </div>
-        <Button
-          size="sm"
-          variant="outline"
-          aria-expanded={navOpen}
-          aria-haspopup="dialog"
-          onClick={() => setNavOpen(true)}
-        >
-          <SlidersHorizontal size={14} />
-          Profile sections (5)
-        </Button>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Professional"
+        accent="profile"
+        subtitle="Add your skills and recent work so matches reflect your experience."
+        icon={UserCheck}
+        actions={
+          <Button
+            size="sm"
+            variant="secondary"
+            aria-expanded={navOpen}
+            aria-haspopup="dialog"
+            onClick={() => setNavOpen(true)}
+          >
+            <SlidersHorizontal size={14} />
+            Profile sections (5)
+          </Button>
+        }
+      />
       {navOpen && (
         <Sheet title="Profile sections" close={() => setNavOpen(false)}>
           <div className="space-y-2 text-sm">
@@ -395,7 +406,7 @@ export function ProfilePage() {
                 key={href}
                 href={href}
                 onClick={() => setNavOpen(false)}
-                className="block rounded-xl border bg-slate-50 px-4 py-2.5 font-medium text-slate-800 hover:border-indigo-300 hover:bg-indigo-50"
+                className="block rounded-xl border border-border bg-muted/40 px-4 py-2.5 font-medium text-foreground hover:border-primary/40 hover:bg-primary/10"
               >
                 {text}
               </a>
@@ -444,24 +455,29 @@ export function SettingsPage() {
     },
   });
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold">Account settings</h1>
-        <Button
-          size="sm"
-          variant="outline"
-          aria-expanded={dangerOpen}
-          aria-controls={dangerOpen ? 'settings-delete-account-sheet' : undefined}
-          aria-haspopup="dialog"
-          onClick={() => {
-            setConfirm('');
-            deletion.reset();
-            setDangerOpen(true);
-          }}
-        >
-          Delete account…
-        </Button>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Account"
+        accent="settings"
+        subtitle="Workspace defaults, verification status, security, and session control."
+        icon={Settings}
+        actions={
+          <Button
+            size="sm"
+            variant="secondary"
+            aria-expanded={dangerOpen}
+            aria-controls={dangerOpen ? 'settings-delete-account-sheet' : undefined}
+            aria-haspopup="dialog"
+            onClick={() => {
+              setConfirm('');
+              deletion.reset();
+              setDangerOpen(true);
+            }}
+          >
+            Delete account…
+          </Button>
+        }
+      />
       <ToolDrawer title="Workspace and practice preferences">
         {' '}
         <WorkspaceSettings />
@@ -515,7 +531,7 @@ export function SettingsPage() {
           close={() => setDangerOpen(false)}
         >
           <div className="space-y-4">
-            <p className="rounded-xl border border-rose-200 bg-rose-50/70 p-3 text-xs text-rose-900">
+            <p className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
               Permanent action: erasing your account removes your profile, resumes, interview prep
               history, and session tokens immediately.
             </p>
@@ -530,7 +546,7 @@ export function SettingsPage() {
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 disabled={deletion.isPending}
                 onClick={() => setDangerOpen(false)}
               >
@@ -546,7 +562,7 @@ export function SettingsPage() {
               </Button>
             </div>
             {deletion.error && (
-              <p role="alert" className="text-sm text-red-700">
+              <p role="alert" className="text-sm text-destructive">
                 {deletion.error.message}
               </p>
             )}

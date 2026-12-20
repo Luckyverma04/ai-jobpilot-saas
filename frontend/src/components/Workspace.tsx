@@ -84,9 +84,9 @@ export function WorkspaceSettings() {
   const { options, change } = useOptions(),
     [failed, setFailed] = useState(false);
   return (
-    <section className="space-y-3 rounded-2xl border bg-white p-5">
-      <h2 className="text-lg font-semibold">Workspace preferences</h2>
-      <p className="text-sm text-slate-600">
+    <section className="space-y-3 rounded-2xl border border-border bg-card p-5 text-card-foreground backdrop-blur-md">
+      <h2 className="text-lg font-semibold text-foreground">Workspace preferences</h2>
+      <p className="text-sm text-muted-foreground">
         Saved for this account in this browser. Feed defaults apply when you reopen Jobs or Matches.
       </p>
       {(
@@ -107,14 +107,14 @@ export function WorkspaceSettings() {
       ).map(([key, name, help]) => (
         <label
           key={key}
-          className="flex cursor-pointer items-center justify-between gap-4 rounded-xl bg-slate-50 p-3 text-sm"
+          className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-border/60 bg-muted/50 p-3 text-sm"
         >
           <span>
-            <strong className="block">{name}</strong>
-            {help}
+            <strong className="block text-foreground">{name}</strong>
+            <span className="text-muted-foreground">{help}</span>
           </span>
           <input
-            className="size-5 shrink-0 accent-indigo-700"
+            className="size-5 shrink-0 accent-primary"
             type="checkbox"
             checked={options[key]}
             onChange={() => setFailed(!change(key))}
@@ -126,11 +126,11 @@ export function WorkspaceSettings() {
       )}
       <Link
         to="/preferences"
-        className="inline-block text-sm font-semibold text-indigo-700 underline"
+        className="inline-block text-sm font-semibold text-primary underline"
       >
         Edit target roles and experience levels
       </Link>
-      <p className="text-xs text-slate-600">
+      <p className="text-xs text-muted-foreground">
         Admins can review recent page visits, action types and device category for 30 days. Search
         terms and form contents are excluded.
       </p>
