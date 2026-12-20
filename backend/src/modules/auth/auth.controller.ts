@@ -8,7 +8,7 @@ import {
   ResetPasswordSchema,
 } from '@jobpilot/shared';
 import { AppError } from '../../utils/AppError.js';
-import { actor, rotate, cookie, options, sendSession, denied } from './session.js';
+import { actor, rotate, cookie, getCookieOptions, sendSession, denied } from './session.js';
 import { signup, login, consume, startRecovery } from './auth.service.js';
 
 import { endpoint } from '../../utils/endpoint.js';
@@ -27,7 +27,7 @@ export const postRefresh = endpoint(async (req, res) => {
   return sendSession(res, result);
 });
 export const postLogout = endpoint(async (req, res) => {
-  res.clearCookie(cookie, options);
+  res.clearCookie(cookie, getCookieOptions(req));
   try {
     await rotate(req, true);
   } catch (e) {

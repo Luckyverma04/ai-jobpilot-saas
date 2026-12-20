@@ -30,7 +30,7 @@ export const active = { accountStatus: 'ACTIVE', deletedAt: null } as const;
 export const cookie = 'jobpilot_refresh';
 
 export function getCookieOptions(
-  req?: { secure?: boolean; get?: (name: string) => string | undefined },
+  req?: { protocol?: string; secure?: boolean; get?: (name: string) => string | undefined },
   runtimeEnv: Pick<
     typeof env,
     | 'SESSION_COOKIE_SECURE'
@@ -41,15 +41,18 @@ export function getCookieOptions(
   > = env,
 ) {
   const forwardedProto = req?.get?.('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+  const hasRequestTransport = req?.secure !== undefined || req?.protocol !== undefined;
+  const requestIsHttps = req?.secure === true || forwardedProto === 'https';
   const secure =
     runtimeEnv.SESSION_COOKIE_SECURE === 'true'
       ? true
       : runtimeEnv.SESSION_COOKIE_SECURE === 'false'
         ? false
-        : runtimeEnv.NODE_ENV === 'production' ||
-          runtimeEnv.APP_BASE_URL.startsWith('https:') ||
-          req?.secure === true ||
-          forwardedProto === 'https';
+        : runtimeEnv.NODE_ENV === 'production'
+          ? true
+          : hasRequestTransport
+            ? requestIsHttps
+            : runtimeEnv.APP_BASE_URL.startsWith('https:');
 
   const configured = runtimeEnv.SESSION_COOKIE_SAME_SITE;
   const sameSite: 'strict' | 'lax' | 'none' =
@@ -176,7 +179,7 @@ export async function issue(
   };
 }
 export function sendSession(res: Response, result: Awaited<ReturnType<typeof issue>>) {
-  res.cookie(cookie, result.refresh, { ...options, expires: result.expiresAt });
+  res.cookie(cookie, result.refresh, { ...getCookieOptions(res.req), expires: result.expiresAt });
   return result.session;
 }
 export async function rotate(req: Request, logout = false) {

@@ -427,7 +427,7 @@ export function parseEnv(source: Record<string, string | undefined>) {
       return false;
     }
     const normalized = `${parsed.protocol}//${parsed.host}`;
-    if (exactOrigins.has(normalized)) return true;
+    if (exactOrigins.has(normalized) || corsOrigins.includes(normalized)) return true;
     const hostname = parsed.hostname.toLowerCase();
     return wildcardSuffixes.some(
       (rule) =>
