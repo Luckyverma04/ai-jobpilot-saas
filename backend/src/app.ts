@@ -16,7 +16,7 @@ export function createApp(): express.Express {
   const app = express();
 
   app.disable('x-powered-by');
-  app.set('trust proxy', env.TRUST_PROXY_HOPS || false);
+  app.set('trust proxy', env.trustProxyHops || false);
   app.use(requestIdMiddleware);
   app.use(
     helmet({
@@ -40,7 +40,10 @@ export function createApp(): express.Express {
   });
   app.use(
     cors({
-      origin: env.corsOrigins,
+      origin: (origin, callback) => {
+        if (!origin || env.isAllowedCorsOrigin(origin)) return callback(null, true);
+        return callback(null, false);
+      },
       exposedHeaders: ['X-Request-Id'],
       credentials: true,
     }),

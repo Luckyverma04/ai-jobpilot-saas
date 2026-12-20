@@ -45,7 +45,7 @@ apiV1Router.use(
   (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     const origin = req.get('origin');
-    if (origin && !env.corsOrigins.includes(origin))
+    if (origin && !env.isAllowedCorsOrigin(origin))
       return next(new AppError(403, 'INVALID_ORIGIN', 'Origin denied'));
     next();
   },

@@ -83,6 +83,13 @@ const envSchema = z
   .object({
     TRUST_PROXY_HOPS: intFlag(0, 5, 0),
     SESSION_COOKIE_SECURE: trimmedEnum(['auto', 'true', 'false'] as const, 'auto'),
+    SESSION_COOKIE_SAME_SITE: trimmedEnum(['auto', 'strict', 'lax', 'none'] as const, 'auto'),
+    SESSION_COOKIE_DOMAIN: z
+      .string()
+      .trim()
+      .optional()
+      .transform((value) => (value ? value : undefined)),
+    CORS_ALLOW_RENDER_PREVIEWS: boolFlag('false'),
     ENABLE_BILLING_SANDBOX: boolFlag('false'),
     ENABLE_LIVE_PAYMENTS: boolFlag('false'),
     STRIPE_SECRET_KEY: optionalString,
@@ -101,9 +108,23 @@ const envSchema = z
       .trim()
       .min(1)
       .default('http://localhost:5173')
-      .transform((value) => value.split(',').map((origin) => origin.trim().replace(/\/$/, '')))
+      .transform((value) =>
+        value
+          .split(',')
+          .map((origin) => origin.trim().replace(/\/$/, ''))
+          .filter(Boolean),
+      )
       .refine(
-        (origins) => origins.every((origin) => validUrl(origin, ['http:', 'https:'], true)),
+        (origins) =>
+          origins.length > 0 &&
+          origins.every((origin) => {
+            if (origin.includes('*.')) {
+              const match = /^(https?):\/\/\*\.([a-z0-9.-]+)$/i.exec(origin);
+              if (!match?.[1] || !match[2] || !match[2].includes('.')) return false;
+              return validUrl(`${match[1].toLowerCase()}://${match[2]}`, ['http:', 'https:'], true);
+            }
+            return validUrl(origin, ['http:', 'https:'], true);
+          }),
         'Expected comma-separated HTTP(S) origins',
       ),
     LOG_LEVEL: z
@@ -347,9 +368,89 @@ export function parseEnv(source: Record<string, string | undefined>) {
       .join('; ');
     throw new Error(`Invalid environment configuration: ${formatted}`);
   }
+  const exactOrigins = new Set<string>();
+  const wildcardSuffixes: Array<{ protocol: string; suffix: string }> = [];
+
+  const registerOrigin = (candidate: string) => {
+    const clean = candidate.trim().replace(/\/$/, '');
+    if (!clean) return;
+    if (clean.includes('*.')) {
+      const m = /^(https?):\/\/\*\.([a-z0-9.-]+)$/i.exec(clean);
+      if (m?.[1] && m[2]) {
+        wildcardSuffixes.push({
+          protocol: m[1].toLowerCase() + ':',
+          suffix: '.' + m[2].toLowerCase(),
+        });
+      }
+      return;
+    }
+    try {
+      const parsed = new URL(clean);
+      const normalized = `${parsed.protocol}//${parsed.host}`;
+      exactOrigins.add(normalized);
+      const host = parsed.hostname.toLowerCase();
+      const port = parsed.port ? `:${parsed.port}` : '';
+      const isSharedHost =
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host.endsWith('.onrender.com') ||
+        host.endsWith('.vercel.app');
+      if (parsed.protocol === 'https:' && !isSharedHost) {
+        if (host.startsWith('www.')) {
+          exactOrigins.add(`https://${host.slice(4)}${port}`);
+        } else if (host.split('.').length === 2) {
+          exactOrigins.add(`https://www.${host}${port}`);
+        }
+      }
+    } catch {
+      // Ignore malformed optional external URLs.
+    }
+  };
+
+  for (const origin of result.data.CORS_ORIGIN) registerOrigin(origin);
+  registerOrigin(result.data.APP_BASE_URL);
+  if (source.RENDER_EXTERNAL_URL) {
+    if (result.data.NODE_ENV !== 'production' || source.RENDER_EXTERNAL_URL.startsWith('https://')) {
+      registerOrigin(source.RENDER_EXTERNAL_URL);
+    }
+  }
+  if (result.data.CORS_ALLOW_RENDER_PREVIEWS) {
+    wildcardSuffixes.push({ protocol: 'https:', suffix: '.onrender.com' });
+  }
+
+  const corsOrigins = [...exactOrigins];
+  const isAllowedCorsOrigin = (origin: string): boolean => {
+    let parsed: URL;
+    try {
+      parsed = new URL(origin);
+    } catch {
+      return false;
+    }
+    const normalized = `${parsed.protocol}//${parsed.host}`;
+    if (exactOrigins.has(normalized)) return true;
+    const hostname = parsed.hostname.toLowerCase();
+    return wildcardSuffixes.some(
+      (rule) =>
+        parsed.protocol === rule.protocol &&
+        hostname.endsWith(rule.suffix) &&
+        hostname.length > rule.suffix.length &&
+        !parsed.port,
+    );
+  };
+
+  const hasExplicitProxyHops =
+    source.TRUST_PROXY_HOPS !== undefined && source.TRUST_PROXY_HOPS.trim() !== '';
+  const trustProxyHops = hasExplicitProxyHops
+    ? result.data.TRUST_PROXY_HOPS
+    : result.data.NODE_ENV === 'production' || Boolean(source.RENDER || source.VERCEL)
+      ? 1
+      : 0;
+
   return {
     ...result.data,
-    corsOrigins: result.data.CORS_ORIGIN,
+    trustProxyHops,
+    corsOrigins,
+    isAllowedCorsOrigin,
     isDatabaseConfigured: Boolean(result.data.DATABASE_URL),
   };
 }

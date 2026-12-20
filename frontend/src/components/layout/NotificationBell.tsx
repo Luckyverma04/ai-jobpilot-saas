@@ -4,7 +4,7 @@ import { Loader } from '@/components/ui/Loader';
 import { useRef, useState } from 'react';
 import { Bell, X, Trash2 } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { reminderTitle, NotificationListResponseSchema } from '@jobpilot/shared';
+import { reminderTitle, NotificationListResponseSchema, type NotificationListResponseDto } from '@jobpilot/shared';
 import { authorized, useSession } from '@/api/client';
 import { Button } from '@/components/ui/button';
 export function NotificationBell() {
@@ -22,10 +22,11 @@ export function NotificationBell() {
   const user = useSession(),
     client = useQueryClient();
   const key = ['notifications', user?.id];
-  const { data, isError, isLoading, refetch } = useQuery({
+  const { data, isError, isLoading, refetch } = useQuery<NotificationListResponseDto>({
     queryKey: [...key, page, unread],
     enabled: !!user,
-    refetchInterval: options.alerts ? 20000 : false,
+    retry: false,
+    refetchInterval: (query) => (options.alerts && query.state.status !== 'error' ? 20000 : false),
     queryFn: async ({ signal }) =>
       NotificationListResponseSchema.parse(
         await authorized(

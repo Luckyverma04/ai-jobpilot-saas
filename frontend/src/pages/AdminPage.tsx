@@ -387,7 +387,7 @@ function ProviderCard({
   const saveKey = useMutation({
     mutationFn: async () =>
       authorized(`/admin/ai/providers/${card.vendor}/key`, 'POST', {
-        apiKey,
+        apiKey: apiKey.trim(),
         ...(confirmPassword ? { confirmPassword } : {}),
       }),
     onSuccess: () => {
@@ -570,7 +570,11 @@ function ProviderCard({
           <Button
             size="sm"
             loading={saveKey.isPending}
-            disabled={busy || !apiKey.trim() || (card.vendor !== 'ollama' && !encryptionConfigured)}
+            disabled={
+              busy ||
+              (card.vendor === 'ollama' ? !apiKey.trim() : apiKey.trim().length < 8) ||
+              (card.vendor !== 'ollama' && !encryptionConfigured)
+            }
           >
             <KeyRound size={14} />
             {card.hasApiKey ? 'Replace key' : 'Save key'}
@@ -581,13 +585,30 @@ function ProviderCard({
           className="grid grid-cols-2 gap-2 border-t pt-3 text-xs sm:grid-cols-3"
           onSubmit={(e) => {
             e.preventDefault();
+            const safeInt = (raw: string, fallback: number, min = 0, max = 100000) => {
+              const parsed = Number(raw);
+              return Number.isFinite(parsed)
+                ? Math.max(min, Math.min(max, Math.trunc(parsed)))
+                : fallback;
+            };
+            const freeNum = Number(freeBudget);
+            const premiumNum = Number(premiumBudget);
+            const monthNum = Number(monthlyLimit);
             updateCfg.mutate({
               selectedModel: model,
-              priority: Number(priority) || card.priority,
-              dailyRequestBudget: Number(dailyBudget) || 0,
-              freePoolDailyBudget: freeBudget === '' ? null : Number(freeBudget),
-              premiumPoolDailyBudget: premiumBudget === '' ? null : Number(premiumBudget),
-              monthlySpendLimitUsd: Number(monthlyLimit) || 0,
+              priority: safeInt(priority, card.priority, 1, 999),
+              dailyRequestBudget: safeInt(dailyBudget, card.dailyRequestBudget, 0, 100000),
+              freePoolDailyBudget:
+                freeBudget.trim() === '' || !Number.isFinite(freeNum)
+                  ? null
+                  : Math.max(0, Math.min(100000, Math.trunc(freeNum))),
+              premiumPoolDailyBudget:
+                premiumBudget.trim() === '' || !Number.isFinite(premiumNum)
+                  ? null
+                  : Math.max(0, Math.min(100000, Math.trunc(premiumNum))),
+              monthlySpendLimitUsd: Number.isFinite(monthNum)
+                ? Math.max(0, Math.min(100000, monthNum))
+                : 0,
             });
           }}
         >
@@ -848,7 +869,13 @@ function GeminiKeyPoolSection({
           if (!busy)
             saveAlertPrefs.mutate({
               geminiAdminAlertEmail: alertEmail.trim() || null,
-              geminiDailyReminderHourUtc: Math.max(0, Math.min(23, Number(reminderHour) || 0)),
+              geminiDailyReminderHourUtc: Math.max(
+                0,
+                Math.min(
+                  23,
+                  Math.trunc(Number.isFinite(Number(reminderHour)) ? Number(reminderHour) : 0),
+                ),
+              ),
             });
         }}
       >
@@ -1410,15 +1437,26 @@ function AiControlCenterPanel() {
           onSubmit={(e) => {
             e.preventDefault();
             const fd = new FormData(e.currentTarget);
+            const readInt = (field: string, fallback: number, min: number, max: number) => {
+              const raw = String(fd.get(field) ?? '').trim();
+              if (!raw) return fallback;
+              const num = Number(raw);
+              return Number.isFinite(num) ? Math.max(min, Math.min(max, Math.trunc(num))) : fallback;
+            };
+            const rawSaved = String(fd.get('maxSavedJobs') ?? '').trim();
+            const parsedSaved = rawSaved ? Number(rawSaved) : NaN;
             savePlanAllowances.mutate({
               planCode: selectedPlanEdit,
               entitlements: {
-                quickSearchesPerDay: Number(fd.get('quickSearchesPerDay')),
-                matchRunsPerDay: Number(fd.get('matchRunsPerDay')),
-                maxJobsPerMatchRun: Number(fd.get('maxJobsPerMatchRun')),
-                maxResumes: Number(fd.get('maxResumes')),
-                monthlyAiCredits: Number(fd.get('monthlyAiCredits')),
-                maxSavedJobs: fd.get('maxSavedJobs') === '' ? null : Number(fd.get('maxSavedJobs')),
+                quickSearchesPerDay: readInt('quickSearchesPerDay', currentPlan.quickSearchesPerDay, 1, 1000),
+                matchRunsPerDay: readInt('matchRunsPerDay', currentPlan.matchRunsPerDay, 1, 1000),
+                maxJobsPerMatchRun: readInt('maxJobsPerMatchRun', currentPlan.maxJobsPerMatchRun, 1, 1000),
+                maxResumes: readInt('maxResumes', currentPlan.maxResumes, 1, 100),
+                monthlyAiCredits: readInt('monthlyAiCredits', currentPlan.monthlyAiCredits, 0, 100000),
+                maxSavedJobs:
+                  !rawSaved || !Number.isFinite(parsedSaved)
+                    ? null
+                    : Math.max(1, Math.min(100000, Math.trunc(parsedSaved))),
                 advancedAnalytics: fd.get('advancedAnalytics') === 'true',
                 scheduledMatching: fd.get('scheduledMatching') === 'true',
               },

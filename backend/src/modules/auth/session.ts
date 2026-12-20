@@ -28,17 +28,49 @@ export const denied = () =>
 export const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 export const active = { accountStatus: 'ACTIVE', deletedAt: null } as const;
 export const cookie = 'jobpilot_refresh';
-export const options = {
-  path: '/api/v1/auth',
-  httpOnly: true,
-  sameSite: 'strict',
-  secure:
-    env.SESSION_COOKIE_SECURE === 'true'
+
+export function getCookieOptions(
+  req?: { secure?: boolean; get?: (name: string) => string | undefined },
+  runtimeEnv: Pick<
+    typeof env,
+    | 'SESSION_COOKIE_SECURE'
+    | 'SESSION_COOKIE_SAME_SITE'
+    | 'SESSION_COOKIE_DOMAIN'
+    | 'NODE_ENV'
+    | 'APP_BASE_URL'
+  > = env,
+) {
+  const forwardedProto = req?.get?.('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+  const secure =
+    runtimeEnv.SESSION_COOKIE_SECURE === 'true'
       ? true
-      : env.SESSION_COOKIE_SECURE === 'false'
+      : runtimeEnv.SESSION_COOKIE_SECURE === 'false'
         ? false
-        : env.NODE_ENV === 'production' || env.APP_BASE_URL.startsWith('https:'),
-} as const;
+        : runtimeEnv.NODE_ENV === 'production' ||
+          runtimeEnv.APP_BASE_URL.startsWith('https:') ||
+          req?.secure === true ||
+          forwardedProto === 'https';
+
+  const configured = runtimeEnv.SESSION_COOKIE_SAME_SITE;
+  const sameSite: 'strict' | 'lax' | 'none' =
+    configured === 'auto'
+      ? secure
+        ? 'none'
+        : 'lax'
+      : configured === 'none' && !secure
+        ? 'lax'
+        : configured;
+
+  return {
+    path: '/api/v1/auth',
+    httpOnly: true,
+    sameSite,
+    secure,
+    ...(runtimeEnv.SESSION_COOKIE_DOMAIN ? { domain: runtimeEnv.SESSION_COOKIE_DOMAIN } : {}),
+  } as const;
+}
+
+export const options = getCookieOptions();
 const seconds = (s: string) =>
   Number(s.slice(0, -1)) * ({ s: 1, m: 60, h: 3600, d: 86400 }[s.slice(-1)] ?? 1);
 const keys = { access: env.JWT_ACCESS_SECRET, refresh: env.JWT_REFRESH_SECRET };

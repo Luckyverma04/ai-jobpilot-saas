@@ -5,8 +5,10 @@ import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import { PrismaClient } from '@prisma/client';
 import request from 'supertest';
 import { it, expect, vi, beforeAll, afterAll } from 'vitest';
-import { SignupSchema, UpdateUserProfileSchema, EducationSchema } from '@jobpilot/shared';
+import { SignupSchema, UpdateUserProfileSchema, EducationSchema, ActivityInput, NotificationListQuerySchema } from '@jobpilot/shared';
 import { createApp } from '../src/app.js';
+import { env, parseEnv } from '../src/config/env.js';
+import { getCookieOptions } from '../src/modules/auth/session.js';
 import { deliver } from '../src/modules/auth/mail.js';
 
 let db: PrismaClient;
@@ -320,3 +322,64 @@ it('isolates private resumes, versions, edits, defaults, sync and signed downloa
 
 import { preferenceTests } from './preferenceCases.js';
 preferenceTests(() => db);
+
+it('supports cross-origin trazooglobal/Render CORS origins and SameSite=None; Secure HTTPS cookies', async () => {
+  const prodEnv = parseEnv({
+    NODE_ENV: 'production',
+    DATABASE_URL: 'postgresql://user:pass@localhost:5432/db?sslmode=require',
+    JWT_ACCESS_SECRET: 'access-secret-value-at-least-32-bytes-long',
+    JWT_REFRESH_SECRET: 'refresh-secret-value-at-least-32-bytes-long',
+    S3_BUCKET: 'private-bucket',
+    S3_ACCESS_KEY_ID: 'access-key',
+    S3_SECRET_ACCESS_KEY: 'secret-key',
+    BREVO_API_KEY: 'xkeysib-example-key-for-test-validation',
+    BREVO_FROM: 'noreply@trazooglobal.com',
+    APP_BASE_URL: 'https://trazooglobal.com',
+    CORS_ORIGIN: 'https://trazooglobal.com,https://app-pr-12.onrender.com',
+    CORS_ALLOW_RENDER_PREVIEWS: 'true',
+  });
+
+  expect(prodEnv.isAllowedCorsOrigin('https://trazooglobal.com')).toBe(true);
+  expect(prodEnv.isAllowedCorsOrigin('https://www.trazooglobal.com')).toBe(true);
+  expect(prodEnv.isAllowedCorsOrigin('https://app-pr-12.onrender.com')).toBe(true);
+  expect(prodEnv.isAllowedCorsOrigin('https://jobpilot-preview.onrender.com')).toBe(true);
+  expect(prodEnv.isAllowedCorsOrigin('https://evil.example.com')).toBe(false);
+  expect(prodEnv.trustProxyHops).toBe(1);
+
+  const crossOriginOpts = getCookieOptions(undefined, prodEnv);
+  expect(crossOriginOpts.secure).toBe(true);
+  expect(crossOriginOpts.sameSite).toBe('none');
+  expect(crossOriginOpts.httpOnly).toBe(true);
+
+  const localHttpOpts = getCookieOptions(undefined, {
+    SESSION_COOKIE_SECURE: 'auto',
+    SESSION_COOKIE_SAME_SITE: 'auto',
+    SESSION_COOKIE_DOMAIN: undefined,
+    NODE_ENV: 'test',
+    APP_BASE_URL: 'http://localhost:5173',
+  });
+  expect(localHttpOpts.secure).toBe(false);
+  expect(localHttpOpts.sameSite).toBe('lax');
+
+  expect(NotificationListQuerySchema.safeParse({ page: '1', limit: '8', unreadOnly: 'false' }).success).toBe(true);
+  expect(NotificationListQuerySchema.safeParse({ page: '1', limit: '8', unreadOnly: '' }).success).toBe(true);
+  expect(ActivityInput.safeParse({ route: '/automation', action: 'visit' }).success).toBe(true);
+  expect(ActivityInput.safeParse({ route: '/interview/coding', action: 'visit' }).success).toBe(true);
+
+  await api.get('/api/v1/notifications?page=1&limit=8&unreadOnly=false').expect(401);
+  const resSignup = await signup('notif-check@example.org');
+  await db.user.update({
+    where: { id: resSignup.body.data.user.id },
+    data: { emailVerified: true },
+  });
+  const token = resSignup.body.data.accessToken as string;
+  const activeOrigin = env.corsOrigins[0] ?? 'http://localhost:5173';
+  const notifRes = await api
+    .get('/api/v1/notifications?page=1&limit=8&unreadOnly=false')
+    .set('Authorization', 'Bearer ' + token)
+    .set('Origin', activeOrigin)
+    .expect(200);
+  expect(notifRes.headers['access-control-allow-origin']).toBe(activeOrigin);
+  expect(notifRes.headers['access-control-allow-credentials']).toBe('true');
+  expect(notifRes.body.data.page).toBe(1);
+});

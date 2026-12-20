@@ -243,6 +243,25 @@ describe('Schema lag & null-state resilience for core dashboard endpoints', () =
         .get('/api/v1/analytics/dashboard?rangeDays=30')
         .set('Authorization', authHeader)
         .expect(200);
+
+      // Verify notifications and checkpoint routes handle pending 20261219180000/20261220140000 cleanly
+      await api
+        .get('/api/v1/notifications?page=1&limit=8&unreadOnly=false')
+        .set('Authorization', authHeader)
+        .expect(200);
+
+      const cpList = await api
+        .get('/api/v1/ai/checkpoints')
+        .set('Authorization', authHeader)
+        .expect(200);
+      expect(cpList.body.data).toEqual([]);
+
+      const cpResume = await api
+        .post('/api/v1/ai/checkpoints/00000000-0000-4000-8000-000000000001/resume')
+        .set('Authorization', authHeader)
+        .send({})
+        .expect(503);
+      expect(cpResume.body.error.code).toBe('MIGRATION_PENDING');
     } finally {
       env.ENABLE_INTERVIEW_PREP = prevInterviewPrep;
     }

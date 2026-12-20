@@ -933,7 +933,7 @@ export async function keyAction(
   password?: string,
 ) {
   await verifyAdminSensitiveAction(req, adminUserId, password);
-  const row = await db().geminiApiKey.findUnique({ where: { id } });
+  const row = await db().geminiApiKey.findUnique({ where: { id } }).catch(poolWriteError);
   if (!row) throw new AppError(404, 'GEMINI_KEY_NOT_FOUND', 'Gemini pool key not found.');
   const where = { id, keyFingerprint: row.keyFingerprint, updatedAt: row.updatedAt };
   if (action === 'ping') {
@@ -1056,7 +1056,9 @@ export async function updateGeminiPoolKey(
 ) {
   await verifyAdminSensitiveAction(req, adminUserId, input.confirmPassword);
   validatePoolLabel(input.label, input.apiKey);
-  const row = await db().geminiApiKey.findUnique({ where: { id: keyId } });
+  const row = await db()
+    .geminiApiKey.findUnique({ where: { id: keyId } })
+    .catch(poolWriteError);
   if (!row) throw new AppError(404, 'GEMINI_KEY_NOT_FOUND', 'Gemini pool key not found.');
 
   let encryptedApiKey: string | undefined;
@@ -1079,9 +1081,11 @@ export async function updateGeminiPoolKey(
       );
     }
     keyFingerprint = fingerprintSecret(input.apiKey);
-    const conflict = await db().geminiApiKey.findFirst({
-      where: { keyFingerprint, id: { not: keyId } },
-    });
+    const conflict = await db()
+      .geminiApiKey.findFirst({
+        where: { keyFingerprint, id: { not: keyId } },
+      })
+      .catch(poolWriteError);
     if (conflict) {
       throw new AppError(
         409,
@@ -1153,7 +1157,9 @@ export async function deleteGeminiPoolKey(
   confirmPassword?: string,
 ) {
   await verifyAdminSensitiveAction(req, adminUserId, confirmPassword);
-  const row = await db().geminiApiKey.findUnique({ where: { id: keyId } });
+  const row = await db()
+    .geminiApiKey.findUnique({ where: { id: keyId } })
+    .catch(poolWriteError);
   if (!row) throw new AppError(404, 'GEMINI_KEY_NOT_FOUND', 'Gemini pool key not found.');
 
   await db()

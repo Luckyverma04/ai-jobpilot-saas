@@ -72,7 +72,10 @@ export const NotificationListQuerySchema = z.strictObject({
   page: z.coerce.number().int().min(1).max(100000).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(10),
   unreadOnly: z
-    .union([z.boolean(), z.enum(['true', 'false']).transform((s) => s === 'true')])
+    .union([
+      z.boolean(),
+      z.enum(['true', 'false', '1', '0', '']).transform((s) => s === 'true' || s === '1'),
+    ])
     .default(false),
 });
 export const NotificationListResponseSchema = z.strictObject({
