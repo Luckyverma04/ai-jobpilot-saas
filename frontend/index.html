@@ -3,14 +3,49 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>AI JobPilot — Automated Job Search & Application SaaS</title>
+    <title>AI JobPilot — Automated Job Search &amp; Application SaaS</title>
+
+    <!-- Primary SEO Meta Tags -->
+    <meta
+      name="description"
+      content="AI JobPilot automates job matching, resume scoring, and job applications to help you land your next role faster."
+    />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://yourdomain.com/" />
+
+    <!-- Open Graph / WhatsApp / LinkedIn Preview -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="AI JobPilot — Automated Job Search &amp; Application SaaS" />
+    <meta
+      property="og:description"
+      content="AI JobPilot automates job matching, resume scoring, and job applications to help you land your next role faster."
+    />
+    <meta property="og:url" content="https://yourdomain.com/" />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="AI JobPilot — Automated Job Search &amp; Application SaaS" />
+    <meta
+      name="twitter:description"
+      content="AI JobPilot automates job matching, resume scoring, and job applications to help you land your next role faster."
+    />
+
+    <!-- Theme & Color Scheme -->
     <meta name="color-scheme" content="light dark" />
-<meta name="theme-color" content="#f5f7ff" />
-<script>
+    <meta name="theme-color" content="#f5f7ff" />
+
+    <script>
       (function () {
         try {
-          var stored; try { stored = localStorage.getItem('jobpilot-theme'); } catch {}
-          var pal; try { pal = localStorage.getItem('jobpilot-palette'); } catch {}
+          var stored;
+          try {
+            stored = localStorage.getItem('jobpilot-theme');
+          } catch (e) {}
+          var pal;
+          try {
+            pal = localStorage.getItem('jobpilot-palette');
+          } catch (e) {}
+
           var palette =
             pal === 'indigo' || pal === 'burgundy' || pal === 'emerald' || pal === 'amber'
               ? pal
@@ -21,6 +56,7 @@
             typeof window.matchMedia === 'function' &&
             window.matchMedia('(prefers-color-scheme: dark)').matches;
           var isDark = mode === 'dark' || (mode === 'system' && prefersDark);
+
           document.documentElement.classList.toggle('dark', isDark);
           if (palette === 'indigo') {
             document.documentElement.removeAttribute('data-palette');
@@ -28,6 +64,7 @@
             document.documentElement.setAttribute('data-palette', palette);
           }
           document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+
           var paletteBgs = {
             indigo: ['#f5f7ff', '#070b1a'],
             burgundy: ['#f6eee2', '#140606'],
@@ -36,18 +73,19 @@
           };
           var bg = paletteBgs[palette][isDark ? 1 : 0];
           document.documentElement.style.backgroundColor = bg;
-          document.querySelector('meta[name="theme-color"]').content = bg;
-          document.querySelector('meta[name="color-scheme"]').content = isDark ? 'dark' : 'light';
+
+          var themeMeta = document.querySelector('meta[name="theme-color"]');
+          if (themeMeta) themeMeta.setAttribute('content', bg);
+
+          var colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
+          if (colorSchemeMeta) colorSchemeMeta.setAttribute('content', isDark ? 'dark' : 'light');
         } catch (e) {}
       })();
     </script>
   </head>
   <body class="bg-background text-foreground antialiased">
     <div id="root">
-      <p
-        role="status"
-        style="text-align: center; padding: 15vh 0; font: 600 16px system-ui"
-      >
+      <p role="status" style="text-align: center; padding: 15vh 0; font: 600 16px system-ui">
         Loading JobPilot…<br /><progress></progress>
       </p>
     </div>
