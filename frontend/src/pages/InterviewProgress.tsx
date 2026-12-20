@@ -1,3 +1,5 @@
+import { Quotas } from '@/components/WorkspaceTools';
+import { ToolDrawer } from '@/components/ToolDrawer';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router-dom';
 import { z } from 'zod';
@@ -27,7 +29,12 @@ const evidence = z.object({
   count: z.number(),
   limited: z.number(),
   dimensions: z.array(
-    z.object({ name: z.string(), score: metric, weight: z.number(), count: z.number() }),
+    z.object({
+      name: z.string(),
+      score: metric,
+      weight: z.number(),
+      count: z.number(),
+    }),
   ),
 });
 const counters = z.record(z.string(), z.number());
@@ -49,7 +56,12 @@ const schema = z.object({
   }),
   meter: z.object({ name: z.string(), used: counters, limits: counters }),
   history: z.array(
-    z.object({ id: z.uuid(), createdAt: z.string(), status: z.string(), targetRole: z.string() }),
+    z.object({
+      id: z.uuid(),
+      createdAt: z.string(),
+      status: z.string(),
+      targetRole: z.string(),
+    }),
   ),
   practice: z.array(z.object({ exerciseId: z.string(), createdAt: z.string() })),
 });
@@ -137,7 +149,8 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
           </div>
           <h2 className="text-xl font-bold">Interview preparation</h2>
           <p className="text-sm text-indigo-100">
-            {learning.done} of {learning.total} study tasks complete ({studyPct}%)
+            {learning.done} of {learning.total} study tasks complete ({studyPct}
+            %)
           </p>
           {learning.next && (
             <p className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-xs font-medium text-white">
@@ -262,40 +275,42 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
             </CardContent>
           </Card>
 
-          <Card className="border-indigo-100/80 shadow-sm">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-lg">
-                <Activity className="h-5 w-5 text-violet-600" />
-                Coding and design activity
-              </CardTitle>
-              <CardDescription>
-                Saved problem-solving and system architecture attempts.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              {!d.practice.length ? (
-                <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-5 text-sm text-slate-500">
-                  No attempts saved.
-                </p>
-              ) : (
-                d.practice.map((x, i) => (
-                  <div
-                    key={i}
-                    className="flex items-center justify-between rounded-xl border border-slate-200/80 px-3.5 py-2.5 text-sm"
-                  >
-                    <span className="font-medium text-slate-800">{x.exerciseId}</span>
-                    <span className="text-xs text-slate-500">{x.createdAt.slice(0, 10)}</span>
-                  </div>
-                ))
-              )}
-            </CardContent>
-          </Card>
+          <ToolDrawer title="Coding and design history">
+            {' '}
+            <Card className="border-indigo-100/80 shadow-sm">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-lg">
+                  <Activity className="h-5 w-5 text-violet-600" />
+                  Coding and design activity
+                </CardTitle>
+                <CardDescription>
+                  Saved problem-solving and system architecture attempts.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {!d.practice.length ? (
+                  <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-5 text-sm text-slate-500">
+                    No attempts saved.
+                  </p>
+                ) : (
+                  d.practice.map((x, i) => (
+                    <div
+                      key={i}
+                      className="flex items-center justify-between rounded-xl border border-slate-200/80 px-3.5 py-2.5 text-sm"
+                    >
+                      <span className="font-medium text-slate-800">{x.exerciseId}</span>
+                      <span className="text-xs text-slate-500">{x.createdAt.slice(0, 10)}</span>
+                    </div>
+                  ))
+                )}
+              </CardContent>
+            </Card>
+          </ToolDrawer>
         </div>
       ) : (
         <>
           {next}
-          <details className="fold">
-            <summary>Practice metrics</summary>
+          <ToolDrawer title="Practice metrics" label={<>Practice metrics</>}>
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
               {[
                 {
@@ -341,7 +356,7 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
                 );
               })}
             </div>
-          </details>
+          </ToolDrawer>
 
           <Card className="border-indigo-100/80 shadow-sm">
             <CardHeader>
@@ -363,10 +378,7 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
             </CardHeader>
             <CardContent className="space-y-4">
               <Bars items={r.dimensions} />
-              <details className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-xs text-slate-600">
-                <summary className="cursor-pointer font-semibold text-slate-800">
-                  How scores work · {d.version}
-                </summary>
+              <ToolDrawer title="How scores work" label={<>How scores work · {d.version}</>}>
                 <p className="mt-2 leading-relaxed">
                   Latest score per question or turn in the 300 most recent bank and completed mock
                   assessments. Requires three items across two dimensions. Coding and technical
@@ -374,7 +386,7 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
                   Trend and average include retries. Limited feedback cannot verify code
                   correctness.
                 </p>
-              </details>
+              </ToolDrawer>
               {d.jobs.length > 0 && (
                 <div className="space-y-1.5 pt-1">
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -421,49 +433,34 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
             </Card>
           </div>
 
-          <Card className="border-indigo-100/80 shadow-sm">
-            <CardHeader>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <CardTitle className="text-base">
-                    {meter.name} plan allowances · daily unless stated · UTC
-                  </CardTitle>
-                  <CardDescription>
-                    Recent session history retention: {meter.limits.history} sessions
-                  </CardDescription>
-                </div>
-                <Button asChild size="sm" variant="outline">
-                  <Link to="/billing">Compare plans and credits</Link>
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {Object.entries(meter.used).map(([k, v]) => {
-                const limit = meter.limits[k] ?? 1;
-                const pct = Math.min(100, Math.round((v / Math.max(1, limit)) * 100));
-                const reached = v >= limit;
-                return (
-                  <div
-                    key={k}
-                    className={`rounded-xl border p-3 text-xs ${reached ? 'border-amber-200 bg-amber-50/70 text-amber-900' : 'border-slate-200 bg-slate-50/60 text-slate-700'}`}
-                  >
-                    <div className="flex items-center justify-between font-medium">
-                      <span>{labels[k] ?? k}</span>
-                      <span>
-                        {v} / {limit}
-                      </span>
-                    </div>
-                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
-                      <div
-                        style={{ width: `${pct}%` }}
-                        className={`h-full rounded-full ${reached ? 'bg-amber-600' : 'bg-indigo-600'}`}
-                      />
-                    </div>
+          <ToolDrawer title="Practice allowances">
+            <Card className="border-indigo-100/80 shadow-sm">
+              <CardHeader>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <CardTitle className="text-base">
+                      {meter.name} plan allowances · daily unless stated · UTC
+                    </CardTitle>
+                    <CardDescription>
+                      Recent session history retention: {meter.limits.history} sessions
+                    </CardDescription>
                   </div>
-                );
-              })}
-            </CardContent>
-          </Card>
+                  <Button asChild size="sm" variant="outline">
+                    <Link to="/billing">Compare plans and credits</Link>
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <Quotas
+                  rows={Object.entries(meter.used).map(([k, v]) => [
+                    labels[k] ?? k,
+                    v,
+                    meter.limits[k] ?? 1,
+                  ])}
+                />
+              </CardContent>
+            </Card>
+          </ToolDrawer>
         </>
       )}
     </main>

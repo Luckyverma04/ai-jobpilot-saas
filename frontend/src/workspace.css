@@ -1601,3 +1601,12 @@ body:has(.pilot-workspace dialog.side-sheet[open]) {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.tool-drawer-trigger{display:inline-flex;align-items:center;gap:.6rem;max-width:100%;width:fit-content;padding:.58rem .85rem;border:1px solid var(--border,#c7d2fe);border-radius:.8rem;background:#eef2ff;color:#3730a3;font-size:.875rem;font-weight:600;text-align:left;transition:background .15s}
+.tool-drawer-trigger svg{flex:none}
+.tool-drawer-trigger:hover,.tool-drawer-trigger:focus-visible{background:#dbeafe;outline:2px solid #818cf8}
+[data-theme=dark] .tool-drawer-trigger{background:#202d4a;color:#e0e7ff;border-color:#47577a}
+[data-theme=dark] .tool-drawer-trigger:is(:hover,:focus-visible){background:#33446b}
+.pilot-workspace .side-sheet :is(.grid,form)>*{min-width:0}
+.pilot-workspace .side-sheet .grid>[class*="col-span"]{grid-column:auto}
+@media(prefers-reduced-motion:reduce){.tool-drawer-trigger{transition:none}}

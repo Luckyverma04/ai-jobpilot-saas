@@ -17,7 +17,9 @@ const userId = '550e8400-e29b-41d4-a716-446655440000';
 const resumeId = '660e8400-e29b-41d4-a716-446655440000';
 
 function renderWithClient(ui: React.ReactNode) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return render(
     <MemoryRouter>
       <QueryClientProvider client={client}>{ui}</QueryClientProvider>
@@ -71,7 +73,13 @@ it('hides Interview Prep navigation when feature flag is disabled and reveals it
       }
       return {
         status: 200,
-        json: async () => ({ success: true, data: { status: 'ok', checks: { api: { status: 'up' }, database: { status: 'up' } } } }),
+        json: async () => ({
+          success: true,
+          data: {
+            status: 'ok',
+            checks: { api: { status: 'up' }, database: { status: 'up' } },
+          },
+        }),
       };
     }),
   );
@@ -82,7 +90,9 @@ it('hides Interview Prep navigation when feature flag is disabled and reveals it
     </AppShell>,
   );
   expect(screen.getByText('Workspace')).toBeInTheDocument();
-  await waitFor(() => expect(screen.queryByRole('link', { name: 'Interview Prep' })).not.toBeInTheDocument());
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: 'Interview Prep' })).not.toBeInTheDocument(),
+  );
   expect(screen.getByRole('link', { name: 'Dashboard' })).toBeInTheDocument();
 
   cleanup();
@@ -110,7 +120,13 @@ it('hides Interview Prep navigation when feature flag is disabled and reveals it
       }
       return {
         status: 200,
-        json: async () => ({ success: true, data: { status: 'ok', checks: { api: { status: 'up' }, database: { status: 'up' } } } }),
+        json: async () => ({
+          success: true,
+          data: {
+            status: 'ok',
+            checks: { api: { status: 'up' }, database: { status: 'up' } },
+          },
+        }),
       };
     }),
   );
@@ -120,7 +136,7 @@ it('hides Interview Prep navigation when feature flag is disabled and reveals it
       <div>Workspace Enabled</div>
     </AppShell>,
   );
-  expect(await screen.findByRole('link', { name: 'Interview Prep' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Interview Prep' })).toBeInTheDocument();
 });
 
 it('shows resume empty-state CTA, validates inputs, creates a profile once, and recovers on error', async () => {
@@ -203,7 +219,10 @@ it('shows resume empty-state CTA, validates inputs, creates a profile once, and 
             status: 409,
             json: async () => ({
               success: false,
-              error: { code: 'DUPLICATE_PROFILE', message: 'Duplicate profile exists' },
+              error: {
+                code: 'DUPLICATE_PROFILE',
+                message: 'Duplicate profile exists',
+              },
             }),
           };
         }
@@ -228,7 +247,13 @@ it('shows resume empty-state CTA, validates inputs, creates a profile once, and 
           }),
         };
       }
-      return { status: 404, json: async () => ({ success: false, error: { code: 'NOT_FOUND', message: 'Missing' } }) };
+      return {
+        status: 404,
+        json: async () => ({
+          success: false,
+          error: { code: 'NOT_FOUND', message: 'Missing' },
+        }),
+      };
     }),
   );
 
@@ -241,9 +266,15 @@ it('shows resume empty-state CTA, validates inputs, creates a profile once, and 
   expect(await screen.findByText(/between 2 and 120 characters/i)).toBeInTheDocument();
 
   // Fill fields and trigger error then recover
-  fireEvent.change(screen.getByLabelText('Target role'), { target: { value: 'Full Stack Developer' } });
-  fireEvent.change(screen.getByLabelText('Interview language'), { target: { value: 'HINGLISH' } });
-  fireEvent.change(screen.getByLabelText('Experience level'), { target: { value: 'MID' } });
+  fireEvent.change(screen.getByLabelText('Target role'), {
+    target: { value: 'Full Stack Developer' },
+  });
+  fireEvent.change(screen.getByLabelText('Interview language'), {
+    target: { value: 'HINGLISH' },
+  });
+  fireEvent.change(screen.getByLabelText('Experience level'), {
+    target: { value: 'MID' },
+  });
 
   shouldFailCreate = true;
   fireEvent.click(screen.getByRole('button', { name: 'Create profile' }));
@@ -281,7 +312,13 @@ it('allows selecting a resume and shows error recovery when dashboard fails to l
       }
       if (url.endsWith('/interview/dashboard')) {
         if (failDash) {
-          return { status: 500, json: async () => ({ success: false, error: { code: 'ERR', message: 'Boom' } }) };
+          return {
+            status: 500,
+            json: async () => ({
+              success: false,
+              error: { code: 'ERR', message: 'Boom' },
+            }),
+          };
         }
         return {
           status: 200,
@@ -311,12 +348,23 @@ it('allows selecting a resume and shows error recovery when dashboard fails to l
               ],
               recentQuestionSets: [],
               recentSessions: [],
-              stats: { profileCount: 0, questionSetCount: 0, sessionCount: 0, completedSessionCount: 0 },
+              stats: {
+                profileCount: 0,
+                questionSetCount: 0,
+                sessionCount: 0,
+                completedSessionCount: 0,
+              },
             },
           }),
         };
       }
-      return { status: 404, json: async () => ({ success: false, error: { code: 'NOT_FOUND', message: 'Missing' } }) };
+      return {
+        status: 404,
+        json: async () => ({
+          success: false,
+          error: { code: 'NOT_FOUND', message: 'Missing' },
+        }),
+      };
     }),
   );
 
@@ -372,9 +420,25 @@ it('runs resume intelligence analysis, displays learning vs demonstrated skills,
         isLearningOnly: true,
       },
     ],
-    education: [{ institution: 'NITK', degree: 'B.Tech', fieldOfStudy: 'CS', period: '2019 – 2023' }],
+    education: [
+      {
+        institution: 'NITK',
+        degree: 'B.Tech',
+        fieldOfStudy: 'CS',
+        period: '2019 – 2023',
+      },
+    ],
     certifications: [],
-    employmentHistory: [{ company: 'Acme', title: 'Backend Engineer', period: '2024 – Present', durationMonths: 12, isInternship: false, bullets: ['Built APIs'] }],
+    employmentHistory: [
+      {
+        company: 'Acme',
+        title: 'Backend Engineer',
+        period: '2024 – Present',
+        durationMonths: 12,
+        isInternship: false,
+        bullets: ['Built APIs'],
+      },
+    ],
     internships: [],
     relevantExperienceMonths: 12,
     achievements: ['Cut API p95 by 35%'],
@@ -389,7 +453,9 @@ it('runs resume intelligence analysis, displays learning vs demonstrated skills,
         technicalChallenges: [],
         statedOutcomes: [],
         possibleInterviewTopics: ['Redis caching, key TTL & fallback when unavailable'],
-        missingImplementationDetails: ['Missing quantified performance, latency, or user impact metrics'],
+        missingImplementationDetails: [
+          'Missing quantified performance, latency, or user impact metrics',
+        ],
         evidenceSource: 'RESUME',
       },
     ],
@@ -469,7 +535,12 @@ it('runs resume intelligence analysis, displays learning vs demonstrated skills,
               ],
               recentQuestionSets: [],
               recentSessions: [],
-              stats: { profileCount: 1, questionSetCount: 0, sessionCount: 0, completedSessionCount: 0 },
+              stats: {
+                profileCount: 1,
+                questionSetCount: 0,
+                sessionCount: 0,
+                completedSessionCount: 0,
+              },
             },
           }),
         };
@@ -530,7 +601,13 @@ it('runs resume intelligence analysis, displays learning vs demonstrated skills,
           }),
         };
       }
-      return { status: 404, json: async () => ({ success: false, error: { code: 'NOT_FOUND', message: 'Missing' } }) };
+      return {
+        status: 404,
+        json: async () => ({
+          success: false,
+          error: { code: 'NOT_FOUND', message: 'Missing' },
+        }),
+      };
     }),
   );
 
@@ -754,7 +831,10 @@ it('supports InterviewQuestionsPage filtering, reveal guidance, bookmark/practic
       }
       return {
         status: 404,
-        json: async () => ({ success: false, error: { code: 'NOT_FOUND', message: 'Missing' } }),
+        json: async () => ({
+          success: false,
+          error: { code: 'NOT_FOUND', message: 'Missing' },
+        }),
       };
     }),
   );
@@ -762,7 +842,9 @@ it('supports InterviewQuestionsPage filtering, reveal guidance, bookmark/practic
   renderWithClient(<InterviewQuestionsPage />);
 
   expect(
-    await screen.findByText('How does Redis prevent duplicate background job execution in RateGuard?'),
+    await screen.findByText(
+      'How does Redis prevent duplicate background job execution in RateGuard?',
+    ),
   ).toBeInTheDocument();
 
   // Reveal & hide answer guidance
@@ -783,19 +865,28 @@ it('supports InterviewQuestionsPage filtering, reveal guidance, bookmark/practic
   expect(await screen.findByText('Practiced (1)')).toBeInTheDocument();
 
   // Group by resume view
+  fireEvent.click(await screen.findByRole('button', { name: 'Search and filter questions' }));
   fireEvent.click(screen.getByRole('button', { name: 'Group by resume' }));
   expect(screen.getByText(/Resume group: Backend Engineer Resume \(1\)/i)).toBeInTheDocument();
 
   // Filter unanswered + search updates query URL
-  fireEvent.change(screen.getByLabelText('Search questions'), { target: { value: 'Redis' } });
+  fireEvent.change(screen.getByLabelText('Search questions'), {
+    target: { value: 'Redis' },
+  });
   fireEvent.click(screen.getByRole('button', { name: 'Practice unanswered' }));
   await waitFor(() => {
-    expect(questionsListCalls.some((u) => u.includes('search=Redis') && u.includes('unansweredOnly=true'))).toBe(true);
+    expect(
+      questionsListCalls.some(
+        (u) => u.includes('search=Redis') && u.includes('unansweredOnly=true'),
+      ),
+    ).toBe(true);
   });
 
   // Regenerate another permitted set
   fireEvent.click(screen.getByRole('button', { name: /Generate another permitted set/i }));
-  expect(await screen.findByText(/Generated 1 grounded questions \(0 credits used\)\./i)).toBeInTheDocument();
+  expect(
+    await screen.findByText(/Generated 1 grounded questions \(0 credits used\)\./i),
+  ).toBeInTheDocument();
   expect(generatedCount).toBe(1);
 });
 
@@ -820,7 +911,11 @@ it('renders job skill-gap preparation report, generates targeted questions, supp
       isExpired: false,
       isPrivateImport: false,
     },
-    selectedResume: { id: resumeId, title: 'Backend Resume', targetRole: 'Backend Engineer' },
+    selectedResume: {
+      id: resumeId,
+      title: 'Backend Resume',
+      targetRole: 'Backend Engineer',
+    },
     availableResumes: [
       {
         id: resumeId,
@@ -838,7 +933,14 @@ it('renders job skill-gap preparation report, generates targeted questions, supp
       matchedSkills: ['Node.js', 'PostgreSQL', 'Redis'],
       missingSkills: ['Kafka'],
       whyMatched: ['Matched 3 of 4 skills (75%): Node.js, PostgreSQL, Redis'],
-      scoreBreakdown: { skills: 75, role: 100, experience: 100, location: 100, salary: null, recency: 90 },
+      scoreBreakdown: {
+        skills: 75,
+        role: 100,
+        experience: 100,
+        location: 100,
+        salary: null,
+        recency: 90,
+      },
     },
     logisticsNotes: [
       {
@@ -896,8 +998,16 @@ it('renders job skill-gap preparation report, generates targeted questions, supp
         talkingPoints: ['Used atomic Redis scripts'],
       },
     ],
-    likelyTechnicalTopics: ['Node.js', 'Redis (revision)', 'Kafka (fundamentals & conceptual comparison)'],
-    recommendedPreparationOrder: ['Lock in strengths: Node.js', 'Revise Redis', 'Review Kafka fundamentals'],
+    likelyTechnicalTopics: [
+      'Node.js',
+      'Redis (revision)',
+      'Kafka (fundamentals & conceptual comparison)',
+    ],
+    recommendedPreparationOrder: [
+      'Lock in strengths: Node.js',
+      'Revise Redis',
+      'Review Kafka fundamentals',
+    ],
     suggestedStudyResources: [
       {
         topic: 'Kafka',
@@ -939,8 +1049,15 @@ it('renders job skill-gap preparation report, generates targeted questions, supp
             difficulty: 'BEGINNER',
             expectedConcepts: ['Log compaction', 'Consumer groups'],
             followUpQuestions: [],
-            evidenceReferences: [{ sourceType: 'JOB_REQUIREMENT', label: 'Kafka required for Backend Engineer' }],
-            answerGuidance: ['Connect Redis list/stream experience conceptually to Kafka consumer offsets.'],
+            evidenceReferences: [
+              {
+                sourceType: 'JOB_REQUIREMENT',
+                label: 'Kafka required for Backend Engineer',
+              },
+            ],
+            answerGuidance: [
+              'Connect Redis list/stream experience conceptually to Kafka consumer offsets.',
+            ],
             estimatedAnswerSeconds: 90,
             questionOrder: 1,
             isBookmarked: false,
@@ -1004,7 +1121,12 @@ it('renders job skill-gap preparation report, generates targeted questions, supp
               ],
               recentQuestionSets: [],
               recentSessions: [],
-              stats: { profileCount: 0, questionSetCount: 0, sessionCount: 0, completedSessionCount: 0 },
+              stats: {
+                profileCount: 0,
+                questionSetCount: 0,
+                sessionCount: 0,
+                completedSessionCount: 0,
+              },
             },
           }),
         };
@@ -1026,11 +1148,20 @@ it('renders job skill-gap preparation report, generates targeted questions, supp
         };
       }
       if (url.includes(`/interview/jobs/${jobId}/prep`)) {
-        return { status: 200, json: async () => ({ success: true, data: buildReport() }) };
+        return {
+          status: 200,
+          json: async () => ({ success: true, data: buildReport() }),
+        };
       }
       if (url.endsWith('/interview/jobs/manual') && init?.method === 'POST') {
         manualSubmitted = true;
-        return { status: 201, json: async () => ({ success: true, data: { jobId, report: buildReport() } }) };
+        return {
+          status: 201,
+          json: async () => ({
+            success: true,
+            data: { jobId, report: buildReport() },
+          }),
+        };
       }
       if (url.endsWith('/matches/summary')) {
         return {
@@ -1112,7 +1243,13 @@ it('renders job skill-gap preparation report, generates targeted questions, supp
           }),
         };
       }
-      return { status: 404, json: async () => ({ success: false, error: { code: 'NOT_FOUND', message: 'Missing' } }) };
+      return {
+        status: 404,
+        json: async () => ({
+          success: false,
+          error: { code: 'NOT_FOUND', message: 'Missing' },
+        }),
+      };
     }),
   );
 
@@ -1143,7 +1280,9 @@ it('renders job skill-gap preparation report, generates targeted questions, supp
   cleanup();
 
   // 2. Manual JD submission on /interview/jobs -> routes to /interview/jobs/:jobId
-  const qc2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const qc2 = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   render(
     <MemoryRouter initialEntries={['/interview/jobs']}>
       <QueryClientProvider client={qc2}>
@@ -1155,10 +1294,16 @@ it('renders job skill-gap preparation report, generates targeted questions, supp
     </MemoryRouter>,
   );
 
-  fireEvent.change(await screen.findByLabelText('Job title'), { target: { value: 'Platform Backend Engineer' } });
-  fireEvent.change(screen.getByLabelText('Company'), { target: { value: 'Razorpay' } });
+  fireEvent.change(await screen.findByLabelText('Job title'), {
+    target: { value: 'Platform Backend Engineer' },
+  });
+  fireEvent.change(screen.getByLabelText('Company'), {
+    target: { value: 'Razorpay' },
+  });
   fireEvent.change(screen.getByLabelText('Job description'), {
-    target: { value: 'Build resilient APIs with Node.js, PostgreSQL, Redis, and Kafka pipelines.' },
+    target: {
+      value: 'Build resilient APIs with Node.js, PostgreSQL, Redis, and Kafka pipelines.',
+    },
   });
   fireEvent.click(screen.getByRole('button', { name: /Analyze JD & prepare/i }));
   await waitFor(() => expect(manualSubmitted).toBe(true));
@@ -1168,7 +1313,9 @@ it('renders job skill-gap preparation report, generates targeted questions, supp
 
   // 3. MatchesPage shows Prepare for Interview button when prepEnabled=true
   renderWithClient(<MatchesPage />);
-  const prepLink = await screen.findByRole('link', { name: 'Prepare for Interview' });
+  const prepLink = await screen.findByRole('link', {
+    name: 'Prepare for Interview',
+  });
   expect(prepLink).toHaveAttribute('href', `/interview/jobs/${jobId}`);
 });
 
@@ -1221,7 +1368,10 @@ it('supports InterviewLibraryPage note creation, RAG citation search, empty-sear
           }),
         };
       }
-      if (url.endsWith('/interview/library/documents') && (!init?.method || init.method === 'GET')) {
+      if (
+        url.endsWith('/interview/library/documents') &&
+        (!init?.method || init.method === 'GET')
+      ) {
         return {
           status: 200,
           json: async () => ({
@@ -1239,7 +1389,10 @@ it('supports InterviewLibraryPage note creation, RAG citation search, empty-sear
       if (url.endsWith('/interview/library/documents') && init?.method === 'POST') {
         docsCount = 1;
         deleted = false;
-        return { status: 201, json: async () => ({ success: true, data: docObj() }) };
+        return {
+          status: 201,
+          json: async () => ({ success: true, data: docObj() }),
+        };
       }
       if (url.endsWith('/interview/library/search') && init?.method === 'POST') {
         const body = JSON.parse(String(init.body ?? '{}')) as { query: string };
@@ -1294,17 +1447,32 @@ it('supports InterviewLibraryPage note creation, RAG citation search, empty-sear
       }
       if (url.endsWith(`/interview/library/documents/${docId}/save`)) {
         isSaved = init?.method === 'POST';
-        return { status: 200, json: async () => ({ success: true, data: docObj() }) };
+        return {
+          status: 200,
+          json: async () => ({ success: true, data: docObj() }),
+        };
       }
       if (url.endsWith(`/interview/library/documents/${docId}/reindex`)) {
         version += 1;
-        return { status: 200, json: async () => ({ success: true, data: docObj() }) };
+        return {
+          status: 200,
+          json: async () => ({ success: true, data: docObj() }),
+        };
       }
       if (url.endsWith(`/interview/library/documents/${docId}`) && init?.method === 'DELETE') {
         deleted = true;
-        return { status: 200, json: async () => ({ success: true, data: { deletedId: docId } }) };
+        return {
+          status: 200,
+          json: async () => ({ success: true, data: { deletedId: docId } }),
+        };
       }
-      return { status: 404, json: async () => ({ success: false, error: { code: 'NOT_FOUND', message: 'Missing' } }) };
+      return {
+        status: 404,
+        json: async () => ({
+          success: false,
+          error: { code: 'NOT_FOUND', message: 'Missing' },
+        }),
+      };
     }),
   );
 
@@ -1312,15 +1480,20 @@ it('supports InterviewLibraryPage note creation, RAG citation search, empty-sear
   expect(await screen.findByText(/Learning Library & RAG Retrieval/i)).toBeInTheDocument();
 
   // Add private study note
+  fireEvent.click(await screen.findByRole('button', { name: 'Add notes or upload documents' }));
   fireEvent.change(screen.getByLabelText('Note title'), {
     target: { value: 'Redis Distributed Locks Notes' },
   });
   fireEvent.change(screen.getByLabelText('Study note content'), {
-    target: { value: 'Use monotonic fencing tokens alongside SET NX EX leases.' },
+    target: {
+      value: 'Use monotonic fencing tokens alongside SET NX EX leases.',
+    },
   });
   fireEvent.click(screen.getByRole('button', { name: /Index study note/i }));
   expect(await screen.findByText(/Indexed "Redis Distributed Locks Notes"/i)).toBeInTheDocument();
 
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Search library and citations' }));
   // Search matching citation -> shows timestamp & score
   fireEvent.change(screen.getByLabelText('Search knowledge library'), {
     target: { value: 'fencing tokens' },
@@ -1330,6 +1503,7 @@ it('supports InterviewLibraryPage note creation, RAG citation search, empty-sear
   expect(screen.getByText(/Video: vid-redis-01/i)).toBeInTheDocument();
   expect(screen.getByText(/Relevance 92%/i)).toBeInTheDocument();
 
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   // Save, Reindex, and Delete document
   fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
   expect(await screen.findByRole('button', { name: /^Saved$/i })).toBeInTheDocument();
@@ -1337,6 +1511,7 @@ it('supports InterviewLibraryPage note creation, RAG citation search, empty-sear
   fireEvent.click(screen.getByRole('button', { name: /Reindex/i }));
   expect(await screen.findByText(/v2/)).toBeInTheDocument();
 
+  fireEvent.click(screen.getByRole('button', { name: 'Search library and citations' }));
   // Search unmatched term shows explicit empty notice
   fireEvent.change(screen.getByLabelText('Search knowledge library'), {
     target: { value: 'unknown-topic' },
@@ -1510,7 +1685,13 @@ it('supports InterviewProjectsPage 15-section deep dive, Hinglish/Technical swit
           json: async () => ({ success: true, data: { deletedId: guideId } }),
         };
       }
-      return { status: 404, json: async () => ({ success: false, error: { code: 'NOT_FOUND', message: 'Missing' } }) };
+      return {
+        status: 404,
+        json: async () => ({
+          success: false,
+          error: { code: 'NOT_FOUND', message: 'Missing' },
+        }),
+      };
     }),
   );
 
@@ -1646,10 +1827,21 @@ it('configures and runs an interactive mock interview with follow-up prompt, pau
                 maxSessionMinutes: 30,
               },
               profiles: [],
-              resumes: [{ id: resumeId, title: 'Priya Backend Resume', parseStatus: 'PARSED' }],
+              resumes: [
+                {
+                  id: resumeId,
+                  title: 'Priya Backend Resume',
+                  parseStatus: 'PARSED',
+                },
+              ],
               recentQuestionSets: [],
               recentSessions: [],
-              stats: { profileCount: 0, questionSetCount: 0, sessionCount: 0, completedSessionCount: 0 },
+              stats: {
+                profileCount: 0,
+                questionSetCount: 0,
+                sessionCount: 0,
+                completedSessionCount: 0,
+              },
             },
           }),
         };
@@ -1659,7 +1851,13 @@ it('configures and runs an interactive mock interview with follow-up prompt, pau
           status: 200,
           json: async () => ({
             success: true,
-            data: { items: created ? [currentSession] : [], page: 1, limit: 20, total: created ? 1 : 0, hasMore: false },
+            data: {
+              items: created ? [currentSession] : [],
+              page: 1,
+              limit: 20,
+              total: created ? 1 : 0,
+              hasMore: false,
+            },
           }),
         };
       }
@@ -1678,8 +1876,14 @@ it('configures and runs an interactive mock interview with follow-up prompt, pau
           }),
         };
       }
-      if (url.endsWith(`/interview/sessions/${sessionId}`) && (!init?.method || init.method === 'GET')) {
-        return { status: 200, json: async () => ({ success: true, data: currentSession }) };
+      if (
+        url.endsWith(`/interview/sessions/${sessionId}`) &&
+        (!init?.method || init.method === 'GET')
+      ) {
+        return {
+          status: 200,
+          json: async () => ({ success: true, data: currentSession }),
+        };
       }
       if (url.endsWith(`/interview/sessions/${sessionId}/answer`) && init?.method === 'POST') {
         const submittedTurn = {
@@ -1726,12 +1930,26 @@ it('configures and runs an interactive mock interview with follow-up prompt, pau
         };
       }
       if (url.endsWith(`/interview/sessions/${sessionId}/pause`) && init?.method === 'POST') {
-        currentSession = { ...currentSession, status: 'PAUSED', sessionVersion: 3 };
-        return { status: 200, json: async () => ({ success: true, data: currentSession }) };
+        currentSession = {
+          ...currentSession,
+          status: 'PAUSED',
+          sessionVersion: 3,
+        };
+        return {
+          status: 200,
+          json: async () => ({ success: true, data: currentSession }),
+        };
       }
       if (url.endsWith(`/interview/sessions/${sessionId}/resume`) && init?.method === 'POST') {
-        currentSession = { ...currentSession, status: 'IN_PROGRESS', sessionVersion: 4 };
-        return { status: 200, json: async () => ({ success: true, data: currentSession }) };
+        currentSession = {
+          ...currentSession,
+          status: 'IN_PROGRESS',
+          sessionVersion: 4,
+        };
+        return {
+          status: 200,
+          json: async () => ({ success: true, data: currentSession }),
+        };
       }
       if (url.endsWith(`/interview/sessions/${sessionId}/end`) && init?.method === 'POST') {
         currentSession = {
@@ -1742,13 +1960,21 @@ it('configures and runs an interactive mock interview with follow-up prompt, pau
           completedAt: now,
           summaryFeedback: 'Practiced 1 response (0 skipped) across 1 topic(s).',
         };
-        return { status: 200, json: async () => ({ success: true, data: currentSession }) };
+        return {
+          status: 200,
+          json: async () => ({ success: true, data: currentSession }),
+        };
       }
-      return { status: 404, json: async () => ({ success: false, message: 'Unexpected route' }) };
+      return {
+        status: 404,
+        json: async () => ({ success: false, message: 'Unexpected route' }),
+      };
     }),
   );
 
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   render(
     <MemoryRouter initialEntries={['/interview/mock']}>
       <QueryClientProvider client={client}>
@@ -1974,18 +2200,38 @@ it('evaluates mock interview answers, supports Retry Answer, and compares previo
                 maxSessionMinutes: 30,
               },
               profiles: [],
-              resumes: [{ id: resumeId, title: 'Priya Backend Resume', parseStatus: 'PARSED' }],
+              resumes: [
+                {
+                  id: resumeId,
+                  title: 'Priya Backend Resume',
+                  parseStatus: 'PARSED',
+                },
+              ],
               recentQuestionSets: [],
               recentSessions: [],
-              stats: { profileCount: 0, questionSetCount: 0, sessionCount: 0, completedSessionCount: 0 },
+              stats: {
+                profileCount: 0,
+                questionSetCount: 0,
+                sessionCount: 0,
+                completedSessionCount: 0,
+              },
             },
           }),
         };
       }
-      if (url.endsWith(`/interview/sessions/${sessionId}`) && (!init?.method || init.method === 'GET')) {
-        return { status: 200, json: async () => ({ success: true, data: sessionState }) };
+      if (
+        url.endsWith(`/interview/sessions/${sessionId}`) &&
+        (!init?.method || init.method === 'GET')
+      ) {
+        return {
+          status: 200,
+          json: async () => ({ success: true, data: sessionState }),
+        };
       }
-      if (url.endsWith(`/interview/sessions/${sessionId}/turns/${turn1Id}/evaluate`) && init?.method === 'POST') {
+      if (
+        url.endsWith(`/interview/sessions/${sessionId}/turns/${turn1Id}/evaluate`) &&
+        init?.method === 'POST'
+      ) {
         const parsed = init.body ? (JSON.parse(String(init.body)) as { answer?: string }) : {};
         const isRetry = Boolean(parsed.answer);
         const evalPayload = isRetry ? attempt2 : attempt1;
@@ -2016,11 +2262,16 @@ it('evaluates mock interview answers, supports Retry Answer, and compares previo
           }),
         };
       }
-      return { status: 404, json: async () => ({ success: false, message: 'Unexpected route' }) };
+      return {
+        status: 404,
+        json: async () => ({ success: false, message: 'Unexpected route' }),
+      };
     }),
   );
 
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   render(
     <MemoryRouter initialEntries={[`/interview/mock/${sessionId}`]}>
       <QueryClientProvider client={client}>
@@ -2032,6 +2283,7 @@ it('evaluates mock interview answers, supports Retry Answer, and compares previo
   );
 
   // Trigger Attempt #1 deterministic evaluation
+  fireEvent.click(await screen.findByRole('button', { name: 'Transcript and progress' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Evaluate Answer' }));
   expect(await screen.findByText('Score 52/100')).toBeInTheDocument();
   expect(screen.getByText('Limited Deterministic Feedback')).toBeInTheDocument();
@@ -2052,11 +2304,13 @@ it('evaluates mock interview answers, supports Retry Answer, and compares previo
 
   fireEvent.click(screen.getByRole('button', { name: 'Compare Previous Attempt' }));
   expect(
-    await screen.findByText(/Previous Attempt Comparison \(Attempt #1: 52\/100 vs Attempt #2: 78\/100\)/),
+    await screen.findByText(
+      /Previous Attempt Comparison \(Attempt #1: 52\/100 vs Attempt #2: 78\/100\)/,
+    ),
   ).toBeInTheDocument();
 });
 
-it('hides Workflow bar on /interview routes and opens Interview Prep sub-options inside the sidebar', async () => {
+it('hides Workflow bar on /interview routes and opens Interview Prep in a dialog outside the sidebar', async () => {
   signIn(true);
   vi.stubGlobal(
     'fetch',
@@ -2100,13 +2354,18 @@ it('hides Workflow bar on /interview routes and opens Interview Prep sub-options
         status: 200,
         json: async () => ({
           success: true,
-          data: { status: 'ok', checks: { api: { status: 'up' }, database: { status: 'up' } } },
+          data: {
+            status: 'ok',
+            checks: { api: { status: 'up' }, database: { status: 'up' } },
+          },
         }),
       };
     }),
   );
 
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   render(
     <MemoryRouter initialEntries={['/interview']}>
       <QueryClientProvider client={client}>
@@ -2117,12 +2376,16 @@ it('hides Workflow bar on /interview routes and opens Interview Prep sub-options
     </MemoryRouter>,
   );
 
-  expect(await screen.findByRole('link', { name: 'Interview Prep' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Interview Prep' })).toBeInTheDocument();
   expect(screen.queryByRole('navigation', { name: 'Job search progress' })).not.toBeInTheDocument();
 
-  // Expanding sidebar reveals nested Interview Prep sections inside the sidebar
-  fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }));
-  const subMenu = await screen.findByLabelText('Interview Prep menu');
+  fireEvent.click(screen.getByRole('button', { name: 'Interview Prep' }));
+  expect(screen.queryByLabelText('Interview Prep menu')).toBeNull();
+  const subMenu = await screen.findByRole('dialog', {
+    name: 'Interview Prep Studio',
+  });
+  expect(subMenu.closest('aside')).toBeNull();
+  expect(subMenu).toHaveTextContent('Open in full view');
   expect(subMenu).toBeInTheDocument();
   expect(subMenu).toHaveTextContent('Mock Interview');
   expect(subMenu).toHaveTextContent('Study Plan');

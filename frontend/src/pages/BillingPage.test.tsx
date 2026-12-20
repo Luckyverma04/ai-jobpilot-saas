@@ -100,7 +100,9 @@ it('opens Razorpay and verifies the returned order before updating billing', asy
   expect(mock.mock.calls.some(([url]) => url.endsWith('/razorpay/verify'))).toBe(true);
 });
 function mockDialog() {
-  const dialog = document.querySelector('dialog')!;
+  const dialog = document.querySelector<HTMLDialogElement>(
+    'dialog[aria-labelledby="billing-confirm"]',
+  )!;
   dialog.showModal = () => {
     dialog.open = true;
   };
@@ -123,6 +125,7 @@ it('confirms sandbox changes and refreshes the balance', async () => {
   expect(mock.mock.calls.some(([, i]) => i.method === 'POST')).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
   await screen.findByText('PRO · ACTIVE');
+  fireEvent.click(screen.getByRole('button', { name: 'Subscription and account totals' }));
   fireEvent.change(screen.getByLabelText('Credits'), { target: { value: '17' } });
   fireEvent.click(screen.getByRole('button', { name: 'Top up' }));
   fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));

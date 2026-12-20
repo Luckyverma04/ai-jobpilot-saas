@@ -1,3 +1,4 @@
+import { ToolDrawer } from '@/components/ToolDrawer';
 import { Quotas } from '@/components/WorkspaceTools';
 import { Loader } from '@/components/ui/Loader';
 import { useRef, useState } from 'react';
@@ -273,105 +274,112 @@ export default function BillingPage() {
           Sandbox account updated.
         </p>
       )}
-      <section className="grid gap-4 md:grid-cols-3">
-        <div className="space-y-3 rounded-xl bg-slate-900 p-5 text-white">
-          <WalletCards />
-          <h3 className="text-sm">Current subscription</h3>
-          <strong className="block text-2xl">
-            {s.planCode} · {s.status}
-            {s.complimentary ? ' · Complimentary' : ''}
-          </strong>
-          <p className="text-xs">Allowance renews {date(s.currentPeriodEnd)}</p>
-          {s.adminNote && <p className="text-xs text-slate-300">{s.adminNote}</p>}
-        </div>
-        <div className="space-y-3 rounded-xl border bg-card p-5">
-          <h3 className="text-sm text-muted-foreground">AI credits remaining</h3>
-          <strong className="block text-3xl">{u.aiCreditsRemaining}</strong>
-          <p className="text-sm">
-            {u.monthlyUsed} monthly credits used · {u.bonusRemaining} bonus remaining
-          </p>
-          {u.monthlyAllowance !== undefined && (
+      <ToolDrawer title="Subscription and account totals">
+        {' '}
+        <section className="grid gap-4 md:grid-cols-3">
+          <div className="space-y-3 rounded-xl bg-slate-900 p-5 text-white">
+            <WalletCards />
+            <h3 className="text-sm">Current subscription</h3>
+            <strong className="block text-2xl">
+              {s.planCode} · {s.status}
+              {s.complimentary ? ' · Complimentary' : ''}
+            </strong>
+            <p className="text-xs">Allowance renews {date(s.currentPeriodEnd)}</p>
+            {s.adminNote && <p className="text-xs text-slate-300">{s.adminNote}</p>}
+          </div>
+          <div className="space-y-3 rounded-xl border bg-card p-5">
+            <h3 className="text-sm text-muted-foreground">AI credits remaining</h3>
+            <strong className="block text-3xl">{u.aiCreditsRemaining}</strong>
+            <p className="text-sm">
+              {u.monthlyUsed} monthly credits used · {u.bonusRemaining} bonus remaining
+            </p>
+            {u.monthlyAllowance !== undefined && (
+              <progress
+                aria-label="AI credit usage"
+                value={Math.min(u.monthlyUsed, Math.max(u.monthlyAllowance, 1))}
+                max={Math.max(u.monthlyAllowance, 1)}
+                className="h-2 w-full accent-indigo-600"
+              />
+            )}
+            {sandbox && (
+              <form
+                className="flex flex-wrap items-end gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  ask({
+                    label: 'Add test credits',
+                    path: 'credits/topup',
+                    body: { amount: Number(amount) },
+                    detail: 'Add ' + amount + ' bonus credits to this account?',
+                  });
+                }}
+              >
+                <label className="text-xs">
+                  Credits
+                  <input
+                    value={amount}
+                    required
+                    type="number"
+                    min={1}
+                    max={1000}
+                    step={1}
+                    className="field w-24"
+                    onChange={(e) => setAmount(e.target.value)}
+                  />
+                </label>
+                <Button type="submit" disabled={!enabled}>
+                  Top up
+                </Button>
+              </form>
+            )}
+          </div>
+          <div className="space-y-3 rounded-xl border bg-card p-5">
+            <h3 className="text-sm text-muted-foreground">Daily applications</h3>
+            <strong className="block text-3xl">
+              {u.dailyApplicationsUsed} / {u.maxApplicationsPerDay}
+            </strong>
             <progress
-              aria-label="AI credit usage"
-              value={Math.min(u.monthlyUsed, Math.max(u.monthlyAllowance, 1))}
-              max={Math.max(u.monthlyAllowance, 1)}
-              className="h-2 w-full accent-indigo-600"
+              aria-label="Daily application usage"
+              value={u.dailyApplicationsUsed}
+              max={u.maxApplicationsPerDay}
+              className="h-2 w-full accent-blue-600"
             />
-          )}
-          {sandbox && (
-            <form
-              className="flex flex-wrap items-end gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                ask({
-                  label: 'Add test credits',
-                  path: 'credits/topup',
-                  body: { amount: Number(amount) },
-                  detail: 'Add ' + amount + ' bonus credits to this account?',
-                });
-              }}
-            >
-              <label className="text-xs">
-                Credits
-                <input
-                  value={amount}
-                  required
-                  type="number"
-                  min={1}
-                  max={1000}
-                  step={1}
-                  className="field w-24"
-                  onChange={(e) => setAmount(e.target.value)}
-                />
-              </label>
-              <Button type="submit" disabled={!enabled}>
-                Top up
+            <p className="text-xs">
+              Resets {date(u.dailyResetAt)} ({u.resetTimezone ?? 'UTC'}) ·{' '}
+              <Link className="underline" to="/preferences">
+                Edit cap
+              </Link>
+            </p>
+            {sandbox && (
+              <Button
+                variant="outline"
+                disabled={!enabled}
+                onClick={() =>
+                  ask({
+                    label: 'Reset daily quota',
+                    path: 'quota/reset-daily',
+                    body: {},
+                    detail:
+                      'Set today’s application usage to zero? This does not remove application records.',
+                  })
+                }
+              >
+                Reset daily quota
               </Button>
-            </form>
-          )}
-        </div>
-        <div className="space-y-3 rounded-xl border bg-card p-5">
-          <h3 className="text-sm text-muted-foreground">Daily applications</h3>
-          <strong className="block text-3xl">
-            {u.dailyApplicationsUsed} / {u.maxApplicationsPerDay}
-          </strong>
-          <progress
-            aria-label="Daily application usage"
-            value={u.dailyApplicationsUsed}
-            max={u.maxApplicationsPerDay}
-            className="h-2 w-full accent-blue-600"
-          />
-          <p className="text-xs">
-            Resets {date(u.dailyResetAt)} ({u.resetTimezone ?? 'UTC'}) ·{' '}
-            <Link className="underline" to="/preferences">
-              Edit cap
-            </Link>
-          </p>
-          {sandbox && (
-            <Button
-              variant="outline"
-              disabled={!enabled}
-              onClick={() =>
-                ask({
-                  label: 'Reset daily quota',
-                  path: 'quota/reset-daily',
-                  body: {},
-                  detail:
-                    'Set today’s application usage to zero? This does not remove application records.',
-                })
-              }
-            >
-              Reset daily quota
-            </Button>
-          )}
-        </div>
-      </section>
+            )}
+          </div>
+        </section>
+      </ToolDrawer>
 
       {u.maxSearchesPerDay !== undefined && (
-        <details className="fold">
-          <summary>
-            <Gauge size={16} /> Feature usage &amp; allowances
-          </summary>
+        <ToolDrawer
+          title="Feature usage &amp; allowances"
+          label={
+            <>
+              <Gauge size={16} /> Feature usage &amp; allowances
+            </>
+          }
+        >
           <Quotas
             rows={[
               ['Daily quick searches', u.dailySearchesUsed ?? 0, u.maxSearchesPerDay],
@@ -396,7 +404,7 @@ export default function BillingPage() {
               ],
             ]}
           />
-        </details>
+        </ToolDrawer>
       )}
 
       <h2 className="text-lg font-semibold">Compare plans</h2>

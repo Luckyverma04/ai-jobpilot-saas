@@ -442,8 +442,8 @@ it.runIf(process.env.INTERVIEW_BROWSER === '1')(
       await page.getByRole('link', { name: 'Download anonymous summary' }).waitFor();
       expect(errors).toEqual([]);
       await page.getByRole('link', { name: 'Questions', exact: true }).click();
-      const form = page.locator('details').filter({ hasText: 'Practice an answer' }).first();
-      await form.locator('summary').click();
+      await page.getByRole('button',{name:'Practice an answer'}).first().click();
+ const form=page.getByRole('dialog',{name:'Practice an answer'});
       await form
         .locator('textarea')
         .fill('I used a hash map and explained the time and space tradeoffs.');

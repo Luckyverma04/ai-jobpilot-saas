@@ -1,3 +1,4 @@
+import { ToolDrawer } from '@/components/ToolDrawer';
 import { useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type {
@@ -249,14 +250,13 @@ export default function InterviewQuestionsPage() {
           </p>
         </div>
         {!!prompts.data?.length && (
-          <details className="rounded-xl border bg-white p-4">
-            <summary className="cursor-pointer font-semibold">Shared practice questions</summary>
+          <ToolDrawer title="Shared practice questions" label={<>Shared practice questions</>}>
             <ol className="list-decimal space-y-2 pl-6">
               {prompts.data.map((q, i) => (
                 <li key={i}>{q}</li>
               ))}
             </ol>
-          </details>
+          </ToolDrawer>
         )}
       </div>
 
@@ -440,110 +440,129 @@ export default function InterviewQuestionsPage() {
         </Card>
 
         {/* Search & Filters */}
-        <Card>
-          <CardContent className="space-y-3 p-4">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-              <label className="relative block sm:col-span-2">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                <input
-                  type="search"
-                  aria-label="Search questions"
-                  placeholder="Search questions or topics…"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm"
-                />
-              </label>
+        <ToolDrawer title="Search and filter questions">
+          <Button
+            variant="outline"
+            type="button"
+            onClick={() => {
+              setSearch('');
+              setCategoryFilter('');
+              setDifficultyFilter('');
+              setUnansweredOnly(false);
+              setResumeFilter('');
+              const next = new URLSearchParams(searchParams);
+              next.delete('topic');
+              next.delete('bookmarked');
+              setParams(next, { replace: true });
+            }}
+          >
+            Clear question filters
+          </Button>{' '}
+          <Card>
+            <CardContent className="space-y-3 p-4">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                <label className="relative block sm:col-span-2">
+                  <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                  <input
+                    type="search"
+                    aria-label="Search questions"
+                    placeholder="Search questions or topics…"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm"
+                  />
+                </label>
 
-              <select
-                aria-label="Filter by topic"
-                value={topicFilter}
-                onChange={(e) => changeFilter('topic', e.target.value)}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
-              >
-                <option value="">All topics</option>
-                {(questionsPage?.topics ?? []).map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
+                <select
+                  aria-label="Filter by topic"
+                  value={topicFilter}
+                  onChange={(e) => changeFilter('topic', e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                >
+                  <option value="">All topics</option>
+                  {(questionsPage?.topics ?? []).map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
 
-              <select
-                aria-label="Filter by category"
-                value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
-              >
-                <option value="">All categories</option>
-                <option value="RESUME">Resume</option>
-                <option value="PROJECT">Project</option>
-                <option value="TECHNICAL">Technical</option>
-                <option value="SYSTEM_DESIGN">System design</option>
-                <option value="BEHAVIORAL">Behavioral</option>
-                <option value="HR">HR</option>
-                <option value="JOB_SPECIFIC">Job-specific</option>
-              </select>
+                <select
+                  aria-label="Filter by category"
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                >
+                  <option value="">All categories</option>
+                  <option value="RESUME">Resume</option>
+                  <option value="PROJECT">Project</option>
+                  <option value="TECHNICAL">Technical</option>
+                  <option value="SYSTEM_DESIGN">System design</option>
+                  <option value="BEHAVIORAL">Behavioral</option>
+                  <option value="HR">HR</option>
+                  <option value="JOB_SPECIFIC">Job-specific</option>
+                </select>
 
-              <select
-                aria-label="Filter by difficulty"
-                value={difficultyFilter}
-                onChange={(e) => setDifficultyFilter(e.target.value)}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
-              >
-                <option value="">All difficulties</option>
-                <option value="BEGINNER">Beginner</option>
-                <option value="INTERMEDIATE">Intermediate</option>
-                <option value="ADVANCED">Advanced</option>
-              </select>
-            </div>
+                <select
+                  aria-label="Filter by difficulty"
+                  value={difficultyFilter}
+                  onChange={(e) => setDifficultyFilter(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                >
+                  <option value="">All difficulties</option>
+                  <option value="BEGINNER">Beginner</option>
+                  <option value="INTERMEDIATE">Intermediate</option>
+                  <option value="ADVANCED">Advanced</option>
+                </select>
+              </div>
 
-            <div className="flex flex-wrap items-center gap-3 text-xs">
-              <select
-                aria-label="Filter by resume"
-                value={resumeFilter}
-                onChange={(e) => setResumeFilter(e.target.value)}
-                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
-              >
-                <option value="">All resumes</option>
-                {(questionsPage?.resumes ?? []).map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.title}
-                  </option>
-                ))}
-              </select>
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <select
+                  aria-label="Filter by resume"
+                  value={resumeFilter}
+                  onChange={(e) => setResumeFilter(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                >
+                  <option value="">All resumes</option>
+                  {(questionsPage?.resumes ?? []).map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.title}
+                    </option>
+                  ))}
+                </select>
 
-              <Button
-                type="button"
-                size="sm"
-                variant={bookmarkedOnly ? 'default' : 'outline'}
-                onClick={() => changeFilter('bookmarked', bookmarkedOnly ? '' : '1')}
-              >
-                <Bookmark className="mr-1.5 h-3.5 w-3.5" />
-                Bookmarked only
-              </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={bookmarkedOnly ? 'default' : 'outline'}
+                  onClick={() => changeFilter('bookmarked', bookmarkedOnly ? '' : '1')}
+                >
+                  <Bookmark className="mr-1.5 h-3.5 w-3.5" />
+                  Bookmarked only
+                </Button>
 
-              <Button
-                type="button"
-                size="sm"
-                variant={unansweredOnly ? 'default' : 'outline'}
-                onClick={() => setUnansweredOnly((v) => !v)}
-              >
-                <HelpCircle className="mr-1.5 h-3.5 w-3.5" />
-                Practice unanswered
-              </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={unansweredOnly ? 'default' : 'outline'}
+                  onClick={() => setUnansweredOnly((v) => !v)}
+                >
+                  <HelpCircle className="mr-1.5 h-3.5 w-3.5" />
+                  Practice unanswered
+                </Button>
 
-              <Button
-                type="button"
-                size="sm"
-                variant={groupByResume ? 'default' : 'outline'}
-                onClick={() => setGroupByResume((v) => !v)}
-              >
-                Group by resume
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={groupByResume ? 'default' : 'outline'}
+                  onClick={() => setGroupByResume((v) => !v)}
+                >
+                  Group by resume
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </ToolDrawer>
       </div>
 
       {/* Question List */}

@@ -1,3 +1,4 @@
+import { ToolDrawer } from '@/components/ToolDrawer';
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { EvaluateTurnResponseSchema } from '@jobpilot/shared';
@@ -27,8 +28,7 @@ export function PracticeAnswer({ id, ai, max }: { id: string; ai: boolean; max: 
   }
   const result = submit.data;
   return (
-    <details className="rounded-xl border border-indigo-100 p-3 text-sm">
-      <summary className="cursor-pointer font-semibold text-indigo-800">Practice an answer</summary>
+    <ToolDrawer title="Practice an answer" label={<>Practice an answer</>}>
       <fieldset className="mt-3 space-y-2" disabled={submit.isPending}>
         <label>
           Answer
@@ -87,6 +87,6 @@ export function PracticeAnswer({ id, ai, max }: { id: string; ai: boolean; max: 
           </a>
         </div>
       )}
-    </details>
+    </ToolDrawer>
   );
 }

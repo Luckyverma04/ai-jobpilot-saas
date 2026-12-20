@@ -1,3 +1,4 @@
+import { ToolDrawer } from '@/components/ToolDrawer';
 import { useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import type { KnowledgeSourceType } from '@jobpilot/shared';
@@ -224,263 +225,269 @@ export default function InterviewLibraryPage() {
       </div>
 
       {/* Knowledge Search & Citations */}
-      <Card className="border-indigo-100 shadow-sm">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Search className="h-4 w-4 text-indigo-600" />
-            Search Knowledge Base
-          </CardTitle>
-          <CardDescription>
-            Searches only your private documents and administrator-approved shared study resources.
-            Mode: <strong className="text-slate-700">{library?.retrievalMode ?? 'keyword'}</strong>
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <form className="flex flex-wrap gap-3" onSubmit={handleSearch}>
-            <input
-              type="search"
-              aria-label="Search knowledge library"
-              required
-              minLength={2}
-              placeholder="Ask about Redis locks, indexing, project architecture, or concepts…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              className="min-w-[240px] flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm"
-            />
-            <select
-              aria-label="Filter library by topic"
-              value={topicFilter}
-              onChange={(e) => setTopicFilter(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
-            >
-              <option value="">All topics</option>
-              {(library?.topics ?? []).map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-            <Button
-              type="submit"
-              disabled={searchMutation.isPending || query.trim().length < 2}
-              className="bg-indigo-600 text-white hover:bg-indigo-700"
-            >
-              {searchMutation.isPending ? <Spinner /> : <Search className="mr-1.5 h-4 w-4" />}
-              Search sources
-            </Button>
-          </form>
-
-          {banner && (
-            <p
-              role="status"
-              className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs text-teal-800"
-            >
-              {banner}
-            </p>
-          )}
-          {errorMsg && (
-            <p
-              role="alert"
-              className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
-            >
-              {errorMsg}
-            </p>
-          )}
-
-          {searchResult && (
-            <div className="space-y-3 border-t pt-4">
-              <p className="text-xs font-medium text-slate-700">{searchResult.message}</p>
-              {!searchResult.found ? (
-                <div className="rounded-xl border border-dashed border-slate-200 p-4 text-xs text-slate-600">
-                  No indexed source matched "{searchResult.query}". Upload notes or add text below
-                  to index relevant study material.
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  {searchResult.items.map((cit) => (
-                    <div
-                      key={cit.chunkId}
-                      className="rounded-xl border border-indigo-100 bg-indigo-50/30 p-3.5 text-xs"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-semibold text-slate-900">{cit.title}</span>
-                          <Badge variant="outline">{cit.sourceType}</Badge>
-                          <Badge variant="secondary">{cit.locationLabel}</Badge>
-                          {cit.videoId && (
-                            <Badge variant="outline">
-                              <Clock className="mr-1 h-3 w-3" />
-                              Video: {cit.videoId}
-                            </Badge>
-                          )}
-                        </div>
-                        <span className="font-medium text-indigo-700">
-                          Relevance {Math.round(cit.score * 100)}%
-                        </span>
-                      </div>
-                      <p className="mt-2 whitespace-pre-line leading-relaxed text-slate-700">
-                        {cit.excerpt}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Add Study Note & Upload File */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
+      <ToolDrawer title="Search library and citations">
+        <Card className="border-indigo-100 shadow-sm">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <FileText className="h-4 w-4 text-indigo-600" />
-              Add Private Study Note or Project Doc
+              <Search className="h-4 w-4 text-indigo-600" />
+              Search Knowledge Base
             </CardTitle>
             <CardDescription>
-              Saved with PRIVATE ownership and chunked automatically with overlap for accurate
-              recall.
+              Searches only your private documents and administrator-approved shared study
+              resources. Mode:{' '}
+              <strong className="text-slate-700">{library?.retrievalMode ?? 'keyword'}</strong>
             </CardDescription>
           </CardHeader>
-          <CardContent>
-            <form className="space-y-3" onSubmit={handleAddNote}>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Title</span>
-                  <input
-                    aria-label="Note title"
-                    required
-                    minLength={2}
-                    maxLength={200}
-                    placeholder="e.g. Redis Rate Limiting Notes"
-                    value={noteTitle}
-                    onChange={(e) => setNoteTitle(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm"
-                  />
-                </label>
-                <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Topic</span>
-                  <input
-                    aria-label="Note topic"
-                    maxLength={120}
-                    value={noteTopic}
-                    onChange={(e) => setNoteTopic(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm"
-                  />
-                </label>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Source type</span>
-                  <select
-                    aria-label="Note source type"
-                    value={noteType}
-                    onChange={(e) => setNoteType(e.target.value as KnowledgeSourceType)}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
-                  >
-                    <option value="NOTES">Interview notes</option>
-                    <option value="MARKDOWN">Markdown notes</option>
-                    <option value="PROJECT_DOC">Project architecture doc</option>
-                    <option value="TRANSCRIPT">Authorized transcript</option>
-                  </select>
-                </label>
-                <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Video ID (optional)</span>
-                  <input
-                    aria-label="Optional video ID"
-                    maxLength={120}
-                    placeholder="e.g. lec-04"
-                    value={noteVideoId}
-                    onChange={(e) => setNoteVideoId(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm"
-                  />
-                </label>
-              </div>
-
-              <label className="block space-y-1 text-xs">
-                <span className="font-medium text-slate-700">Content</span>
-                <textarea
-                  aria-label="Study note content"
-                  required
-                  minLength={10}
-                  rows={5}
-                  placeholder="Paste technical notes, trade-offs, or markdown sections…"
-                  value={noteContent}
-                  onChange={(e) => setNoteContent(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 p-2.5 text-sm"
-                />
-              </label>
-
+          <CardContent className="space-y-4">
+            <form className="flex flex-wrap gap-3" onSubmit={handleSearch}>
+              <input
+                type="search"
+                aria-label="Search knowledge library"
+                required
+                minLength={2}
+                placeholder="Ask about Redis locks, indexing, project architecture, or concepts…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                className="min-w-[240px] flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              />
+              <select
+                aria-label="Filter library by topic"
+                value={topicFilter}
+                onChange={(e) => setTopicFilter(e.target.value)}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+              >
+                <option value="">All topics</option>
+                {(library?.topics ?? []).map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
               <Button
                 type="submit"
-                disabled={addMutation.isPending}
+                disabled={searchMutation.isPending || query.trim().length < 2}
                 className="bg-indigo-600 text-white hover:bg-indigo-700"
               >
-                {addMutation.isPending ? <Spinner /> : <BookOpen className="mr-1.5 h-4 w-4" />}
-                Index study note
+                {searchMutation.isPending ? <Spinner /> : <Search className="mr-1.5 h-4 w-4" />}
+                Search sources
               </Button>
             </form>
-          </CardContent>
-        </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Upload className="h-4 w-4 text-teal-600" />
-              Upload Document or Transcript
-            </CardTitle>
-            <CardDescription>
-              Supports PDF, Markdown (.md), TXT, JSON transcripts, VTT, and SRT up to{' '}
-              {library?.maxFileSizeMb ?? 4} MB.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form className="space-y-3" onSubmit={handleUploadSubmit}>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Document title (optional)</span>
-                  <input
-                    aria-label="Upload title"
-                    maxLength={200}
-                    placeholder="Uses filename if blank"
-                    value={uploadTitle}
-                    onChange={(e) => setUploadTitle(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm"
-                  />
-                </label>
-                <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-slate-700">Topic</span>
-                  <input
-                    aria-label="Upload topic"
-                    maxLength={120}
-                    value={uploadTopic}
-                    onChange={(e) => setUploadTopic(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm"
-                  />
-                </label>
+            {banner && (
+              <p
+                role="status"
+                className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-xs text-teal-800"
+              >
+                {banner}
+              </p>
+            )}
+            {errorMsg && (
+              <p
+                role="alert"
+                className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
+              >
+                {errorMsg}
+              </p>
+            )}
+
+            {searchResult && (
+              <div className="space-y-3 border-t pt-4">
+                <p className="text-xs font-medium text-slate-700">{searchResult.message}</p>
+                {!searchResult.found ? (
+                  <div className="rounded-xl border border-dashed border-slate-200 p-4 text-xs text-slate-600">
+                    No indexed source matched "{searchResult.query}". Upload notes or add text below
+                    to index relevant study material.
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {searchResult.items.map((cit) => (
+                      <div
+                        key={cit.chunkId}
+                        className="rounded-xl border border-indigo-100 bg-indigo-50/30 p-3.5 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-slate-900">{cit.title}</span>
+                            <Badge variant="outline">{cit.sourceType}</Badge>
+                            <Badge variant="secondary">{cit.locationLabel}</Badge>
+                            {cit.videoId && (
+                              <Badge variant="outline">
+                                <Clock className="mr-1 h-3 w-3" />
+                                Video: {cit.videoId}
+                              </Badge>
+                            )}
+                          </div>
+                          <span className="font-medium text-indigo-700">
+                            Relevance {Math.round(cit.score * 100)}%
+                          </span>
+                        </div>
+                        <p className="mt-2 whitespace-pre-line leading-relaxed text-slate-700">
+                          {cit.excerpt}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
-
-              <label className="block space-y-1 text-xs">
-                <span className="font-medium text-slate-700">Select file</span>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  aria-label="Knowledge file input"
-                  accept=".pdf,.md,.markdown,.txt,.json,.vtt,.srt"
-                  className="block w-full rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-xs"
-                />
-              </label>
-
-              <Button type="submit" variant="outline" disabled={uploadMutation.isPending}>
-                {uploadMutation.isPending ? <Spinner /> : <Upload className="mr-1.5 h-4 w-4" />}
-                Upload & extract chunks
-              </Button>
-            </form>
+            )}
           </CardContent>
         </Card>
-      </div>
+      </ToolDrawer>
+
+      {/* Add Study Note & Upload File */}
+      <ToolDrawer title="Add notes or upload documents">
+        {' '}
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <FileText className="h-4 w-4 text-indigo-600" />
+                Add Private Study Note or Project Doc
+              </CardTitle>
+              <CardDescription>
+                Saved with PRIVATE ownership and chunked automatically with overlap for accurate
+                recall.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form className="space-y-3" onSubmit={handleAddNote}>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block space-y-1 text-xs">
+                    <span className="font-medium text-slate-700">Title</span>
+                    <input
+                      aria-label="Note title"
+                      required
+                      minLength={2}
+                      maxLength={200}
+                      placeholder="e.g. Redis Rate Limiting Notes"
+                      value={noteTitle}
+                      onChange={(e) => setNoteTitle(e.target.value)}
+                      className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm"
+                    />
+                  </label>
+                  <label className="block space-y-1 text-xs">
+                    <span className="font-medium text-slate-700">Topic</span>
+                    <input
+                      aria-label="Note topic"
+                      maxLength={120}
+                      value={noteTopic}
+                      onChange={(e) => setNoteTopic(e.target.value)}
+                      className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block space-y-1 text-xs">
+                    <span className="font-medium text-slate-700">Source type</span>
+                    <select
+                      aria-label="Note source type"
+                      value={noteType}
+                      onChange={(e) => setNoteType(e.target.value as KnowledgeSourceType)}
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
+                    >
+                      <option value="NOTES">Interview notes</option>
+                      <option value="MARKDOWN">Markdown notes</option>
+                      <option value="PROJECT_DOC">Project architecture doc</option>
+                      <option value="TRANSCRIPT">Authorized transcript</option>
+                    </select>
+                  </label>
+                  <label className="block space-y-1 text-xs">
+                    <span className="font-medium text-slate-700">Video ID (optional)</span>
+                    <input
+                      aria-label="Optional video ID"
+                      maxLength={120}
+                      placeholder="e.g. lec-04"
+                      value={noteVideoId}
+                      onChange={(e) => setNoteVideoId(e.target.value)}
+                      className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm"
+                    />
+                  </label>
+                </div>
+
+                <label className="block space-y-1 text-xs">
+                  <span className="font-medium text-slate-700">Content</span>
+                  <textarea
+                    aria-label="Study note content"
+                    required
+                    minLength={10}
+                    rows={5}
+                    placeholder="Paste technical notes, trade-offs, or markdown sections…"
+                    value={noteContent}
+                    onChange={(e) => setNoteContent(e.target.value)}
+                    className="w-full rounded-lg border border-slate-200 p-2.5 text-sm"
+                  />
+                </label>
+
+                <Button
+                  type="submit"
+                  disabled={addMutation.isPending}
+                  className="bg-indigo-600 text-white hover:bg-indigo-700"
+                >
+                  {addMutation.isPending ? <Spinner /> : <BookOpen className="mr-1.5 h-4 w-4" />}
+                  Index study note
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Upload className="h-4 w-4 text-teal-600" />
+                Upload Document or Transcript
+              </CardTitle>
+              <CardDescription>
+                Supports PDF, Markdown (.md), TXT, JSON transcripts, VTT, and SRT up to{' '}
+                {library?.maxFileSizeMb ?? 4} MB.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form className="space-y-3" onSubmit={handleUploadSubmit}>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block space-y-1 text-xs">
+                    <span className="font-medium text-slate-700">Document title (optional)</span>
+                    <input
+                      aria-label="Upload title"
+                      maxLength={200}
+                      placeholder="Uses filename if blank"
+                      value={uploadTitle}
+                      onChange={(e) => setUploadTitle(e.target.value)}
+                      className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm"
+                    />
+                  </label>
+                  <label className="block space-y-1 text-xs">
+                    <span className="font-medium text-slate-700">Topic</span>
+                    <input
+                      aria-label="Upload topic"
+                      maxLength={120}
+                      value={uploadTopic}
+                      onChange={(e) => setUploadTopic(e.target.value)}
+                      className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm"
+                    />
+                  </label>
+                </div>
+
+                <label className="block space-y-1 text-xs">
+                  <span className="font-medium text-slate-700">Select file</span>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    aria-label="Knowledge file input"
+                    accept=".pdf,.md,.markdown,.txt,.json,.vtt,.srt"
+                    className="block w-full rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-xs"
+                  />
+                </label>
+
+                <Button type="submit" variant="outline" disabled={uploadMutation.isPending}>
+                  {uploadMutation.isPending ? <Spinner /> : <Upload className="mr-1.5 h-4 w-4" />}
+                  Upload & extract chunks
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+        </div>
+      </ToolDrawer>
 
       {/* Document Management List */}
       <Card>
@@ -549,7 +556,10 @@ export default function InterviewLibraryPage() {
                       variant={doc.isSaved ? 'default' : 'outline'}
                       disabled={saveMutation.isPending}
                       onClick={() =>
-                        void saveMutation.mutateAsync({ documentId: doc.id, save: !doc.isSaved })
+                        void saveMutation.mutateAsync({
+                          documentId: doc.id,
+                          save: !doc.isSaved,
+                        })
                       }
                     >
                       <Bookmark className="mr-1 h-3.5 w-3.5" />

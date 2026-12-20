@@ -1,3 +1,4 @@
+import { ToolDrawer } from '@/components/ToolDrawer';
 import { AdminFootprintPanel } from '@/components/AdminFootprintPanel';
 import { Sheet } from '@/components/ResultTools';
 import { InterviewControls } from './InterviewControls';
@@ -331,7 +332,10 @@ function Account({ row }: { row: AdminUserDto }) {
                     disabled={change.isPending}
                     onClick={() => {
                       setConfirmAction(null);
-                      change.mutate({ maxApplicationsPerDay: null, entitlementOverrides: null });
+                      change.mutate({
+                        maxApplicationsPerDay: null,
+                        entitlementOverrides: null,
+                      });
                     }}
                   >
                     Confirm limit reset
@@ -402,7 +406,9 @@ function ProviderCard({
   const testConn = useMutation({
     mutationFn: async () =>
       TestAiProviderResultSchema.parse(
-        await authorized(`/admin/ai/providers/${card.vendor}/test`, 'POST', { model }),
+        await authorized(`/admin/ai/providers/${card.vendor}/test`, 'POST', {
+          model,
+        }),
       ),
     onSuccess: (res) => {
       setTestNotice(`${res.healthStatus} (${res.latencyMs}ms): ${res.message}`);
@@ -448,8 +454,10 @@ function ProviderCard({
           <Badge variant={healthVariant}>{card.healthStatus}</Badge>
         </div>
 
-        <details className="fold">
-          <summary>Usage &amp; cost · {card.observedRequestsToday} requests</summary>
+        <ToolDrawer
+          title="Usage &amp; cost"
+          label={<>Usage &amp; cost · {card.observedRequestsToday} requests</>}
+        >
           <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 text-xs sm:grid-cols-4">
             <div>
               <span className="text-muted-foreground">Credential</span>
@@ -483,7 +491,7 @@ function ProviderCard({
               </span>
             </div>
           </div>
-        </details>
+        </ToolDrawer>
 
         <div className="space-y-1 text-xs text-muted-foreground">
           <p>{card.quotaWindowNote}</p>
@@ -769,7 +777,9 @@ function GeminiKeyPoolSection({
 
   const sendTestAlert = useMutation({
     mutationFn: async (kind: 'DAILY_REMINDER' | 'QUOTA_ALERT') =>
-      (await authorized('/admin/ai/gemini-keys/test-alert', 'POST', { kind })) as {
+      (await authorized('/admin/ai/gemini-keys/test-alert', 'POST', {
+        kind,
+      })) as {
         sent: boolean;
         recipients: number;
         keyCount: number;
@@ -808,7 +818,9 @@ function GeminiKeyPoolSection({
             variant={dailyReminderEnabled ? 'default' : 'outline'}
             disabled={busy}
             onClick={() =>
-              saveAlertPrefs.mutate({ geminiDailyReminderEnabled: !dailyReminderEnabled })
+              saveAlertPrefs.mutate({
+                geminiDailyReminderEnabled: !dailyReminderEnabled,
+              })
             }
           >
             <Bell size={14} />
@@ -954,7 +966,12 @@ function GeminiKeyPoolSection({
                   size="sm"
                   variant="outline"
                   disabled={busy}
-                  onClick={() => updateKey.mutate({ keyId: k.id, patch: { enabled: !k.enabled } })}
+                  onClick={() =>
+                    updateKey.mutate({
+                      keyId: k.id,
+                      patch: { enabled: !k.enabled },
+                    })
+                  }
                 >
                   {k.enabled ? 'Disable' : 'Enable'}
                 </Button>
@@ -1207,7 +1224,11 @@ function AiControlCenterPanel() {
             size="sm"
             variant={data.settings.failoverEnabled ? 'default' : 'outline'}
             disabled={toggleGlobal.isPending}
-            onClick={() => toggleGlobal.mutate({ failoverEnabled: !data.settings.failoverEnabled })}
+            onClick={() =>
+              toggleGlobal.mutate({
+                failoverEnabled: !data.settings.failoverEnabled,
+              })
+            }
           >
             Automatic Failover: {data.settings.failoverEnabled ? 'ON' : 'OFF'}
           </Button>
@@ -1216,7 +1237,9 @@ function AiControlCenterPanel() {
             variant={data.settings.paidProvidersEnabled ? 'default' : 'outline'}
             disabled={toggleGlobal.isPending}
             onClick={() =>
-              toggleGlobal.mutate({ paidProvidersEnabled: !data.settings.paidProvidersEnabled })
+              toggleGlobal.mutate({
+                paidProvidersEnabled: !data.settings.paidProvidersEnabled,
+              })
             }
           >
             Paid Providers Opt-in: {data.settings.paidProvidersEnabled ? 'ENABLED' : 'BLOCKED'}
@@ -1401,50 +1424,58 @@ function AiControlCenterPanel() {
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <section className="rounded-2xl border bg-white p-5 shadow-sm space-y-3">
-          <h3 className="font-semibold text-slate-900">Recent AI Failures</h3>
-          {!data.recentFailures.length ? (
-            <p className="text-sm text-muted-foreground">No failed AI requests logged.</p>
-          ) : (
-            <ul className="divide-y text-xs">
-              {data.recentFailures.map((f) => (
-                <li key={f.id} className="flex items-center justify-between gap-2 py-2">
-                  <div>
-                    <strong className="text-slate-800">
-                      {f.vendor}:{f.model}
-                    </strong>{' '}
-                    · {f.operation} · {f.errorKind ?? 'ERROR'}
-                    {f.httpStatus ? ` (HTTP ${f.httpStatus})` : ''}
-                  </div>
-                  <span className="text-muted-foreground">
-                    {f.latencyMs}ms · {new Date(f.createdAt).toLocaleTimeString()}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section className="rounded-2xl border bg-white p-5 shadow-sm space-y-3">
-          <h3 className="font-semibold text-slate-900">Sanitized Admin Audit Log</h3>
-          {!data.auditEvents.length ? (
-            <p className="text-sm text-muted-foreground">No administrative changes recorded yet.</p>
-          ) : (
-            <ul className="divide-y text-xs">
-              {data.auditEvents.map((a) => (
-                <li key={a.id} className="py-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <strong className="text-slate-800">{a.action}</strong>
+        <ToolDrawer title="Provider failures">
+          {' '}
+          <section className="rounded-2xl border bg-white p-5 shadow-sm space-y-3">
+            <h3 className="font-semibold text-slate-900">Recent AI Failures</h3>
+            {!data.recentFailures.length ? (
+              <p className="text-sm text-muted-foreground">No failed AI requests logged.</p>
+            ) : (
+              <ul className="divide-y text-xs">
+                {data.recentFailures.map((f) => (
+                  <li key={f.id} className="flex items-center justify-between gap-2 py-2">
+                    <div>
+                      <strong className="text-slate-800">
+                        {f.vendor}:{f.model}
+                      </strong>{' '}
+                      · {f.operation} · {f.errorKind ?? 'ERROR'}
+                      {f.httpStatus ? ` (HTTP ${f.httpStatus})` : ''}
+                    </div>
                     <span className="text-muted-foreground">
-                      {new Date(a.createdAt).toLocaleString()}
+                      {f.latencyMs}ms · {new Date(f.createdAt).toLocaleTimeString()}
                     </span>
-                  </div>
-                  <p className="text-slate-600">{a.summary}</p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </ToolDrawer>
+
+        <ToolDrawer title="Audit history">
+          {' '}
+          <section className="rounded-2xl border bg-white p-5 shadow-sm space-y-3">
+            <h3 className="font-semibold text-slate-900">Sanitized Admin Audit Log</h3>
+            {!data.auditEvents.length ? (
+              <p className="text-sm text-muted-foreground">
+                No administrative changes recorded yet.
+              </p>
+            ) : (
+              <ul className="divide-y text-xs">
+                {data.auditEvents.map((a) => (
+                  <li key={a.id} className="py-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <strong className="text-slate-800">{a.action}</strong>
+                      <span className="text-muted-foreground">
+                        {new Date(a.createdAt).toLocaleString()}
+                      </span>
+                    </div>
+                    <p className="text-slate-600">{a.summary}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </ToolDrawer>
       </div>
     </div>
   );
@@ -1484,8 +1515,7 @@ function SystemAndSourcesPanel() {
     <div className="space-y-6">
       {sysQuery.data && (
         <>
-          <details className="fold">
-            <summary>Service health</summary>
+          <ToolDrawer title="Service health" label={<>Service health</>}>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div className="rounded-xl border bg-white p-4 text-sm">
                 <span className="text-xs text-muted-foreground">API Server</span>
@@ -1514,25 +1544,28 @@ function SystemAndSourcesPanel() {
                 </strong>
               </div>
             </div>
-          </details>
+          </ToolDrawer>
 
-          <section className="rounded-2xl border bg-white p-5 shadow-sm space-y-3">
-            <h3 className="font-semibold text-slate-900">Recent Plan &amp; Credit Events</h3>
-            <ul className="divide-y text-xs">
-              {sysQuery.data.recentBillingEvents.map((e) => (
-                <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                  <div>
-                    <strong className="text-slate-900">{e.email}</strong> ({e.planCode}) ·{' '}
-                    {e.description}
-                  </div>
-                  <div className="tabular-nums">
-                    <span className="font-semibold">{e.delta > 0 ? `+${e.delta}` : e.delta}</span>{' '}
-                    (bal {e.balance}) · {new Date(e.createdAt).toLocaleString()}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
+          <ToolDrawer title="Plan and credit history">
+            {' '}
+            <section className="rounded-2xl border bg-white p-5 shadow-sm space-y-3">
+              <h3 className="font-semibold text-slate-900">Recent Plan &amp; Credit Events</h3>
+              <ul className="divide-y text-xs">
+                {sysQuery.data.recentBillingEvents.map((e) => (
+                  <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                    <div>
+                      <strong className="text-slate-900">{e.email}</strong> ({e.planCode}) ·{' '}
+                      {e.description}
+                    </div>
+                    <div className="tabular-nums">
+                      <span className="font-semibold">{e.delta > 0 ? `+${e.delta}` : e.delta}</span>{' '}
+                      (bal {e.balance}) · {new Date(e.createdAt).toLocaleString()}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </ToolDrawer>
         </>
       )}
 
@@ -1614,50 +1647,72 @@ export default function AdminPage() {
 
       {tab === 'users' && (
         <div className="space-y-4">
-          {o && (
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-              {Object.entries({
-                Users: o.totalUsers,
-                Pro: o.proUsers,
-                Scale: o.scaleUsers,
-                Complimentary: o.complimentaryUsers,
-                Applications: o.totalApplications,
-              }).map(([label, value]) => (
-                <div className="rounded-xl border bg-white p-3 text-sm" key={label}>
-                  {label}
-                  <strong className="block text-xl">{value}</strong>
-                </div>
-              ))}
-            </div>
-          )}
-          <form
-            className="flex flex-wrap items-end gap-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              setSearch(String(new FormData(e.currentTarget).get('search')));
-              setPage(1);
-            }}
-          >
-            <label className="min-w-0 flex-1">
-              Name or email
-              <input className="field" name="search" maxLength={160} />
-            </label>
-            <select
-              aria-label="Filter by plan"
-              className="field sm:w-36"
-              value={plan}
-              onChange={(e) => {
-                setPlan(e.target.value);
+          <ToolDrawer title="User filters and totals">
+            {o && (
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+                {Object.entries({
+                  Users: o.totalUsers,
+                  Pro: o.proUsers,
+                  Scale: o.scaleUsers,
+                  Complimentary: o.complimentaryUsers,
+                  Applications: o.totalApplications,
+                }).map(([label, value]) => (
+                  <div className="rounded-xl border bg-white p-3 text-sm" key={label}>
+                    {label}
+                    <strong className="block text-xl">{value}</strong>
+                  </div>
+                ))}
+              </div>
+            )}
+            <form
+              className="flex flex-wrap items-end gap-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                setSearch(String(new FormData(e.currentTarget).get('search')));
                 setPage(1);
               }}
             >
-              <option value="">All plans</option>
-              {['FREE', 'PRO', 'SCALE'].map((p) => (
-                <option key={p}>{p}</option>
-              ))}
-            </select>
-            <Button>Search</Button>
-          </form>
+              <label className="min-w-0 flex-1">
+                Name or email
+                <input className="field" name="search" maxLength={160} />
+              </label>
+              <select
+                aria-label="Filter by plan"
+                className="field sm:w-36"
+                value={plan}
+                onChange={(e) => {
+                  setPlan(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="">All plans</option>
+                {['FREE', 'PRO', 'SCALE'].map((p) => (
+                  <option key={p}>{p}</option>
+                ))}
+              </select>
+              <Button loading={list.isFetching}>Search</Button>
+              <Button
+                type="reset"
+                variant="outline"
+                onClick={() => {
+                  setPlan('');
+                  setSearch('');
+                  setPage(1);
+                }}
+              >
+                Reset filters
+              </Button>
+            </form>
+            <Button
+              loading={list.isFetching || overview.isFetching}
+              onClick={() => {
+                void list.refetch();
+                void overview.refetch();
+              }}
+            >
+              Refresh users and totals
+            </Button>
+          </ToolDrawer>
           {overview.isLoading && <Loader label="Loading account overview…" />}
           {(overview.isError || list.isError) && (
             <p role="alert">Could not load account data. Refresh and try again.</p>

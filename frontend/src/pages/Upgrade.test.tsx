@@ -32,7 +32,7 @@ it('imports the supplied JD and optionally matches it', async () => {
       }),
   );
   mount(<ImportJobs />);
-  fireEvent.click(screen.getByText('Import a private job description'));
+  fireEvent.click(screen.getByRole('button', { name: 'Import a private job description' }));
   for (const [field, value] of Object.entries({
     'Job title': 'Engineer',
     Company: 'Example',

@@ -1,3 +1,5 @@
+import { ToolDrawer } from '@/components/ToolDrawer';
+import { InterviewSubNav } from '../interview/InterviewSubNav';
 import { Brand } from '@/components/Brand';
 import { LogoutButton } from '../WorkspaceTools';
 import { Moon, Sun, Gauge } from 'lucide-react';
@@ -15,19 +17,7 @@ import {
   UserRound,
   ShieldCheck,
   GraduationCap,
-  ChevronDown,
   ChevronRight,
-  HelpCircle,
-  FolderGit2,
-  MessageSquare,
-  BriefcaseBusiness,
-  CalendarCheck2,
-  Building2,
-  BarChart3,
-  History,
-  Code2,
-  Network,
-  BookOpen,
 } from 'lucide-react';
 import {
   SlidersHorizontal,
@@ -119,33 +109,14 @@ function AccountShell({ children }: { children: ReactNode }) {
   };
   const onInterview = location.pathname.startsWith('/interview');
 
-  const interviewSubItems: NavItem[] = interviewFeatures?.prepEnabled
-    ? [
-        { to: '/interview', label: 'Overview', icon: GraduationCap },
-        { to: '/interview/questions', label: 'Questions', icon: HelpCircle },
-        { to: '/interview/projects', label: 'Projects', icon: FolderGit2 },
-        { to: '/interview/mock', label: 'Mock Interview', icon: MessageSquare },
-        { to: '/interview/jobs', label: 'Job Prep', icon: BriefcaseBusiness },
-        { to: '/interview/roadmap', label: 'Study Plan', icon: CalendarCheck2 },
-        { to: '/interview/companies', label: 'Companies', icon: Building2 },
-        { to: '/interview/analytics', label: 'Progress', icon: BarChart3 },
-        { to: '/interview/history', label: 'History', icon: History },
-        ...(interviewFeatures.codingEnabled
-          ? [
-              { to: '/interview/coding', label: 'Coding', icon: Code2 },
-              { to: '/interview/system-design', label: 'System Design', icon: Network },
-            ]
-          : []),
-        ...(interviewFeatures.ragEnabled
-          ? [{ to: '/interview/library', label: 'Learning Library', icon: BookOpen }]
-          : []),
-      ]
-    : [];
-
   const baseItems = interviewFeatures?.prepEnabled
     ? [
         ...commonItems.slice(0, 6),
-        { to: '/interview', label: 'Interview Prep', icon: GraduationCap } as NavItem,
+        {
+          to: '/interview',
+          label: 'Interview Prep',
+          icon: GraduationCap,
+        } as NavItem,
         ...commonItems.slice(6),
       ]
     : commonItems;
@@ -159,12 +130,11 @@ function AccountShell({ children }: { children: ReactNode }) {
     onSuccess: () => navigate('/login', { replace: true }),
   });
   const [pinned, setPinned] = useState(false),
-    [hover, setHover] = useState(false),
-    [interviewPinnedOpen, setInterviewPinnedOpen] = useState(onInterview);
+    [hover, setHover] = useState(false);
   const expanded = pinned || hover;
-  const showInterviewChildren = expanded && interviewPinnedOpen;
+  const [studio, setStudio] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [mobileInterviewOpen, setMobileInterviewOpen] = useState(onInterview);
+
   useEffect(() => {
     setMobileNavOpen(false);
     setPinned(false);
@@ -238,79 +208,29 @@ function AccountShell({ children }: { children: ReactNode }) {
           >
             {navItems.map((item) => {
               const Icon = item.icon;
-              if (item.to === '/interview') {
+              if (item.to === '/interview')
                 return (
-                  <div key={item.to} className="space-y-0.5">
-                    <div
-                      className={cn(
-                        'flex items-center justify-between rounded-lg pr-1.5 transition-all',
-                        onInterview
-                          ? 'bg-gradient-to-r from-indigo-50 to-violet-50/80 text-indigo-700 font-semibold ring-1 ring-indigo-200/80'
-                          : 'text-slate-600 hover:bg-slate-100/80 hover:text-slate-900',
-                      )}
-                    >
-                      <NavLink
-                        to={item.to}
-
-                        aria-label={item.label}
-                        end
-                        onClick={() => setInterviewPinnedOpen(true)}
-                        className="flex min-w-0 flex-1 items-center gap-2.5 whitespace-nowrap py-2.5 pl-3.5 text-sm font-medium"
-                      >
-                        <Icon className="h-5 w-5 shrink-0" />
-                        {expanded && <span className="truncate">{item.label}</span>}
-                      </NavLink>
-                      {expanded && (
-                        <button
-                          type="button"
-                          aria-label="Toggle Interview Prep sections"
-                          aria-expanded={showInterviewChildren}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setInterviewPinnedOpen((prev) => !prev);
-                          }}
-                          className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-slate-500 hover:bg-indigo-100/70 hover:text-indigo-700"
-                        >
-                          {showInterviewChildren ? (
-                            <ChevronDown className="h-4 w-4" />
-                          ) : (
-                            <ChevronRight className="h-4 w-4" />
-                          )}
-                        </button>
-                      )}
-                    </div>
-
-                    {showInterviewChildren && (
-                      <div
-                        aria-label="Interview Prep menu"
-                        className="ml-5 space-y-0.5 border-l-2 border-indigo-100 pl-2.5 py-0.5"
-                      >
-                        {interviewSubItems.map((sub) => {
-                          const SubIcon = sub.icon;
-                          return (
-                            <NavLink
-                              key={sub.to}
-                              to={sub.to}
-                              end={sub.to === '/interview'}
-                              className={({ isActive }) =>
-                                cn(
-                                  'flex items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors',
-                                  isActive
-                                    ? 'bg-indigo-600 text-white shadow-sm'
-                                    : 'text-slate-600 hover:bg-indigo-50 hover:text-indigo-800',
-                                )
-                              }
-                            >
-                              <SubIcon className="h-3.5 w-3.5 shrink-0" />
-                              <span className="truncate">{sub.label}</span>
-                            </NavLink>
-                          );
-                        })}
-                      </div>
+                  <button
+                    key={item.to}
+                    type="button"
+                    aria-label="Interview Prep"
+                    aria-haspopup="dialog"
+                    aria-expanded={studio}
+                    className={cn(
+                      'flex w-full items-center gap-3 rounded-lg pl-3.5 py-2.5 text-sm font-medium',
+                      onInterview
+                        ? 'bg-indigo-50 text-indigo-700'
+                        : 'text-slate-600 hover:bg-slate-100',
                     )}
-                  </div>
+                    onClick={() => {
+                      setMobileNavOpen(false);
+                      setStudio(true);
+                    }}
+                  >
+                    <Icon size={20} className="shrink-0" />
+                    {expanded && <span>Interview Prep</span>}
+                  </button>
                 );
-              }
               return (
                 <NavLink
                   key={item.to}
@@ -385,70 +305,29 @@ function AccountShell({ children }: { children: ReactNode }) {
             <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto p-4">
               {navItems.map((item) => {
                 const Icon = item.icon;
-                if (item.to === '/interview') {
+                if (item.to === '/interview')
                   return (
-                    <div key={item.to} className="space-y-1">
-                      <div
-                        className={cn(
-                          'flex items-center justify-between rounded-lg pr-1.5',
-                          onInterview
-                            ? 'bg-primary/10 text-primary'
-                            : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-                        )}
-                      >
-                        <NavLink
-                          to={item.to}
-
-                          aria-label={item.label}
-                          end
-                          onClick={() => setMobileNavOpen(false)}
-                          className="flex flex-1 items-center gap-2.5 px-3 py-2.5 text-sm font-medium"
-                        >
-                          <Icon className="h-4 w-4" />
-                          {item.label}
-                        </NavLink>
-                        <button
-                          type="button"
-                          aria-label="Toggle mobile Interview Prep sections"
-                          onClick={() => setMobileInterviewOpen((prev) => !prev)}
-                          className="grid h-7 w-7 place-items-center rounded-md text-slate-500 hover:bg-indigo-100/60"
-                        >
-                          {mobileInterviewOpen ? (
-                            <ChevronDown className="h-4 w-4" />
-                          ) : (
-                            <ChevronRight className="h-4 w-4" />
-                          )}
-                        </button>
-                      </div>
-                      {mobileInterviewOpen && (
-                        <div className="ml-4 space-y-0.5 border-l-2 border-indigo-100 pl-2.5">
-                          {interviewSubItems.map((sub) => {
-                            const SubIcon = sub.icon;
-                            return (
-                              <NavLink
-                                key={sub.to}
-                                to={sub.to}
-                                end={sub.to === '/interview'}
-                                onClick={() => setMobileNavOpen(false)}
-                                className={({ isActive }) =>
-                                  cn(
-                                    'flex items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium',
-                                    isActive
-                                      ? 'bg-indigo-600 text-white'
-                                      : 'text-slate-600 hover:bg-slate-100',
-                                  )
-                                }
-                              >
-                                <SubIcon className="h-3.5 w-3.5" />
-                                {sub.label}
-                              </NavLink>
-                            );
-                          })}
-                        </div>
+                    <button
+                      key={item.to}
+                      type="button"
+                      aria-label="Interview Prep"
+                      aria-haspopup="dialog"
+                      aria-expanded={studio}
+                      className={cn(
+                        'flex w-full items-center gap-3 rounded-lg pl-3.5 py-2.5 text-sm font-medium',
+                        onInterview
+                          ? 'bg-indigo-50 text-indigo-700'
+                          : 'text-slate-600 hover:bg-slate-100',
                       )}
-                    </div>
+                      onClick={() => {
+                        setMobileNavOpen(false);
+                        setStudio(true);
+                      }}
+                    >
+                      <Icon size={20} className="shrink-0" />
+                      <span>Interview Prep</span>
+                    </button>
                   );
-                }
                 return (
                   <NavLink
                     key={item.to}
@@ -494,6 +373,9 @@ function AccountShell({ children }: { children: ReactNode }) {
         </div>
       ) : null}
 
+      {studio && interviewFeatures?.prepEnabled && (
+        <InterviewSubNav sidebarClose={() => setStudio(false)} />
+      )}
       {!onAutomation && usage && (
         <Sheet title="Plan and usage" close={() => setUsage(false)}>
           <UsageMeter />
@@ -558,10 +440,9 @@ function AccountShell({ children }: { children: ReactNode }) {
             (onAutomation ? (
               <Workflow id={user.id} />
             ) : (
-              <details className="fold guide">
-                <summary>Job search progress</summary>
+              <ToolDrawer title="Job search progress" label={<>Job search progress</>}>
                 <Workflow id={user.id} />
-              </details>
+              </ToolDrawer>
             ))}
           {children}
         </main>

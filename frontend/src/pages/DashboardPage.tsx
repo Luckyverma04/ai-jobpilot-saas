@@ -1,3 +1,4 @@
+import { ToolDrawer } from '@/components/ToolDrawer';
 import { useInterviewFeatures } from '@/components/interview/useInterview';
 import { Distribution } from '@/components/WorkspaceTools';
 import { downloadRows, Sheet, useExport } from '@/components/ResultTools';
@@ -284,10 +285,14 @@ function Overview({ data }: { data: DashboardAnalyticsDto }) {
   return (
     <>
       {steps.some(([, done]) => !done) && (
-        <details className="fold">
-          <summary>
-            Quick setup · {steps.filter(([, done]) => done).length} of {steps.length} complete
-          </summary>
+        <ToolDrawer
+          title="Quick setup"
+          label={
+            <>
+              Quick setup · {steps.filter(([, done]) => done).length} of {steps.length} complete
+            </>
+          }
+        >
           <section className="rounded-2xl border border-indigo-200/80 bg-gradient-to-r from-indigo-50 via-white to-violet-50 p-5 text-indigo-950 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-semibold text-indigo-950">Set up your job search</h3>
@@ -314,7 +319,7 @@ function Overview({ data }: { data: DashboardAnalyticsDto }) {
               ))}
             </div>
           </section>
-        </details>
+        </ToolDrawer>
       )}
       <div className="overview-tools">
         <Button
@@ -735,10 +740,9 @@ export function DashboardPage() {
       )}
 
       {query.data && <Overview data={query.data} />}
-      <details className="fold">
-        <summary>Advanced analytics</summary>
+      <ToolDrawer title="Advanced analytics" label={<>Advanced analytics</>}>
         <AdvancedAnalyticsSection />
-      </details>
+      </ToolDrawer>
       {health.data && (
         <footer className="flex flex-wrap items-center gap-3 border-t pt-4 text-xs text-muted-foreground">
           <span>Express API Server</span>

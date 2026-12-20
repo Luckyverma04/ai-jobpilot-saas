@@ -37,6 +37,7 @@ it('exports only selected rows, escapes quotes and protects formula cells', asyn
       <Pick id="2" label="B" />
     </Results>,
   );
+  fireEvent.click(screen.getByRole('button', { name: 'Selection and export' }));
   fireEvent.click(screen.getByLabelText('Select page'));
   fireEvent.click(screen.getByLabelText('Select B'));
   fireEvent.click(screen.getByText('Export selected CSV'));

@@ -1,3 +1,4 @@
+import { ToolDrawer } from '@/components/ToolDrawer';
 import { LogoutButton } from '@/components/WorkspaceTools';
 import { PracticePreferences } from '@/components/interview/PracticePreferences';
 import { WorkspaceSettings } from '@/components/Workspace';
@@ -461,38 +462,47 @@ export function SettingsPage() {
           Delete account…
         </Button>
       </div>
-      <WorkspaceSettings />
-      <PracticePreferences />
-      <Card>
-        <CardHeader>
-          <CardTitle>Email verification</CardTitle>
-        </CardHeader>
-        <CardContent className="break-all">
-          {user?.email} ·{' '}
-          {user?.emailVerified
-            ? 'Verified'
-            : 'Unverified — check your email for a verification link.'}
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>Change password</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="mb-4 text-sm">
-            Use at least 10 characters and up to 72 UTF-8 bytes. Changing your password signs you
-            out on all devices.
-          </p>
-          <Form
-            fields={['currentPassword', 'newPassword']}
-            schema={ChangePasswordSchema}
-            save={async (data) => {
-              await authorized('/profile/password', 'PATCH', data);
-              setSession(null);
-            }}
-          />
-        </CardContent>
-      </Card>
+      <ToolDrawer title="Workspace and practice preferences">
+        {' '}
+        <WorkspaceSettings />
+        <PracticePreferences />
+      </ToolDrawer>
+      <ToolDrawer title="Verification status">
+        {' '}
+        <Card>
+          <CardHeader>
+            <CardTitle>Email verification</CardTitle>
+          </CardHeader>
+          <CardContent className="break-all">
+            {user?.email} ·{' '}
+            {user?.emailVerified
+              ? 'Verified'
+              : 'Unverified — check your email for a verification link.'}
+          </CardContent>
+        </Card>
+      </ToolDrawer>
+      <ToolDrawer title="Password security">
+        {' '}
+        <Card>
+          <CardHeader>
+            <CardTitle>Change password</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="mb-4 text-sm">
+              Use at least 10 characters and up to 72 UTF-8 bytes. Changing your password signs you
+              out on all devices.
+            </p>
+            <Form
+              fields={['currentPassword', 'newPassword']}
+              schema={ChangePasswordSchema}
+              save={async (data) => {
+                await authorized('/profile/password', 'PATCH', data);
+                setSession(null);
+              }}
+            />
+          </CardContent>
+        </Card>
+      </ToolDrawer>
       <footer className="flex items-center justify-between gap-3 border-t pt-5">
         <span className="text-sm">End this session</span>
         <LogoutButton />

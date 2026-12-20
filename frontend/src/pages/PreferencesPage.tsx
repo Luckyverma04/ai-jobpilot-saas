@@ -105,6 +105,7 @@ function PreferencesForm({
     register,
     control,
     watch,
+    resetField,
     handleSubmit,
     reset,
     formState: { errors, dirtyFields, isDirty },
@@ -321,6 +322,24 @@ function PreferencesForm({
           {tags('excludedCompanies', 'Employers to skip')}
           {tags('includedKeywords', 'TypeScript, PostgreSQL')}
           {tags('excludedKeywords', 'Night shift, Travel')}
+          <Button
+            type="button"
+            variant="outline"
+            disabled={save.isPending}
+            onClick={() => {
+              for (const field of [
+                'preferredCountries',
+                'salaryCurrency',
+                'includedCompanies',
+                'excludedCompanies',
+                'includedKeywords',
+                'excludedKeywords',
+              ] as const)
+                resetField(field);
+            }}
+          >
+            Restore saved filters
+          </Button>
           <Button type="button" onClick={() => setTargetingOpen(false)}>
             Done
           </Button>

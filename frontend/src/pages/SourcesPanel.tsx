@@ -1,3 +1,4 @@
+import { ToolDrawer } from '@/components/ToolDrawer';
 import { Distribution } from '@/components/WorkspaceTools';
 import { track } from '@/components/Workspace';
 import { Loader } from '@/components/ui/Loader';
@@ -267,11 +268,15 @@ export function SourcesPanel({ sources }: { sources: JobSourceDto[] }) {
       )}
 
       {sources.length > 0 && (
-        <details className="fold">
-          <summary>
-            Source health breakdown{' '}
-            {health && healthGroups.some((h) => h === health) ? ' · ' + display(health) : ''}
-          </summary>
+        <ToolDrawer
+          title="Source health breakdown"
+          label={
+            <>
+              Source health breakdown{' '}
+              {health && healthGroups.some((h) => h === health) ? ' · ' + display(health) : ''}
+            </>
+          }
+        >
           <Distribution
             label="Filter sources by health"
             rows={healthGroups.map((h) => [
@@ -280,7 +285,7 @@ export function SourcesPanel({ sources }: { sources: JobSourceDto[] }) {
             ])}
             filter={(label) => filterHealth(healthGroups.find((h) => display(h) === label) ?? '')}
           />
-        </details>
+        </ToolDrawer>
       )}
       <div className="grid gap-4 md:grid-cols-2">
         {visible.map((s) => {

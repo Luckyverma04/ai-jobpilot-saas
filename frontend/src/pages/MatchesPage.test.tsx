@@ -162,7 +162,7 @@ it('shows skill gaps and passes selected filters', async () => {
   expect(screen.getByText('75%')).toBeInTheDocument();
   fireEvent.click(screen.getByText('View details & skill gaps'));
   expect(screen.getAllByText('Java').length).toBeGreaterThan(0);
-  fireEvent.click(screen.getByText('Close'));
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   fireEvent.click(screen.getByRole('button', { name: /Search & filters/ }));
   fireEvent.click(screen.getByLabelText('Saved only'));
   fireEvent.change(screen.getByRole('slider'), { target: { value: '40' } });
@@ -310,7 +310,7 @@ it('keeps apply destinations and save/remove requests on collapsed cards', async
   );
   fireEvent.click(screen.getByText('View details & skill gaps'));
   expect(screen.getByText('Missing skills')).toBeInTheDocument();
-  fireEvent.click(screen.getByText('Close'));
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   fireEvent.click(screen.getByText('Save'));
   await waitFor(() =>
     expect(mock).toHaveBeenCalledWith(

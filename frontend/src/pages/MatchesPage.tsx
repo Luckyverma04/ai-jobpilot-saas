@@ -1,3 +1,4 @@
+import { ToolDrawer } from '@/components/ToolDrawer';
 import { Distribution } from '@/components/WorkspaceTools';
 import { Results, Pick, Sheet } from '@/components/ResultTools';
 import './MatchesPage.css';
@@ -621,8 +622,10 @@ export function MatchesPage() {
         {summary.isLoading ? (
           <LoadingCards kind="stats" label="Loading match summary…" />
         ) : (
-          <details className="fold">
-            <summary>Recommendations · {s?.totalMatched ?? 0} matches</summary>
+          <ToolDrawer
+            title="Recommendations"
+            label={<>Recommendations · {s?.totalMatched ?? 0} matches</>}
+          >
             {s && (
               <Distribution
                 label="Recommendation distribution"
@@ -669,7 +672,7 @@ export function MatchesPage() {
                 );
               })}
             </div>
-          </details>
+          </ToolDrawer>
         )}
 
         <section className="space-y-3 rounded-2xl border border-indigo-200/80 bg-gradient-to-r from-indigo-50/60 via-white to-violet-50/50 p-4 shadow-sm">
@@ -752,10 +755,9 @@ export function MatchesPage() {
           </p>
         )}
       </header>
-      <details className="fold">
-        <summary>Career coach</summary>
+      <ToolDrawer title="Career coach" label={<>Career coach</>}>
         <Coach key={resume} resume={resume} />
-      </details>
+      </ToolDrawer>
 
       {(summary.isError ||
         feed.isError ||
@@ -831,6 +833,15 @@ export function MatchesPage() {
 
       {filtersOpen && (
         <Sheet title="Search & filter matches" close={() => setFiltersOpen(false)}>
+          <Button
+            type="button"
+            variant="outline"
+            loading={feed.isFetching}
+            disabled={feed.isFetching}
+            onClick={() => void feed.refetch()}
+          >
+            Refresh results
+          </Button>
           <div className="space-y-4 text-sm">
             <select
               aria-label="Resume"

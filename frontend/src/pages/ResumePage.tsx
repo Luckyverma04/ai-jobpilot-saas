@@ -1,3 +1,4 @@
+import { ToolDrawer } from '@/components/ToolDrawer';
 import { Sheet } from '@/components/ResultTools';
 import { PrepLink } from '@/components/interview/PracticePreferences';
 import { Loader } from '@/components/ui/Loader';
@@ -187,10 +188,7 @@ function Sync({
   submit: (data: FormData) => void;
 }) {
   return (
-    <details className="rounded-xl border bg-white p-4">
-      <summary className="cursor-pointer font-medium text-primary">
-        Sync to professional profile
-      </summary>
+    <ToolDrawer title="Sync to professional profile" label={<>Sync to professional profile</>}>
       <form
         className="mt-4 space-y-3 text-sm"
         onSubmit={(e) => {
@@ -216,7 +214,7 @@ function Sync({
         </label>
         <Button disabled={busy || !version.parsedData}>Sync selected sections</Button>
       </form>
-    </details>
+    </ToolDrawer>
   );
 }
 export function ResumePage() {

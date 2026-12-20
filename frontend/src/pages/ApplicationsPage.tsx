@@ -372,7 +372,15 @@ export default function ApplicationsPage() {
       </div>
       {statusSheetOpen && (
         <Sheet title="Search & filter applications" close={() => setStatusSheetOpen(false)}>
-          {' '}
+          <Button
+            type="button"
+            variant="outline"
+            loading={list.isFetching}
+            disabled={list.isFetching}
+            onClick={() => void list.refetch()}
+          >
+            Refresh results
+          </Button>{' '}
           <input
             type="search"
             className="field"

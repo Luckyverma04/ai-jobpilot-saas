@@ -1,3 +1,4 @@
+import { ToolDrawer } from '@/components/ToolDrawer';
 import { Flight } from '@/components/Flight';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -613,113 +614,119 @@ export function InterviewMockPage() {
             ) : null}
 
             {/* Saved Turn History */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Conversation Transcript & Progress</CardTitle>
-                <CardDescription>
-                  Every submitted turn and follow-up prompt is persisted server-side for refresh
-                  recovery.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {activeSession.turns.map((turn) => (
-                  <div
-                    key={turn.id}
-                    className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 text-sm"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-slate-900">
-                          Turn #{turn.turnNumber}
+            <ToolDrawer title="Transcript and progress">
+              {' '}
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Conversation Transcript & Progress</CardTitle>
+                  <CardDescription>
+                    Every submitted turn and follow-up prompt is persisted server-side for refresh
+                    recovery.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {activeSession.turns.map((turn) => (
+                    <div
+                      key={turn.id}
+                      className="rounded-lg border border-slate-200 bg-slate-50/70 p-3.5 text-sm"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-semibold text-slate-900">
+                            Turn #{turn.turnNumber}
+                          </span>
+                          {turn.turnKind === 'FOLLOW_UP' ? (
+                            <Badge
+                              variant="outline"
+                              className="border-amber-200 bg-amber-50 text-amber-800"
+                            >
+                              Follow-up
+                            </Badge>
+                          ) : null}
+                          {turn.topic ? <Badge variant="secondary">{turn.topic}</Badge> : null}
+                          {turn.isSkipped ? <Badge variant="outline">Skipped</Badge> : null}
+                        </div>
+                        <span className="text-xs text-slate-500">
+                          {turn.submittedAt
+                            ? `Submitted ${new Date(turn.submittedAt).toLocaleTimeString()}`
+                            : 'Awaiting response'}
                         </span>
-                        {turn.turnKind === 'FOLLOW_UP' ? (
-                          <Badge
-                            variant="outline"
-                            className="border-amber-200 bg-amber-50 text-amber-800"
-                          >
-                            Follow-up
-                          </Badge>
-                        ) : null}
-                        {turn.topic ? <Badge variant="secondary">{turn.topic}</Badge> : null}
-                        {turn.isSkipped ? <Badge variant="outline">Skipped</Badge> : null}
                       </div>
-                      <span className="text-xs text-slate-500">
-                        {turn.submittedAt
-                          ? `Submitted ${new Date(turn.submittedAt).toLocaleTimeString()}`
-                          : 'Awaiting response'}
-                      </span>
-                    </div>
-                    <p className="mt-2 font-medium text-slate-800">{turn.questionText}</p>
-                    {turn.candidateAnswer ? (
-                      <p className="mt-2 whitespace-pre-wrap rounded-md border border-slate-200 bg-white p-2.5 text-xs text-slate-700">
-                        {turn.candidateAnswer}
-                      </p>
-                    ) : null}
-                    {turn.feedbackSummary ? (
-                      <p className="mt-2 text-xs text-teal-800">{turn.feedbackSummary}</p>
-                    ) : null}
+                      <p className="mt-2 font-medium text-slate-800">{turn.questionText}</p>
+                      {turn.candidateAnswer ? (
+                        <p className="mt-2 whitespace-pre-wrap rounded-md border border-slate-200 bg-white p-2.5 text-xs text-slate-700">
+                          {turn.candidateAnswer}
+                        </p>
+                      ) : null}
+                      {turn.feedbackSummary ? (
+                        <p className="mt-2 text-xs text-teal-800">{turn.feedbackSummary}</p>
+                      ) : null}
 
-                    {/* Phase 8: Answer Evaluation, Retry & Previous Attempt Comparison */}
-                    {turn.submittedAt ? (
-                      <TurnEvaluationBlock
-                        turn={turn}
-                        aiEnabled={Boolean(features?.aiEnabled)}
-                        useAiEval={useAiEval}
-                        onToggleAiEval={setUseAiEval}
-                        maxAnswerLength={maxAnswerLength}
-                        retryOpen={Boolean(retryOpenForTurn[turn.id])}
-                        retryDraft={retryDrafts[turn.id] ?? ''}
-                        compareOpen={Boolean(compareOpenForTurn[turn.id])}
-                        isPending={evaluateTurn.isPending}
-                        onToggleRetry={() =>
-                          setRetryOpenForTurn((prev) => ({ ...prev, [turn.id]: !prev[turn.id] }))
-                        }
-                        onChangeRetryDraft={(val) =>
-                          setRetryDrafts((prev) => ({ ...prev, [turn.id]: val }))
-                        }
-                        onToggleCompare={() =>
-                          setCompareOpenForTurn((prev) => ({ ...prev, [turn.id]: !prev[turn.id] }))
-                        }
-                        onEvaluate={async (customAnswer) => {
-                          setErrorBanner(null);
-                          setStatusNotice(null);
-                          try {
-                            const res = await evaluateTurn.mutateAsync({
-                              turnId: turn.id,
-                              payload: {
-                                ...(customAnswer ? { answer: customAnswer } : {}),
-                                useAi: useAiEval,
-                                // AI retries without an explicit key use the server's stable answer digest.
-                                ...(!useAiEval
-                                  ? { idempotencyKey: makeTurnKey(activeSession.id, turn.id) }
-                                  : {}),
-                              },
-                            });
-                            if (customAnswer) {
-                              setRetryDrafts((prev) => ({ ...prev, [turn.id]: '' }));
-                              setRetryOpenForTurn((prev) => ({ ...prev, [turn.id]: false }));
-                            }
-                            if (res.fallbackReason) {
-                              setStatusNotice(res.fallbackReason);
-                            } else {
-                              setStatusNotice(
-                                `Saved evaluation (Attempt #${res.evaluation.attemptNumber}: ${res.evaluation.score}/100).`,
+                      {/* Phase 8: Answer Evaluation, Retry & Previous Attempt Comparison */}
+                      {turn.submittedAt ? (
+                        <TurnEvaluationBlock
+                          turn={turn}
+                          aiEnabled={Boolean(features?.aiEnabled)}
+                          useAiEval={useAiEval}
+                          onToggleAiEval={setUseAiEval}
+                          maxAnswerLength={maxAnswerLength}
+                          retryOpen={Boolean(retryOpenForTurn[turn.id])}
+                          retryDraft={retryDrafts[turn.id] ?? ''}
+                          compareOpen={Boolean(compareOpenForTurn[turn.id])}
+                          isPending={evaluateTurn.isPending}
+                          onToggleRetry={() =>
+                            setRetryOpenForTurn((prev) => ({ ...prev, [turn.id]: !prev[turn.id] }))
+                          }
+                          onChangeRetryDraft={(val) =>
+                            setRetryDrafts((prev) => ({ ...prev, [turn.id]: val }))
+                          }
+                          onToggleCompare={() =>
+                            setCompareOpenForTurn((prev) => ({
+                              ...prev,
+                              [turn.id]: !prev[turn.id],
+                            }))
+                          }
+                          onEvaluate={async (customAnswer) => {
+                            setErrorBanner(null);
+                            setStatusNotice(null);
+                            try {
+                              const res = await evaluateTurn.mutateAsync({
+                                turnId: turn.id,
+                                payload: {
+                                  ...(customAnswer ? { answer: customAnswer } : {}),
+                                  useAi: useAiEval,
+                                  // AI retries without an explicit key use the server's stable answer digest.
+                                  ...(!useAiEval
+                                    ? { idempotencyKey: makeTurnKey(activeSession.id, turn.id) }
+                                    : {}),
+                                },
+                              });
+                              if (customAnswer) {
+                                setRetryDrafts((prev) => ({ ...prev, [turn.id]: '' }));
+                                setRetryOpenForTurn((prev) => ({ ...prev, [turn.id]: false }));
+                              }
+                              if (res.fallbackReason) {
+                                setStatusNotice(res.fallbackReason);
+                              } else {
+                                setStatusNotice(
+                                  `Saved evaluation (Attempt #${res.evaluation.attemptNumber}: ${res.evaluation.score}/100).`,
+                                );
+                              }
+                            } catch (err) {
+                              setErrorBanner(
+                                err instanceof ApiClientError
+                                  ? err.message
+                                  : 'Could not evaluate this answer.',
                               );
                             }
-                          } catch (err) {
-                            setErrorBanner(
-                              err instanceof ApiClientError
-                                ? err.message
-                                : 'Could not evaluate this answer.',
-                            );
-                          }
-                        }}
-                      />
-                    ) : null}
-                  </div>
-                ))}
-              </CardContent>
-            </Card>
+                          }}
+                        />
+                      ) : null}
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            </ToolDrawer>
           </>
         )}
       </div>
@@ -756,8 +763,8 @@ export function InterviewMockPage() {
         </div>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-12">
-        <Card className="border-indigo-100 lg:col-span-7">
+      <div className="grid gap-6 ">
+        <Card className="border-indigo-100 ">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-lg">
               <MessageSquare className="h-5 w-5 text-indigo-600" />
@@ -970,70 +977,75 @@ export function InterviewMockPage() {
         </Card>
 
         {/* Session History */}
-        <Card className="lg:col-span-5">
-          <CardHeader>
-            <CardTitle className="text-lg">Recent Mock Sessions</CardTitle>
-            <CardDescription>
-              Resume paused sessions or review completed interview transcripts.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {sessionsQuery.isLoading ? (
-              <div className="space-y-2">
-                <Skeleton className="h-16 w-full" />
-                <Skeleton className="h-16 w-full" />
-              </div>
-            ) : sessions.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-slate-200 p-4 text-xs text-slate-500">
-                No mock interview sessions recorded yet. Configure your role and click Start Mock
-                Interview.
-              </p>
-            ) : (
-              sessions.map((s) => (
-                <div
-                  key={s.id}
-                  className="flex flex-col gap-2 rounded-lg border border-slate-200 p-3 text-xs"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-semibold text-slate-900">
-                        {s.targetRole ?? 'Interview Session'}
-                        {s.companyName ? ` @ ${s.companyName}` : ''}
-                      </p>
-                      <p className="text-slate-500">
-                        {s.interviewType.replace('_', ' ')} · {s.difficulty} · {s.language} ·{' '}
-                        {s.turnCount} turn(s)
-                      </p>
-                    </div>
-                    <Badge
-                      variant="outline"
-                      className={STATUS_BADGE[s.status] ?? 'bg-slate-100 text-slate-700'}
-                    >
-                      {s.status.replace('_', ' ')}
-                    </Badge>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 pt-1">
-                    <Button asChild size="sm" variant="outline">
-                      <Link to={`/interview/mock/${s.id}`}>
-                        {s.status === 'PAUSED' || s.status === 'IN_PROGRESS' ? 'Resume' : 'Review'}
-                      </Link>
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      aria-label={`Delete session ${s.targetRole ?? s.id}`}
-                      disabled={deleteSession.isPending}
-                      onClick={() => void deleteSession.mutateAsync(s.id)}
-                    >
-                      <Trash2 className="h-3.5 w-3.5 text-slate-500" />
-                    </Button>
-                  </div>
+        <ToolDrawer title="Session history">
+          {' '}
+          <Card className="">
+            <CardHeader>
+              <CardTitle className="text-lg">Recent Mock Sessions</CardTitle>
+              <CardDescription>
+                Resume paused sessions or review completed interview transcripts.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {sessionsQuery.isLoading ? (
+                <div className="space-y-2">
+                  <Skeleton className="h-16 w-full" />
+                  <Skeleton className="h-16 w-full" />
                 </div>
-              ))
-            )}
-          </CardContent>
-        </Card>
+              ) : sessions.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-slate-200 p-4 text-xs text-slate-500">
+                  No mock interview sessions recorded yet. Configure your role and click Start Mock
+                  Interview.
+                </p>
+              ) : (
+                sessions.map((s) => (
+                  <div
+                    key={s.id}
+                    className="flex flex-col gap-2 rounded-lg border border-slate-200 p-3 text-xs"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-slate-900">
+                          {s.targetRole ?? 'Interview Session'}
+                          {s.companyName ? ` @ ${s.companyName}` : ''}
+                        </p>
+                        <p className="text-slate-500">
+                          {s.interviewType.replace('_', ' ')} · {s.difficulty} · {s.language} ·{' '}
+                          {s.turnCount} turn(s)
+                        </p>
+                      </div>
+                      <Badge
+                        variant="outline"
+                        className={STATUS_BADGE[s.status] ?? 'bg-slate-100 text-slate-700'}
+                      >
+                        {s.status.replace('_', ' ')}
+                      </Badge>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <Button asChild size="sm" variant="outline">
+                        <Link to={`/interview/mock/${s.id}`}>
+                          {s.status === 'PAUSED' || s.status === 'IN_PROGRESS'
+                            ? 'Resume'
+                            : 'Review'}
+                        </Link>
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`Delete session ${s.targetRole ?? s.id}`}
+                        disabled={deleteSession.isPending}
+                        onClick={() => void deleteSession.mutateAsync(s.id)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5 text-slate-500" />
+                      </Button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+        </ToolDrawer>
       </div>
     </div>
   );

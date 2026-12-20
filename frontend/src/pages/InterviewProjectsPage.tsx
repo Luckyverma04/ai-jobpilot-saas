@@ -1,3 +1,4 @@
+import { ToolDrawer } from '@/components/ToolDrawer';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import type { ExplainProjectLanguageStyle } from '@jobpilot/shared';
@@ -665,29 +666,32 @@ export default function InterviewProjectsPage() {
               </Card>
 
               {/* Defense Questions */}
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    <HelpCircle className="h-4 w-4 text-teal-600" />
-                    Trade-off & Architecture Defense Questions (
-                    {activeGuide.defenseQuestions.length})
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="grid gap-3 md:grid-cols-2">
-                  {activeGuide.defenseQuestions.map((dq, i) => (
-                    <div key={i} className="rounded-xl border border-slate-200 p-3.5 text-xs">
-                      <Badge variant="secondary">{dq.angle.replace(/_/g, ' ')}</Badge>
-                      <p className="mt-1.5 text-sm font-semibold text-slate-900">{dq.question}</p>
-                      <p className="mt-1 text-slate-500">{dq.whyAsked}</p>
-                      <ul className="mt-2 list-disc space-y-1 pl-4 text-slate-700">
-                        {dq.answerApproach.map((a, idx) => (
-                          <li key={idx}>{a}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
+              <ToolDrawer title="Architecture defense questions">
+                {' '}
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2 text-base">
+                      <HelpCircle className="h-4 w-4 text-teal-600" />
+                      Trade-off & Architecture Defense Questions (
+                      {activeGuide.defenseQuestions.length})
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="grid gap-3 md:grid-cols-2">
+                    {activeGuide.defenseQuestions.map((dq, i) => (
+                      <div key={i} className="rounded-xl border border-slate-200 p-3.5 text-xs">
+                        <Badge variant="secondary">{dq.angle.replace(/_/g, ' ')}</Badge>
+                        <p className="mt-1.5 text-sm font-semibold text-slate-900">{dq.question}</p>
+                        <p className="mt-1 text-slate-500">{dq.whyAsked}</p>
+                        <ul className="mt-2 list-disc space-y-1 pl-4 text-slate-700">
+                          {dq.answerApproach.map((a, idx) => (
+                            <li key={idx}>{a}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+              </ToolDrawer>
             </div>
           )}
         </>

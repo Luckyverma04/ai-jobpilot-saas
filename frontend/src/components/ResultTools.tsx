@@ -73,6 +73,7 @@ export function Results({
   rows: { id: string; values: Cell[] }[];
   children: ReactNode;
 }) {
+  const [tools, showTools] = useState(false);
   const [ids, set] = useState<string[]>([]);
   const csv = useExport();
   const chosen = rows.filter((row) => ids.includes(row.id));
@@ -82,38 +83,58 @@ export function Results({
     <Picks.Provider value={{ ids, toggle }}>
       <div className="results">
         {!!rows.length && (
-          <div className="result-tools">
-            <label>
-              <input
-                type="checkbox"
-                checked={chosen.length === rows.length}
-                onChange={(e) => set(e.target.checked ? rows.map((r) => r.id) : [])}
-              />{' '}
-              {chosen.length ? chosen.length + ' selected' : 'Select page'}
-            </label>
+          <>
             <button
               type="button"
-              disabled={csv.exporting}
-              aria-busy={csv.exporting}
-              onClick={() =>
-                csv.run(() =>
-                  downloadRows(
-                    name,
-                    columns,
-                    (chosen.length ? chosen : rows).map((r) => r.values),
-                  ),
-                )
-              }
+              className="tool-drawer-trigger"
+              aria-haspopup="dialog"
+              aria-expanded={tools}
+              onClick={() => showTools(true)}
             >
-              <Download size={15} />
-              {csv.exporting
-                ? 'Exporting…'
-                : chosen.length
-                  ? 'Export selected CSV'
-                  : 'Export page CSV'}
+              <Download size={16} />
+              Selection and export{chosen.length ? ' · ' + chosen.length : ''}
             </button>
-            {csv.error && <span role="alert">Export failed. Try again.</span>}
-          </div>
+            <Sheet
+              title="Selection and export"
+              open={tools}
+              close={() => showTools(false)}
+              busy={csv.exporting}
+            >
+              <p>{chosen.length || rows.length} rows ready to export from this page.</p>
+              <div className="flex flex-wrap items-center gap-4">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={chosen.length === rows.length}
+                    onChange={(e) => set(e.target.checked ? rows.map((r) => r.id) : [])}
+                  />{' '}
+                  {chosen.length ? chosen.length + ' selected' : 'Select page'}
+                </label>
+                <button
+                  type="button"
+                  disabled={csv.exporting}
+                  aria-busy={csv.exporting}
+                  onClick={() =>
+                    csv.run(() =>
+                      downloadRows(
+                        name,
+                        columns,
+                        (chosen.length ? chosen : rows).map((r) => r.values),
+                      ),
+                    )
+                  }
+                >
+                  <Download size={15} />
+                  {csv.exporting
+                    ? 'Exporting…'
+                    : chosen.length
+                      ? 'Export selected CSV'
+                      : 'Export page CSV'}
+                </button>
+                {csv.error && <span role="alert">Export failed. Try again.</span>}
+              </div>
+            </Sheet>
+          </>
         )}
         {children}
       </div>

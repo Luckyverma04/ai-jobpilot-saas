@@ -98,8 +98,9 @@ afterEach(() => {
 });
 it('switches activity range from the empty dashboard', async () => {
   const mock = mount();
-  fireEvent.click(await screen.findByText(/Quick setup/));
+  fireEvent.click(await screen.findByRole('button', { name: /Quick setup/ }));
   await screen.findByText('Set up your job search');
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   fireEvent.click(screen.getByText('Skill gaps & activity'));
   expect(screen.getByText('No applications yet.')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
@@ -109,7 +110,7 @@ it('switches activity range from the empty dashboard', async () => {
 });
 it('opens the bell and clears unread count', async () => {
   const mock = mount();
-  const dialog = document.querySelector('dialog')!;
+  const dialog = document.querySelector<HTMLDialogElement>('dialog[aria-label="Notifications"]')!;
   dialog.showModal = () => dialog.setAttribute('open', '');
   fireEvent.click(await screen.findByRole('button', { name: 'Notifications · 1 unread' }));
   expect(screen.getByText('Test notification')).toBeVisible();
@@ -124,7 +125,7 @@ function CurrentRoute() {
 }
 it('reads the selected notification and navigates to matches', async () => {
   const mock = mount();
-  const dialog = document.querySelector('dialog')!;
+  const dialog = document.querySelector<HTMLDialogElement>('dialog[aria-label="Notifications"]')!;
   dialog.showModal = () => dialog.setAttribute('open', '');
   dialog.close = () => dialog.removeAttribute('open');
   fireEvent.click(await screen.findByRole('button', { name: 'Notifications · 1 unread' }));

@@ -1,3 +1,4 @@
+import { ToolDrawer } from '@/components/ToolDrawer';
 import { z } from 'zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authorized, useSession } from '@/api/client';
@@ -12,7 +13,12 @@ type Panel = {
   evaluations: number;
   failures: number;
   lastFailure: string | null;
-  usage: Array<{ vendor: string; pool: string; reservedCount: number; failureCount: number }>;
+  usage: Array<{
+    vendor: string;
+    pool: string;
+    reservedCount: number;
+    failureCount: number;
+  }>;
   shared: Array<{ id: string; title: string }>;
   providers: string[];
 };
@@ -97,14 +103,13 @@ export function InterviewControls() {
         {d.sessions} sessions · {d.evaluations} assessments · {d.failures} failed operations ·{' '}
         {d.pending} unresolved · Last failure {d.lastFailure ?? 'none'}
       </p>
-      <details>
-        <summary>Effective server settings</summary>
+      <ToolDrawer title="Effective server settings" label={<>Effective server settings</>}>
         {Object.entries(d.effective).map(([k, v]) => (
           <p key={k}>
             {k} · {String(v)}
           </p>
         ))}
-      </details>
+      </ToolDrawer>
       <p>
         Environment provider priority · {d.providers.join(', ') || 'Automatic'}. Check availability
         in AI controls.
@@ -143,10 +148,9 @@ export function InterviewControls() {
         <fieldset disabled={save.isPending} className="space-y-3">
           <div className="grid gap-2 md:grid-cols-3">{fields(d.policy)}</div>
           {['FREE', 'PRO', 'SCALE'].map((k) => (
-            <details key={k}>
-              <summary className="cursor-pointer font-bold">{k} allowances</summary>
+            <ToolDrawer key={k} title="Plan allowances" label={<>{k} allowances</>}>
               <div className="grid gap-2 md:grid-cols-3">{fields(d.policy[k] as Tier, k)}</div>
-            </details>
+            </ToolDrawer>
           ))}
           <label className="block">
             Public practice questions · one per line. Never include private candidate data.

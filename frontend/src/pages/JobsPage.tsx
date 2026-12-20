@@ -313,8 +313,6 @@ export function JobsPage() {
         )}
       </header>
 
-      <ImportJobs />
-
       <nav aria-label="Discovery views" className="flex flex-wrap gap-2 border-b pb-3">
         <Button
           variant={!sourcesTab ? 'default' : 'outline'}
@@ -365,6 +363,16 @@ export function JobsPage() {
           {filters ? ` (${Array.from(new URLSearchParams(filters).keys()).length})` : ''}
         </Button>
         <Sheet open={filtersOpen} title="Search & filter jobs" close={() => setFiltersOpen(false)}>
+          <Button
+            type="button"
+            variant="outline"
+            loading={jobs.isFetching}
+            disabled={jobs.isFetching}
+            onClick={() => void jobs.refetch()}
+          >
+            Refresh results
+          </Button>
+          <ImportJobs />
           <form
             ref={form}
             className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"

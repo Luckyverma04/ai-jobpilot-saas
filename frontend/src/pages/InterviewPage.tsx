@@ -1,3 +1,4 @@
+import { ToolDrawer } from '@/components/ToolDrawer';
 import { Flight } from '@/components/Flight';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -219,8 +220,7 @@ export default function InterviewPage() {
         </Card>
       )}
 
-      <details className="fold">
-        <summary>Workspace counts</summary>
+      <ToolDrawer title="Workspace counts" label={<>Workspace counts</>}>
         <section
           aria-label="Interview workspace counts"
           className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
@@ -278,46 +278,48 @@ export default function InterviewPage() {
             </CardContent>
           </Card>
         </section>
-      </details>
+      </ToolDrawer>
 
-      <section aria-label="Quick launch modules" className="grid gap-3 sm:grid-cols-3">
-        <Link
-          to="/interview/questions"
-          className="group flex items-center justify-between rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm transition hover:border-indigo-300 hover:shadow-md"
-        >
-          <div className="space-y-0.5">
-            <p className="text-sm font-semibold text-slate-900 group-hover:text-indigo-700">
-              Question Bank
-            </p>
-            <p className="text-xs text-slate-500">Role-targeted technical & behavioral sets</p>
-          </div>
-          <HelpCircle className="h-5 w-5 text-indigo-500 transition-transform group-hover:scale-110" />
-        </Link>
-        <Link
-          to="/interview/projects"
-          className="group flex items-center justify-between rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm transition hover:border-indigo-300 hover:shadow-md"
-        >
-          <div className="space-y-0.5">
-            <p className="text-sm font-semibold text-slate-900 group-hover:text-indigo-700">
-              Project Deep Dive
-            </p>
-            <p className="text-xs text-slate-500">15-section architecture & 3-language scripts</p>
-          </div>
-          <FolderGit2 className="h-5 w-5 text-violet-500 transition-transform group-hover:scale-110" />
-        </Link>
-        <Link
-          to="/interview/analytics"
-          className="group flex items-center justify-between rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm transition hover:border-indigo-300 hover:shadow-md"
-        >
-          <div className="space-y-0.5">
-            <p className="text-sm font-semibold text-slate-900 group-hover:text-indigo-700">
-              Readiness & Progress
-            </p>
-            <p className="text-xs text-slate-500">Topic scores, trends & practice analytics</p>
-          </div>
-          <Sparkles className="h-5 w-5 text-teal-600 transition-transform group-hover:scale-110" />
-        </Link>
-      </section>
+      <ToolDrawer title="Quick launch">
+        <section aria-label="Quick launch modules" className="grid gap-3 sm:grid-cols-3">
+          <Link
+            to="/interview/questions"
+            className="group flex items-center justify-between rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm transition hover:border-indigo-300 hover:shadow-md"
+          >
+            <div className="space-y-0.5">
+              <p className="text-sm font-semibold text-slate-900 group-hover:text-indigo-700">
+                Question Bank
+              </p>
+              <p className="text-xs text-slate-500">Role-targeted technical & behavioral sets</p>
+            </div>
+            <HelpCircle className="h-5 w-5 text-indigo-500 transition-transform group-hover:scale-110" />
+          </Link>
+          <Link
+            to="/interview/projects"
+            className="group flex items-center justify-between rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm transition hover:border-indigo-300 hover:shadow-md"
+          >
+            <div className="space-y-0.5">
+              <p className="text-sm font-semibold text-slate-900 group-hover:text-indigo-700">
+                Project Deep Dive
+              </p>
+              <p className="text-xs text-slate-500">15-section architecture & 3-language scripts</p>
+            </div>
+            <FolderGit2 className="h-5 w-5 text-violet-500 transition-transform group-hover:scale-110" />
+          </Link>
+          <Link
+            to="/interview/analytics"
+            className="group flex items-center justify-between rounded-xl border border-slate-200/80 bg-white p-4 shadow-sm transition hover:border-indigo-300 hover:shadow-md"
+          >
+            <div className="space-y-0.5">
+              <p className="text-sm font-semibold text-slate-900 group-hover:text-indigo-700">
+                Readiness & Progress
+              </p>
+              <p className="text-xs text-slate-500">Topic scores, trends & practice analytics</p>
+            </div>
+            <Sparkles className="h-5 w-5 text-teal-600 transition-transform group-hover:scale-110" />
+          </Link>
+        </section>
+      </ToolDrawer>
 
       <div className="studio-panes">
         <InterviewProfileForm
@@ -410,7 +412,10 @@ export default function InterviewPage() {
           onSaveCorrections={async (payload) => {
             setIntelError(null);
             try {
-              await saveCorrections.mutateAsync({ profileId: activeProfile.id, payload });
+              await saveCorrections.mutateAsync({
+                profileId: activeProfile.id,
+                payload,
+              });
             } catch (err) {
               setIntelError(
                 err instanceof ApiClientError ? err.message : 'Failed to save corrections.',
@@ -420,68 +425,70 @@ export default function InterviewPage() {
         />
       )}
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Layers className="h-4 w-4 text-indigo-600" />
-              Recent question sets
-            </CardTitle>
-            <CardDescription>
-              Stored preparation question sets linked to your profiles.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {dashboard.recentQuestionSets.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No question sets saved yet.</p>
-            ) : (
-              <ul className="space-y-2 text-sm">
-                {dashboard.recentQuestionSets.map((set) => (
-                  <li
-                    key={set.id}
-                    className="flex items-center justify-between rounded-lg border p-3"
-                  >
-                    <span className="font-medium text-slate-900">{set.title}</span>
-                    <Badge variant="outline">{set.questionCount} Qs</Badge>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
+      <ToolDrawer title="Recent questions and sessions">
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Layers className="h-4 w-4 text-indigo-600" />
+                Recent question sets
+              </CardTitle>
+              <CardDescription>
+                Stored preparation question sets linked to your profiles.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {dashboard.recentQuestionSets.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No question sets saved yet.</p>
+              ) : (
+                <ul className="space-y-2 text-sm">
+                  {dashboard.recentQuestionSets.map((set) => (
+                    <li
+                      key={set.id}
+                      className="flex items-center justify-between rounded-lg border p-3"
+                    >
+                      <span className="font-medium text-slate-900">{set.title}</span>
+                      <Badge variant="outline">{set.questionCount} Qs</Badge>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <History className="h-4 w-4 text-violet-600" />
-              Session history
-            </CardTitle>
-            <CardDescription>Your recent mock interview practice sessions.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {dashboard.recentSessions.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No interview sessions recorded yet.</p>
-            ) : (
-              <ul className="space-y-2 text-sm">
-                {dashboard.recentSessions.map((session) => (
-                  <li
-                    key={session.id}
-                    className="flex items-center justify-between rounded-lg border p-3"
-                  >
-                    <div>
-                      <p className="font-medium text-slate-900">{session.interviewType}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {session.language} · {session.difficulty} · {session.turnCount} turns
-                      </p>
-                    </div>
-                    <Badge variant="secondary">{session.status}</Badge>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <History className="h-4 w-4 text-violet-600" />
+                Session history
+              </CardTitle>
+              <CardDescription>Your recent mock interview practice sessions.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {dashboard.recentSessions.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No interview sessions recorded yet.</p>
+              ) : (
+                <ul className="space-y-2 text-sm">
+                  {dashboard.recentSessions.map((session) => (
+                    <li
+                      key={session.id}
+                      className="flex items-center justify-between rounded-lg border p-3"
+                    >
+                      <div>
+                        <p className="font-medium text-slate-900">{session.interviewType}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {session.language} · {session.difficulty} · {session.turnCount} turns
+                        </p>
+                      </div>
+                      <Badge variant="secondary">{session.status}</Badge>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      </ToolDrawer>
     </div>
   );
 }

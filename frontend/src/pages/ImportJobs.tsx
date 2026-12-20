@@ -1,3 +1,4 @@
+import { ToolDrawer } from '@/components/ToolDrawer';
 import { track } from '@/components/Workspace';
 import { Loader } from '@/components/ui/Loader';
 import { useRef, useState } from 'react';
@@ -217,11 +218,15 @@ export function ImportJobs() {
           {quick.data.syncWarnings[0] ? ' · ' + quick.data.syncWarnings[0] : ''}
         </p>
       )}
-      <details className="border-t border-indigo-100 pt-3">
-        <summary className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-semibold text-indigo-700 hover:text-indigo-800">
-          <Compass size={15} />
-          Import a private job description
-        </summary>
+      <ToolDrawer
+        title="Import a private job description"
+        label={
+          <>
+            <Compass size={15} />
+            Import a private job description
+          </>
+        }
+      >
         <form
           ref={importForm}
           className="mt-4 grid gap-3 rounded-xl border bg-white p-4 text-sm sm:grid-cols-2"
@@ -298,7 +303,7 @@ export function ImportJobs() {
             Only you can see this listing. We use the text you paste here.
           </p>
         </form>
-      </details>
+      </ToolDrawer>
       {run.isPending && (
         <p role="status" className="text-sm text-indigo-700">
           <Loader label={run.variables ? 'Importing…' : progress || 'Syncing popular boards…'} />

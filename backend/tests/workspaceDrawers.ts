@@ -60,6 +60,12 @@ export async function checkDrawers(page: Page, origin: string, db: PrismaClient,
     ['dashboard', 'Skill gaps & activity'],
     ['jobs', 'Search & filters'],
     ['jobs', 'View details'],
+    ['jobs', 'Selection and export'],
+    ['admin', 'User filters and totals'],
+    ['interview/questions', 'Search and filter questions'],
+    ['interview/analytics', 'Practice allowances'],
+    ['interview/coding', 'Choose practice topic'],
+    ['interview/companies', 'Company and role settings'],
     ['matches', 'Search & filters'],
     ['matches', 'View details'],
     ['applications', 'Search & filters'],
@@ -68,6 +74,8 @@ export async function checkDrawers(page: Page, origin: string, db: PrismaClient,
     ['resumes', 'Version tools'],
     ['profile', 'Profile sections'],
     ['settings', 'Delete account'],
+    ['settings', 'Password security'],
+    ['settings', 'Workspace and practice preferences'],
     ['preferences', 'Company & keyword exclusions'],
     ['billing', 'Ledger & credit rules'],
     ['admin', 'Activity logs'],
@@ -108,7 +116,14 @@ export async function checkDrawers(page: Page, origin: string, db: PrismaClient,
     const before = exits;
     await sheet.getByText('Cancel').click();
     expect(exits).toBe(before);
-    if (width === 390) await button('Close navigation').click();
+    await rail.getByRole('button', { name: 'Interview Prep' }).click();
+    await sheet.getByText('Open in full view').waitFor();
+    expect(await rail.locator('[aria-label="Interview Prep menu"]').count()).toBe(0);
+    expect(
+      Math.abs((await sheet.evaluate((el) => el.getBoundingClientRect().right)) - width),
+    ).toBeLessThan(2);
+    await page.keyboard.press('Escape');
+    await sheet.waitFor({ state: 'hidden' });
     await button('Switch to light mode').click();
     expect(await workspace.getAttribute('data-theme')).toBe('light');
     await page.goto(origin + '/settings');
@@ -135,6 +150,8 @@ export async function checkDrawers(page: Page, origin: string, db: PrismaClient,
         await trigger.focus();
         await trigger.press('Enter');
         await sheet.waitFor();
+        if (name === 'Password security')
+          await sheet.getByText('Change password', { exact: true }).waitFor();
         if (path === 'dashboard') {
           expect(
             await sheet.evaluate((el) => {
@@ -148,7 +165,9 @@ export async function checkDrawers(page: Page, origin: string, db: PrismaClient,
             }),
           ).toBe(true);
         }
-        if (path.startsWith('interview')) {
+        if (name === 'Selection and export') await sheet.getByText('Select page').waitFor();
+        if (name === 'User filters and totals') await sheet.getByText('Reset filters').waitFor();
+        if (name === 'Open Interview Prep menu') {
           await sheet.getByText(/Checking topics/).waitFor();
           await sheet.getByRole('button', { name: 'Reset filters' }).click();
           expect(new URL(page.url()).search).toBe('');
