@@ -1,8 +1,78 @@
-# AI JobPilot — AI Auto Job Apply SaaS
+# AI JobPilot — Career Workspace, Multi-Provider AI & Interview Copilot
 
-Production-oriented AI job discovery, matching, screening answer generation, and Playwright auto-apply SaaS platform.
+Production-oriented SaaS career platform built with **Node.js, Express, TypeScript, Prisma, PostgreSQL (Neon), Redis/BullMQ, React, Vite, Tailwind CSS, Zod, Docker, and Vercel Serverless**. It combines **grounded resume intelligence, India & global job discovery, deterministic + AI-reviewed matching, multi-provider AI failover with hard cost budgets, live credit metering, an Admin AI Control Center, and an integrated Interview Copilot**.
+
+> See [docs/deployment.md](docs/deployment.md), [docs/interview-run-1.md](docs/interview-run-1.md), and [docs/interview-run-2.md](docs/interview-run-2.md) for release runbooks, provider compliance matrices, and interview release checks.
 
 ---
+
+## Screenshots & UI Showcase
+
+### Sign-In & Dark-Theme Dashboard
+| Sign-In Workspace | Dark Slate Dashboard & Pipeline Analytics |
+| :---: | :---: |
+| ![AI JobPilot Sign-In](docs/images/login.jpg) | ![AI JobPilot Dark Dashboard](docs/images/dashboard-dark.png) |
+
+### Live Usage Meter, Job Discovery & Slide-Over Filters
+| Plan & ChatGPT-Style Live Usage Meter | India & Global Job Discovery | Slide-Over Search & Filter Drawer |
+| :---: | :---: | :---: |
+| ![Dashboard Live Usage Meter](docs/images/dashboard-usage-meter.jpg) | ![Job Discovery Workspace](docs/images/job-discovery.jpg) | ![Job Filters Drawer](docs/images/job-filters-drawer.png) |
+
+### Interview Copilot & Professional Profile
+| Interview Copilot Studio | Interactive Mock Interview | Professional Profile |
+| :---: | :---: | :---: |
+| ![Interview Copilot Studio](docs/images/interview-studio.jpg) | ![Interactive AI Mock Interview](docs/images/interview-mock.jpg) | ![Professional Profile](docs/images/profile.jpg) |
+
+---
+
+## Platform Capabilities Added Beyond Phase 12
+
+### 1. Multi-Provider AI Routing, Failover & Cost Control
+- **Configurable priority order** (`AI_PROVIDER_PRIORITY` in `backend/src/modules/ai/provider.ts` & `catalog.ts`):
+  1. `gemini` (Google Gemini, free-tier RPD tracked in `America/Los_Angeles` with key-pool support)
+  2. `groq` (Llama / OSS models)
+  3. `openrouter` (restricted by default to approved `:free` models)
+  4. `mistral`
+  5. `deepseek` *(paid, requires `ENABLE_PAID_AI_PROVIDERS=true` + admin opt-in)*
+  6. `together` *(paid, opt-in)*
+  7. `openai` *(paid, opt-in)*
+  8. `ollama` *(optional local loopback inference)*
+  9. Deterministic local fallback (zero external calls, zero user credit deduction)
+- **Resilience controls**: Provider cooldowns and circuit breakers, `Retry-After` handling, bounded retries with jitter, strict Zod JSON validation, grounded evidence verification, and atomic global budget reservations (`AiProviderUsage`) shared across `FREE` and `PREMIUM` pools before issuing external requests.
+
+### 2. Admin AI Control Center, Gemini API Key Pool & Footprint Analytics
+- **Encrypted Credential Storage**: Protected by `requireAuth`, `requireAdmin`, and recent-authentication/password confirmation. Secrets are encrypted at rest with **AES-256-GCM** using `AI_CONFIG_ENCRYPTION_KEY`, masked on read, and validated without burning generation quota.
+- **Gemini API Key Pool & Email Alerts** (`backend/src/modules/ai/geminiPool.ts`):
+  - Multi-key rotation priority, per-key `dailyLimit`, `ping`/`reset` controls, and test alert triggers via `/api/v1/admin/ai/gemini-keys*`.
+  - Cooldown-deduplicated **instant admin 429/exhaustion alerts**, **daily rotation reminders**, and **user capacity notices** (`GeminiQuotaNoticeLog`) with strict raw-key redaction in logs and templates.
+- **Admin Footprint & System Health**: Aggregated workspace activity charts, device/window/email filters (`/api/v1/admin/activity`), provider telemetry (`/api/v1/admin/ai/overview`), and system/billing snapshots (`/api/v1/admin/system-analytics`).
+
+### 3. Provider-Independent Credits, Plan Entitlements & Live Usage Meter
+- **Server-enforced tier entitlements** (`FREE`, `PRO`, `SCALE`, configurable in Admin via `planAllowances`) covering daily quick searches (`3 / 20 / 50`), daily match runs (`3 / 15 / 30`), jobs per run (`30 / 200 / 500`), resume slots (`1 / 5 / 15`), saved jobs (`20 / 200 / unlimited`), advanced analytics, and monthly AI credits (`3 / 100 / 300`). Draft INR pricing (`₹199` PRO / `₹499` SCALE) and payment gateways remain test-only while `ENABLE_LIVE_PAYMENTS=false`.
+- **Fair credit ledger** (`backend/src/modules/billing/ledger.ts`): Discovery, deterministic matching, basic extraction, failed AI calls, and deterministic fallbacks charge **0 credits**; only validated successful AI generations debit idempotently (`UsageCredit` + `AiOperationLedger` + `BillingEvent`).
+- **Live Usage Meter** (`GET /api/v1/billing/usage-meter`): Real-time dashboard widget showing remaining AI credits, bonus balance, daily searches, match runs, saved jobs, resume slots, and reset timestamps.
+
+### 4. Expanded Job Discovery — India & Worldwide
+- **Verified ATS & Public Boards**: Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Himalayas, Arbeitnow, Jobicy, RemoteOK, We Work Remotely, HN Who Is Hiring, The Muse, Remotive (compliance-gated), `PUBLIC_FEED`, and private JD imports.
+- **India & Aggregator Connectors**: Jooble India (`JOOBLE_IN_API_KEY`), JSearch via OpenWebNinja (`OPENWEBNINJA_API_KEY`) or RapidAPI (`JSEARCH_API_KEY`) with strict daily/monthly budgets, Adzuna India (`ADZUNA_APP_ID` / `ADZUNA_APP_KEY`), and Careerjet India (`CAREERJET_API_KEY`), all enforcing SSRF/DNS checks, transaction-safe upserts, and source health tracking.
+
+### 5. Interview Copilot & RAG Studio (`/interview`)
+- **Feature-gated module** (`ENABLE_INTERVIEW_PREP`, `ENABLE_INTERVIEW_AI`, `ENABLE_INTERVIEW_RAG`, `ENABLE_INTERVIEW_VOICE`, `ENABLE_INTERVIEW_CODING`) nested cleanly inside the sidebar with slide-over navigation drawers:
+  - **Overview & Resume Intelligence** (`/interview`): Extracts categorized skills and project evidence with user-owned corrections separate from raw resume data.
+  - **Question Bank & Job Prep** (`/interview/questions`, `/interview/jobs/:jobId`): Grounded deterministic + batched AI questions and job skill-gap readiness reports.
+  - **Project Deep-Dive, Coding, System Design & Companies** (`/interview/projects`, `/interview/coding`, `/interview/system-design`, `/interview/companies`).
+  - **Knowledge Library (RAG)** (`/interview/library`): Document & chunk indexing with tenant isolation and opt-in admin-shared resources.
+  - **Mock Interviews, Study Plan & Readiness Analytics** (`/interview/mock`, `/interview/roadmap`, `/interview/analytics`, `/interview/history`): Turn-by-turn mock sessions with pause/resume state, answer evaluation rubrics, study task roadmaps, per-user concurrency leases (`InterviewOperation`), and `GET /api/v1/interview/analytics`.
+
+### 6. Vercel Serverless Consolidation & Schema-Lag Resilience
+- **Dual Deployment Support**: Runs as a traditional Express/Docker server (`backend/src/server.ts`) or Vercel Serverless function (`vercel.json` + `api/index.mjs` exporting `createApp()`), serving `/api/*`, `/ready`, `/health`, and the built Vite SPA (`frontend/dist`).
+- **Transaction-Safe Schema-Lag Handling**:
+  - `getConfiguredPlanAllowances()` in [ledger.ts](backend/src/modules/billing/ledger.ts) uses an explicit minimal `select: { planAllowances: true }` plus PostgreSQL `SAVEPOINT` / `ROLLBACK TO SAVEPOINT` protection inside `db().$transaction` so pending optional `AiGlobalSettings` migrations never trigger `25P02` aborted-transaction errors on `/api/v1/job-preferences`, `/api/v1/billing/usage-meter`, `/api/v1/interview/analytics`, or `/api/v1/analytics/dashboard`.
+  - Scoped `select` projections and `P2021`/`P2022` fallbacks also protect runtime AI loading (`provider.ts`), Gemini pool overviews (`geminiPool.ts`), Admin Control Center (`controlCenter.ts`), and analytics/interview parsers (`analytics.service.ts`, `controls.ts`, `progress.ts`), verified in `backend/tests/schema-lag-regression.test.ts`.
+
+---
+
+## Architecture Reference (Phases 1–12)
 
 ## Phase 10 — Dashboard and notifications
 
