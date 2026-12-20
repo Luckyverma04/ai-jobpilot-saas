@@ -17,6 +17,7 @@ applicationsRouter.delete('/:applicationId', c.remove);
 const throttle = limit(30);
 applicationsRouter.post('/:applicationId/automate', requireVerified, throttle, c.automate);
 applicationsRouter.post('/:applicationId/approve-submit', requireVerified, throttle, c.approve);
+applicationsRouter.post('/:applicationId/resume', requireVerified, throttle, c.resumeDraft);
 applicationsRouter.get('/:applicationId/screenshot', c.screenshot);
 export const automationRouter = Router();
 automationRouter.get('/logs', requireAuth, c.activity);

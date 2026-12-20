@@ -29,6 +29,13 @@ import {
 import { ranking } from '../jobs/priority.js';
 import { evaluateRoleRelevance, roleSearchWhere } from '../jobs/relevance.js';
 import { preferences } from '../job-preferences/preferences.service.js';
+import {
+  markCheckpointCompleted,
+  recordRecoverableCheckpoint,
+} from '../ai/checkpoints.js';
+import { activeFailureReasonAsync } from '../ai/provider.js';
+import { GeminiPoolExhaustedError } from '../ai/geminiPool.js';
+import { env } from '../../config/env.js';
 import { snapshot, hasEvidence } from './candidate.js';
 import { evaluate, recency, type Evaluation } from './engine.js';
 import { providerAsync, reviewBatchWithMeta } from './review.js';
@@ -349,6 +356,10 @@ async function run(
     });
   }
   const model = candidate.emailVerified === false ? null : await providerAsync();
+  const aiUnavailableFailure =
+    candidate.emailVerified !== false && env.ENABLE_MATCH_AI && !model
+      ? await activeFailureReasonAsync()
+      : null;
   const creditsAvailable = model ? await balance(userId) : 0;
   const canChargeAiBatch = !!model && creditsAvailable >= AI_CREDIT_COSTS.AI_MATCH_REVIEW_BATCH;
   const existing = await db().jobMatch.findMany({
@@ -413,9 +424,36 @@ async function run(
     where: { userId_idempotencyKey: { userId, idempotencyKey } },
   });
   if (replay) throw new AppError(409, 'MATCH_ALREADY_COMPLETED', 'This batch was already charged. Refresh matches.');
-  const reviewOutcome = eligible.length
-    ? await reviewBatchWithMeta(eligible, { userId, pool: quota.pool })
-    : { accepted: new Map<number, Evaluation>(), vendor: null, model: null };
+  const checkpointTargetId = q.resumeId ?? 'default';
+  let reviewOutcome: Awaited<ReturnType<typeof reviewBatchWithMeta>> = {
+    accepted: new Map<number, Evaluation>(),
+    vendor: null,
+    model: null,
+    aiFailure: null,
+  };
+  let thrownPoolError: unknown = null;
+  if (eligible.length) {
+    try {
+      reviewOutcome = await reviewBatchWithMeta(eligible, { userId, pool: quota.pool });
+    } catch (err) {
+      if (err instanceof GeminiPoolExhaustedError) {
+        thrownPoolError = err;
+        reviewOutcome = {
+          accepted: new Map<number, Evaluation>(),
+          vendor: null,
+          model: null,
+          aiFailure: {
+            errorKind: 'QUOTA',
+            httpStatus: 503,
+            vendor: 'gemini',
+            message: err.message,
+          },
+        };
+      } else {
+        throw err;
+      }
+    }
+  }
   const reviewByJobId = new Map<string, Evaluation>();
   for (const [idx, reviewed] of reviewOutcome.accepted.entries()) {
     const target = eligible[idx];
@@ -477,6 +515,54 @@ ON CONFLICT ("userId","jobId") DO UPDATE SET
         ? strong[0]!.title + ' scored ' + strong[0]!.result.score + '%.'
         : strong.length + ' jobs scored at least 80%.',
     );
+  if (eligible.length) {
+    if (reviewOutcome.vendor && reviewByJobId.size > 0) {
+      await markCheckpointCompleted(userId, 'MATCH_REVIEW', checkpointTargetId);
+    } else if (reviewOutcome.aiFailure) {
+      await recordRecoverableCheckpoint({
+        userId,
+        operation: 'MATCH_REVIEW',
+        targetId: checkpointTargetId,
+        completedSteps: ['DETERMINISTIC_SCORE'],
+        failedStep: 'AI_MATCH_REVIEW',
+        errorKind: reviewOutcome.aiFailure.errorKind,
+        httpStatus: reviewOutcome.aiFailure.httpStatus,
+        vendor: reviewOutcome.aiFailure.vendor,
+        errorMessage: reviewOutcome.aiFailure.message,
+        context: {
+          ...(q.resumeId ? { resumeId: q.resumeId } : {}),
+          ...(q.roleQuery ? { roleQuery: q.roleQuery } : {}),
+          minScore: min,
+          jobIds: eligible.map((e) => e.jobId),
+        },
+      });
+    }
+  } else if (aiUnavailableFailure && changes.length && hasEvidence(candidate)) {
+    const recoverableIds = changes
+      .filter(({ result: r }) => r.matchedSkills.length + r.missingSkills.length > 0)
+      .slice(0, 20)
+      .map(({ jobId }) => jobId);
+    if (recoverableIds.length) {
+      await recordRecoverableCheckpoint({
+        userId,
+        operation: 'MATCH_REVIEW',
+        targetId: checkpointTargetId,
+        completedSteps: ['DETERMINISTIC_SCORE'],
+        failedStep: 'AI_MATCH_REVIEW',
+        errorKind: aiUnavailableFailure.errorKind,
+        httpStatus: aiUnavailableFailure.httpStatus,
+        vendor: aiUnavailableFailure.vendor,
+        errorMessage: aiUnavailableFailure.message,
+        context: {
+          ...(q.resumeId ? { resumeId: q.resumeId } : {}),
+          ...(q.roleQuery ? { roleQuery: q.roleQuery } : {}),
+          minScore: min,
+          jobIds: recoverableIds,
+        },
+      });
+    }
+  }
+  if (thrownPoolError) throw thrownPoolError;
   return {
     evaluated: jobs.length,
     computed: changes.length,

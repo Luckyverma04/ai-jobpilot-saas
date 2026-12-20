@@ -98,6 +98,43 @@ describe('Schema lag & null-state resilience for core dashboard endpoints', () =
         .expect(200);
       const meter = UsageMeterSchema.parse(meterRes.body.data);
       expect(meter.maxSearchesPerDay).toBe(5);
+
+      // Verify Admin POST /ai/providers/gemini/key works even when 20261219180000 is pending
+      const prevAdmins = env.ADMIN_EMAILS;
+      const prevEncKey = env.AI_CONFIG_ENCRYPTION_KEY;
+      const fetchSpy = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(Response.json({ name: 'models/gemini-2.5-flash' }));
+      try {
+        env.ADMIN_EMAILS = ['lag-test@example.org'];
+        env.AI_CONFIG_ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+        const keySaveRes = await api
+          .post('/api/v1/admin/ai/providers/gemini/key')
+          .set('Authorization', authHeader)
+          .send({ apiKey: 'AIzaSyFakeKeyForSchemaLagTest999' })
+          .expect(200);
+        const savedGemini = (
+          keySaveRes.body.data.providers as Array<{ vendor: string; keyMask: string | null }>
+        ).find((p) => p.vendor === 'gemini');
+        expect(savedGemini?.keyMask).toBe('AIza••••t999');
+
+        await api
+          .patch('/api/v1/admin/ai/settings')
+          .set('Authorization', authHeader)
+          .send({ failoverEnabled: false })
+          .expect(200);
+
+        const pendingRes = await api
+          .patch('/api/v1/admin/ai/settings')
+          .set('Authorization', authHeader)
+          .send({ geminiDailyReminderEnabled: false })
+          .expect(503);
+        expect(pendingRes.body.error.code).toBe('MIGRATION_PENDING');
+      } finally {
+        env.ADMIN_EMAILS = prevAdmins;
+        env.AI_CONFIG_ENCRYPTION_KEY = prevEncKey;
+        fetchSpy.mockRestore();
+      }
       expect(meter.maxMatchRunsPerDay).toBe(4);
 
       const interviewAnalyticsRes = await api
@@ -124,7 +161,7 @@ describe('Schema lag & null-state resilience for core dashboard endpoints', () =
       invalidateAiConfigCache();
       const runtime = await loadRuntimeAiConfig(true);
       expect(runtime.emergencyDisableExternalAi).toBe(false);
-      expect(runtime.configVersion).toBe(3);
+      expect(runtime.configVersion).toBe(5);
 
       const overview = await getAiControlCenterOverview();
       expect(overview.geminiKeyPool).toEqual([]);

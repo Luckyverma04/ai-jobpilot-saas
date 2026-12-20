@@ -86,6 +86,16 @@ export const AutomationFeedSchema = z.strictObject({
   submissionMode: z.enum(SubmissionMode),
   automationState: z.enum(AutomationState),
 });
+export const ApplicationCheckpointSchema = z.strictObject({
+  id,
+  operation: str,
+  failedStep: str,
+  errorKind: str,
+  completedSteps: z.array(str),
+  updatedAt: time,
+});
+export type ApplicationCheckpointDto = z.infer<typeof ApplicationCheckpointSchema>;
+
 export const ApplicationSchema = z.strictObject({
   id,
   userId: id,
@@ -102,6 +112,8 @@ export const ApplicationSchema = z.strictObject({
   tailoredSummary: maybe,
   screenshotUrl: maybe,
   awaitingApproval: z.boolean(),
+  canResumeFromCheckpoint: z.boolean().optional(),
+  resumableCheckpoint: ApplicationCheckpointSchema.nullable().optional(),
   job: z.strictObject({ title: str, companyName: maybe, applyUrl: str }),
   resume: z.strictObject({ id, title: str }).nullable(),
   answers: z.array(ApplicationAnswerSchema),

@@ -22,11 +22,17 @@ export const errorHandler: ErrorRequestHandler = (err: unknown, req, res, next) 
     err = new AppError(409, 'CONFLICT', 'An entry with these details already exists');
   }
   if (err instanceof ZodError) {
+    const paths = [...new Set(err.issues.map((issue) => issue.path.join('.') || 'body'))].slice(
+      0,
+      5,
+    );
     res.status(400).json(
       buildErrorResponse(
         {
           code: 'VALIDATION_ERROR',
-          message: 'Request validation failed',
+          message: paths.length
+            ? `Request validation failed (${paths.join(', ')})`
+            : 'Request validation failed',
           details:
             env.NODE_ENV === 'production'
               ? undefined

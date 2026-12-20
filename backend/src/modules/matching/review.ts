@@ -1,7 +1,12 @@
 import { z } from 'zod';
 import { MatchEngineMode } from '@jobpilot/shared';
 import { env } from '../../config/env.js';
-import { selected, selectedAsync, structuredWithMeta } from '../ai/provider.js';
+import {
+  selected,
+  selectedAsync,
+  structuredWithMeta,
+  type StructuredFailureInfo,
+} from '../ai/provider.js';
 import { GeminiPoolExhaustedError } from '../ai/geminiPool.js';
 import type { BudgetPool } from '../ai/budget.js';
 import type { Evaluation } from './engine.js';
@@ -62,10 +67,11 @@ export async function reviewBatchWithMeta(
   accepted: Map<number, Evaluation>;
   vendor: string | null;
   model: string | null;
+  aiFailure: StructuredFailureInfo | null;
 }> {
   const accepted = new Map<number, Evaluation>();
   if (!entries.length || !(await providerAsync())) {
-    return { accepted, vendor: null, model: null };
+    return { accepted, vendor: null, model: null, aiFailure: null };
   }
   const input = entries.map(({ title, result }, index) => ({
     index,
@@ -77,30 +83,34 @@ export async function reviewBatchWithMeta(
     { role: 'system' as const, content: system },
     { role: 'user' as const, content: JSON.stringify(input) },
   ];
+  let aiFailure: StructuredFailureInfo | null = null;
   try {
     const res = await structuredWithMeta('fit_review', jsonSchema, messages, {
       userId: options?.userId,
       pool: options?.pool ?? 'FREE',
       operation: 'MATCH_REVIEW',
+      onFailure: (failure) => {
+        aiFailure = failure;
+      },
     });
-    if (!res) return { accepted, vendor: null, model: null };
+    if (!res) return { accepted, vendor: null, model: null, aiFailure };
     const { reviews } = schema.parse(JSON.parse(res.content));
     if (
       reviews.length !== entries.length ||
       new Set(reviews.map((r) => r.index)).size !== entries.length ||
       reviews.some((r) => !entries[r.index])
     ) {
-      return { accepted, vendor: res.vendor, model: res.model };
+      return { accepted, vendor: res.vendor, model: res.model, aiFailure: null };
     }
     for (const review of reviews) {
       const verified = checkEvidence(entries[review.index]!.result, review);
       if (verified) accepted.set(review.index, verified);
     }
-    return { accepted, vendor: res.vendor, model: res.model };
+    return { accepted, vendor: res.vendor, model: res.model, aiFailure: null };
   } catch (err) {
     if (err instanceof GeminiPoolExhaustedError) throw err;
     // Invalid responses, timeouts and unavailable models leave deterministic evidence intact.
-    return { accepted: new Map<number, Evaluation>(), vendor: null, model: null };
+    return { accepted: new Map<number, Evaluation>(), vendor: null, model: null, aiFailure };
   }
 }
 

@@ -5,6 +5,10 @@ import type { ParsedResumeContent } from '@jobpilot/shared';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { AppError } from '../../utils/AppError.js';
 import { storage, storageKey, eraseFiles } from '../../services/storage/index.js';
+import {
+  markCheckpointCompleted,
+  recordRecoverableCheckpoint,
+} from '../ai/checkpoints.js';
 import { parseResume } from '../ai/resumeParser.service.js';
 import { db, lock } from '../auth/session.js';
 import { assertResumeStorageQuota } from '../billing/entitlements.js';
@@ -192,6 +196,22 @@ export async function reparse(key: VersionKey, allowAI = true) {
       return;
     if (changed.count && result.data) await save(tx, key, result.data, false);
   });
+  if (result.vendor) {
+    await markCheckpointCompleted(key.userId, 'RESUME_PARSE', key.id);
+  } else if (result.aiFailure) {
+    await recordRecoverableCheckpoint({
+      userId: key.userId,
+      operation: 'RESUME_PARSE',
+      targetId: key.id,
+      completedSteps: ['EXTRACT_TEXT', 'DETERMINISTIC_FALLBACK'],
+      failedStep: 'AI_PARSE',
+      errorKind: result.aiFailure.errorKind,
+      httpStatus: result.aiFailure.httpStatus,
+      vendor: result.aiFailure.vendor,
+      errorMessage: result.aiFailure.message,
+      context: { resumeId: key.resumeId, versionId: key.id },
+    });
+  }
   return detail(key.userId, key.resumeId);
 }
 type Upload = { title: string; targetRole?: string; isDefault: boolean } | { resumeId: string };

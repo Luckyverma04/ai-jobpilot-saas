@@ -34,8 +34,9 @@ model User {
   notifications      Notification[]
   billingEvents      BillingEvent[]
   subscription       Subscription?
-  usageCredit        UsageCredit?
+  usageCredit          UsageCredit?
   geminiQuotaNoticeLog GeminiQuotaNoticeLog?
+  aiTaskCheckpoints    AiTaskCheckpoint[]
 
   resumes            Resume[]
   resumeVersions     ResumeVersion[]
@@ -832,6 +833,31 @@ model AiOperationLedger {
 
   @@unique([userId, idempotencyKey])
   @@index([createdAt])
+}
+
+model AiTaskCheckpoint {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @db.Uuid
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  operation      String    @db.VarChar(48)
+  targetId       String    @db.VarChar(128)
+  status         String    @db.VarChar(32)
+  completedSteps String[]  @default([])
+  failedStep     String    @db.VarChar(64)
+  errorKind      String    @db.VarChar(32)
+  httpStatus     Int?
+  vendor         String?   @db.VarChar(32)
+  errorMessage   String?   @db.VarChar(300)
+  context        Json?
+  configVersion  Int?
+  retriedAt      DateTime?
+  completedAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([userId, operation, targetId])
+  @@index([userId, status, updatedAt])
+  @@index([status, createdAt])
 }
 
 enum InterviewSessionStatus {

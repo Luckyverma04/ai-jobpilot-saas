@@ -16,6 +16,11 @@ import { snapshot } from '../matching/candidate.js';
 import { owned } from '../resumes/resume.service.js';
 import { compose } from './generator.js';
 import { discard } from '../automation/screenshots.js';
+import {
+  isApplicationEligibleForAiResume,
+  markCheckpointCompleted,
+  recordRecoverableCheckpoint,
+} from '../ai/checkpoints.js';
 import { ParsedResumeContentSchema } from '@jobpilot/shared';
 export const conflict = (message: string) => new AppError(409, 'APPLICATION_CONFLICT', message);
 export const serial = <T>(userId: string, fn: (tx: Prisma.TransactionClient) => Promise<T>) =>
@@ -53,7 +58,15 @@ export function logDto(userId: string, row: Prisma.AutomationLogGetPayload<{}>) 
   return { id, taskId, level, message, createdAt };
 }
 type Row = Awaited<ReturnType<typeof find>>;
-function dto(userId: string, row: Row) {
+type CheckpointSummary = {
+  id: string;
+  operation: string;
+  failedStep: string;
+  errorKind: string;
+  completedSteps: string[];
+  updatedAt: string;
+};
+function dto(userId: string, row: Row, checkpoint?: CheckpointSummary | null) {
   assertOwnership(userId, row);
   const {
     id,
@@ -75,6 +88,13 @@ function dto(userId: string, row: Row) {
     submissionResult,
   } = row;
   if (resume) assertOwnership(userId, resume);
+  const canResumeFromCheckpoint = isApplicationEligibleForAiResume({
+    status,
+    appliedAt,
+    submissionResult,
+    errorMessage,
+    hasRecoverableCheckpoint: Boolean(checkpoint),
+  });
   return {
     id,
     userId,
@@ -95,6 +115,8 @@ function dto(userId: string, row: Row) {
       !!submissionResult &&
       typeof submissionResult === 'object' &&
       'review' in submissionResult,
+    canResumeFromCheckpoint,
+    resumableCheckpoint: checkpoint ?? null,
     screenshotUrl: screenshotKey ? previewUrl(userId, id, screenshotKey) : null,
     resume: resume ? { id: resume.id, title: resume.title } : null,
     job: {
@@ -110,18 +132,51 @@ function dto(userId: string, row: Row) {
     automationLogs: [],
   };
 }
+async function loadAppCheckpoints(userId: string, ids: string[]): Promise<Map<string, CheckpointSummary>> {
+  const map = new Map<string, CheckpointSummary>();
+  if (!ids.length) return map;
+  try {
+    const rows = await db().aiTaskCheckpoint.findMany({
+      where: {
+        userId,
+        operation: 'APPLICATION_DRAFT',
+        targetId: { in: ids },
+        status: 'FAILED_RECOVERABLE',
+      },
+    });
+    for (const r of rows) {
+      map.set(r.targetId, {
+        id: r.id,
+        operation: r.operation,
+        failedStep: r.failedStep,
+        errorKind: r.errorKind,
+        completedSteps: r.completedSteps,
+        updatedAt: r.updatedAt.toISOString(),
+      });
+    }
+  } catch {
+    /* Schema-lag safe fallback when checkpoint table is pending */
+  }
+  return map;
+}
 export async function detail(userId: string, id: string) {
   const row = await find(userId, id);
-  const logs = await db().automationLog.findMany({
-    where: {
-      userId,
-      taskUserId: userId,
-      task: { userId, payload: { path: ['applicationId'], equals: id } },
-    },
-    orderBy: { createdAt: 'desc' },
-    take: 100,
-  });
-  return { ...dto(userId, row), automationLogs: logs.map((r) => logDto(userId, r)) };
+  const [logs, cpMap] = await Promise.all([
+    db().automationLog.findMany({
+      where: {
+        userId,
+        taskUserId: userId,
+        task: { userId, payload: { path: ['applicationId'], equals: id } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    }),
+    loadAppCheckpoints(userId, [id]),
+  ]);
+  return {
+    ...dto(userId, row, cpMap.get(id) ?? null),
+    automationLogs: logs.map((r) => logDto(userId, r)),
+  };
 }
 export async function list(userId: string, q: ApplicationListQuery) {
   const where: Prisma.ApplicationWhereInput = {
@@ -149,9 +204,13 @@ export async function list(userId: string, q: ApplicationListQuery) {
     db().application.count({ where }),
     db().application.groupBy({ by: ['status'], where: { userId }, _count: true }),
   ]);
+  const cpMap = await loadAppCheckpoints(
+    userId,
+    items.map((r) => r.id),
+  );
   return {
     total,
-    items: items.map((r) => dto(userId, r)),
+    items: items.map((r) => dto(userId, r, cpMap.get(r.id) ?? null)),
     counts: Object.fromEntries(stats.map((r) => [r.status, r._count])),
   };
 }
@@ -207,15 +266,29 @@ export async function generate(userId: string, q: GenerateApplicationPackage) {
   assertOwnership(userId, credit);
   const pool = await getPoolForUser(userId);
   const canUseAI = credit.aiCreditsRemaining >= AI_CREDIT_COSTS.AI_APPLICATION_PACKAGE;
-  const draft = await compose(
-    job,
-    candidate,
-    profile,
-    facts,
-    q,
-    canUseAI,
-    { userId, pool },
-  );
+  let draft: Awaited<ReturnType<typeof compose>>;
+  try {
+    draft = await compose(job, candidate, profile, facts, q, canUseAI, { userId, pool });
+  } catch (err) {
+    await recordRecoverableCheckpoint({
+      userId,
+      operation: 'APPLICATION_DRAFT',
+      targetId: prior?.id ?? jobId,
+      completedSteps: ['JOB_CONTEXT'],
+      failedStep: 'AI_HIGHLIGHTS',
+      errorKind: 'QUOTA',
+      httpStatus: 503,
+      vendor: 'gemini',
+      errorMessage: err instanceof Error ? err.message : 'Gemini capacity exhausted.',
+      context: {
+        jobId,
+        ...(q.resumeId ? { resumeId: q.resumeId } : {}),
+        ...(q.tone ? { tone: q.tone } : {}),
+        ...(q.customQuestions?.length ? { customQuestions: q.customQuestions } : {}),
+      },
+    });
+    throw err;
+  }
   const idempotencyKey = `app-pkg:${userId}:${jobId}:${prior?.updatedAt.getTime() ?? 'new'}`;
   const id = await serial(userId, async (tx) => {
     const current = await tx.application.findFirst({ where: { userId, jobId } });
@@ -256,6 +329,27 @@ export async function generate(userId: string, q: GenerateApplicationPackage) {
     return row.id;
   });
   await discard(userId, prior?.screenshotKey ?? null);
+  if (draft.ai) {
+    await markCheckpointCompleted(userId, 'APPLICATION_DRAFT', id);
+  } else if (draft.aiFailure) {
+    await recordRecoverableCheckpoint({
+      userId,
+      operation: 'APPLICATION_DRAFT',
+      targetId: id,
+      completedSteps: ['JOB_CONTEXT', 'DETERMINISTIC_DRAFT'],
+      failedStep: 'AI_HIGHLIGHTS',
+      errorKind: draft.aiFailure.errorKind,
+      httpStatus: draft.aiFailure.httpStatus,
+      vendor: draft.aiFailure.vendor,
+      errorMessage: draft.aiFailure.message,
+      context: {
+        jobId,
+        ...(q.resumeId ? { resumeId: q.resumeId } : {}),
+        ...(q.tone ? { tone: q.tone } : {}),
+        ...(q.customQuestions?.length ? { customQuestions: q.customQuestions } : {}),
+      },
+    });
+  }
   return detail(userId, id);
 }
 export async function update(userId: string, id: string, q: UpdateApplicationDraft) {

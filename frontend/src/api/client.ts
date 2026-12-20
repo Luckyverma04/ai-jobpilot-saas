@@ -149,7 +149,13 @@ export async function authorized(
   try {
     return await run(current.accessToken);
   } catch (error) {
-    if (!(error instanceof ApiClientError) || error.status !== 401) throw error;
+    if (
+      !(error instanceof ApiClientError) ||
+      error.status !== 401 ||
+      error.code === 'INVALID_PASSWORD'
+    ) {
+      throw error;
+    }
     if (current === session) await refresh();
     if (!session || session.user.id !== current.user.id) throw error;
     return run(session.accessToken);

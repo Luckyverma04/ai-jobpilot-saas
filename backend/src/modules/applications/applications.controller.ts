@@ -15,6 +15,7 @@ import { AppError } from '../../utils/AppError.js';
 import * as service from './applications.service.js';
 import { run, logs } from '../automation/automation.service.js';
 import { readShot, validPreview } from '../automation/screenshots.js';
+import { resumeApplicationFromCheckpoint } from '../ai/checkpoints.js';
 const uid = (req: Request) => actor(req).id;
 const id = (req: Request) => z.string().uuid().parse(req.params.applicationId);
 export const list = endpoint(async (req) =>
@@ -40,6 +41,10 @@ export const automate = endpoint(async (req) => {
 export const approve = endpoint(async (req) => {
   z.strictObject({}).parse(req.body ?? {});
   return run(uid(req), { applicationId: id(req) }, true);
+});
+export const resumeDraft = endpoint(async (req) => {
+  z.strictObject({}).parse(req.body ?? {});
+  return resumeApplicationFromCheckpoint(uid(req), id(req));
 });
 export const activity = endpoint(async (req) => logs(uid(req), LogQuerySchema.parse(req.query)));
 export const screenshot = asyncHandler(async (req, res) => {

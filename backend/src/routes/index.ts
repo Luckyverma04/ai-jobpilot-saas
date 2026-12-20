@@ -25,6 +25,7 @@ apiV1Router.use('/health', healthRouter);
 apiV1Router.use(
   [
     '/admin',
+    '/ai',
     '/billing',
     '/interview',
     '/analytics',
@@ -50,6 +51,7 @@ apiV1Router.use(
   },
 );
 import { adminRouter } from '../modules/admin/admin.routes.js';
+import { aiRouter } from '../modules/ai/ai.routes.js';
 import { recordActivity, activityReport } from '../modules/admin/activity.js';
 import { coach } from '../modules/ai/coach.js';
 import { requireAuth, requireAdmin, requireVerified, actor } from '../modules/auth/session.js';
@@ -65,6 +67,7 @@ apiV1Router.post(
   endpoint((req) => coach(actor(req).id, CoachRequest.parse(req.body), req.get('Idempotency-Key'))),
 );
 apiV1Router.use('/admin', adminRouter);
+apiV1Router.use('/ai', aiRouter);
 apiV1Router.use('/auth', authRouter);
 apiV1Router.use('/profile', profileRouter);
 apiV1Router.use('/resumes', resumeRouter);

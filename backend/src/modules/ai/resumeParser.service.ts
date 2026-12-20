@@ -3,7 +3,7 @@ import { ParsedResumeContentSchema, type ParsedResumeContent } from '@jobpilot/s
 import { db, lock } from '../auth/session.js';
 import { AI_CREDIT_COSTS, debit } from '../billing/ledger.js';
 import { getPoolForUser } from '../billing/entitlements.js';
-import { structuredWithMeta } from '../ai/provider.js';
+import { structuredWithMeta, type StructuredFailureInfo } from '../ai/provider.js';
 
 // Strict Structured Outputs requires every property to be present. Optional facts accept null.
 export const outputSchema = z.toJSONSchema(ParsedResumeContentSchema, {
@@ -83,8 +83,11 @@ export async function parseResume(
     }
   }
 
-  const aiResult = canUseAI
-    ? await structuredWithMeta(
+  let aiFailure: StructuredFailureInfo | null = null;
+  let aiResult = null;
+  if (canUseAI) {
+    try {
+      aiResult = await structuredWithMeta(
         'resume',
         outputSchema,
         [
@@ -101,9 +104,22 @@ export async function parseResume(
           userId: options?.userId,
           pool,
           operation: 'RESUME_PARSE',
+          onFailure: (failure) => {
+            aiFailure = failure;
+          },
         },
-      )
-    : null;
+      );
+    } catch (err) {
+      if (!aiFailure) {
+        aiFailure = {
+          errorKind: 'QUOTA',
+          httpStatus: 503,
+          vendor: 'gemini',
+          message: err instanceof Error ? err.message : 'AI provider quota exhausted.',
+        };
+      }
+    }
+  }
 
   if (aiResult) {
     try {
@@ -127,6 +143,7 @@ export async function parseResume(
           model: `${aiResult.vendor}:${aiResult.model}`,
           vendor: aiResult.vendor,
           creditsUsed: options?.userId ? AI_CREDIT_COSTS.AI_RESUME_ANALYSIS : 0,
+          aiFailure: null as StructuredFailureInfo | null,
         };
       }
     } catch {
@@ -162,5 +179,6 @@ export async function parseResume(
     model: 'DETERMINISTIC_FALLBACK',
     vendor: null,
     creditsUsed: 0,
+    aiFailure,
   };
 }

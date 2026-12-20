@@ -1,7 +1,12 @@
 import { z } from 'zod';
 import type { Job, UserProfile } from '@prisma/client';
 import type { GenerateApplicationPackage } from '@jobpilot/shared';
-import { selectedAsync, structuredWithMeta } from '../ai/provider.js';
+import {
+  activeFailureReasonAsync,
+  selectedAsync,
+  structuredWithMeta,
+  type StructuredFailureInfo,
+} from '../ai/provider.js';
 import { GeminiPoolExhaustedError } from '../ai/geminiPool.js';
 import type { BudgetPool } from '../ai/budget.js';
 import { evaluate, mentioned } from '../matching/engine.js';
@@ -12,13 +17,28 @@ const structure = z.strictObject({
   opening: z.enum(['role', 'interest']),
 });
 
+type SelectOutcome =
+  | {
+      ok: true;
+      highlights: number[];
+      opening: 'role' | 'interest';
+      vendor: string;
+      model: string;
+      failed: null;
+    }
+  | { ok: false; failed: StructuredFailureInfo | null };
+
 async function select(
   job: Job,
   facts: string[],
   tone: string,
   options?: { userId?: string; pool?: BudgetPool },
-) {
-  if (!facts.length || !(await selectedAsync())) return;
+): Promise<SelectOutcome | undefined> {
+  if (!facts.length) return;
+  if (!(await selectedAsync())) {
+    const failed = await activeFailureReasonAsync();
+    return failed ? { ok: false, failed } : undefined;
+  }
   const schema = z.toJSONSchema(structure);
   const messages = [
     {
@@ -36,6 +56,7 @@ async function select(
       }),
     },
   ];
+  let aiFailure: StructuredFailureInfo | null = null;
   try {
     const res = await structuredWithMeta('application', schema, messages, {
       timeout: 18000,
@@ -43,8 +64,11 @@ async function select(
       userId: options?.userId,
       pool: options?.pool ?? 'FREE',
       operation: 'APPLICATION_DRAFT',
+      onFailure: (failure) => {
+        aiFailure = failure;
+      },
     });
-    if (!res) return;
+    if (!res) return { ok: false, failed: aiFailure };
     const result = structure.parse(JSON.parse(res.content));
     const ids = result.highlights;
     if (
@@ -53,11 +77,11 @@ async function select(
       new Set(ids).size !== ids.length ||
       ids.some((i) => !facts[i])
     )
-      return;
-    return { ...result, vendor: res.vendor, model: res.model };
+      return { ok: false, failed: aiFailure };
+    return { ok: true, ...result, vendor: res.vendor, model: res.model, failed: null };
   } catch (err) {
     if (err instanceof GeminiPoolExhaustedError) throw err;
-    return;
+    return { ok: false, failed: aiFailure };
   }
 }
 
@@ -84,7 +108,9 @@ export async function compose(
       ...lines.sort((a, b) => relevance(b) - relevance(a)),
     ]),
   ].slice(0, 12);
-  const plan = allowAI ? await select(job, facts, tone, options) : undefined;
+  const planResult = allowAI ? await select(job, facts, tone, options) : undefined;
+  const aiFailure = planResult && !planResult.ok ? planResult.failed : null;
+  const plan = planResult?.ok ? planResult : undefined;
   const highlights = plan ? plan.highlights.map((i) => facts[i]!) : facts.slice(0, 3);
   const intro =
     tone === 'ENTHUSIASTIC'
@@ -134,5 +160,6 @@ export async function compose(
     ai: !!plan,
     vendor: plan?.vendor ?? null,
     model: plan?.model ?? null,
+    aiFailure,
   };
 }

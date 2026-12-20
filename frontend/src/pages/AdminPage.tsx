@@ -10,6 +10,7 @@ import { authorized, useSession } from '@/api/client';
 import {
   AdminPageSchema,
   AdminOverviewSchema,
+  AdminRetryCheckpointsResultSchema,
   AccessSchema,
   AiControlCenterOverviewSchema,
   JobSourceSchema,
@@ -734,8 +735,8 @@ function GeminiKeyPoolSection({
       authorized('/admin/ai/gemini-keys', 'POST', {
         label: label.trim(),
         apiKey: apiKey.trim(),
-        dailyLimit: Number(dailyLimit) || 20,
-        priority: Number(priority) || 1,
+        dailyLimit: Math.max(1, Math.min(100000, Math.trunc(Number(dailyLimit) || 20))),
+        priority: Math.max(1, Math.min(999, Math.trunc(Number(priority) || 1))),
         ...(confirmPassword ? { confirmPassword } : {}),
       }),
     onSuccess: () => {
@@ -1171,6 +1172,18 @@ function AiControlCenterPanel() {
     onSuccess: invalidate,
   });
 
+  const retryCheckpoints = useMutation({
+    mutationFn: async (dryRun: boolean) =>
+      AdminRetryCheckpointsResultSchema.parse(
+        await authorized('/admin/ai/checkpoints/retry', 'POST', {
+          dryRun,
+          hours: 24,
+          limit: 10,
+        }),
+      ),
+    onSuccess: () => invalidate(),
+  });
+
   if (aiQuery.isLoading) return <Loader label="Loading AI Control Center…" />;
   if (aiQuery.isError || !aiQuery.data)
     return <p role="alert">Could not load AI Control Center.</p>;
@@ -1291,6 +1304,79 @@ function AiControlCenterPanel() {
         confirmPassword={confirmPassword}
         onUpdated={invalidate}
       />
+
+      <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="font-semibold text-foreground">
+              Recoverable AI Checkpoints (Last 24h)
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              Tasks paused on provider auth/quota/circuit errors retain prior extracted steps and
+              never auto-submit browser applications on key rotation.
+            </p>
+          </div>
+          <Badge variant={(data.resumableSummary?.total ?? 0) > 0 ? 'warning' : 'secondary'}>
+            {data.resumableSummary?.total ?? 0} eligible
+          </Badge>
+        </div>
+        {data.resumableSummary &&
+          Object.keys(data.resumableSummary.byOperation).length > 0 && (
+            <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+              {Object.entries(data.resumableSummary.byOperation).map(([op, count]) => (
+                <span key={op} className="rounded border border-border bg-muted/40 px-2 py-0.5">
+                  {op}: {count}
+                </span>
+              ))}
+            </div>
+          )}
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            loading={retryCheckpoints.isPending && retryCheckpoints.variables === true}
+            disabled={retryCheckpoints.isPending}
+            onClick={() => retryCheckpoints.mutate(true)}
+          >
+            Preview failed AI jobs (dry run)
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            loading={retryCheckpoints.isPending && retryCheckpoints.variables === false}
+            disabled={retryCheckpoints.isPending || (data.resumableSummary?.total ?? 0) === 0}
+            onClick={() => retryCheckpoints.mutate(false)}
+          >
+            Retry failed AI jobs (last 24h)
+          </Button>
+        </div>
+        {retryCheckpoints.data && (
+          <div role="status" className="rounded-xl border border-border bg-muted/40 p-3 text-xs">
+            <p className="font-medium text-foreground">
+              {retryCheckpoints.data.dryRun ? 'Dry-run preview:' : 'Batch retry complete:'}{' '}
+              {retryCheckpoints.data.eligibleCount} eligible · {retryCheckpoints.data.processedCount}{' '}
+              processed · {retryCheckpoints.data.succeededCount} resumed ·{' '}
+              {retryCheckpoints.data.failedCount} failed
+            </p>
+            {retryCheckpoints.data.items.length > 0 && (
+              <ul className="mt-2 space-y-1 text-muted-foreground">
+                {retryCheckpoints.data.items.slice(0, 5).map((item) => (
+                  <li key={item.id}>
+                    {item.operation} ({item.failedStep}) · {item.outcome}
+                    {item.message ? ` — ${item.message}` : ''}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+        {retryCheckpoints.error && (
+          <p role="alert" className="text-xs text-destructive">
+            {retryCheckpoints.error.message}
+          </p>
+        )}
+      </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
         {data.providers.map((card) => (

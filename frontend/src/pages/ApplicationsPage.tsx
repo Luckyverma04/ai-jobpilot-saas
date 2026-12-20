@@ -98,9 +98,35 @@ function Studio({
         {row.confirmationCode && <strong>Confirmation {row.confirmationCode}</strong>}
       </div>
       {row.errorMessage && (
-        <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-amber-800 dark:text-amber-300">
-          {row.errorMessage}
-        </p>
+        <div className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-amber-800 dark:text-amber-300">
+          <p>{row.errorMessage}</p>
+          {row.canResumeFromCheckpoint && (
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => send({ path: path + '/resume', body: {} })}
+            >
+              Resume from last saved step
+            </Button>
+          )}
+        </div>
+      )}
+      {!row.errorMessage && row.canResumeFromCheckpoint && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 p-3 text-xs">
+          <span className="text-muted-foreground">
+            Saved checkpoint ({row.resumableCheckpoint?.failedStep ?? 'AI_HIGHLIGHTS'}) ready to
+            resume without re-submitting.
+          </span>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={busy}
+            onClick={() => send({ path: path + '/resume', body: {} })}
+          >
+            Resume from last saved step
+          </Button>
+        </div>
       )}
       <fieldset disabled={busy || !draft} className="space-y-4">
         <label className="block">

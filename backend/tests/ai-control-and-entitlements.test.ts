@@ -530,3 +530,101 @@ it('normalizes Recruitee/Careerjet/Jooble India/JSearch, guards partial snapshot
     Object.assign(env, prev);
   }
 }, 30000);
+
+it('prefers encrypted DB Gemini key over env, resets open circuit breaker on save, and validates pool keys via models list fallback', async () => {
+  const prev = { ...env };
+  const fetchMock = vi.fn();
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    env.AI_PROVIDER = 'gemini';
+    env.AI_PROVIDER_PRIORITY = ['gemini'];
+    env.GEMINI_API_KEY = 'AIzaSyOldEnvFallbackKey0000';
+    env.GEMINI_MODEL = 'gemini-3.6-flash';
+    env.GEMINI_DAILY_BUDGET = 20;
+    env.ADMIN_EMAILS = ['gemini-key-admin@example.org'];
+    env.AI_CONFIG_ENCRYPTION_KEY = randomBytes(32).toString('hex');
+
+    const adminSignup = await signup('gemini-key-admin@example.org', 'Gemini Admin');
+    const adminId = adminSignup.body.data.user.id;
+    const adminToken = 'Bearer ' + adminSignup.body.data.accessToken;
+    await db.user.update({ where: { id: adminId }, data: { emailVerified: true } });
+
+    // 1. Env key fails with 401 -> opens circuit breaker for Gemini
+    fetchMock.mockResolvedValueOnce(new Response('invalid api key', { status: 401 }));
+    const failedCall = await structuredWithMeta(
+      'circuit_break_test',
+      { type: 'object', properties: { ok: { type: 'boolean' } } },
+      [
+        { role: 'system', content: 'Return JSON' },
+        { role: 'user', content: 'hello' },
+      ],
+    );
+    expect(failedCall).toBeNull();
+
+    // Circuit breaker is OPEN: next call skips Gemini immediately without hitting fetch
+    fetchMock.mockClear();
+    const skippedWhileOpen = await structuredWithMeta(
+      'circuit_still_open',
+      { type: 'object', properties: { ok: { type: 'boolean' } } },
+      [
+        { role: 'system', content: 'Return JSON' },
+        { role: 'user', content: 'hello' },
+      ],
+    );
+    expect(skippedWhileOpen).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // 2. Saving a fresh Gemini key falls back to /v1beta/models?pageSize=20 when default model returns 404,
+    // persists encrypted DB key, clears cache, and closes circuit breaker immediately.
+    fetchMock
+      .mockResolvedValueOnce(new Response('not found', { status: 404 }))
+      .mockResolvedValueOnce(
+        Response.json({
+          models: [{ name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] }],
+        }),
+      );
+    const saveRes = await api
+      .post('/api/v1/admin/ai/providers/gemini/key')
+      .set('Authorization', adminToken)
+      .send({ apiKey: 'AIzaSyFreshDbKey99999999' })
+      .expect(200);
+    const card = (
+      saveRes.body.data.providers as Array<{ vendor: string; keySource: string; selectedModel: string }>
+    ).find((p) => p.vendor === 'gemini');
+    expect(card?.keySource).toBe('DATABASE');
+    expect(card?.selectedModel).toBe('gemini-2.5-flash');
+
+    // 3. Immediate AI call uses the fresh DB key (never env key) because circuit breaker is CLOSED
+    fetchMock.mockClear();
+    fetchMock.mockImplementationOnce(async (_url, init) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      expect(headers['x-goog-api-key']).toBe('AIzaSyFreshDbKey99999999');
+      return Response.json({
+        candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{"ok":true}' }] } }],
+        usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 3 },
+      });
+    });
+    const resumedCall = await structuredWithMeta(
+      'resumed_after_key_save',
+      { type: 'object', properties: { ok: { type: 'boolean' } } },
+      [
+        { role: 'system', content: 'Return JSON' },
+        { role: 'user', content: 'hello' },
+      ],
+    );
+    expect(resumedCall?.vendor).toBe('gemini');
+    expect(resumedCall?.model).toBe('gemini-2.5-flash');
+
+    // 4. POST /admin/ai/gemini-keys rejects invalid payload cleanly with field path hint
+    const badPoolReq = await api
+      .post('/api/v1/admin/ai/gemini-keys')
+      .set('Authorization', adminToken)
+      .send({ label: '', apiKey: 'short' })
+      .expect(400);
+    expect(badPoolReq.body.error.message).toContain('label');
+    expect(badPoolReq.body.error.message).toContain('apiKey');
+  } finally {
+    Object.assign(env, prev);
+    vi.unstubAllGlobals();
+  }
+}, 30000);

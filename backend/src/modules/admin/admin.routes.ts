@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   AccessSchema,
   AdminQuerySchema,
+  AdminRetryCheckpointsSchema,
   AdminPageSchema,
   AdminOverviewSchema,
   CreateGeminiKeySchema,
@@ -35,6 +36,7 @@ import {
   updatePlanAllowances,
   updateProviderConfig,
 } from '../ai/controlCenter.js';
+import { adminRetryFailedAiCheckpoints } from '../ai/checkpoints.js';
 import { checkSystemHealth } from '../health/health.service.js';
 import { health as redisHealth } from '../../queues/redis.js';
 import { footprintReport } from './activity.js';
@@ -433,6 +435,15 @@ adminRouter.post(
   '/ai/gemini-keys/test-alert',
   endpoint(async (req) =>
     triggerTestGeminiAlert(actor(req).id, TestGeminiAlertSchema.parse(req.body ?? {})),
+  ),
+);
+adminRouter.post(
+  '/ai/checkpoints/retry',
+  endpoint(async (req) =>
+    adminRetryFailedAiCheckpoints(
+      actor(req).id,
+      AdminRetryCheckpointsSchema.parse(req.body ?? {}),
+    ),
   ),
 );
 

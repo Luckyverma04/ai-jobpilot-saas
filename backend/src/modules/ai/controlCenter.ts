@@ -32,7 +32,12 @@ import {
 } from './catalog.js';
 import { encryptSecret, fingerprintSecret, isEncryptionConfigured, maskSecret } from './crypto.js';
 import { getDateKeyForVendor, publishConfigVersionBump } from './budget.js';
-import { invalidateAiConfigCache, loadRuntimeAiConfig } from './provider.js';
+import {
+  invalidateAiConfigCache,
+  loadRuntimeAiConfig,
+  resetProviderCircuitBreaker,
+} from './provider.js';
+import { getEligibleCheckpointCounts } from './checkpoints.js';
 import {
   createGeminiPoolKeyRecord,
   listGeminiPoolOverview,
@@ -52,7 +57,7 @@ export async function verifyAdminSensitiveAction(
       where: { id: adminUserId },
       select: { passwordHash: true },
     });
-    const ok = await bcrypt.compare(confirmPassword, user.passwordHash);
+    const ok = user.passwordHash ? await bcrypt.compare(confirmPassword, user.passwordHash) : false;
     if (!ok) {
       throw new AppError(401, 'INVALID_PASSWORD', 'Password confirmation failed.');
     }
@@ -67,6 +72,11 @@ export async function verifyAdminSensitiveAction(
     'RECENT_AUTH_REQUIRED',
     'Confirm your administrator password to change sensitive AI provider credentials.',
   );
+}
+
+function isMissingSchemaError(err: unknown): boolean {
+  const code = (err as { code?: string })?.code;
+  return code === 'P2021' || code === 'P2022';
 }
 
 export async function recordAdminAudit(params: {
@@ -91,21 +101,39 @@ export async function recordAdminAudit(params: {
 }
 
 async function bumpConfigVersion(): Promise<number> {
-  const row = await db().aiGlobalSettings.upsert({
-    where: { id: 'default' },
-    create: {
-      id: 'default',
-      failoverEnabled: env.ENABLE_AI_FAILOVER,
-      paidProvidersEnabled: env.ENABLE_PAID_AI_PROVIDERS,
-      emergencyDisableExternalAi: false,
-      configVersion: 2,
-    },
-    update: { configVersion: { increment: 1 } },
-    select: { configVersion: true },
-  });
+  let configVersion = 2;
+  try {
+    const row = await db().aiGlobalSettings.upsert({
+      where: { id: 'default' },
+      create: {
+        id: 'default',
+        failoverEnabled: env.ENABLE_AI_FAILOVER,
+        paidProvidersEnabled: env.ENABLE_PAID_AI_PROVIDERS,
+        emergencyDisableExternalAi: false,
+        configVersion: 2,
+      },
+      update: { configVersion: { increment: 1 } },
+      select: { configVersion: true },
+    });
+    configVersion = row.configVersion;
+  } catch (err) {
+    if (!isMissingSchemaError(err)) throw err;
+    const rows = await db().$queryRaw<{ configVersion: number }[]>`
+      INSERT INTO "AiGlobalSettings" (
+        "id", "failoverEnabled", "paidProvidersEnabled", "emergencyDisableExternalAi", "configVersion", "updatedAt"
+      ) VALUES (
+        'default', ${env.ENABLE_AI_FAILOVER}, ${env.ENABLE_PAID_AI_PROVIDERS}, false, 2, NOW()
+      )
+      ON CONFLICT ("id") DO UPDATE
+      SET "configVersion" = "AiGlobalSettings"."configVersion" + 1,
+          "updatedAt" = NOW()
+      RETURNING "configVersion"
+    `;
+    configVersion = rows[0]?.configVersion ?? 2;
+  }
   invalidateAiConfigCache();
-  await publishConfigVersionBump(row.configVersion);
-  return row.configVersion;
+  await publishConfigVersionBump(configVersion);
+  return configVersion;
 }
 
 function validateOllamaLoopbackUrl(raw: string): string {
@@ -192,12 +220,39 @@ export async function probeProviderCredentials(params: {
       url = origin + '/api/tags';
     }
 
-    const res = await fetch(url, {
+    let res = await fetch(url, {
       method: 'GET',
       redirect: 'error',
       signal: AbortSignal.timeout(10_000),
       headers,
     });
+    let resolvedModel = model;
+    if (vendor === 'gemini' && (res.status === 404 || res.status === 410) && !params.model) {
+      const listRes = await fetch(
+        'https://generativelanguage.googleapis.com/v1beta/models?pageSize=20',
+        {
+          method: 'GET',
+          redirect: 'error',
+          signal: AbortSignal.timeout(10_000),
+          headers,
+        },
+      );
+      if (listRes.ok) {
+        const listJson = (await listRes.json().catch(() => null)) as {
+          models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
+        } | null;
+        const available = (listJson?.models ?? [])
+          .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
+          .map((m) => m.name?.replace(/^models\//, '') ?? '')
+          .filter(Boolean);
+        const preferred =
+          VENDOR_SPECS.gemini.availableModels.find((m) => available.includes(m)) ??
+          available.find((m) => m.includes('flash')) ??
+          available[0];
+        if (preferred) resolvedModel = preferred;
+      }
+      res = listRes;
+    }
     const latencyMs = Math.round(performance.now() - start);
 
     if (res.status === 401 || res.status === 403) {
@@ -206,7 +261,7 @@ export async function probeProviderCredentials(params: {
         latencyMs,
         healthStatus: 'INVALID_CREDENTIALS',
         message: 'Provider rejected the API key (HTTP ' + res.status + ').',
-        model,
+        model: resolvedModel,
       };
     }
     if (res.status === 404 || res.status === 410) {
@@ -215,7 +270,7 @@ export async function probeProviderCredentials(params: {
         latencyMs,
         healthStatus: 'DEGRADED',
         message: 'Selected model or endpoint returned HTTP ' + res.status + '.',
-        model,
+        model: resolvedModel,
       };
     }
     if (res.status === 429) {
@@ -224,7 +279,7 @@ export async function probeProviderCredentials(params: {
         latencyMs,
         healthStatus: 'QUOTA_EXHAUSTED',
         message: 'Provider rate limit or quota reached (HTTP 429).',
-        model,
+        model: resolvedModel,
       };
     }
     if (!res.ok) {
@@ -233,7 +288,7 @@ export async function probeProviderCredentials(params: {
         latencyMs,
         healthStatus: 'DEGRADED',
         message: 'Provider health check returned HTTP ' + res.status + '.',
-        model,
+        model: resolvedModel,
       };
     }
 
@@ -242,7 +297,7 @@ export async function probeProviderCredentials(params: {
       latencyMs,
       healthStatus: 'HEALTHY',
       message: 'Verified connection without consuming generation quota.',
-      model,
+      model: resolvedModel,
     };
   } catch {
     return {
@@ -267,6 +322,7 @@ export async function getAiControlCenterOverview() {
     auditEvents,
     planAllowances,
     redis,
+    resumableSummary,
   ] = await Promise.all([
     loadRuntimeAiConfig(true),
     client.aiProviderConfig.findMany(),
@@ -301,6 +357,7 @@ export async function getAiControlCenterOverview() {
     !env.REDIS_URL && !process.env.REDIS_HOST
       ? { redisConnected: false, workersEnabled: false }
       : redisHealth().catch(() => ({ redisConnected: false, workersEnabled: false })),
+    getEligibleCheckpointCounts(24),
   ]);
 
   const dateKeys = [...new Set(ALL_AI_VENDORS.map((v) => getDateKeyForVendor(v)))];
@@ -441,6 +498,7 @@ export async function getAiControlCenterOverview() {
     overallMonthlyEstimatedCostUsd: Number(overallMonthlyEstimatedCostUsd.toFixed(6)),
     providers,
     geminiKeyPool,
+    resumableSummary,
     recentFailures: recentFailures.map((f) => ({
       id: f.id,
       operation: f.operation,
@@ -525,6 +583,7 @@ export async function setProviderApiKey(
       lastSuccessAt: new Date(),
     },
     update: {
+      selectedModel: probe.model,
       encryptedApiKey,
       keyMask: mask,
       keyFingerprint,
@@ -538,13 +597,24 @@ export async function setProviderApiKey(
     },
   });
 
-  await bumpConfigVersion();
+  resetProviderCircuitBreaker(vendor);
+  const [configVersion, resumable] = await Promise.all([
+    bumpConfigVersion(),
+    getEligibleCheckpointCounts(24),
+  ]);
   await recordAdminAudit({
     adminUserId,
     action: 'AI_KEY_SET',
     targetType: 'AI_PROVIDER',
     targetId: vendor,
-    summary: `Updated encrypted credential (${mask}) for ${spec.name}`,
+    summary: `Updated encrypted credential (${mask}) for ${spec.name} · v${configVersion} · ${resumable.total} resumable AI task(s) eligible`,
+    metadata: {
+      adminUserId,
+      vendor,
+      configVersion,
+      eligibleResumableCount: resumable.total,
+      eligibleByOperation: resumable.byOperation,
+    },
   });
 
   return getAiControlCenterOverview();
@@ -644,38 +714,71 @@ export async function updateGlobalAiSettings(
   if (input.paidProvidersEnabled && !env.ENABLE_PAID_AI_PROVIDERS)
     throw new AppError(400, 'PAID_PROVIDER_BLOCKED', 'Paid providers are disabled on this server.');
 
-  await db().aiGlobalSettings.upsert({
-    where: { id: 'default' },
-    create: {
-      id: 'default',
-      failoverEnabled: input.failoverEnabled ?? env.ENABLE_AI_FAILOVER,
-      paidProvidersEnabled: input.paidProvidersEnabled ?? env.ENABLE_PAID_AI_PROVIDERS,
-      emergencyDisableExternalAi: input.emergencyDisableExternalAi ?? false,
-      geminiDailyReminderEnabled: input.geminiDailyReminderEnabled ?? true,
-      geminiDailyReminderHourUtc: input.geminiDailyReminderHourUtc ?? 9,
-      geminiAdminAlertEmail: input.geminiAdminAlertEmail ?? null,
-      configVersion: 2,
-    },
-    update: {
-      ...(input.failoverEnabled !== undefined ? { failoverEnabled: input.failoverEnabled } : {}),
-      ...(input.paidProvidersEnabled !== undefined
-        ? { paidProvidersEnabled: input.paidProvidersEnabled }
-        : {}),
-      ...(input.emergencyDisableExternalAi !== undefined
-        ? { emergencyDisableExternalAi: input.emergencyDisableExternalAi }
-        : {}),
-      ...(input.geminiDailyReminderEnabled !== undefined
-        ? { geminiDailyReminderEnabled: input.geminiDailyReminderEnabled }
-        : {}),
-      ...(input.geminiDailyReminderHourUtc !== undefined
-        ? { geminiDailyReminderHourUtc: input.geminiDailyReminderHourUtc }
-        : {}),
-      ...(input.geminiAdminAlertEmail !== undefined
-        ? { geminiAdminAlertEmail: input.geminiAdminAlertEmail?.toLowerCase() ?? null }
-        : {}),
-      configVersion: { increment: 1 },
-    },
-  });
+  try {
+    await db().aiGlobalSettings.upsert({
+      where: { id: 'default' },
+      create: {
+        id: 'default',
+        failoverEnabled: input.failoverEnabled ?? env.ENABLE_AI_FAILOVER,
+        paidProvidersEnabled: input.paidProvidersEnabled ?? env.ENABLE_PAID_AI_PROVIDERS,
+        emergencyDisableExternalAi: input.emergencyDisableExternalAi ?? false,
+        geminiDailyReminderEnabled: input.geminiDailyReminderEnabled ?? true,
+        geminiDailyReminderHourUtc: input.geminiDailyReminderHourUtc ?? 9,
+        geminiAdminAlertEmail: input.geminiAdminAlertEmail ?? null,
+        configVersion: 2,
+      },
+      update: {
+        ...(input.failoverEnabled !== undefined ? { failoverEnabled: input.failoverEnabled } : {}),
+        ...(input.paidProvidersEnabled !== undefined
+          ? { paidProvidersEnabled: input.paidProvidersEnabled }
+          : {}),
+        ...(input.emergencyDisableExternalAi !== undefined
+          ? { emergencyDisableExternalAi: input.emergencyDisableExternalAi }
+          : {}),
+        ...(input.geminiDailyReminderEnabled !== undefined
+          ? { geminiDailyReminderEnabled: input.geminiDailyReminderEnabled }
+          : {}),
+        ...(input.geminiDailyReminderHourUtc !== undefined
+          ? { geminiDailyReminderHourUtc: input.geminiDailyReminderHourUtc }
+          : {}),
+        ...(input.geminiAdminAlertEmail !== undefined
+          ? { geminiAdminAlertEmail: input.geminiAdminAlertEmail?.toLowerCase() ?? null }
+          : {}),
+        configVersion: { increment: 1 },
+      },
+    });
+  } catch (err) {
+    if (!isMissingSchemaError(err)) throw err;
+    if (
+      input.geminiDailyReminderEnabled !== undefined ||
+      input.geminiDailyReminderHourUtc !== undefined ||
+      input.geminiAdminAlertEmail !== undefined
+    ) {
+      throw new AppError(
+        503,
+        'MIGRATION_PENDING',
+        'Gemini notification settings require database migration 20261219180000_gemini_key_pool_notifications.',
+      );
+    }
+    await db().$executeRaw`
+      INSERT INTO "AiGlobalSettings" (
+        "id", "failoverEnabled", "paidProvidersEnabled", "emergencyDisableExternalAi", "configVersion", "updatedAt"
+      ) VALUES (
+        'default',
+        ${input.failoverEnabled ?? env.ENABLE_AI_FAILOVER},
+        ${input.paidProvidersEnabled ?? env.ENABLE_PAID_AI_PROVIDERS},
+        ${input.emergencyDisableExternalAi ?? false},
+        2,
+        NOW()
+      )
+      ON CONFLICT ("id") DO UPDATE
+      SET "failoverEnabled" = COALESCE(${input.failoverEnabled ?? null}::boolean, "AiGlobalSettings"."failoverEnabled"),
+          "paidProvidersEnabled" = COALESCE(${input.paidProvidersEnabled ?? null}::boolean, "AiGlobalSettings"."paidProvidersEnabled"),
+          "emergencyDisableExternalAi" = COALESCE(${input.emergencyDisableExternalAi ?? null}::boolean, "AiGlobalSettings"."emergencyDisableExternalAi"),
+          "configVersion" = "AiGlobalSettings"."configVersion" + 1,
+          "updatedAt" = NOW()
+    `;
+  }
 
   invalidateAiConfigCache();
   const latest = await db().aiGlobalSettings.findUnique({
@@ -708,21 +811,36 @@ export async function updatePlanAllowances(adminUserId: string, input: UpdatePla
     },
   };
 
-  await db().aiGlobalSettings.upsert({
-    where: { id: 'default' },
-    create: {
-      id: 'default',
-      failoverEnabled: env.ENABLE_AI_FAILOVER,
-      paidProvidersEnabled: env.ENABLE_PAID_AI_PROVIDERS,
-      emergencyDisableExternalAi: false,
-      planAllowances: next,
-      configVersion: 2,
-    },
-    update: {
-      planAllowances: next,
-      configVersion: { increment: 1 },
-    },
-  });
+  try {
+    await db().aiGlobalSettings.upsert({
+      where: { id: 'default' },
+      create: {
+        id: 'default',
+        failoverEnabled: env.ENABLE_AI_FAILOVER,
+        paidProvidersEnabled: env.ENABLE_PAID_AI_PROVIDERS,
+        emergencyDisableExternalAi: false,
+        planAllowances: next,
+        configVersion: 2,
+      },
+      update: {
+        planAllowances: next,
+        configVersion: { increment: 1 },
+      },
+    });
+  } catch (err) {
+    if (!isMissingSchemaError(err)) throw err;
+    await db().$executeRaw`
+      INSERT INTO "AiGlobalSettings" (
+        "id", "failoverEnabled", "paidProvidersEnabled", "emergencyDisableExternalAi", "planAllowances", "configVersion", "updatedAt"
+      ) VALUES (
+        'default', ${env.ENABLE_AI_FAILOVER}, ${env.ENABLE_PAID_AI_PROVIDERS}, false, ${JSON.stringify(next)}::jsonb, 2, NOW()
+      )
+      ON CONFLICT ("id") DO UPDATE
+      SET "planAllowances" = ${JSON.stringify(next)}::jsonb,
+          "configVersion" = "AiGlobalSettings"."configVersion" + 1,
+          "updatedAt" = NOW()
+    `;
+  }
 
   await bumpConfigVersion();
   await recordAdminAudit({
@@ -764,6 +882,10 @@ export async function testProviderConnection(
     },
   });
 
+  if (res.ok) {
+    resetProviderCircuitBreaker(vendor);
+  }
+
   await recordAdminAudit({
     adminUserId,
     action: 'AI_PROVIDER_TEST',
@@ -795,6 +917,12 @@ function poolWriteError(error: unknown): never {
     throw new AppError(409, 'DUPLICATE_GEMINI_KEY', 'This Gemini API key is already in the pool.');
   if (code === 'P2025')
     throw new AppError(409, 'GEMINI_KEY_CHANGED', 'Key changed. Refresh the pool and retry.');
+  if (code === 'P2021' || code === 'P2022')
+    throw new AppError(
+      503,
+      'MIGRATION_PENDING',
+      'Gemini key pool tables require running pending Prisma migrations (prisma migrate deploy).',
+    );
   throw new AppError(503, 'GEMINI_POOL_UNAVAILABLE', 'Unable to update the key pool.');
 }
 export async function keyAction(
@@ -834,14 +962,25 @@ export async function keyAction(
       .geminiApiKey.update({ where, data: { requestsToday: 0, dateKey: poolDay() } })
       .catch(poolWriteError);
   }
-  await bumpConfigVersion();
+  resetProviderCircuitBreaker('gemini');
+  const [configVersion, resumable] = await Promise.all([
+    bumpConfigVersion(),
+    getEligibleCheckpointCounts(24),
+  ]);
   await recordAdminAudit({
     adminUserId,
     action: action === 'ping' ? 'GEMINI_KEY_CHECK' : 'GEMINI_COUNT_RESET',
     targetType: 'GEMINI_KEY_POOL',
     targetId: id,
     summary:
-      action === 'ping' ? 'Gemini credential check passed' : 'Reset Gemini local daily count',
+      (action === 'ping' ? 'Gemini credential check passed' : 'Reset Gemini local daily count') +
+      ` · v${configVersion} · ${resumable.total} resumable AI task(s) eligible`,
+    metadata: {
+      adminUserId,
+      configVersion,
+      eligibleResumableCount: resumable.total,
+      eligibleByOperation: resumable.byOperation,
+    },
   });
   return { ok: true };
 }
@@ -870,7 +1009,9 @@ export async function addGeminiPoolKey(
 
   validatePoolLabel(input.label, input.apiKey);
   const keyFingerprint = fingerprintSecret(input.apiKey);
-  const existing = await db().geminiApiKey.findUnique({ where: { keyFingerprint } });
+  const existing = await db()
+    .geminiApiKey.findUnique({ where: { keyFingerprint } })
+    .catch(poolWriteError);
   if (existing) {
     throw new AppError(409, 'DUPLICATE_GEMINI_KEY', 'This Gemini API key is already in the pool.');
   }
@@ -885,13 +1026,23 @@ export async function addGeminiPoolKey(
     priority: input.priority,
   }).catch(poolWriteError);
 
-  await bumpConfigVersion();
+  resetProviderCircuitBreaker('gemini');
+  const [configVersion, resumable] = await Promise.all([
+    bumpConfigVersion(),
+    getEligibleCheckpointCounts(24),
+  ]);
   await recordAdminAudit({
     adminUserId,
     action: 'GEMINI_POOL_KEY_ADDED',
     targetType: 'GEMINI_KEY_POOL',
     targetId: 'gemini',
-    summary: `Added Gemini pool key ${safePoolKeyAuditSummary(input.label, keyMask)}`,
+    summary: `Added Gemini pool key ${safePoolKeyAuditSummary(input.label, keyMask)} · v${configVersion} · ${resumable.total} resumable AI task(s) eligible`,
+    metadata: {
+      adminUserId,
+      configVersion,
+      eligibleResumableCount: resumable.total,
+      eligibleByOperation: resumable.byOperation,
+    },
   });
 
   return getAiControlCenterOverview();
@@ -973,13 +1124,23 @@ export async function updateGeminiPoolKey(
     })
     .catch(poolWriteError);
 
-  await bumpConfigVersion();
+  resetProviderCircuitBreaker('gemini');
+  const [configVersion, resumable] = await Promise.all([
+    bumpConfigVersion(),
+    getEligibleCheckpointCounts(24),
+  ]);
   await recordAdminAudit({
     adminUserId,
     action: 'GEMINI_POOL_KEY_UPDATED',
     targetType: 'GEMINI_KEY_POOL',
     targetId: keyId,
-    summary: `Updated Gemini pool key ${safePoolKeyAuditSummary(input.label ?? row.label, keyMask ?? row.keyMask)}`,
+    summary: `Updated Gemini pool key ${safePoolKeyAuditSummary(input.label ?? row.label, keyMask ?? row.keyMask)} · v${configVersion} · ${resumable.total} resumable AI task(s) eligible`,
+    metadata: {
+      adminUserId,
+      configVersion,
+      eligibleResumableCount: resumable.total,
+      eligibleByOperation: resumable.byOperation,
+    },
   });
 
   return getAiControlCenterOverview();

@@ -56,6 +56,7 @@ export type AiErrorKind =
 export interface ResolvedProvider {
   vendor: AiVendor;
   key: string;
+  primaryDbKey?: string;
   keySource: 'DATABASE' | 'ENV';
   model: string;
   enabled: boolean;
@@ -80,6 +81,7 @@ export interface RuntimeAiConfig {
 const localCooldownUntil = new Map<string, number>();
 const consecutiveFailures = new Map<string, number>();
 
+let lastSeenConfigVersion: number | null = null;
 let configCache: RuntimeAiConfig | null = null;
 const CACHE_TTL_MS = 10_000;
 
@@ -87,9 +89,16 @@ export function invalidateAiConfigCache() {
   configCache = null;
 }
 
+export function resetProviderCircuitBreaker(vendor: AiVendor) {
+  localCooldownUntil.delete(vendor);
+  consecutiveFailures.delete(vendor);
+  configCache = null;
+}
+
 export function clearAiProviderCooldownsForTests() {
   localCooldownUntil.clear();
   consecutiveFailures.clear();
+  lastSeenConfigVersion = null;
   configCache = null;
 }
 
@@ -173,13 +182,28 @@ export async function loadRuntimeAiConfig(force = false): Promise<RuntimeAiConfi
   const failoverEnabled = globalRow?.failoverEnabled ?? env.ENABLE_AI_FAILOVER;
   const emergencyDisableExternalAi = globalRow?.emergencyDisableExternalAi ?? false;
   const configVersion = globalRow?.configVersion ?? 1;
+  const versionChanged = lastSeenConfigVersion !== null && configVersion !== lastSeenConfigVersion;
+  lastSeenConfigVersion = configVersion;
 
   const resolved: ResolvedProvider[] = [];
   for (const vendor of ALL_AI_VENDORS) {
     const spec = VENDOR_SPECS[vendor];
     const row = dbByVendor.get(vendor);
+    if (versionChanged && (!row || !row.cooldownUntil)) {
+      localCooldownUntil.delete(vendor);
+      consecutiveFailures.delete(vendor);
+    }
     let key = '';
+    let primaryDbKey: string | undefined;
     let keySource: 'DATABASE' | 'ENV' = 'ENV';
+
+    if (row?.encryptedApiKey) {
+      try {
+        primaryDbKey = decryptSecret(row.encryptedApiKey);
+      } catch {
+        logger.warn({ vendor }, 'Stored credential unavailable, skipping provider');
+      }
+    }
 
     if (vendor === 'gemini' && allGeminiPoolKeys.some((k) => k.enabled)) {
       key = '__GEMINI_POOL__';
@@ -188,14 +212,8 @@ export async function loadRuntimeAiConfig(force = false): Promise<RuntimeAiConfi
       key = row?.baseUrl?.trim() || env.OLLAMA_BASE_URL || '';
       keySource = row?.baseUrl ? 'DATABASE' : 'ENV';
     } else if (row?.encryptedApiKey) {
-      try {
-        key = decryptSecret(row.encryptedApiKey);
-        keySource = 'DATABASE';
-      } catch {
-        key = '';
-        keySource = 'DATABASE';
-        logger.warn({ vendor }, 'Stored credential unavailable, skipping provider');
-      }
+      key = primaryDbKey ?? '';
+      keySource = 'DATABASE';
     } else {
       key = envKeyForVendor(vendor) ?? '';
       keySource = 'ENV';
@@ -229,6 +247,7 @@ export async function loadRuntimeAiConfig(force = false): Promise<RuntimeAiConfi
     resolved.push({
       vendor,
       key,
+      ...(primaryDbKey ? { primaryDbKey } : {}),
       keySource,
       model,
       enabled,
@@ -317,6 +336,47 @@ export const freeDraft = () =>
 
 export type Messages = { role: 'system' | 'user'; content: string }[];
 
+export interface StructuredFailureInfo {
+  errorKind: string;
+  httpStatus?: number;
+  vendor?: AiVendor;
+  message: string;
+}
+
+export async function activeFailureReasonAsync(): Promise<StructuredFailureInfo | null> {
+  if (env.AI_PROVIDER === 'deterministic') return null;
+  const cfg = await loadRuntimeAiConfig();
+  if (cfg.emergencyDisableExternalAi) {
+    return {
+      errorKind: 'SERVICE_UNAVAILABLE',
+      httpStatus: 503,
+      message: 'External AI consumption is paused by administrator.',
+    };
+  }
+  const now = Date.now();
+  const configured = cfg.providers.filter((p) => {
+    if (!p.enabled || !p.key) return false;
+    if (env.AI_PROVIDER !== 'auto' && env.AI_PROVIDER !== p.vendor) return false;
+    if (p.isPaid && !cfg.paidProvidersEnabled) return false;
+    if (p.dailyRequestBudget <= 0) return false;
+    if (p.vendor === 'openrouter' && !isApprovedFreeOpenRouterModel(p.model)) return false;
+    return true;
+  });
+  if (!configured.length) return null;
+  const ready = configured.some(
+    (p) =>
+      p.key === '__GEMINI_POOL__' ||
+      Math.max(p.cooldownUntil, localCooldownUntil.get(p.vendor) ?? 0) <= now,
+  );
+  if (ready) return null;
+  return {
+    errorKind: 'CIRCUIT_OPEN',
+    httpStatus: 503,
+    vendor: configured[0]?.vendor,
+    message: 'AI provider circuit breaker is open; wait or rotate API key.',
+  };
+}
+
 export interface StructuredCallOptions {
   timeout?: number;
   maxDeadlineMs?: number;
@@ -324,6 +384,7 @@ export interface StructuredCallOptions {
   pool?: BudgetPool;
   operation?: string;
   validateJson?: (parsed: unknown) => boolean;
+  onFailure?: (failure: StructuredFailureInfo) => void;
 }
 
 export interface StructuredCallResult {
@@ -694,7 +755,14 @@ export async function structuredWithMeta(
 
   if (env.AI_PROVIDER === 'deterministic') return null;
   const config = await loadRuntimeAiConfig();
-  if (config.emergencyDisableExternalAi) return null;
+  if (config.emergencyDisableExternalAi) {
+    opts.onFailure?.({
+      errorKind: 'SERVICE_UNAVAILABLE',
+      httpStatus: 503,
+      message: 'External AI consumption is paused by administrator.',
+    });
+    return null;
+  }
 
   const perRequestTimeout = opts.timeout ?? 20000;
   const maxDeadlineMs = opts.maxDeadlineMs ?? Math.max(perRequestTimeout * 2, 30000);
@@ -703,27 +771,42 @@ export async function structuredWithMeta(
   const operation = opts.operation ?? name;
   const now = Date.now();
 
-  const candidates = config.providers.filter((p) => {
+  const configured = config.providers.filter((p) => {
     if (!p.enabled || !p.key) return false;
     if (env.AI_PROVIDER !== 'auto' && env.AI_PROVIDER !== p.vendor) return false;
     if (p.isPaid && !config.paidProvidersEnabled) return false;
-    if (
-      p.key !== '__GEMINI_POOL__' &&
-      Math.max(p.cooldownUntil, localCooldownUntil.get(p.vendor) ?? 0) > now
-    ) {
-      return false;
-    }
     if (p.vendor === 'openrouter' && !isApprovedFreeOpenRouterModel(p.model)) {
       return false;
     }
     return true;
   });
 
-  if (!candidates.length) return null;
+  const candidates = configured.filter((p) => {
+    if (
+      p.key !== '__GEMINI_POOL__' &&
+      Math.max(p.cooldownUntil, localCooldownUntil.get(p.vendor) ?? 0) > now
+    ) {
+      return false;
+    }
+    return true;
+  });
+
+  if (!candidates.length) {
+    if (configured.length > 0) {
+      opts.onFailure?.({
+        errorKind: 'CIRCUIT_OPEN',
+        httpStatus: 503,
+        vendor: configured[0]?.vendor,
+        message: 'AI provider circuit breaker is open; wait or rotate API key.',
+      });
+    }
+    return null;
+  }
 
   const attemptList = config.failoverEnabled ? candidates : candidates.slice(0, 1);
   let attemptIndex = 0;
   let geminiQuotaExhausted = false;
+  let lastFailure: StructuredFailureInfo | null = null;
   const pendingQuotaAlerts: Array<{
     keyId?: string;
     label: string;
@@ -916,6 +999,12 @@ export async function structuredWithMeta(
                 dailyLimit: slot.dailyLimit,
               });
             }
+            lastFailure = {
+              errorKind: pErr.kind,
+              httpStatus: pErr.status,
+              vendor: 'gemini',
+              message: pErr.message,
+            };
             if (!config.failoverEnabled) break;
           }
         }
@@ -928,9 +1017,18 @@ export async function structuredWithMeta(
             ? 'All configured Gemini keys exhausted'
             : 'Gemini pool request failed',
         ).catch(() => {});
-        attemptIndex++;
-        continue;
+        if (!candidate.primaryDbKey) {
+          attemptIndex++;
+          continue;
+        }
       }
+    }
+
+    const activeKey =
+      candidate.key === '__GEMINI_POOL__' ? (candidate.primaryDbKey ?? '') : candidate.key;
+    if (!activeKey) {
+      attemptIndex++;
+      continue;
     }
 
     const maxAttemptsForVendor = 2; // 1 initial + up to 1 bounded retry for transient errors
@@ -958,11 +1056,17 @@ export async function structuredWithMeta(
           { vendor: candidate.vendor, reason: reservation.reason, pool },
           'AI provider skipped due to budget cap',
         );
+        lastFailure = {
+          errorKind: 'QUOTA',
+          httpStatus: 429,
+          vendor: candidate.vendor,
+          message: reservation.reason ?? 'Daily budget reached',
+        };
         if (candidate.vendor === 'gemini') {
           geminiQuotaExhausted = true;
           pendingQuotaAlerts.push({
             label: 'Primary Gemini key',
-            keyMask: maskSecret(candidate.key),
+            keyMask: maskSecret(activeKey),
             reason: reservation.reason ?? 'Daily budget reached',
             requestsToday: reservation.reservedAll,
             dailyLimit: reservation.dailyBudget,
@@ -977,7 +1081,7 @@ export async function structuredWithMeta(
       try {
         const res = await invokeProviderOnce({
           vendor: candidate.vendor,
-          key: candidate.key,
+          key: activeKey,
           model: candidate.model,
           name,
           schema,
@@ -1093,6 +1197,12 @@ export async function structuredWithMeta(
           },
           'AI provider attempt failed',
         );
+        lastFailure = {
+          errorKind: pErr.kind,
+          httpStatus: pErr.status,
+          vendor: candidate.vendor,
+          message: pErr.message,
+        };
 
         const retryable =
           retry === 0 && ['TIMEOUT', 'NETWORK', 'SERVER_ERROR', 'RATE_LIMIT'].includes(pErr.kind);
@@ -1120,9 +1230,20 @@ export async function structuredWithMeta(
     if (opts.userId) {
       await notifyUserGeminiQuotaReached(opts.userId).catch(() => false);
     }
+    opts.onFailure?.(
+      lastFailure ?? {
+        errorKind: 'QUOTA',
+        httpStatus: 503,
+        vendor: 'gemini',
+        message: 'All configured Gemini keys exhausted.',
+      },
+    );
     throw new GeminiPoolExhaustedError();
   }
 
+  if (lastFailure) {
+    opts.onFailure?.(lastFailure);
+  }
   return null;
 }
 

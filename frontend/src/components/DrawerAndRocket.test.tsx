@@ -689,6 +689,7 @@ describe('Admin Footprint, Storage Isolation, and Destructive UI Sanity', () => 
           ],
           recentFailures: [],
           auditEvents: [],
+          resumableSummary: { total: 2, byOperation: { RESUME_PARSE: 1, APPLICATION_DRAFT: 1 } },
           planAllowances: {
             FREE: {
               quickSearchesPerDay: 3,
@@ -729,6 +730,27 @@ describe('Admin Footprint, Storage Isolation, and Destructive UI Sanity', () => 
       if (url.includes('/admin/ai/gemini-keys/test-alert') && init?.method === 'POST') {
         return jsonResponse({ sent: true, recipients: 1, keyCount: 1 });
       }
+      if (url.includes('/admin/ai/checkpoints/retry') && init?.method === 'POST') {
+        return jsonResponse({
+          dryRun: true,
+          hours: 24,
+          eligibleCount: 2,
+          processedCount: 0,
+          succeededCount: 0,
+          failedCount: 0,
+          items: [
+            {
+              id: 'aaaaaaaa-bbbb-4ccc-8ddd-111111111111',
+              operation: 'RESUME_PARSE',
+              targetId: 'v1',
+              failedStep: 'AI_PARSE',
+              errorKind: 'AUTH',
+              outcome: 'ELIGIBLE',
+              message: 'Ready to resume from checkpoint using updated provider config.',
+            },
+          ],
+        });
+      }
       return jsonResponse({});
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -755,6 +777,11 @@ describe('Admin Footprint, Storage Isolation, and Destructive UI Sanity', () => 
         /Test alert processed for 1 admin recipient\(s\) \(1 key\(s\) summarized\)/i,
       ),
     ).toBeInTheDocument();
+
+    expect(screen.getByText(/Recoverable AI Checkpoints \(Last 24h\)/i)).toBeInTheDocument();
+    expect(screen.getByText('2 eligible')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Preview failed AI jobs \(dry run\)/i }));
+    expect(await screen.findByText(/Dry-run preview: 2 eligible/i)).toBeInTheDocument();
   });
 });
 

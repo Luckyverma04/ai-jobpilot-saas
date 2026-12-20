@@ -124,6 +124,38 @@ export const AiGlobalSettingsSchema = z.strictObject({
   updatedAt: iso.nullable(),
 });
 
+export const AiCheckpointOperationSchema = z.enum([
+  'RESUME_PARSE',
+  'MATCH_REVIEW',
+  'APPLICATION_DRAFT',
+  'INTERVIEW_PREP',
+]);
+export type AiCheckpointOperation = z.infer<typeof AiCheckpointOperationSchema>;
+
+export const AiTaskCheckpointSchema = z.strictObject({
+  id: z.string().uuid(),
+  operation: AiCheckpointOperationSchema,
+  targetId: z.string(),
+  status: z.string(),
+  completedSteps: z.array(z.string()),
+  failedStep: z.string(),
+  errorKind: z.string(),
+  httpStatus: z.number().int().nullable(),
+  vendor: z.string().nullable(),
+  errorMessage: z.string().nullable(),
+  configVersion: z.number().int().nullable(),
+  retriedAt: iso.nullable(),
+  completedAt: iso.nullable(),
+  createdAt: iso,
+  updatedAt: iso,
+});
+export type AiTaskCheckpointDto = z.infer<typeof AiTaskCheckpointSchema>;
+
+export const AiResumableSummarySchema = z.strictObject({
+  total: count,
+  byOperation: z.record(z.string(), count),
+});
+
 export const AiControlCenterOverviewSchema = z.strictObject({
   settings: AiGlobalSettingsSchema,
   encryptionConfigured: z.boolean(),
@@ -132,6 +164,7 @@ export const AiControlCenterOverviewSchema = z.strictObject({
   overallMonthlyEstimatedCostUsd: z.number().nonnegative(),
   providers: z.array(AiProviderCardSchema),
   geminiKeyPool: z.array(GeminiPoolKeyCardSchema).optional(),
+  resumableSummary: AiResumableSummarySchema.optional(),
   recentFailures: z.array(AiFailureLogSchema),
   auditEvents: z.array(AdminAuditEventSchema),
   planAllowances: PlanAllowancesMapSchema,
@@ -204,6 +237,35 @@ export const UpdatePlanAllowancesSchema = z.strictObject({
   entitlements: PlanEntitlementsSchema.partial(),
 });
 export type UpdatePlanAllowancesDto = z.infer<typeof UpdatePlanAllowancesSchema>;
+
+export const AdminRetryCheckpointsSchema = z.strictObject({
+  hours: z.number().int().min(1).max(168).default(24),
+  limit: z.number().int().min(1).max(50).default(10),
+  dryRun: z.boolean().default(false),
+  operations: z.array(AiCheckpointOperationSchema).min(1).max(4).optional(),
+});
+export type AdminRetryCheckpointsDto = z.infer<typeof AdminRetryCheckpointsSchema>;
+
+export const AdminRetryCheckpointsResultSchema = z.strictObject({
+  dryRun: z.boolean(),
+  hours: count,
+  eligibleCount: count,
+  processedCount: count,
+  succeededCount: count,
+  failedCount: count,
+  items: z.array(
+    z.strictObject({
+      id: z.string().uuid(),
+      operation: AiCheckpointOperationSchema,
+      targetId: z.string(),
+      failedStep: z.string(),
+      errorKind: z.string(),
+      outcome: z.enum(['ELIGIBLE', 'RESUMED', 'FAILED', 'SKIPPED']),
+      message: z.string().nullable().optional(),
+    }),
+  ),
+});
+export type AdminRetryCheckpointsResultDto = z.infer<typeof AdminRetryCheckpointsResultSchema>;
 
 export const TestAiProviderResultSchema = z.strictObject({
   vendor: AiVendorSchema,
