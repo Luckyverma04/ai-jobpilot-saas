@@ -41,7 +41,7 @@ Put secrets in the host secret manager. For local development copy backend/.env.
 | Session | JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be different, independently generated high-entropy secrets of at least 32 characters. Configure JWT_ACCESS_EXPIRES_IN and JWT_REFRESH_EXPIRES_IN. Serve the API and SPA on the same site for the Strict refresh cookie. Prefer a same-origin /api reverse proxy. |
 | PostgreSQL | DATABASE_URL is the pooled Neon connection. DIRECT_URL is the direct connection for Prisma migrations. Require TLS and isolate the schema. Restrict migration credentials to release jobs wherever possible. |
 | Storage | S3_BUCKET, S3_REGION, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, optional HTTPS S3_ENDPOINT and S3_FORCE_PATH_STYLE. Use private objects, least-privilege access, and test upload, download and deletion. MAX_RESUME_SIZE_MB controls multipart uploads separately from JSON limits. |
-| Email | SMTP_HOST, SMTP_PORT, SMTP_FROM and paired SMTP_USER / SMTP_PASS. Verify TLS and test links with a staging mailbox. |
+| Email | BREVO_API_KEY with BREVO_FROM or SMTP_FROM. For SMTP fallback configure SMTP_HOST, SMTP_PORT, SMTP_FROM and paired SMTP_USER / SMTP_PASS. Verify TLS and test links with a staging mailbox. |
 | Queues | REDIS_URL with rediss:// or REDIS_HOST, REDIS_PORT, REDIS_PASSWORD and REDIS_TLS=true. Use the same isolated Redis instance and NODE_ENV across API and consumers. Set ENABLE_BULLMQ_WORKERS=true only where consumers should run. Run the optional ENABLE_JOB_SYNC_SCHEDULER on a single instance. |
 | AI and browser | `AI_PROVIDER=auto`, `AI_PROVIDER_PRIORITY=gemini,groq,openrouter,mistral,deepseek,together,openai,ollama`, `ENABLE_AI_FAILOVER=true`, `ENABLE_PAID_AI_PROVIDERS=false`, `GEMINI_DAILY_BUDGET=20`, `AI_CONFIG_ENCRYPTION_KEY` (64 hex chars or 32-byte base64 for encrypted Admin AI Control Center secrets), plus optional provider keys (`GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `MISTRAL_API_KEY`, `DEEPSEEK_API_KEY`, `TOGETHER_API_KEY`, `OPENAI_API_KEY`, loopback `OLLAMA_BASE_URL`). Keep `ENABLE_BULLMQ_WORKERS=false`, `ENABLE_JOB_SYNC_WORKER=false`, `ENABLE_JOB_SYNC_SCHEDULER=false` unless running a dedicated worker. |
 | Interview Copilot | Keep `ENABLE_INTERVIEW_PREP=false`, `ENABLE_INTERVIEW_AI=false`, `ENABLE_INTERVIEW_RAG=false`, `ENABLE_INTERVIEW_VOICE=false`, `ENABLE_INTERVIEW_CODING=false` disabled until explicitly enabled (`INTERVIEW_MAX_QUESTIONS=5`, `INTERVIEW_MAX_ANSWER_LENGTH=4000`, `INTERVIEW_MAX_SESSION_MINUTES=30`). Zero external AI quota is consumed when disabled. |
@@ -96,7 +96,7 @@ With `ENABLE_LIVE_PAYMENTS=false` (default):
 ## Probes and acceptance
 
 - GET /health, /api/health or /api/v1/health reports API health and a bounded database query. A failed database probe returns 503. An unconfigured local database preserves the legacy degraded response.
-- GET /ready, /api/ready or /api/v1/ready returns 503 for any failed required check. PostgreSQL is mandatory. Embedded workers require Redis and a fresh heartbeat. SMTP and private storage are required configuration in production. Provider flags report configuration only. Chromium detection checks the executable path, not a browser launch. Validate email delivery, storage permissions, worker execution and sandbox launch separately in staging.
+- GET /ready, /api/ready or /api/v1/ready returns 503 for any failed required check. PostgreSQL is mandatory. Embedded workers require Redis and a fresh heartbeat. Email delivery (Brevo or SMTP) and private storage are required configuration in production. Provider flags report configuration only. Chromium detection checks the executable path, not a browser launch. Validate email delivery, storage permissions, worker execution and sandbox launch separately in staging.
 - Confirm cross-account denial, trial sandbox controls disabled, secure cookie rotation, malformed JSON rejection, rate limiting and safe logs. Exercise browser flows only against permitted fixtures. Do not enable real submissions for smoke testing.
 
 ### Render web service with background processing off
@@ -107,6 +107,14 @@ Keep ENABLE_PAID_AI_PROVIDERS and ENABLE_LIVE_PAYMENTS false during validation. 
 
 Jooble reserves one unit per query (up to three per sync). Adzuna reserves one per page. JSearch reserves one per request. These metered requests have automatic HTTP retries disabled. Reuse the same UUID Idempotency-Key header when retrying a coach or match POST. A new user action receives a new UUID.
 
-### SMTP status in local and preview environments
+### Transactional email
 
-Without SMTP_HOST, the system email sender skips delivery and the admin test reports SMTP unavailable. Local account verification previews do not deliver scheduled or quota emails. Configure SMTP_HOST, SMTP_PORT and SMTP_FROM in the host's secret settings. Supply SMTP_USER and SMTP_PASS together when required. Production requires SMTP and an HTTPS app URL. Restart after configuration and use Admin → AI Control Center → Send test alert with a staging mailbox. SMTP acceptance confirms the server took the message. Check the inbox separately.
+Set BREVO_API_KEY in the backend environment only. Use a verified Brevo sender in BREVO_FROM or reuse SMTP_FROM. Set APP_BASE_URL to the public frontend origin (HTTPS in production). Restart or redeploy after changing server variables.
+
+Signup, resend, password resets and system alerts try Brevo first. On an HTTP error, connection failure or five-second timeout, configured SMTP takes over. A timeout can cause duplicate delivery if the provider already accepted the message. No fallback runs after acceptance. Check Brevo transactional logs for bounces or blocks. Confirm inbox delivery with a staging account before rollout. With neither provider configured, development uses a local preview for account mail and skips system alerts.
+
+### Email verification before workspace access
+
+Signup creates a pending session. Use the six-digit code within ten minutes or the link within 24 hours. Five bad guesses close the code path. Resending replaces both credentials, with a one-minute cooldown and six messages per account per hour including signup. Existing unverified accounts sign in and request a fresh code. No schema change is required.
+
+For SMTP failover keep SMTP_HOST, SMTP_PORT, SMTP_FROM and paired credentials. For an optional second delivery service, configure SMTP_BACKUP_HOST, SMTP_BACKUP_PORT (default 587), SMTP_BACKUP_FROM, SMTP_BACKUP_USER and SMTP_BACKUP_PASS in server secrets. Use a verified sender and its own credentials. Within the SMTP fallback, signup tries the primary first and resend prefers the alternate. Only verification mail uses this alternate. A transport acceptance cannot guarantee inbox delivery. Test with a staging mailbox before rollout.

@@ -30,7 +30,9 @@ const InterviewMockPage = lazy(() => import('@/pages/InterviewMockPage'));
 import Automation from '@/pages/AutomationPage';
 
 export function ProtectedRoute() {
-  return useSession() ? (
+  const user = useSession();
+  if (user && !user.emailVerified) return <Navigate to="/verify-email" replace />;
+  return user ? (
     <AppShell>
       <Suspense fallback={<Loader label="Opening workspace…" />}>
         <Outlet />

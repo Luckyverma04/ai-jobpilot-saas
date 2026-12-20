@@ -114,7 +114,7 @@ it('opens the bell and clears unread count', async () => {
   dialog.showModal = () => dialog.setAttribute('open', '');
   fireEvent.click(await screen.findByRole('button', { name: 'Notifications · 1 unread' }));
   expect(screen.getByText('Test notification')).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Mark all read' }));
+  // Opening the bell acknowledges the inbox without an extra click.
   await screen.findByRole('button', { name: 'Notifications · 0 unread' });
   expect(
     mock.mock.calls.some(([url, init]) => url.endsWith('/read-all') && init.method === 'POST'),

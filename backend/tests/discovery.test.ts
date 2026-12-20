@@ -326,6 +326,7 @@ it('syncs complete snapshots, preserves bookmarks, and applies only the current 
   try {
     const userA = (await signup('jobs-a@example.org')).body.data;
     const userB = (await signup('jobs-b@example.org')).body.data;
+    await db.user.update({where:{email:'jobs-b@example.org'},data:{emailVerified:true}});
     await db.user.update({ where: { id: userA.user.id }, data: { emailVerified: true } });
     const a = 'Bearer ' + userA.accessToken;
     const b = 'Bearer ' + userB.accessToken;

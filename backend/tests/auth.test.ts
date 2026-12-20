@@ -111,6 +111,8 @@ it('signs up, verifies, logs in, rotates, detects replay and logs out', async ()
 it('isolates two profiles and blocks foreign CRUD for all collections', async () => {
   const a = 'Bearer ' + (await signup('a@example.org')).body.data.accessToken;
   const b = 'Bearer ' + (await signup('b@example.org')).body.data.accessToken;
+  await db.user.update({where:{email:'a@example.org'},data:{emailVerified:true}});
+  await db.user.update({where:{email:'b@example.org'},data:{emailVerified:true}});
   await api.put(profile).set('Authorization', a).send({ location: 'Paris' }).expect(200);
   expect((await api.get(profile).set('Authorization', b)).body.data.profile.location).toBeNull();
   for (const [collection, data] of Object.entries({
@@ -163,6 +165,7 @@ it('resets a password once and invalidates existing sessions', async () => {
 it('checks current password, revokes sessions and blocks suspended accounts', async () => {
   const email = 'change@example.org';
   const first = await signup(email);
+  await db.user.update({where:{email:'change@example.org'},data:{emailVerified:true}});
   const header = 'Bearer ' + first.body.data.accessToken;
   const newPassword = 'replacement-password';
   await api
@@ -207,6 +210,8 @@ it('isolates private resumes, versions, edits, defaults, sync and signed downloa
   const signupA = (await signup('resume-a@example.org')).body.data;
   const a = 'Bearer ' + signupA.accessToken;
   const b = 'Bearer ' + (await signup('resume-b@example.org')).body.data.accessToken;
+  await db.user.update({where:{email:'resume-a@example.org'},data:{emailVerified:true}});
+  await db.user.update({where:{email:'resume-b@example.org'},data:{emailVerified:true}});
   const base = '/api/v1/resumes';
   const file = await docx();
   const opts = { filename: 'resume.docx', contentType: resumeMime.DOCX };
@@ -267,7 +272,9 @@ it('isolates private resumes, versions, edits, defaults, sync and signed downloa
     .send({ structuredData: sample })
     .expect(200);
   expect(edited.body.data.versions[0].parsedData.userEdited).toBe(true);
+  await db.user.update({where:{email:'resume-a@example.org'},data:{emailVerified:false}});
   await api.post(path + '/reparse').set('Authorization', a).expect(403);
+  await db.user.update({where:{email:'resume-a@example.org'},data:{emailVerified:true}});
   await api
     .post(path + '/apply-to-profile')
     .set('Authorization', a)

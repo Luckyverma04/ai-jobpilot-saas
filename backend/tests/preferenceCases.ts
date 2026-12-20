@@ -29,6 +29,7 @@ export function preferenceTests(database: () => PrismaClient) {
     const db = database();
     const a = await signup('pref-a@example.org');
     const b = await signup('pref-b@example.org');
+    await db.user.updateMany({where:{id:{in:[a.userId,b.userId]}},data:{emailVerified:true}});
     const where = { userId: a.userId };
     const read = async (token: string) =>
       JobPreferenceSchema.parse(

@@ -1021,7 +1021,7 @@ export async function triggerTestGeminiAlert(adminUserId: string, input: TestGem
     action: 'GEMINI_ALERT_TEST',
     targetType: 'GEMINI_KEY_POOL',
     targetId: input.kind,
-    summary: `${result.sent ? 'SMTP accepted' : 'Not sent:'} test Gemini ${input.kind} email (${result.recipients} recipient(s))`,
+    summary: `${result.sent ? 'Email accepted' : 'Not sent:'} test Gemini ${input.kind} email (${result.recipients} recipient(s))`,
   });
 
   return result;

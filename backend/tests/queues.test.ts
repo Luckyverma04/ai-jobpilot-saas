@@ -116,12 +116,13 @@ it('keeps endpoints responsive without Redis and rejects forged payloads', async
     const store = new ResilientRateLimitStore('offline', () => null);
     expect((await store.increment('fixture')).totalHits).toBe(1);
     expect((await store.increment('fixture')).totalHits).toBe(2);
-    expect((await status()).redisConnected).toBe(false);
+    await api.get(base+'queue-status').set('Authorization',a).expect(403);
     await post('matching').expect(403);
     await db.user.updateMany({
       where: { id: { in: [userId, other] } },
       data: { emailVerified: true },
     });
+    expect((await status()).redisConnected).toBe(false);
     expect((await post('matching').expect(503)).body.error.code).toBe('QUEUE_OFFLINE');
     await post('job-sync').expect(403);
     env.ADMIN_EMAILS = ['queue-a@example.org'];

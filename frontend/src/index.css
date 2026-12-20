@@ -297,3 +297,42 @@
     filter: brightness(0.94);
   }
 }
+
+/* Keep keyboard and wheel access on short screens without a nested scroll track. */
+.pilot-workspace :is(aside, nav[aria-label='Main navigation']) .overflow-y-auto,
+.pilot-workspace nav[aria-label='Main navigation'] {
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+}
+.pilot-workspace nav[aria-label='Main navigation']::-webkit-scrollbar,
+.pilot-workspace aside .overflow-y-auto::-webkit-scrollbar {
+  display: none;
+}
+.pilot-workspace nav[aria-label='Main navigation'] > div + div {
+  margin-top: 0.375rem;
+}
+.pilot-workspace .page-bg-orb {
+  animation: none;
+  filter: none;
+  will-change: auto;
+  background-image: radial-gradient(closest-side, #8075ff, transparent);
+  background-color: transparent;
+}
+.pilot-workspace .page-bg-orb-2 {
+  background-image: radial-gradient(closest-side, #05b6cd, transparent);
+}
+.pilot-workspace [data-bg-variant] .mix-blend-overlay {
+  display: none;
+}
+.pilot-workspace :is(main, header, aside) :is([class*='backdrop-blur'], .result-tools),
+.pilot-workspace > div > header,
+.pilot-workspace aside {
+  backdrop-filter: none;
+}
+.pilot-workspace > div > header,
+.pilot-workspace aside {
+  background-color: var(--background);
+}
+.pilot-workspace main :is(article, section) {
+  transition: none;
+}

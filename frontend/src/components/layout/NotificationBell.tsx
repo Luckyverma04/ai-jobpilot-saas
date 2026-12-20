@@ -36,6 +36,10 @@ export function NotificationBell() {
         ),
       ),
   });
+  const seen = useMutation({
+    mutationFn: () => authorized('/notifications/read-all', 'POST'),
+    onSuccess: () => client.invalidateQueries({ queryKey: key }),
+  });
   const action = useMutation({
     mutationFn: async ({
       id,
@@ -67,7 +71,11 @@ export function NotificationBell() {
         className="relative"
         onClick={() => {
           dialog.current?.showModal();
-          void refetch();
+          if (data?.unreadCount && !seen.isPending) seen.mutate();
+          else if (!seen.isPending)
+            void refetch().then((r) => {
+              if (r.data?.unreadCount && !seen.isPending) seen.mutate();
+            });
         }}
       >
         <Bell size={19} />
@@ -117,6 +125,11 @@ export function NotificationBell() {
             </Button>
           </div>
         </div>
+        {seen.isError && (
+          <p role="alert">
+            Could not mark notifications read. <button onClick={() => seen.mutate()}>Retry</button>
+          </p>
+        )}
         {isLoading && (
           <p className="p-5">
             <Loader label="Loading…" />

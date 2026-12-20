@@ -144,7 +144,7 @@ export default function InterviewPage() {
           </CardHeader>
           <CardContent>
             <Button asChild variant="outline">
-              <Link to="/profile">Go to Profile</Link>
+              <Link to="/verify-email">Verify email</Link>
             </Button>
           </CardContent>
         </Card>

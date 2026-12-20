@@ -1,4 +1,5 @@
-import { randomBytes } from 'node:crypto';
+import { env } from '../../config/env.js';
+import { createHmac, timingSafeEqual, randomBytes } from 'node:crypto';
 import bcrypt from 'bcrypt';
 import type { Request } from 'express';
 import type { Prisma, VerificationType } from '@prisma/client';
@@ -20,7 +21,7 @@ async function makeToken(tx: Prisma.TransactionClient, userId: string, type: Ver
     data: {
       userId,
       type,
-      tokenHash: hash(token),
+      tokenHash: type === 'EMAIL_VERIFY' ? challenge(hash(token), 0) : hash(token),
       expiresAt: new Date(Date.now() + (type === 'EMAIL_VERIFY' ? 86400 : 1800) * 1000),
     },
   });
@@ -38,7 +39,7 @@ export async function signup(req: Request, { email, password, fullName }: Signup
       result: await issue(tx, user, req),
     };
   }, txOptions);
-  void deliver(email, 'verify-email', token).catch(mailFailure);
+  await sendVerification(result.session.user.id, email, token);
   return result;
 }
 export async function login(req: Request, { email, password }: LoginDto) {
@@ -82,7 +83,17 @@ export async function setPassword(
 export async function consume(token: string, password?: string) {
   const type = password ? 'PASSWORD_RESET' : 'EMAIL_VERIFY';
   const invalid = () => new AppError(400, 'INVALID_LINK', 'This link is invalid or expired');
-  const record = await db().verificationToken.findUnique({ where: { tokenHash: hash(token) } });
+  const digest = hash(token);
+  const record = await db().verificationToken.findFirst({
+    where: {
+      type,
+      tokenHash: {
+        in: password
+          ? [digest]
+          : [digest, ...Array.from({ length: maxAttempts + 1 }, (_, n) => challenge(digest, n))],
+      },
+    },
+  });
   if (!record || record.type !== type || record.usedAt || record.expiresAt <= new Date())
     throw invalid();
   const userId = record.userId;
@@ -104,5 +115,114 @@ export async function consume(token: string, password?: string) {
   }, txOptions);
 }
 export function startRecovery(email: string) {
-  void forgot(email).catch(mailFailure);
+  return forgot(email).catch(mailFailure);
+}
+
+// Keep legacy links valid. The versioned digest stores a bounded failure count,
+// never the code. Both paths consume the same row under the user lock.
+const maxAttempts = 5,
+  lifetime = 600000,
+  resendDelay = 60000;
+function challenge(digest: string, attempts: number) {
+  return 'otp1:' + attempts + ':' + digest;
+}
+function verificationCode(id: string, digest: string) {
+  const bytes = createHmac('sha256', env.JWT_ACCESS_SECRET)
+    .update('jobpilot:email:' + id + ':' + digest)
+    .digest();
+  return String(bytes.readUInt32BE(0) % 1000000).padStart(6, '0');
+}
+async function sendVerification(id: string, email: string, token: string, resend = false) {
+  try {
+    await deliver(email, 'verify-email', token, verificationCode(id, hash(token)), resend);
+    return true;
+  } catch {
+    mailFailure();
+    await db().verificationToken.updateMany({
+      where: { userId: id, tokenHash: challenge(hash(token), 0), usedAt: null },
+      data: { usedAt: new Date() },
+    });
+    return false;
+  }
+}
+const latest = (tx: Prisma.TransactionClient, id: string) =>
+  tx.verificationToken.findFirst({
+    where: { userId: id, type: 'EMAIL_VERIFY' },
+    orderBy: { createdAt: 'desc' },
+  });
+export async function verificationStatus(id: string) {
+  const row = await latest(db(), id);
+  return {
+    available:
+      !!row &&
+      !row.usedAt &&
+      row.tokenHash.startsWith('otp1:') &&
+      row.createdAt.getTime() + lifetime > Date.now() &&
+      !row.tokenHash.startsWith('otp1:' + maxAttempts + ':'),
+    retryAfter: Math.max(
+      0,
+      Math.ceil(((row?.createdAt.getTime() ?? 0) + resendDelay - Date.now()) / 1000),
+    ),
+  };
+}
+export async function resendVerification(id: string) {
+  const { email, token } = await db().$transaction(async (tx) => {
+    const user = await lock(tx, id);
+    if (user.emailVerified)
+      throw new AppError(409, 'ALREADY_VERIFIED', 'Email already verified. Check your status.');
+    const last = await latest(tx, id);
+    if (last && last.createdAt.getTime() + resendDelay > Date.now())
+      throw new AppError(429, 'WAIT', 'Please wait a minute before requesting another code.');
+    if (
+      (await tx.verificationToken.count({
+        where: {
+          userId: id,
+          type: 'EMAIL_VERIFY',
+          createdAt: { gt: new Date(Date.now() - 3600000) },
+        },
+      })) >= 6
+    )
+      throw new AppError(429, 'WAIT', 'Too many requests. Please try again in an hour.');
+    return { email: user.email, token: await makeToken(tx, id, 'EMAIL_VERIFY') };
+  }, txOptions);
+  if (!(await sendVerification(id, email, token, true)))
+    throw new AppError(
+      503,
+      'MAIL_UNAVAILABLE',
+      'Email could not be sent. Please try again in a minute.',
+    );
+  return { ok: true };
+}
+export async function verifyCode(id: string, code: string) {
+  const ok = await db().$transaction(async (tx) => {
+    const user = await lock(tx, id);
+    const row = await latest(tx, id);
+    if (
+      user.emailVerified ||
+      !row ||
+      row.usedAt ||
+      row.expiresAt <= new Date() ||
+      row.createdAt.getTime() + lifetime <= Date.now()
+    )
+      return false;
+    const [version, count, digest] = row.tokenHash.split(':');
+    if (version !== 'otp1' || !digest || !(Number(count) < maxAttempts)) return false;
+    if (!timingSafeEqual(Buffer.from(code), Buffer.from(verificationCode(id, digest)))) {
+      await tx.verificationToken.update({
+        where: { id: row.id },
+        data: { tokenHash: challenge(digest, Number(count) + 1) },
+      });
+      return false;
+    }
+    const now = new Date();
+    await tx.verificationToken.update({ where: { id: row.id }, data: { usedAt: now } });
+    await tx.user.update({ where: { id }, data: { emailVerified: true, emailVerifiedAt: now } });
+    return true;
+  }, txOptions);
+  if (!ok)
+    throw new AppError(
+      400,
+      'INVALID_CODE',
+      'Incorrect or expired code. Use the latest email link or request a fresh code after five attempts.',
+    );
 }

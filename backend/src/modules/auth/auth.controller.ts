@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { verifyCode as check, resendVerification, verificationStatus } from './auth.service.js';
 import {
   LoginSchema,
   SignupSchema,
@@ -34,7 +36,7 @@ export const postLogout = endpoint(async (req, res) => {
   return { ok: true };
 });
 export const postForgotPassword = endpoint(async (req) => {
-  startRecovery(ForgotPasswordSchema.parse(req.body).email);
+  await startRecovery(ForgotPasswordSchema.parse(req.body).email);
   return { message: 'If an account exists, a reset link will be sent.' };
 });
 export const postResetPassword = endpoint(async (req) => {
@@ -44,5 +46,13 @@ export const postResetPassword = endpoint(async (req) => {
 });
 export const postVerifyEmail = endpoint(async (req) => {
   await consume(VerifyEmailSchema.parse(req.body).token);
+  return { ok: true };
+});
+
+export const verification = endpoint(async (req) => verificationStatus(actor(req).id));
+export const resend = endpoint(async (req) => resendVerification(actor(req).id));
+export const verifyCode = endpoint(async (req) => {
+  const { code } = z.strictObject({ code: z.string().regex(/^\d{6}$/) }).parse(req.body);
+  await check(actor(req).id, code);
   return { ok: true };
 });

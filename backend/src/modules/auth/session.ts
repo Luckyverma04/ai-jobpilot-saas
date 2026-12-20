@@ -71,7 +71,7 @@ export const requireAdmin: RequestHandler = (req, _res, next) =>
   actor(req).isAdmin === true
     ? next()
     : next(new AppError(403, 'ADMIN_ONLY', 'Administrator access required'));
-export const requireAuth = asyncHandler(async (req, _res, next) => {
+export const requireSession = asyncHandler(async (req, _res, next) => {
   const header = req.get('authorization');
   const { sub, family, iat } = verify(
     header?.startsWith('Bearer ') ? header.slice(7) : null,
@@ -91,6 +91,9 @@ export const requireAuth = asyncHandler(async (req, _res, next) => {
   req.tokenIssuedAt = iat;
   next();
 });
+// Pending sessions can only access explicitly selected auth endpoints.
+export const requireAuth: RequestHandler = (req, res, next) =>
+  requireSession(req, res, (error) => (error ? next(error) : requireVerified(req, res, next)));
 export const isAdmin = (user: User) =>
   user.emailVerified && env.ADMIN_EMAILS.includes(user.email.toLowerCase());
 function sessionUser(user: User) {

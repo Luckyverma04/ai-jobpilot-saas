@@ -214,6 +214,9 @@ it('keeps imports, bookmarks and curated subscriptions isolated', async () => {
       .post(path + '/import')
       .set('Authorization', a)
       .send(body as object);
+  await send({ ...input, match: true }).expect(403);
+  await db.user.update({where:{email:'owner@example.org'},data:{emailVerified:true}});
+  await db.user.update({where:{email:'other@example.org'},data:{emailVerified:true}});
   await send({ ...input, userId: first.user.id }).expect(400);
   await send({ ...input, applyUrl: 'https://localhost/test' }).expect(400);
   await api
@@ -258,8 +261,7 @@ it('keeps imports, bookmarks and curated subscriptions isolated', async () => {
   } finally {
     readMock.mockRestore();
   }
-  await send({ ...input, match: true }).expect(403);
-  await db.user.update({ where: { id: first.user.id }, data: { emailVerified: true } });
+
   const item = (await send({ ...input, match: true }).expect(200)).body.data;
   expect(item.saved).toBe(true);
   expect((await send(input).expect(200)).body.data.jobId).toBe(item.jobId);

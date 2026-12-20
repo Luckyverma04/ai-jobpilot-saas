@@ -1,3 +1,5 @@
+import { EmailCheck } from './EmailCheck';
+import { Navigate } from 'react-router-dom';
 import { Flight } from '@/components/Flight';
 import { triggerLoginRocket } from '@/components/RocketLaunch';
 import type { z } from 'zod';
@@ -29,6 +31,15 @@ const actions = {
 type Mode = keyof typeof actions;
 export function AuthPage({ mode }: { mode: Mode }) {
   const { hash } = useLocation();
+  const user = useSession();
+  if (mode === 'verify-email' && !new URLSearchParams(hash.slice(1)).get('token')) {
+    if (!user) return <Navigate to="/login" replace />;
+    return user.emailVerified ? (
+      <Navigate to="/dashboard" replace />
+    ) : (
+      <EmailCheck key={user.id} email={user.email} id={user.id} />
+    );
+  }
   return <AuthForm key={mode + hash} mode={mode} hash={hash} />;
 }
 function AuthForm({ mode, hash }: { mode: Mode; hash: string }) {
@@ -50,15 +61,13 @@ function AuthForm({ mode, hash }: { mode: Mode; hash: string }) {
     mutationFn: async (data: Record<string, string>) => {
       const result = await publicPost(mode, data);
       if (mode === 'login' || mode === 'signup') {
-        if (mode === 'login') triggerLoginRocket();
-        setSession(AuthSessionSchema.parse(result));
+        const session = AuthSessionSchema.parse(result);
+        if (mode === 'login' && session.user.emailVerified) triggerLoginRocket();
+        setSession(session);
       } else if (mode === 'verify-email') {
         if (user) {
-          try {
-            updateUser(AuthUserSchema.parse(await authorized('/auth/me')));
-          } catch {
-            updateUser({ emailVerified: true });
-          }
+          const current = AuthUserSchema.parse(await authorized('/auth/me'));
+          if (current.id === user.id) updateUser(current);
         }
         setMessage('Email verified.');
       } else if (mode === 'reset-password') {
@@ -148,8 +157,12 @@ function AuthForm({ mode, hash }: { mode: Mode; hash: string }) {
                 <Link to="/forgot-password">Forgot password?</Link>
               </>
             ) : (
-              <Link to={user ? '/settings' : '/login'}>
-                {user ? 'Back to settings' : 'Back to sign in'}
+              <Link to={user ? (user.emailVerified ? '/dashboard' : '/verify-email') : '/login'}>
+                {user
+                  ? user.emailVerified
+                    ? 'Continue to dashboard'
+                    : 'Enter verification code'
+                  : 'Back to sign in'}
               </Link>
             )}
           </div>

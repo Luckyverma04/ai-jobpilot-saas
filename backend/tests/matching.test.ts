@@ -461,6 +461,7 @@ it('stores only allowlisted footprints under the authenticated user and restrict
     report = '/api/v1/admin/activity';
   const event = { action: 'visit', route: '/jobs' };
   await api.post(url).send(event).expect(401);
+  await db.user.update({where:{email:'activity@example.org'},data:{emailVerified:true}});
   await api
     .post(url)
     .set('Authorization', token)
@@ -476,6 +477,7 @@ it('stores only allowlisted footprints under the authenticated user and restrict
   const previous = env.ADMIN_EMAILS;
   try {
     env.ADMIN_EMAILS = ['activity@example.org'];
+    await db.user.update({where:{email:'activity@example.org'},data:{emailVerified:false}});
     await api.get(report).set('Authorization', token).expect(403);
     await db.user.update({ where: { id: owner.body.data.user.id }, data: { emailVerified: true } });
     const data = (
@@ -508,6 +510,7 @@ it('isolates the feed, scores, saved state and verified model charges', async ()
   const userId = a.body.data.user.id;
   const A = 'Bearer ' + a.body.data.accessToken;
   const B = 'Bearer ' + (await signup('b@example.org')).body.data.accessToken;
+  await db.user.update({where:{email:'b@example.org'},data:{emailVerified:true}});
   const url = 'https://example.org/job';
   const source = await db.jobSource.create({
     data: { type: 'GREENHOUSE', name: 'Board', baseUrl: url },

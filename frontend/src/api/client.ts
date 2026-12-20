@@ -53,7 +53,7 @@ export async function apiFetch<T>(
 }
 
 export const queryClient = new QueryClient({
-  defaultOptions: { queries: { staleTime: 10000, refetchOnWindowFocus: false, retry: false } },
+  defaultOptions: { queries: { staleTime: 30000, refetchOnWindowFocus: false, retry: false } },
 });
 let session: AuthSessionResponse | null | undefined;
 const listeners = new Set<() => void>();

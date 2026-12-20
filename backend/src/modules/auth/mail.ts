@@ -16,20 +16,90 @@ const smtp = env.SMTP_HOST
     })
   : null;
 
+const backup = env.SMTP_BACKUP_HOST
+  ? nodemailer.createTransport({
+      host: env.SMTP_BACKUP_HOST,
+      port: env.SMTP_BACKUP_PORT,
+      secure: env.SMTP_BACKUP_PORT === 465,
+      requireTLS: true,
+      connectionTimeout: 5000,
+      greetingTimeout: 5000,
+      socketTimeout: 10000,
+      auth: env.SMTP_BACKUP_USER
+        ? { user: env.SMTP_BACKUP_USER, pass: env.SMTP_BACKUP_PASS }
+        : undefined,
+    })
+  : null;
+// Use the transactional HTTP API first. Never log payloads, credentials or provider responses.
+async function sendBrevo(recipients: string[], subject: string, textContent: string) {
+  const key = env.BREVO_API_KEY;
+  const email = env.BREVO_FROM || env.SMTP_FROM;
+  if (!key || !email) return false;
+  try {
+    const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000),
+      headers: { 'api-key': key, 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({
+        sender: { name: 'AI JobPilot', email },
+        subject,
+        textContent,
+        // Each recipient gets a separate envelope, never a shared To list.
+        ...(recipients.length === 1
+          ? { to: [{ email: recipients[0] }] }
+          : { messageVersions: recipients.map((address) => ({ to: [{ email: address }] })) }),
+      }),
+    });
+    if (response.ok) return true;
+    logger.warn({ status: response.status }, 'Brevo rejected email');
+  } catch {
+    logger.warn('Brevo connection unavailable');
+  }
+  return false;
+}
+
 export async function deliver(
   to: string,
   action: 'verify-email' | 'reset-password',
   token: string,
+  code?: string,
+  preferBackup = false,
 ) {
   const link = env.APP_BASE_URL + '/' + action + '#token=' + token;
+  const message = code
+    ? 'Your AI JobPilot verification code is ' +
+      code +
+      '. It expires in 10 minutes. Never share this code.\n\nAlternatively, use this private verification link within 24 hours: ' +
+      link
+    : 'Open this private link to continue: ' + link;
+  const subject = code ? 'Verify your AI JobPilot email' : 'AI JobPilot • ' + action;
+  if (await sendBrevo([to], subject, message)) return;
   if (smtp) {
-    await smtp.sendMail({
-      from: env.SMTP_FROM,
-      to,
-      subject: 'AI JobPilot • ' + action,
-      text: 'Open this private link to continue: ' + link,
-    });
-  } else if (env.NODE_ENV === 'development') {
+    const primary = { transport: smtp, from: env.SMTP_FROM };
+    const senders = [primary];
+    if (backup && action === 'verify-email') {
+      const alternate = { transport: backup, from: env.SMTP_BACKUP_FROM };
+      if (preferBackup) senders.unshift(alternate);
+      else senders.push(alternate);
+    }
+    for (const { transport, from } of senders) {
+      try {
+        const result = await transport.sendMail({
+          from,
+          to,
+          subject,
+          text: message,
+        });
+        if (result.accepted.length) return;
+      } catch {
+        logger.warn('Email transport unavailable');
+      }
+    }
+    throw new Error('Mail not accepted');
+  } else if (env.BREVO_API_KEY || env.NODE_ENV !== 'development') {
+    throw new Error('Mail not accepted');
+  } else {
     // Single-use local mail preview. No token in the console, request URL or on disk.
     const preview = createServer((req, res) => {
       const addr = preview.address();
@@ -50,7 +120,7 @@ export async function deliver(
           'Cache-Control': 'no-store',
           'X-Content-Type-Options': 'nosniff',
         })
-        .end(link);
+        .end(message);
       preview.close();
     });
     preview.on('error', () => logger.warn('Local preview unavailable'));
@@ -80,6 +150,7 @@ export function redactMailSecrets(value: string): string {
       '[REDACTED_TOKEN]',
     )
     .replace(/([a-z]+:\/\/)[^\s/@]+:[^\s/@]+@/gi, '$1[REDACTED]@')
+    .replace(/xkeysib-[\w-]+/gi, '[REDACTED_KEY]')
     .replace(/AIza[0-9A-Za-z\-_]{10,}/g, '[REDACTED_GEMINI_KEY]')
     .replace(/sk-or-v1-[0-9A-Za-z\-_]{10,}/g, '[REDACTED_KEY]')
     .replace(/gsk_[0-9A-Za-z\-_]{10,}/g, '[REDACTED_KEY]')
@@ -105,11 +176,14 @@ export async function sendSystemEmail(params: {
   const safeSubject = redactMailSecrets(params.subject).replace(/[\r\n]/g, ' ');
   const safeText = redactMailSecrets(params.text);
 
-  if (smtp) {
+  if (env.BREVO_API_KEY || smtp) {
     const id = JSON.stringify([recipients.sort(), safeSubject, safeText]);
     const existing = pendingMail.get(id);
     if (existing) return existing;
     const work = (async () => {
+      if (await sendBrevo(recipients, safeSubject, safeText))
+        return { delivered: true, recipients: recipients.length };
+      if (!smtp) return { delivered: false, recipients: 0 };
       const info = await smtp.sendMail({
         from: env.SMTP_FROM,
         bcc: recipients,
@@ -126,6 +200,6 @@ export async function sendSystemEmail(params: {
     }
   }
 
-  logger.info({ recipientCount: recipients.length }, 'SMTP not configured; system email skipped');
+  logger.info({ recipientCount: recipients.length }, 'Email delivery not configured; system email skipped');
   return { delivered: false, recipients: recipients.length };
 }

@@ -51,7 +51,12 @@ export const getReadiness = asyncHandler(async (req, res) => {
         s3Configured,
         env.NODE_ENV === 'production',
       ),
-      check('SMTP configuration', !!env.SMTP_HOST, !!env.SMTP_FROM, env.NODE_ENV === 'production'),
+      check(
+        'Email configuration',
+        !!(env.BREVO_API_KEY || env.SMTP_HOST),
+        !!(env.SMTP_FROM || env.BREVO_FROM),
+        env.NODE_ENV === 'production',
+      ),
       check('Chromium executable', true, playwrightAvailable),
     ],
   });

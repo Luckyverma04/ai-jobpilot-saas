@@ -58,6 +58,7 @@ it('scopes analytics and workflow notifications across accounts', async () => {
   await db.user.update({ where: { id: userId }, data: { emailVerified: true } });
   const a = 'Bearer ' + first.accessToken,
     b = 'Bearer ' + (await signup('second@example.org')).body.data.accessToken;
+  await db.user.update({where:{email:'second@example.org'},data:{emailVerified:true}});
   const get = (path: string, token = a) => api.get(path).set('Authorization', token);
   const post = (path: string, body = {}, token = a) =>
     api.post(path).set('Authorization', token).send(body);

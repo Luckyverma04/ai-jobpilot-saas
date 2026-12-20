@@ -123,6 +123,16 @@ const envSchema = z
       .string()
       .refine((v) => validUrl(v, ['http:', 'https:'], true))
       .default('http://localhost:5173'),
+    BREVO_API_KEY: optionalString,
+    BREVO_FROM: z.preprocess(
+      (raw) => typeof raw === 'string' ? raw.trim() || undefined : raw,
+      z.string().email().optional(),
+    ),
+    SMTP_BACKUP_HOST: optionalString,
+    SMTP_BACKUP_PORT: intFlag(1, 65535, 587),
+    SMTP_BACKUP_USER: optionalString,
+    SMTP_BACKUP_PASS: optionalString,
+    SMTP_BACKUP_FROM: z.string().email().optional(),
     SMTP_HOST: z.string().min(1).optional(),
     SMTP_PORT: intFlag(1, 65535, 587),
     SMTP_USER: optionalString,
@@ -303,15 +313,21 @@ const envSchema = z
     }
     if (
       data.JWT_ACCESS_SECRET === data.JWT_REFRESH_SECRET ||
+      Boolean(data.SMTP_BACKUP_HOST) !== Boolean(data.SMTP_BACKUP_FROM) ||
+      Boolean(data.SMTP_BACKUP_USER) !== Boolean(data.SMTP_BACKUP_PASS) ||
+      (!!data.SMTP_BACKUP_USER && !data.SMTP_BACKUP_HOST) ||
+      (!!data.SMTP_BACKUP_HOST && !data.SMTP_HOST) ||
       Boolean(data.SMTP_USER) !== Boolean(data.SMTP_PASS) ||
-      Boolean(data.SMTP_HOST) !== Boolean(data.SMTP_FROM) ||
+      (!!data.SMTP_HOST && !data.SMTP_FROM) ||
+      (!!data.BREVO_API_KEY && !(data.BREVO_FROM || data.SMTP_FROM)) ||
+      (!!data.SMTP_FROM && !data.SMTP_HOST && !data.BREVO_API_KEY) ||
       (data.NODE_ENV === 'production' &&
-        (!data.SMTP_HOST || !data.APP_BASE_URL.startsWith('https://')))
+        ((!data.SMTP_HOST && !data.BREVO_API_KEY) || !data.APP_BASE_URL.startsWith('https://')))
     ) {
       ctx.addIssue({
         code: 'custom',
         message:
-          'Use distinct signing keys, paired SMTP settings and HTTPS with SMTP in production',
+          'Use distinct signing keys, valid sender settings and HTTPS with Brevo or SMTP in production',
       });
     }
     if (data.NODE_ENV === 'production' && !data.DATABASE_URL) {

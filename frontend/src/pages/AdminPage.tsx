@@ -895,7 +895,7 @@ function GeminiKeyPoolSection({
           }
         >
           {!sendTestAlert.data.sent && sendTestAlert.data.recipients > 0
-            ? 'SMTP unavailable. No email sent.'
+            ? 'Email delivery unavailable. No email sent.'
             : sendTestAlert.data.sent
               ? `Test alert processed for ${sendTestAlert.data.recipients} admin recipient(s) (${sendTestAlert.data.keyCount} key(s) summarized).`
               : 'No verified admin recipients configured. Set Admin alert email override or ADMIN_EMAILS.'}
@@ -1274,8 +1274,8 @@ function AiControlCenterPanel() {
         .map((e) => (
           <p key={e.id} className="text-xs text-muted-foreground">
             Last test · {new Date(e.createdAt).toLocaleString()} ·{' '}
-            {e.summary.startsWith('SMTP accepted')
-              ? 'SMTP accepted'
+            {/^(SMTP|Email) accepted/.test(e.summary)
+              ? 'Email accepted'
               : e.summary.startsWith('Not sent')
                 ? 'Not sent'
                 : 'Delivery unconfirmed'}
