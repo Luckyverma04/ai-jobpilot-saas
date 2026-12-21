@@ -1,4 +1,4 @@
-import { AI_CREDIT_COSTS, debit } from '../billing/ledger.js';
+import { AI_CREDIT_COSTS, releaseCredits, reserveCredits, settleCredits } from '../billing/ledger.js';
 import { consumeMatchRunQuota } from '../billing/entitlements.js';
 import { notify } from '../notifications/notifications.service.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -378,7 +378,7 @@ async function run(
   const replay = internalOptions?.operationId && await db().aiOperationLedger.findUnique({
     where: { userId_idempotencyKey: { userId, idempotencyKey } },
   });
-  if (replay) throw new AppError(409, 'MATCH_ALREADY_COMPLETED', 'This batch was already charged. Refresh matches.');
+  if (replay && replay.status !== 'RELEASED') throw new AppError(409, 'MATCH_ALREADY_COMPLETED', 'This batch was already charged. Refresh matches.');
   const checkpointTargetId = q.resumeId ?? 'default';
   let reviewOutcome: Awaited<ReturnType<typeof reviewBatchWithMeta>> = {
     accepted: new Map<number, Evaluation>(),
@@ -387,10 +387,24 @@ async function run(
     aiFailure: null,
   };
   let thrownPoolError: unknown = null;
+  // Reserve the batch credit before the provider call so parallel runs cannot overspend.
+  let reserved = false;
   if (eligible.length) {
+    const reservation = await reserveCredits(userId, AI_CREDIT_COSTS.AI_MATCH_REVIEW_BATCH, {
+      idempotencyKey,
+      operation: 'MATCH_REVIEW',
+      description: 'AI match review batch',
+    });
+    if (reservation.reserved && reservation.existing)
+      throw new AppError(409, 'MATCH_ALREADY_COMPLETED', 'This batch was already charged. Refresh matches.');
+    reserved = reservation.reserved;
+  }
+  if (eligible.length && reserved) {
     try {
       reviewOutcome = await reviewBatchWithMeta(eligible, { userId, pool: quota.pool });
     } catch (err) {
+      if (!(err instanceof GeminiPoolExhaustedError))
+        await releaseCredits(userId, idempotencyKey).catch(() => {});
       if (err instanceof GeminiPoolExhaustedError) {
         thrownPoolError = err;
         reviewOutcome = {
@@ -415,26 +429,14 @@ async function run(
     if (target) reviewByJobId.set(target.jobId, reviewed);
   }
   let creditsUsed = 0;
+  // Keep the reservation only when an AI review is actually persisted.
+  const chargeAi = reserved && reviewByJobId.size > 0 && changes.length > 0;
+  if (reserved && !chargeAi) await releaseCredits(userId, idempotencyKey).catch(() => {});
   if (changes.length)
-    await db().$transaction(
+    try {
+      await db().$transaction(
       async (tx) => {
         await lock(tx, userId);
-        if (reviewByJobId.size) {
-          const ok = await debit(
-            tx,
-            userId,
-            AI_CREDIT_COSTS.AI_MATCH_REVIEW_BATCH,
-            'AI match review batch',
-            {
-              idempotencyKey,
-              operation: 'MATCH_REVIEW',
-              vendor: reviewOutcome.vendor ?? 'ai',
-              model: reviewOutcome.model ?? model ?? 'unknown',
-            },
-          );
-          if (ok) creditsUsed = AI_CREDIT_COSTS.AI_MATCH_REVIEW_BATCH;
-          else reviewByJobId.clear();
-        }
         // One parameterized write keeps large match runs within the transaction deadline.
         const now = new Date();
         const batch = JSON.stringify(
@@ -458,7 +460,18 @@ ON CONFLICT ("userId","jobId") DO UPDATE SET
 "engineMode"=EXCLUDED."engineMode","recommendation"=EXCLUDED."recommendation","updatedAt"=EXCLUDED."updatedAt"`;
       },
       { timeout: 60000 },
-    );
+      );
+    } catch (err) {
+      if (chargeAi) await releaseCredits(userId, idempotencyKey).catch(() => {});
+      throw err;
+    }
+  if (chargeAi) {
+    await settleCredits(userId, idempotencyKey, {
+      vendor: reviewOutcome.vendor ?? 'ai',
+      model: reviewOutcome.model ?? model ?? 'unknown',
+    });
+    creditsUsed = AI_CREDIT_COSTS.AI_MATCH_REVIEW_BATCH;
+  }
   const strong = changes.filter(
     (c) => c.result.score >= 80 && (existing.find((r) => r.jobId === c.jobId)?.score ?? 0) < 80,
   );

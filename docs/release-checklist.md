@@ -1,0 +1,36 @@
+# Release checklist
+
+Run this list for every production release. Migrations in this repository are additive, so the order below is safe to repeat.
+
+## 1. Pre-flight
+
+- [ ] CI is green on the release commit (`npm run typecheck`, `npm run lint`, backend and frontend tests, `cd backend && node check-migrations.mjs` prints "No difference detected.").
+- [ ] Secrets are set in the Vercel project (and GitHub for the maintenance workflow):
+  - `DATABASE_URL`, `DIRECT_URL`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`
+  - `CRON_SECRET` (at least 32 random characters) in Vercel **and** as a GitHub repository secret
+  - `MAINTENANCE_URL` (`https://<domain>/api/v1/internal/maintenance/run`) as a GitHub repository secret
+  - Mail, storage (`S3_*`) and provider keys the release depends on
+- [ ] `ENABLE_LIVE_PAYMENTS=false` and `ENABLE_PAID_AI_PROVIDERS=false` unless the release explicitly enables them. Confirm Stripe/Razorpay keys are test-mode while live payments are off.
+- [ ] Stripe webhook includes `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`, `checkout.session.completed` and `charge.refunded`.
+
+## 2. Deploy order
+
+1. **Run migrations first**, before the new code receives traffic: `npx prisma migrate deploy` from `backend/` against `DIRECT_URL`.
+2. Deploy the application (Vercel).
+3. Rebuild the job search index: `npm run jobs:index --workspace=@jobpilot/backend`.
+
+## 3. Smoke checks
+
+- [ ] `GET /ready` returns `ok`.
+- [ ] Log in with an existing account.
+- [ ] Sign up a new account and receive the OTP email.
+- [ ] Resume: upload, download and delete a file.
+- [ ] Job search returns results.
+- [ ] Trigger the maintenance workflow with **Run workflow** (`workflow_dispatch`) and confirm it succeeds.
+- [ ] Admin → maintenance history shows the new run with status `SUCCESS` (or an explained `PARTIAL`) and a `reservations.released` count.
+- [ ] Billing page loads; credits balance matches the previous release.
+
+## 4. After release
+
+- Watch error rates and the billing events ledger for unexpected `AI_REFUND` or `PAYMENT_*` spikes for the first hour.
+- Record the deployed commit and migration name in the release notes.

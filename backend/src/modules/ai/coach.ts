@@ -1,11 +1,12 @@
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { CoachResponse, type CoachRequest } from '@jobpilot/shared';
 import { snapshot, hasEvidence } from '../matching/candidate.js';
 import { evaluate } from '../matching/engine.js';
 import { catalog } from '../jobs/jobs.service.js';
 import { ranking, experienceInfo } from '../jobs/priority.js';
-import { db, lock } from '../auth/session.js';
-import { AI_CREDIT_COSTS, debit } from '../billing/ledger.js';
+import { db } from '../auth/session.js';
+import { AI_CREDIT_COSTS, releaseCredits, reserveCredits, settleCredits } from '../billing/ledger.js';
 import { getPoolForUser } from '../billing/entitlements.js';
 import { selectedAsync, structuredWithMeta } from './provider.js';
 import { GeminiPoolExhaustedError } from './geminiPool.js';
@@ -54,8 +55,8 @@ export async function coach(userId: string, input: z.infer<typeof CoachRequest>,
       path: '/jobs',
     });
 
-  const replay = idempotencyKey && await db().aiOperationLedger.findUnique({
-    where: { userId_idempotencyKey: { userId, idempotencyKey } },
+  const replay = idempotencyKey && await db().aiOperationLedger.findFirst({
+    where: { userId, idempotencyKey, status: { not: 'RELEASED' } },
   });
   const provider = replay ? undefined : await selectedAsync();
   let reason = replay ? 'Already charged for this request. Showing local evidence.' : 'No AI model available. Using local match evidence.',
@@ -63,11 +64,20 @@ export async function coach(userId: string, input: z.infer<typeof CoachRequest>,
     focus = 'strength';
 
   if (provider) {
-    const credit = await db().usageCredit.findUnique({ where: { userId } });
-    if (!credit || credit.aiCreditsRemaining < AI_CREDIT_COSTS.AI_CAREER_COACH) {
+    // Credits are reserved before the provider call so parallel requests cannot overspend.
+    const reserveKey = idempotencyKey ?? 'coach:' + randomUUID();
+    const reservation = await reserveCredits(userId, AI_CREDIT_COSTS.AI_CAREER_COACH, {
+      idempotencyKey: reserveKey,
+      operation: 'CAREER_COACH',
+      description: 'Career coach',
+    });
+    if (!reservation.reserved) {
       reason = 'No AI credits remaining. Using local match evidence.';
+    } else if (reservation.existing) {
+      reason = 'Already charged for this request. Showing local evidence.';
     } else {
       reason = 'Model unavailable or response invalid. Using local match evidence.';
+      let settled = false;
       try {
         const pool = await getPoolForUser(userId);
         const aiResult = await structuredWithMeta(
@@ -121,28 +131,26 @@ export async function coach(userId: string, input: z.infer<typeof CoachRequest>,
           const pick = decision.parse(JSON.parse(aiResult.content));
           const item = options[pick.index];
           if (item && item.fit.score >= options[0]!.fit.score - 10) {
-            const ok = await db().$transaction(async (tx) => {
-              await lock(tx, userId);
-              return debit(tx, userId, AI_CREDIT_COSTS.AI_CAREER_COACH, 'Career coach', {
-                idempotencyKey,
-                operation: 'CAREER_COACH',
-                vendor: aiResult.vendor,
-                model: aiResult.model,
-              });
+            settled = await settleCredits(userId, reserveKey, {
+              vendor: aiResult.vendor,
+              model: aiResult.model,
             });
-            if (ok) {
+            if (settled) {
               index = pick.index;
               focus = pick.focus;
               reason = '';
-            } else {
-              reason = 'No AI credits remaining. Using local match evidence.';
             }
           }
         }
       } catch (err) {
-        if (err instanceof GeminiPoolExhaustedError) throw err;
+        if (err instanceof GeminiPoolExhaustedError) {
+          await releaseCredits(userId, reserveKey).catch(() => {});
+          throw err;
+        }
         /* A failed or unvalidated model request leaves the deterministic plan available without charging credits. */
       }
+      // Any path that did not use the AI pick returns the reserved credit.
+      if (!settled) await releaseCredits(userId, reserveKey).catch(() => {});
     }
   }
 

@@ -82,6 +82,10 @@ export const VerifyRazorpayPaymentSchema = z.strictObject({
   signature: z.string().min(16).max(256),
   planCode: z.enum([PlanCode.PRO, PlanCode.SCALE]),
 });
+export const CancelSubscriptionResultSchema = z.strictObject({
+  cancelAtPeriodEnd: z.literal(true),
+  currentPeriodEnd: z.string().datetime().nullable(),
+});
 export const BillingOverviewSchema = z.strictObject({
   sandbox: z.boolean(),
   providers: z
@@ -177,6 +181,7 @@ export type GrantCreditsDto = z.infer<typeof GrantCreditsSchema>;
 export type BillingEventDto = z.infer<typeof BillingEventSchema>;
 export type CheckoutRequestDto = z.infer<typeof CheckoutRequestSchema>;
 export type CheckoutSessionDto = z.infer<typeof CheckoutSessionSchema>;
+export type CancelSubscriptionResultDto = z.infer<typeof CancelSubscriptionResultSchema>;
 export type VerifyRazorpayPaymentDto = z.infer<typeof VerifyRazorpayPaymentSchema>;
 
 export const INR_AMOUNTS_PAISE: Record<'PRO' | 'SCALE', number> = {

@@ -11,6 +11,8 @@ import {
   resolvePlanTier,
   tomorrow,
 } from './ledger.js';
+import { db } from '../auth/session.js';
+import { cancelStripeAtPeriodEnd, stripeCancelable } from './stripe.js';
 import { livePaymentsEnabled, razorpayConfigured, stripeConfigured } from './payments.js';
 
 type Action =
@@ -174,5 +176,51 @@ export async function billing(userId: string, action?: Action) {
         };
       }),
     });
+  });
+}
+
+const noCancelable = () =>
+  new AppError(
+    409,
+    'NO_CANCELABLE_SUBSCRIPTION',
+    'There is no active recurring subscription to cancel.',
+  );
+
+/**
+ * Ends renewal of the caller's own recurring Stripe subscription at period end.
+ * Access and credits are untouched; the customer.subscription.deleted webhook downgrades later.
+ */
+export async function cancelSubscription(userId: string) {
+  const current = await db().subscription.findUnique({ where: { userId } });
+  if (current) assertOwnership(userId, current);
+  if (!stripeCancelable(current)) throw noCancelable();
+  const subscriptionId = current.providerSubscriptionId;
+  const stripe = await cancelStripeAtPeriodEnd(subscriptionId);
+  return serial(userId, async (tx) => {
+    const latest = await tx.subscription.findUnique({ where: { userId } });
+    if (latest) assertOwnership(userId, latest);
+    if (!stripeCancelable(latest) || latest.providerSubscriptionId !== subscriptionId)
+      throw new AppError(409, 'SUBSCRIPTION_CHANGED', 'Your subscription changed. Please review it and retry.');
+    const externalEventId = 'stripe:cancel-requested:' + subscriptionId;
+    const seen = await tx.billingEvent.findUnique({
+      where: { externalEventId },
+      select: { id: true, userId: true },
+    });
+    if (seen) assertOwnership(userId, seen);
+    else {
+      const usage = await tx.usageCredit.findUniqueOrThrow({ where: { userId } });
+      assertOwnership(userId, usage);
+      await event(
+        tx,
+        userId,
+        'CANCEL_REQUESTED',
+        'Subscription set to cancel at period end',
+        0,
+        usage.aiCreditsRemaining,
+        externalEventId,
+      );
+    }
+    const end = stripe.currentPeriodEnd ?? latest.currentPeriodEnd;
+    return { cancelAtPeriodEnd: true as const, currentPeriodEnd: end ? end.toISOString() : null };
   });
 }

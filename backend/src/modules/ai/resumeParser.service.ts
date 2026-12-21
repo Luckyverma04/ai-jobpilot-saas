@@ -1,7 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { ParsedResumeContentSchema, type ParsedResumeContent } from '@jobpilot/shared';
-import { db, lock } from '../auth/session.js';
-import { AI_CREDIT_COSTS, debit } from '../billing/ledger.js';
+import { AI_CREDIT_COSTS, releaseCredits, reserveCredits, settleCredits } from '../billing/ledger.js';
 import { getPoolForUser } from '../billing/entitlements.js';
 import { structuredWithMeta, type StructuredFailureInfo } from '../ai/provider.js';
 
@@ -74,12 +74,27 @@ export async function parseResume(
   let canUseAI = allowAI;
   let pool: 'FREE' | 'PREMIUM' = 'FREE';
 
+  let reserveKey: string | null = null;
+  let owned = false;
   if (canUseAI && options?.userId) {
-    const credit = await db().usageCredit.findUnique({ where: { userId: options.userId } });
-    if (!credit || credit.aiCreditsRemaining < AI_CREDIT_COSTS.AI_RESUME_ANALYSIS) {
+    // Reserve before the provider call so parallel parses cannot overspend the balance.
+    const key = options.idempotencyKey ?? 'resume-parse:' + randomUUID();
+    const reservation = await reserveCredits(options.userId, AI_CREDIT_COSTS.AI_RESUME_ANALYSIS, {
+      idempotencyKey: key,
+      operation: 'RESUME_PARSE',
+      description: 'AI resume analysis',
+    });
+    if (!reservation.reserved) {
       canUseAI = false;
     } else {
-      pool = await getPoolForUser(options.userId);
+      reserveKey = key;
+      owned = !reservation.existing;
+      try {
+        pool = await getPoolForUser(options.userId);
+      } catch (err) {
+        if (owned) await releaseCredits(options.userId, key).catch(() => {});
+        throw err;
+      }
     }
   }
 
@@ -125,16 +140,13 @@ export async function parseResume(
     try {
       const checked = checkEvidence(JSON.parse(aiResult.content), text);
       let billed = true;
-      if (options?.userId) {
-        billed = await db().$transaction(async (tx) => {
-          await lock(tx, options.userId!);
-          return debit(tx, options.userId!, AI_CREDIT_COSTS.AI_RESUME_ANALYSIS, 'AI resume analysis', {
-            idempotencyKey: options.idempotencyKey,
-            operation: 'RESUME_PARSE',
+      if (options?.userId && reserveKey) {
+        if (owned)
+          billed = await settleCredits(options.userId, reserveKey, {
             vendor: aiResult.vendor,
             model: aiResult.model,
           });
-        });
+        if (billed) owned = false;
       }
       if (billed) {
         return {
@@ -150,6 +162,10 @@ export async function parseResume(
       /* Invalid or ungrounded AI outputs never deduct credits and fall back to literal extraction. */
     }
   }
+
+  // The AI result was not used: return any credit still reserved for it.
+  if (owned && reserveKey && options?.userId)
+    await releaseCredits(options.userId, reserveKey).catch(() => {});
 
   const data: ParsedResumeContent = {
     basics: {},

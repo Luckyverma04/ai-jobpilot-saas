@@ -840,9 +840,14 @@ model AiOperationLedger {
   vendor         String
   model          String
   createdAt      DateTime @default(now())
+  status         String   @default("CHARGED")
+  reservedAt     DateTime?
+  settledAt      DateTime?
+  bonusPortion   Int      @default(0)
 
   @@unique([userId, idempotencyKey])
   @@index([createdAt])
+  @@index([status, reservedAt])
 }
 
 model AiTaskCheckpoint {

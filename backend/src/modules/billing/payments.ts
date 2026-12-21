@@ -441,6 +441,16 @@ async function paymentOwner(provider: 'STRIPE' | 'RAZORPAY', providerPaymentId: 
   return rows.length === 1 ? rows[0]!.userId : null;
 }
 
+// Webhooks for erased or unknown accounts are acknowledged without writing anything, so the
+// provider stops retrying and no handler hits a missing row.
+async function accountLive(userId: string) {
+  const [user, credit] = await Promise.all([
+    db().user.findUnique({ where: { id: userId }, select: { deletedAt: true } }),
+    db().usageCredit.findUnique({ where: { userId }, select: { userId: true } }),
+  ]);
+  return !!user && !user.deletedAt && !!credit;
+}
+
 export async function handleStripeWebhook(
   rawBody: Buffer | undefined,
   signature: string | undefined,
@@ -504,6 +514,7 @@ export async function handleStripeWebhook(
   if (!userId || !z.string().uuid().safeParse(userId).success) {
     return { received: true, ignored: true };
   }
+  if (!(await accountLive(userId))) return { received: true, ignored: true };
 
   const externalEventId = `stripe:${payload.id}`;
   if (payload.type === 'checkout.session.completed' || payload.type === 'invoice.paid') {
@@ -708,6 +719,7 @@ export async function handleRazorpayWebhook(
       ? await paymentOwner('RAZORPAY', paymentId)
       : (receipt?.userId ?? z.string().uuid().safeParse(notes.userId).data);
   if (!userId) return { received: true, ignored: true };
+  if (!(await accountLive(userId))) return { received: true, ignored: true };
   const dedupKey =
     paid || refund || parsed.event === 'payment.failed' ? paymentId : subId && 'cancel:' + subId;
   if (!dedupKey) return { received: true, ignored: true };

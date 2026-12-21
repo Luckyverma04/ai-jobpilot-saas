@@ -49,7 +49,7 @@ export const errorHandler: ErrorRequestHandler = (err: unknown, req, res, next) 
 
   if (err instanceof AppError) {
     if (
-      (err.statusCode < 500 || err.statusCode === 503) &&
+      (err.statusCode < 500 || err.statusCode === 502 || err.statusCode === 503) &&
       err.isOperational
     ) {
       res.status(err.statusCode).json(

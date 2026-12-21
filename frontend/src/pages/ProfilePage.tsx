@@ -19,7 +19,7 @@ import {
   EmploymentType,
   WorkMode,
 } from '@jobpilot/shared';
-import { authorized, useSession, setSession, updateUser } from '@/api/client';
+import { ApiClientError, authorized, useSession, setSession, updateUser } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Sheet } from '@/components/ResultTools';
@@ -859,7 +859,10 @@ export function SettingsPage() {
             </div>
             {deletion.error && (
               <p role="alert" className="text-sm text-destructive">
-                {deletion.error.message}
+                {deletion.error instanceof ApiClientError &&
+                deletion.error.code === 'SUBSCRIPTION_CANCEL_FAILED'
+                  ? 'We could not cancel your subscription, so your account was not deleted. Please try again.'
+                  : deletion.error.message}
               </p>
             )}
           </div>

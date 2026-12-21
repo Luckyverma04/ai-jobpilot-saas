@@ -12,6 +12,7 @@ import { assertOwnership } from '../../utils/assertOwnership.js';
 import { AppError } from '../../utils/AppError.js';
 import { db, active, lock, denied } from '../auth/session.js';
 import { setPassword } from '../auth/auth.service.js';
+import { cancelStripeSubscriptionNow, stripeCancelable } from '../billing/stripe.js';
 
 export const dateOnly = (d: Date) => d.toISOString().slice(0, 10);
 export function serialize<T extends { startDate: Date; endDate: Date | null }>(row: T) {
@@ -76,9 +77,21 @@ export async function change(userId: string, data: ChangePasswordDto) {
   );
 }
 export async function remove(userId: string) {
+  // Stop recurring billing first: if Stripe cannot be reached nothing is deleted.
+  const subscription = await db().subscription.findUnique({ where: { userId } });
+  const canceled = stripeCancelable(subscription) ? subscription.providerSubscriptionId : null;
+  if (canceled) await cancelStripeSubscriptionNow(canceled);
   await db().$transaction(
     async (tx) => {
       await lock(tx, userId);
+      const latest = await tx.subscription.findUnique({ where: { userId } });
+      // A different live Stripe subscription appeared meanwhile: abort rather than leave it billing.
+      if (stripeCancelable(latest) && latest.providerSubscriptionId !== canceled)
+        throw new AppError(
+          409,
+          'SUBSCRIPTION_CHANGED',
+          'Your subscription changed. Please try deleting your account again.',
+        );
       const where = { userId };
       // The user is anonymized, not physically deleted. Account cascades do not run.
       // Remove evaluations before their referenced turns, sessions and question sets.

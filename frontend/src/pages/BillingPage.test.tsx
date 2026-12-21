@@ -8,7 +8,7 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { MemoryRouter } from 'react-router-dom';
 const id = '550e8400-e29b-41d4-a716-446655440000';
 
-function mount(sandbox = true, gateway = false) {
+function mount(sandbox = true, gateway = false, sub: Record<string, unknown> = {}) {
   setSession({
     user: {
       id,
@@ -49,6 +49,14 @@ function mount(sandbox = true, gateway = false) {
           },
         }),
       };
+    if (url.endsWith('/billing/cancel'))
+      return {
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: { cancelAtPeriodEnd: true, currentPeriodEnd: '2027-01-15T00:00:00.000Z' },
+        }),
+      };
     if (url.endsWith('/razorpay/verify')) planCode = 'PRO';
     if (url.endsWith('/change-plan')) planCode = body.planCode;
     if (url.endsWith('/topup')) bonus += body.amount;
@@ -58,7 +66,7 @@ function mount(sandbox = true, gateway = false) {
       availablePlans,
       providers: { stripeEnabled: false, razorpayEnabled: gateway },
       recentCreditEvents: [],
-      subscription: { planCode, status: 'ACTIVE', currentPeriodEnd: now },
+      subscription: { planCode, status: 'ACTIVE', currentPeriodEnd: now, ...sub },
       usage: {
         dailyApplicationsUsed: 2,
         maxApplicationsPerDay: 10,
@@ -159,4 +167,21 @@ it('offers recovery without exposing render errors', () => {
   }
   expect(screen.getByRole('alert')).not.toHaveTextContent('private-details');
   expect(screen.getByText('Reload page')).toBeVisible();
+});
+
+it('offers cancellation only for an active Stripe plan and confirms before calling', async () => {
+  const mock = mount(false, false, { planCode: 'PRO', provider: 'STRIPE' });
+  await screen.findByText('PRO · ACTIVE');
+  fireEvent.click(screen.getByRole('button', { name: 'Subscription and account totals' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel subscription' }));
+  expect(mock.mock.calls.some(([url]) => String(url).endsWith('/billing/cancel'))).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm cancellation' }));
+  await screen.findByText(/Your subscription will end/);
+  expect(mock.mock.calls.filter(([url]) => String(url).endsWith('/billing/cancel'))).toHaveLength(1);
+});
+it('hides cancellation for Razorpay and free plans', async () => {
+  mount(false, false, { planCode: 'PRO', provider: 'RAZORPAY' });
+  await screen.findByText('PRO · ACTIVE');
+  fireEvent.click(screen.getByRole('button', { name: 'Subscription and account totals' }));
+  expect(screen.queryByRole('button', { name: 'Cancel subscription' })).toBeNull();
 });

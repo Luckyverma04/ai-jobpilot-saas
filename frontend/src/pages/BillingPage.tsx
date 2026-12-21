@@ -6,6 +6,7 @@ import { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { BillingOverviewSchema, CheckoutSessionSchema, type PlanTierDto } from '@jobpilot/shared';
 import { authorized, useSession } from '@/api/client';
+import { cancelSubscription } from '@/api/billing';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Check, Coins, Gauge, ReceiptText, WalletCards } from 'lucide-react';
@@ -212,6 +213,14 @@ export default function BillingPage() {
       }
     },
   });
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const cancel = useMutation({
+    mutationFn: cancelSubscription,
+    onSuccess: async () => {
+      setConfirmCancel(false);
+      await client.invalidateQueries({ queryKey: key });
+    },
+  });
   const ask = (action: Action) => {
     mutation.reset();
     setPending(action);
@@ -228,6 +237,8 @@ export default function BillingPage() {
     );
   const { subscription: s, usage: u, sandbox, providers } = data;
   const enabled = sandbox && !mutation.isPending;
+  const canCancel =
+    s.provider === 'STRIPE' && s.planCode !== 'FREE' && !s.complimentary && s.status === 'ACTIVE';
   const gatewayActive = Boolean(providers?.stripeEnabled || providers?.razorpayEnabled);
   const modeBadge = sandbox
     ? 'Development sandbox'
@@ -290,6 +301,56 @@ export default function BillingPage() {
               Allowance renews {date(s.currentPeriodEnd)}
             </p>
             {s.adminNote && <p className="text-xs text-muted-foreground">{s.adminNote}</p>}
+            {canCancel && !cancel.isSuccess && (
+              <div className="space-y-2">
+                {confirmCancel ? (
+                  <>
+                    <p className="text-xs">
+                      Cancel your subscription? You keep your plan until the current period ends,
+                      then it will not renew.
+                    </p>
+                    <div className="flex gap-2">
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        loading={cancel.isPending}
+                        disabled={cancel.isPending}
+                        onClick={() => cancel.mutate()}
+                      >
+                        Confirm cancellation
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={cancel.isPending}
+                        onClick={() => setConfirmCancel(false)}
+                      >
+                        Keep subscription
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      cancel.reset();
+                      setConfirmCancel(true);
+                    }}
+                  >
+                    Cancel subscription
+                  </Button>
+                )}
+              </div>
+            )}
+            {cancel.isError && <p role="alert" className="text-xs">{cancel.error.message}</p>}
+            {cancel.isSuccess && (
+              <p role="status" className="text-xs">
+                Your subscription will end{' '}
+                {cancel.data.currentPeriodEnd ? 'on ' + date(cancel.data.currentPeriodEnd) : 'at the end of the period'}
+                . You will not be charged again.
+              </p>
+            )}
           </div>
           <div className="space-y-3 rounded-xl border bg-card p-5">
             <h3 className="text-sm text-muted-foreground">AI credits remaining</h3>

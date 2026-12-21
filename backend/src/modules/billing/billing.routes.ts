@@ -1,6 +1,7 @@
 import { Router, type Request } from 'express';
 import { z } from 'zod';
 import {
+  CancelSubscriptionResultSchema,
   ChangePlanSchema,
   CheckoutRequestSchema,
   GrantCreditsSchema,
@@ -8,7 +9,7 @@ import {
 } from '@jobpilot/shared';
 import { requireAuth, requireVerified, actor } from '../auth/session.js';
 import { endpoint, limit } from '../../utils/endpoint.js';
-import { billing } from './billing.service.js';
+import { billing, cancelSubscription } from './billing.service.js';
 import { getUsageMeter } from './entitlements.js';
 import {
   createCheckout,
@@ -69,6 +70,16 @@ billingRouter.post(
   requireVerified,
   throttle,
   endpoint(async (req) => createCheckout(actor(req).id, CheckoutRequestSchema.parse(req.body))),
+);
+billingRouter.post(
+  '/cancel',
+  requireAuth,
+  requireVerified,
+  throttle,
+  endpoint(async (req) => {
+    empty.parse(req.body ?? {});
+    return CancelSubscriptionResultSchema.parse(await cancelSubscription(actor(req).id));
+  }),
 );
 billingRouter.post(
   '/razorpay/verify',

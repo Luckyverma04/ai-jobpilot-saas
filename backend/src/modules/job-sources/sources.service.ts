@@ -1,4 +1,5 @@
 import { setTimeout as wait } from 'node:timers/promises';
+import { releaseStaleReservations } from '../billing/ledger.js';
 import { z } from 'zod';
 import {
   fixedFeeds,
@@ -507,6 +508,9 @@ export async function runMaintenanceCycle(
         const drained = await drainStorage(db());
         storage = { removed: drained.removed, failed: drained.failed };
       }
+      let reservations = { released: 0 };
+      if (passed()) stoppedEarly = true;
+      else reservations = { released: await releaseStaleReservations() };
       if (passed()) stoppedEarly = true;
       const summary = {
         syncCount: syncResults.length,
@@ -514,6 +518,7 @@ export async function runMaintenanceCycle(
         cleanup,
         rematch,
         storage,
+        reservations,
         stoppedEarly,
       };
       const status =
