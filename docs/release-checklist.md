@@ -47,3 +47,11 @@ Run this list for every production release. Migrations in this repository are ad
 - [ ] Ask about a known implementation and an unrelated topic. Check the code link and the no-evidence response.
 - [ ] Optional configured app: install for a selected test repository, authorize on the same origin, select it and verify read-only lines. Test denied consent and expired authorization. Verify another account cannot see, query or link it.
 - [ ] Disconnect GitHub and verify private snapshots, documents, chunks and guide links disappear while public snapshots remain. Verify account deletion against isolated fixtures.
+
+### Phase 24 · Resume Intelligence
+
+- [ ] Verify migration `20261225120000_resume_intelligence` on staging and run the isolated migration drift check.
+- [ ] Upload a PDF and DOCX, open Review → Intelligence and analyze with and without a job. Confirm weak skills, citations and learn-or-skip gaps.
+- [ ] Tailor for a job. Reject one change, save another and compare the uploaded and derived versions. Verify a second account cannot open the draft.
+- [ ] Open both templates, export PDF using browser print, and check TXT and Markdown. Check that page navigation and controls are absent from the PDF.
+- [ ] Check free limit, paid fallback, application link removal, and account erasure with test accounts.

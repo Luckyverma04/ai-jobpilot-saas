@@ -1,3 +1,4 @@
+import { Studio } from '@/components/resumes/Studio';
 import { Sheet } from '@/components/ResultTools';
 import { PrepLink } from '@/components/interview/PracticePreferences';
 import { Loader } from '@/components/ui/Loader';
@@ -227,7 +228,9 @@ export function ResumePage() {
   const [target, setTarget] = useState<UploadTarget>();
   const [selected, setSelected] = useState<string>();
   const [versionId, setVersion] = useState<string>();
-  const [preview, setPreview] = useState(false);
+  const initialJob = new URLSearchParams(window.location.search).get('job') ?? '';
+  const [preview, setPreview] = useState(initialJob ? 2 : 0);
+  const autoOpened = useRef(false);
   const [dirty, setDirty] = useState(false);
   const [actionsFor, setActionsFor] = useState<ResumeDto | null>(null);
   const [versionToolsOpen, setVersionToolsOpen] = useState(false);
@@ -246,6 +249,12 @@ export function ResumePage() {
         ? 5000
         : false,
   });
+  useEffect(() => {
+    if (initialJob && !autoOpened.current && list.data?.length) {
+      autoOpened.current = true;
+      setSelected((list.data.find((r) => r.isDefault) ?? list.data[0])?.id);
+    }
+  }, [initialJob, list.data]);
   const detail = useQuery({
     queryKey: [...key, selected],
     enabled: !!selected,
@@ -271,7 +280,7 @@ export function ResumePage() {
   function open(id?: string, v?: string) {
     setSelected(id);
     setVersion(v);
-    setPreview(false);
+    setPreview(initialJob ? 2 : 0);
     setDirty(false);
   }
   function upload(data: FormData) {
@@ -590,23 +599,33 @@ export function ResumePage() {
                   </p>
                 )}
                 <div className="flex flex-wrap gap-2">
-                  {['Structured editor', 'Extracted text'].map((title, i) => (
+                  {['Structured editor', 'Extracted text', 'Intelligence'].map((title, i) => (
                     <Button
                       key={title}
                       size="sm"
-                      variant={preview === !!i ? 'default' : 'secondary'}
-                      onClick={() => setPreview(!!i)}
+                      variant={preview === i ? 'default' : 'secondary'}
+                      aria-pressed={preview === i}
+                      onClick={() => setPreview(i)}
                     >
                       {title}
                     </Button>
                   ))}
                 </div>
-                {preview && (
+                {preview === 2 && (
+                  <Studio
+                    key={version.id}
+                    resumeId={selected}
+                    version={version}
+                    versions={detail.data?.versions ?? []}
+                    initialJob={initialJob}
+                  />
+                )}
+                {preview === 1 && (
                   <pre className="max-h-[65vh] overflow-auto whitespace-pre-wrap break-words rounded-xl border border-border bg-card p-5 font-sans text-sm leading-6 text-foreground">
                     {version.extractedText}
                   </pre>
                 )}
-                <div hidden={preview}>
+                <div hidden={preview !== 0}>
                   <ResumeEditor
                     key={version.id + version.updatedAt}
                     version={version}
@@ -630,7 +649,9 @@ export function ResumePage() {
                     }
                   />
                 </div>
-                <Sync key={version.id} version={version} busy={busy || dirty} submit={sync} />
+                {preview !== 2 && (
+                  <Sync key={version.id} version={version} busy={busy || dirty} submit={sync} />
+                )}
               </>
             )}
           </section>

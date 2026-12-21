@@ -23,7 +23,12 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { display } from './SourcesPanel';
 import { Timeline, useActivity } from './AutomationPage';
-import { ApplicationBoard, TrackingPanel, downloadPrivate, type BoardStatus } from './ApplicationBoard';
+import {
+  ApplicationBoard,
+  TrackingPanel,
+  downloadPrivate,
+  type BoardStatus,
+} from './ApplicationBoard';
 const base = '/applications';
 const viewKey = 'jobpilot:applications:view';
 const readView = (): 'list' | 'board' => {
@@ -111,6 +116,12 @@ function Studio({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
         <Badge>{display(row.status)}</Badge>
+        <a
+          className="text-sm underline"
+          href={'/resumes?job=' + row.jobId + '&application=' + row.id}
+        >
+          Choose a tailored version
+        </a>
         <Badge variant="outline">
           {row.engineMode === 'AI_STRUCTURED' ? 'AI assisted' : 'Template'}
         </Badge>
@@ -472,17 +483,17 @@ export default function ApplicationsPage() {
             >
               Interview calendar
             </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            aria-haspopup="dialog"
-            aria-expanded={statusSheetOpen}
-            onClick={() => setStatusSheetOpen(true)}
-          >
-            <SlidersHorizontal size={14} />
-            Search & filters {status ? ' · ' + display(status) : ''}{' '}
-            {search ? ' · ' + search.slice(0, 16) : ''}
-          </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              aria-haspopup="dialog"
+              aria-expanded={statusSheetOpen}
+              onClick={() => setStatusSheetOpen(true)}
+            >
+              <SlidersHorizontal size={14} />
+              Search & filters {status ? ' · ' + display(status) : ''}{' '}
+              {search ? ' · ' + search.slice(0, 16) : ''}
+            </Button>
           </div>
         }
       />
@@ -653,39 +664,39 @@ export default function ApplicationsPage() {
         </>
       )}
       {!board && (
-      <Results
-        key={JSON.stringify(data?.items.map((x) => x.id))}
-        name="applications"
-        columns={['Title', 'Company', 'Status', 'Updated']}
-        rows={(data?.items ?? []).map((r) => ({
-          id: r.id,
-          values: [r.job.title, r.job.companyName, display(r.status), r.updatedAt],
-        }))}
-      >
-        {data?.items.map((r) => (
-          <div className="application-row" key={r.id}>
-            <Pick id={r.id} label={r.job.title} />
-            <button
-              aria-haspopup="dialog"
-              aria-expanded={id === r.id}
-              className="flex w-full flex-wrap justify-between gap-3 rounded-xl border bg-card p-5 text-left shadow-sm hover:border-primary"
-              onClick={() => {
-                action.reset();
-                setParams({ id: r.id });
-              }}
-            >
-              <span>
-                <strong className="block">{r.job.title}</strong>
-                {r.job.companyName}
-              </span>
-              <span>
-                <Badge variant="secondary">{display(r.status)}</Badge>
-                <small className="block mt-2">{new Date(r.updatedAt).toLocaleDateString()}</small>
-              </span>
-            </button>
-          </div>
-        ))}
-      </Results>
+        <Results
+          key={JSON.stringify(data?.items.map((x) => x.id))}
+          name="applications"
+          columns={['Title', 'Company', 'Status', 'Updated']}
+          rows={(data?.items ?? []).map((r) => ({
+            id: r.id,
+            values: [r.job.title, r.job.companyName, display(r.status), r.updatedAt],
+          }))}
+        >
+          {data?.items.map((r) => (
+            <div className="application-row" key={r.id}>
+              <Pick id={r.id} label={r.job.title} />
+              <button
+                aria-haspopup="dialog"
+                aria-expanded={id === r.id}
+                className="flex w-full flex-wrap justify-between gap-3 rounded-xl border bg-card p-5 text-left shadow-sm hover:border-primary"
+                onClick={() => {
+                  action.reset();
+                  setParams({ id: r.id });
+                }}
+              >
+                <span>
+                  <strong className="block">{r.job.title}</strong>
+                  {r.job.companyName}
+                </span>
+                <span>
+                  <Badge variant="secondary">{display(r.status)}</Badge>
+                  <small className="block mt-2">{new Date(r.updatedAt).toLocaleDateString()}</small>
+                </span>
+              </button>
+            </div>
+          ))}
+        </Results>
       )}
       {!board && data && (page > 1 || data.total > applicationPageSize) && (
         <div className="flex gap-3">

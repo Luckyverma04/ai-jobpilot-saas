@@ -102,6 +102,8 @@ export async function remove(userId: string) {
       await tx.interviewProjectGuide.deleteMany({ where });
       await tx.gitHubConnection.deleteMany({ where });
       await tx.gitHubAuthState.deleteMany({ where });
+      await tx.resumeAnalysis.deleteMany({ where });
+      await tx.resumeDerivedVersion.deleteMany({ where });
       await tx.projectRepository.deleteMany({ where });
       await tx.projectAnalysisRun.deleteMany({ where });
       await tx.interviewProfile.deleteMany({ where }); // cascades to learning plans
@@ -141,7 +143,7 @@ export async function remove(userId: string) {
       await tx.subscription.deleteMany({ where });
       await tx.usageCredit.deleteMany({ where });
       await eraseFiles(tx, userId);
-      await tx.storageDeletionTask.create({ data: { userId } });
+      await tx.storageDeletionTask.create({ data: { userId, dueAt: new Date() } });
       await tx.refreshToken.deleteMany({ where });
       await tx.verificationToken.deleteMany({ where });
       await tx.userSkill.deleteMany({ where });

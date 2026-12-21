@@ -19,6 +19,8 @@ enum AccountStatus {
 }
 
 model User {
+  resumeAnalyses ResumeAnalysis[]
+  derivedVersions ResumeDerivedVersion[]
  gitHubConnection GitHubConnection?
  gitHubAuthState GitHubAuthState?
   interviewOperation InterviewOperation?
@@ -256,6 +258,9 @@ model Resume {
 }
 
 model ResumeVersion {
+  layoutFlags String[] @default([])
+  resumeAnalyses ResumeAnalysis[]
+  derivedVersions ResumeDerivedVersion[]
   applications          Application[]
   interviewProfiles     InterviewProfile[]
   interviewQuestionSets InterviewQuestionSet[]
@@ -455,6 +460,8 @@ model JobSource {
 }
 
 model Job {
+  resumeAnalyses ResumeAnalysis[]
+  derivedVersions ResumeDerivedVersion[]
   searchRank Int?
   searchIndia Boolean?
   searchBand String?
@@ -558,6 +565,9 @@ model SavedJob {
 }
 
 model Application {
+  derivedResumeVersionId String? @db.Uuid
+  derivedOwnerId String? @db.Uuid
+  derivedResumeVersion ResumeDerivedVersion? @relation(fields:[derivedResumeVersionId,derivedOwnerId],references:[id,userId],onDelete:SetNull,onUpdate:NoAction)
   coverLetter      String?             @db.Text
   tailoredSummary  String?             @db.Text
   engineMode       MatchEngineMode     @default(DETERMINISTIC_FALLBACK)
@@ -1495,4 +1505,42 @@ model GitHubAuthState {
  user User @relation(fields:[userId], references:[id], onDelete:Cascade)
  digest String
  expiresAt DateTime
+}
+
+model ResumeAnalysis {
+  id String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  resumeVersionId String @db.Uuid
+  base ResumeVersion @relation(fields:[resumeVersionId,userId],references:[id,userId],onDelete:Cascade)
+  jobId String? @db.Uuid
+  job Job? @relation(fields:[jobId],references:[id],onDelete:SetNull)
+  createdAt DateTime @default(now())
+
+  inputHash String
+  score Int
+  report Json
+  engine String @default("DETERMINISTIC")
+  // Hash includes job ID (including null) and evidence to avoid NULL-distinct duplicates.
+  @@unique([userId,resumeVersionId,inputHash])
+}
+
+model ResumeDerivedVersion {
+  id String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  resumeVersionId String @db.Uuid
+  base ResumeVersion @relation(fields:[resumeVersionId,userId],references:[id,userId],onDelete:Cascade)
+  jobId String? @db.Uuid
+  job Job? @relation(fields:[jobId],references:[id],onDelete:SetNull)
+  createdAt DateTime @default(now())
+
+  label String
+  templateId String
+  content Json
+  atsScore Int
+  updatedAt DateTime @updatedAt
+  applications Application[]
+  @@unique([id,userId])
+  @@index([userId,resumeVersionId])
 }

@@ -162,6 +162,11 @@ function Details({
             <JobInfo job={job} />
             <div className="flex flex-wrap items-center gap-3">
               <Apply job={job} />
+              {!job.isExpired && (
+                <Button asChild variant="outline" size="sm">
+                  <a href={'/resumes?job=' + job.id}>Tailor for this job</a>
+                </Button>
+              )}
               {prepEnabled && !job.isExpired && (
                 <Button size="sm" variant="outline" asChild>
                   <a href={'/interview/jobs/' + job.id}>Prepare for Interview</a>
@@ -320,7 +325,12 @@ export function JobsPage() {
     setExtra(next);
     const params = new URLSearchParams();
     for (const [name, value] of Object.entries(query))
-      if (value !== undefined && value !== false && value !== '' && !(name === 'sort' && value === 'RELEVANCE'))
+      if (
+        value !== undefined &&
+        value !== false &&
+        value !== '' &&
+        !(name === 'sort' && value === 'RELEVANCE')
+      )
         params.set(name, String(value));
     track('filter');
     setPage(1);
@@ -353,7 +363,10 @@ export function JobsPage() {
         }
       />
 
-      <nav aria-label="Discovery views" className="flex flex-wrap gap-2 border-b border-border pb-3">
+      <nav
+        aria-label="Discovery views"
+        className="flex flex-wrap gap-2 border-b border-border pb-3"
+      >
         <Button
           variant={!sourcesTab ? 'default' : 'secondary'}
           size="sm"
@@ -493,7 +506,10 @@ export function JobsPage() {
             })}
             <div className="space-y-2 border-t border-border pt-3">
               {(['savedOnly', 'includeExpired'] as const).map((name) => (
-                <label key={name} className="flex cursor-pointer items-center gap-2 text-foreground">
+                <label
+                  key={name}
+                  className="flex cursor-pointer items-center gap-2 text-foreground"
+                >
                   <input
                     className="accent-primary"
                     type="checkbox"
@@ -652,6 +668,11 @@ export function JobsPage() {
                   </Button>
                   <JobFeedback jobId={job.id} company={job.companyName} feedback={job.feedback} />
                   <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+                    {!job.isExpired && (
+                      <Button asChild variant="outline" size="sm">
+                        <a href={'/resumes?job=' + job.id}>Tailor for this job</a>
+                      </Button>
+                    )}
                     {prepEnabled && !job.isExpired && (
                       <Button asChild variant="outline" size="sm">
                         <a href={'/interview/jobs/' + job.id}>Prepare for Interview</a>

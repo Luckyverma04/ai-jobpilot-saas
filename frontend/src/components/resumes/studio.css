@@ -1,0 +1,91 @@
+.cv-print {
+  display: none;
+}
+.cv-sheet {
+  max-width: 210mm;
+  margin: auto;
+  background: white;
+  color: #142238;
+  font:
+    11pt/1.5 Georgia,
+    serif;
+  padding: clamp(16px, 6vw, 18mm);
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.cv-sheet.compact {
+  font:
+    10pt/1.38 Arial,
+    sans-serif;
+}
+.cv-sheet h2 {
+  font-weight: bold;
+  margin-top: 1em;
+  border-bottom: 1px solid #567;
+  break-after: avoid;
+}
+.cv-sheet.compact h2 {
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  border: none;
+}
+.cv-sheet p {
+  margin: 0.25em 0;
+  orphans: 2;
+  widows: 2;
+}
+.cv-panel {
+  padding: 1rem;
+  border: 1px solid var(--border);
+  background: var(--card);
+  border-radius: 1rem;
+  overflow-wrap: anywhere;
+}
+.cv-panel h3 {
+  font-weight: 650;
+}
+.cv-flow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: center;
+}
+.cv-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+  gap: 0.65rem;
+}
+.cv-panel select,
+.cv-panel input {
+  max-width: 100%;
+}
+.cv-panel [data-change='added'],
+.cv-panel [data-change='moved'] {
+  border-left: 3px solid #10b981;
+  padding-left: 0.6rem;
+  background: #10b98112;
+}
+.cv-panel [data-change='removed'] {
+  border-left: 3px solid #f43f5e;
+  text-decoration: line-through;
+  padding-left: 0.6rem;
+}
+@media print {
+  body:has(> .cv-print) > :not(.cv-print) {
+    display: none !important;
+  }
+  body:has(> .cv-print),
+  html:has(.cv-print) {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: white !important;
+  }
+  .cv-print {
+    display: block;
+  }
+  .cv-sheet {
+    padding: 0;
+    max-width: none;
+  }
+}

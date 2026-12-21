@@ -304,6 +304,8 @@ const envSchema = z
     GITHUB_MAX_ARCHIVE_MB: intFlag(1, 100, 15),
     GITHUB_MAX_UNPACKED_MB: intFlag(1, 200, 60),
     GITHUB_ANALYSIS_BUDGET_MS: intFlag(1000, 55000, 25000),
+    RESUME_DERIVED_FREE: intFlag(0, 100, 3),
+    RESUME_DERIVED_PAID: intFlag(0, 10000, 0),
     PROJECT_REPOS_FREE: intFlag(0, 100, 3),
     PROJECT_REPOS_PAID: intFlag(0, 100, 10),
     PROJECT_ANALYSES_PER_DAY: intFlag(1, 100, 5),

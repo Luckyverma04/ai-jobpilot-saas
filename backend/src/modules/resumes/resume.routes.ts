@@ -1,4 +1,14 @@
 import { Router, type Request } from 'express';
+import * as studio from './studio.service.js';
+import {
+  AnalysisInput,
+  TailorInput,
+  ImproveInput,
+  DerivedInput,
+  DerivedPatch,
+  CompareInput,
+  LinkDerivedInput,
+} from '@jobpilot/shared';
 import { z } from 'zod';
 import {
   ApplyResumeToProfileSchema,
@@ -41,6 +51,93 @@ resumeRouter.get(
 resumeRouter.get(
   '/',
   endpoint(async (req) => list(actor(req).id)),
+);
+// Studio reads and writes must not consume upload or generation capacity.
+const studioReads = limit(60);
+const studioWrites = limit(30);
+const wording = limit(15);
+const uid = (req: Request) => actor(req).id;
+const derivedId = (req: Request) => z.string().uuid().parse(req.params.id);
+resumeRouter.get(
+  '/compare',
+  studioReads,
+  endpoint(async (req) => {
+    const { a, b } = CompareInput.parse(req.query);
+    return studio.compare(uid(req), a, b);
+  }),
+);
+resumeRouter.post(
+  '/bullets/improve',
+  requireVerified,
+  wording,
+  endpoint(async (req) => {
+    const { versionId, text, useAi } = ImproveInput.parse(req.body);
+    return studio.improveLine(uid(req), versionId, text, useAi);
+  }),
+);
+resumeRouter.post(
+  path + '/analysis',
+  studioReads,
+  endpoint(async (req) => studio.analyze(key(req), AnalysisInput.parse(req.body ?? {}).jobId)),
+);
+resumeRouter.get(
+  path + '/keywords',
+  studioReads,
+  endpoint(
+    async (req) =>
+      (await studio.analyze(key(req), AnalysisInput.required().parse(req.query).jobId)).keywords,
+  ),
+);
+resumeRouter.post(
+  path + '/tailor',
+  requireVerified,
+  wording,
+  endpoint(async (req) => {
+    const { jobId, useAi } = TailorInput.parse(req.body);
+    return studio.tailor(key(req), jobId, useAi);
+  }),
+);
+resumeRouter.get(
+  '/:resumeId/improvement-plan',
+  studioReads,
+  endpoint(async (req) => {
+    const q = AnalysisInput.extend({ versionId: z.string().uuid().optional() }).parse(req.query);
+    return studio.plan(uid(req), id(req), q.jobId, q.versionId);
+  }),
+);
+resumeRouter.get(
+  '/:resumeId/derived',
+  studioReads,
+  endpoint(async (req) => studio.listDerived(uid(req), id(req))),
+);
+resumeRouter.post(
+  '/:resumeId/derived',
+  studioWrites,
+  endpoint(async (req) => studio.save(uid(req), id(req), DerivedInput.parse(req.body)), 201),
+);
+resumeRouter.get(
+  '/derived/:id',
+  studioReads,
+  endpoint(async (req) => studio.derived(uid(req), derivedId(req))),
+);
+resumeRouter.patch(
+  '/derived/:id',
+  studioWrites,
+  endpoint(async (req) =>
+    studio.change(uid(req), derivedId(req), DerivedPatch.partial().parse(req.body)),
+  ),
+);
+resumeRouter.delete(
+  '/derived/:id',
+  studioWrites,
+  endpoint(async (req) => studio.change(uid(req), derivedId(req))),
+);
+resumeRouter.post(
+  '/derived/:id/application',
+  studioWrites,
+  endpoint(async (req) =>
+    studio.link(uid(req), derivedId(req), LinkDerivedInput.parse(req.body).applicationId),
+  ),
 );
 resumeRouter.get(
   '/:resumeId',

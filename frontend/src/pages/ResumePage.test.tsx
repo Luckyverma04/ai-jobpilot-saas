@@ -3,6 +3,8 @@ import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/re
 import { it, expect, vi, afterEach } from 'vitest';
 import { AccountStatus, UserRole } from '@jobpilot/shared';
 import { queryClient, setSession } from '@/api/client';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { PrintResume } from '@/components/resumes/PrintResume';
 import { ResumePage } from './ResumePage';
 const id = '550e8400-e29b-41d4-a716-446655440000';
 const createdAt = new Date().toISOString();
@@ -35,7 +37,7 @@ const detail = {
   ...resume,
   versions: [{ ...version, extractedText: 'Resume text sample', parsedData: null }],
 };
-function mount(existing = false) {
+function mount(existing = false, studio?: (url: string) => unknown) {
   setSession({
     user: {
       id,
@@ -51,13 +53,15 @@ function mount(existing = false) {
     status: 200,
     json: async () => ({
       success: true,
-      data: url.endsWith('/limits')
-        ? { maxMB: 5 }
-        : url.endsWith('/resumes') && init.method === 'GET'
-          ? existing
-            ? [resume]
-            : []
-          : detail,
+      data:
+        studio?.(url) ??
+        (url.endsWith('/limits')
+          ? { maxMB: 5 }
+          : url.endsWith('/resumes') && init.method === 'GET'
+            ? existing
+              ? [resume]
+              : []
+            : detail),
     }),
   }));
   vi.stubGlobal('fetch', fetch);
@@ -113,4 +117,94 @@ it('shows failed extraction and preserves unsaved edits across preview toggles',
   fireEvent.click(screen.getByText('Structured editor'));
   expect(screen.getByLabelText('Full name')).toHaveValue('Edited');
   expect(screen.getByText('Sync selected sections')).toBeDisabled();
+});
+
+const original = {
+  id: '0',
+  text: 'Resume text sample',
+  section: 'Contact',
+  provenance: { sourceType: 'RESUME', sourceId: id, quote: 'Resume text sample' },
+};
+const addition = {
+  ...original,
+  id: 'skill-1',
+  section: 'Skills',
+  text: 'Profile skill: React',
+  provenance: { sourceType: 'PROFILE', sourceId: id, quote: 'React' },
+};
+const derived = {
+  id,
+  resumeVersionId: id,
+  jobId: id,
+  content: [original],
+  label: 'Web CV',
+  templateId: 'classic',
+  atsScore: 80,
+};
+function fixture(url: string) {
+  if (url.includes('/jobs?')) return { items: [{ id, title: 'Engineer', companyName: 'Example' }] };
+  if (url.endsWith('/derived'))
+    return { versions: [derived], limit: 3, used: 1, aiAvailable: false, cost: 1 };
+  if (url.includes('/derived/')) return derived;
+  if (url.endsWith('/analysis'))
+    return {
+      score: 70,
+      subScores: { parseability: 100, structure: 90, impact: 30, keywords: null, hygiene: 60 },
+      keywords: [],
+      issues: [],
+    };
+  if (url.endsWith('/tailor'))
+    return { lines: [original, addition], original: [original], aiUsed: false };
+  if (url.includes('/compare?'))
+    return {
+      before: 70,
+      after: 80,
+      delta: 10,
+      sections: [{ name: 'Skills', change: 'added', lines: [{ text: 'React', change: 'added' }] }],
+    };
+}
+it('opens Intelligence, rejects a proposed insertion and compares saved versions', async () => {
+  const fetch = mount(true, fixture);
+  fireEvent.click(await screen.findByText('Review'));
+  fireEvent.click(await screen.findByText('Intelligence'));
+  await screen.findByText('70/100');
+  await screen.findByText(/Engineer .* Example/);
+  fireEvent.change(screen.getByLabelText('Target job'), { target: { value: id } });
+  fireEvent.click(screen.getByText('Tailor for this job'));
+  const toggle = await screen.findByLabelText('Accept change');
+  fireEvent.click(toggle);
+  expect(toggle).not.toBeChecked();
+  fireEvent.click(toggle);
+  expect(toggle).toBeChecked();
+  fireEvent.click(toggle);
+  fireEvent.click(screen.getByText('Save reviewed version'));
+  await waitFor(() =>
+    expect(
+      fetch.mock.calls.some(([url, init]) => url.endsWith('/derived') && init.method === 'POST'),
+    ).toBe(true),
+  );
+  const req = fetch.mock.calls.find(
+    ([url, init]) => url.endsWith('/derived') && init.method === 'POST',
+  )!;
+  expect(JSON.parse(String(req[1].body)).acceptedLines).toEqual([original]);
+  fireEvent.change(screen.getByLabelText('Compare to'), { target: { value: 'derived:' + id } });
+  expect(await screen.findByText(/ATS 70.*80/)).toHaveTextContent('+10');
+});
+it('renders the authenticated print preview and invokes browser printing', async () => {
+  mount(true, fixture);
+  cleanup();
+  const print = vi.fn();
+  vi.stubGlobal('print', print);
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={['/resumes/print/' + id]}>
+        <Routes>
+          <Route path="/resumes/print/:id" element={<PrintResume />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  fireEvent.click(await screen.findByText('Export PDF'));
+  expect(print).toHaveBeenCalledOnce();
+  expect(document.querySelector('.cv-print')).toHaveTextContent('Resume text sample');
 });

@@ -227,3 +227,12 @@ Disconnect GitHub deletes local credentials, outstanding authorization, private 
 Reports read up to 20 active resume versions, 300 profile skills and 100 ready repositories. Job demand counts a skill once per distinct job across the last 50 saves, 50 applications and 50 highest scoring matches. Requirement descriptions use a small vocabulary. Missing evidence is inconclusive. No resume changes are made.
 
 References: [GitHub App registration](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app), [user authorization](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app), [refresh](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens).
+
+### Resume Intelligence (Phase 24)
+
+Apply migration `20261225120000_resume_intelligence` before rolling out the new API. Regenerate Prisma and build shared, backend and frontend in order. The new tables store cached analysis and evidence-backed draft text. Drafts use no object storage. Existing uploads have no file layout flags until a new upload. Treat both tables as private resume data.
+
+- `RESUME_DERIVED_FREE` defaults to 3 saved versions per account. Zero disables saving for free accounts.
+- `RESUME_DERIVED_PAID` defaults to 0 (unlimited). A positive value caps active paid accounts.
+- Analysis, comparison, review and export work offline from AI providers. Optional wording checks send one eligible line and a proposed revision through the existing free-provider configuration. Only successful validated changes cost one credit. No new service, keys or PDF runtime are needed.
+- Scores average applicable category percentages and are estimates. File layout detection is heuristic. Comparisons use the second version’s job when available, otherwise the first version’s job. Linking a saved version records a tracking reference only.

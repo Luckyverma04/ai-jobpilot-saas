@@ -372,6 +372,7 @@ export async function activeFailureReasonAsync(): Promise<StructuredFailureInfo 
 }
 
 export interface StructuredCallOptions {
+  freeOnly?: boolean;
   timeout?: number;
   maxDeadlineMs?: number;
   userId?: string;
@@ -769,7 +770,7 @@ export async function structuredWithMeta(
   const configured = config.providers.filter((p) => {
     if (!p.enabled || !p.key) return false;
     if (env.AI_PROVIDER !== 'auto' && env.AI_PROVIDER !== p.vendor) return false;
-    if (p.isPaid && !config.paidProvidersEnabled) return false;
+    if (p.isPaid && (opts.freeOnly || !config.paidProvidersEnabled)) return false;
     if (p.vendor === 'openrouter' && !isApprovedFreeOpenRouterModel(p.model)) {
       return false;
     }

@@ -18,6 +18,7 @@ import { JobsPage } from '@/pages/JobsPage';
 const DashboardPage = lazy(async () => ({
   default: (await import('@/pages/DashboardPage')).DashboardPage,
 }));
+import { PrintResume } from '@/components/resumes/PrintResume';
 import { ResumePage } from '@/pages/ResumePage';
 import Applications from '@/pages/ApplicationsPage';
 import Billing from '@/pages/BillingPage';
@@ -89,6 +90,7 @@ export function AppRouter() {
           <Route path="/preferences" element={<PreferencesPage />} />
           <Route path="/matching" element={<Navigate to="/matches" replace />} />
           <Route path="/matches" element={<MatchesPage />} />
+          <Route path="/resumes/print/:id" element={<PrintResume />} />
           <Route path="/resumes" element={<ResumePage />} />
           <Route path="/applications" element={<Applications />} />
           <Route path="/automation" element={<Automation />} />

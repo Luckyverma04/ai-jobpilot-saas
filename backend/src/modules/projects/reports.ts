@@ -66,7 +66,7 @@ export function normalizeSkill(name: string) {
   const value = name.trim().toLowerCase().replace(/\s+/g, ' ');
   return aliases.get(value) ?? value;
 }
-function technology(f: ProjectFactDto) {
+export function technology(f: ProjectFactDto) {
   if (f.status !== 'IMPLEMENTED' || !f.evidence.length) return '';
   if (f.id === 'stack:node-runtime') return 'node.js';
   if (f.category === 'docker') return 'docker';

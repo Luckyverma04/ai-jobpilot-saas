@@ -167,6 +167,7 @@ export async function eraseFiles(tx: Prisma.TransactionClient, userId: string, r
         userId,
         resumeId,
         versionId: id,
+        dueAt: new Date(),
         storageKey,
         fileType,
       })),

@@ -42,7 +42,7 @@ export function validateFile(
     return ResumeFileType.DOCX;
   throw invalid();
 }
-async function inspectArchive(buffer: Buffer) {
+async function inspectArchive(buffer: Buffer, flags: string[]) {
   await new Promise<void>((resolve, reject) =>
     yauzl.fromBuffer(buffer, { lazyEntries: true }, (err, zip) => {
       if (err || !zip) return reject(invalid());
@@ -63,6 +63,32 @@ async function inspectArchive(buffer: Buffer) {
           return;
         }
         names.add(entry.fileName);
+        if (entry.fileName.startsWith('word/media/') && !flags.includes('images'))
+          flags.push('images');
+        if (entry.fileName === 'word/document.xml' && entry.uncompressedSize <= 4 * 1024 * 1024) {
+          zip.openReadStream(entry, (error, stream) => {
+            if (error || !stream) {
+              zip.close();
+              reject(invalid());
+              return;
+            }
+            let xml = '';
+            stream.setEncoding('utf8');
+            stream.on('data', (part) => {
+              xml += part;
+            });
+            stream.on('error', () => {
+              zip.close();
+              reject(invalid());
+            });
+            stream.on('end', () => {
+              if (/<w:tbl\b/.test(xml)) flags.push('tables');
+              if (/<w:cols\b[^>]*w:num=["'](?:[2-9]|\d{2,})["']/.test(xml)) flags.push('columns');
+              zip.readEntry();
+            });
+          });
+          return;
+        }
         zip.readEntry();
       });
       zip.on('end', () =>
@@ -78,6 +104,7 @@ export async function extract(file: Express.Multer.File | undefined) {
   if (!file) throw invalid();
   const fileType = validateFile(file);
   let raw: string;
+  const layoutFlags: string[] = [];
   try {
     if (fileType === 'PDF') {
       if (!file.buffer.subarray(-2048).includes('%%EOF')) throw invalid();
@@ -89,12 +116,16 @@ export async function extract(file: Express.Multer.File | undefined) {
         await pdf.destroy();
       }
     } else {
-      await inspectArchive(file.buffer);
+      await inspectArchive(file.buffer, layoutFlags);
       raw = (await mammoth.extractRawText({ buffer: file.buffer })).value;
     }
   } catch {
     throw invalid('File is corrupt, encrypted or unreadable. Upload another PDF or DOCX.');
   }
+  if (fileType === 'PDF' && /\/Subtype\s*\/Image\b/.test(file.buffer.toString('latin1')))
+    layoutFlags.push('images');
+  if (/\S\t+\S.*\t+\S/.test(raw)) layoutFlags.push('tables');
+  if ((raw.match(/\S {4,}\S/g) ?? []).length >= 3) layoutFlags.push('columns');
   const extractedText = raw
     .replace(/\r\n?/g, '\n')
     .replace(/[\u0000-\u0008\u000b-\u001f]/g, ' ')
@@ -109,5 +140,6 @@ export async function extract(file: Express.Multer.File | undefined) {
     fileSizeBytes: file.buffer.length,
     fileType,
     extractedText,
+    layoutFlags,
   };
 }

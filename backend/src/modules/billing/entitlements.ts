@@ -37,8 +37,8 @@ export async function getUserEntitlementsAndPool(
   };
 }
 
-export async function getPoolForUser(userId: string): Promise<BudgetPool> {
-  const plan = await db().subscription.findUnique({ where: { userId } });
+export async function getPoolForUser(userId: string, tx: Prisma.TransactionClient = db()): Promise<BudgetPool> {
+  const plan = await tx.subscription.findUnique({ where: { userId } });
   if (!plan) return 'FREE';
   assertOwnership(userId, plan);
   if (

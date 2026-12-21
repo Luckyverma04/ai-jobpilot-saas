@@ -42,7 +42,12 @@ export function erasureTests(database: () => PrismaClient) {
         },
       });
       await db.jobFeedback.create({
-        data: { userId: id, jobId: privateJob.id, kind: 'NOT_INTERESTED', reason: 'Private reason' },
+        data: {
+          userId: id,
+          jobId: privateJob.id,
+          kind: 'NOT_INTERESTED',
+          reason: 'Private reason',
+        },
       });
       await db.hiddenCompany.create({
         data: { userId: id, companyKey: 'private co', label: 'Private Co' },
@@ -66,6 +71,28 @@ export function erasureTests(database: () => PrismaClient) {
       });
       const resume = await db.resume.create({
         data: { userId: id, title: 'Private CV' },
+      });
+      const versionId = randomUUID();
+      const base = await db.resumeVersion.create({
+        data: {
+          id: versionId,
+          userId: id,
+          resumeId: resume.id,
+          versionNumber: 1,
+          storageKey: 'local:' + id + '/' + resume.id + '/' + versionId + '.pdf',
+          originalFileName: 'cv.pdf',
+          fileType: 'PDF',
+          mimeType: 'application/pdf',
+          fileSizeBytes: 1,
+          extractedText: 'private',
+        },
+      });
+      const ref = { userId: id, resumeVersionId: base.id, jobId: privateJob.id };
+      await db.resumeAnalysis.create({
+        data: { ...ref, inputHash: 'fixture', score: 50, report: {} },
+      });
+      await db.resumeDerivedVersion.create({
+        data: { ...ref, label: 'Draft', templateId: 'classic', content: [], atsScore: 50 },
       });
       const profile = await db.interviewProfile.create({
         data: {
@@ -202,6 +229,8 @@ export function erasureTests(database: () => PrismaClient) {
         db.aiTaskCheckpoint.count(filter),
         db.job.count({ where: { importedById: id } }),
         db.resume.count(filter),
+        db.resumeAnalysis.count(filter),
+        db.resumeDerivedVersion.count(filter),
         db.jobFeedback.count(filter),
         db.hiddenCompany.count(filter),
         db.savedSearch.count(filter),

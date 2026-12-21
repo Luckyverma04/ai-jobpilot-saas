@@ -423,8 +423,10 @@ describe('digest', () => {
   it('emails only jobs first seen since the last notification and never resends', async () => {
     const u = await searcher('dg-new');
     await job({ title: 'Platform Engineer Old', createdAt: ago(5 * DAY) });
-    await job({ title: 'Platform Engineer Fresh' });
-    const run = await runDigests();
+    // Use a single clock for the fixture and the inclusive digest cutoff.
+    const cutoff = new Date();
+    await job({ title: 'Platform Engineer Fresh', createdAt: new Date(+cutoff - 1000) });
+    const run = await runDigests({ now: cutoff });
     expect(run).toEqual({ users: 1, emails: 1, notifications: 1, skipped: 0, failed: 0 });
     const [mail] = bodies();
     expect(mail!.to).toBe(u.email);
@@ -442,9 +444,9 @@ describe('digest', () => {
     expect(await runDigests()).toMatchObject({ emails: 0, skipped: 1 });
     expect(sendSystemEmail).toHaveBeenCalledTimes(1);
     // A job that arrives later is announced alone.
-    await job({ title: 'Platform Engineer Later' });
+    await job({ title: 'Platform Engineer Later', createdAt: new Date(+cutoff + 1000) });
     await db.savedSearch.update({ where: { id: u.searchId }, data: { lastRunAt: ago(2 * DAY) } });
-    expect(await runDigests()).toMatchObject({ emails: 1 });
+    expect(await runDigests({ now: new Date(+cutoff + 2000) })).toMatchObject({ emails: 1 });
     expect(bodies()[1]!.text).toContain('Later');
     expect(bodies()[1]!.text).not.toContain('Fresh');
   });

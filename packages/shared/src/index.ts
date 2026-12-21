@@ -18,3 +18,4 @@ export * from './preparation.js';
 export * from './exercises.js';
 export * from './retention.js';
 export * from './projects.js';
+export * from './resumeStudio.js';
