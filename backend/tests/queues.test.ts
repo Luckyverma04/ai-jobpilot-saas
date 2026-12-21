@@ -116,7 +116,10 @@ it('keeps endpoints responsive without Redis and rejects forged payloads', async
     const store = new ResilientRateLimitStore('offline', () => null);
     expect((await store.increment('fixture')).totalHits).toBe(1);
     expect((await store.increment('fixture')).totalHits).toBe(2);
-    await api.get(base+'queue-status').set('Authorization',a).expect(403);
+    await api
+      .get(base + 'queue-status')
+      .set('Authorization', a)
+      .expect(403);
     await post('matching').expect(403);
     await db.user.updateMany({
       where: { id: { in: [userId, other] } },
@@ -147,10 +150,28 @@ it('deduplicates tasks and checks ownership and controls again on delivery', asy
       processTask(queue, { userId, taskId }, taskId, attempt);
     const id = await enqueue('matching', { jobIds: [jobId] });
     expect(await enqueue('matching', { jobIds: [jobId] })).toBe(id);
+    expect(publish).toHaveBeenCalledTimes(1);
+    await db.automationTask.update({
+      where: { id },
+      data: { updatedAt: new Date(Date.now() - 70000) },
+    });
+    expect(await enqueue('matching', { jobIds: [jobId] })).toBe(id);
+    expect(publish).toHaveBeenCalledTimes(2);
     expect((await status(b)).tasks).toHaveLength(0);
     await expect(processTask(Q.JOB_MATCHING, { taskId: id, userId: other }, id)).rejects.toThrow();
     await execute(Q.JOB_MATCHING, id);
     await execute(Q.JOB_MATCHING, id);
+    const abandoned = await db.automationTask.create({
+      data: { userId, taskType: Q.JOB_MATCHING, status: 'DELAYED', updatedAt: new Date(0) },
+    });
+    const orphan = vi.spyOn(transport, 'isOrphan').mockResolvedValue(true);
+    try {
+      expect((await status()).tasks.find((t) => t.id === abandoned.id)?.status).toBe(
+        'NEEDS_MANUAL_ACTION',
+      );
+    } finally {
+      orphan.mockRestore();
+    }
     expect(await db.jobMatch.count({ where: { userId } })).toBe(1);
     const prep = await enqueue('application-prep', { jobId });
     await execute(Q.APPLICATION_PREP, prep);

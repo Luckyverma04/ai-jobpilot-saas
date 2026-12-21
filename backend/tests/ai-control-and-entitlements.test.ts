@@ -21,6 +21,7 @@ import {
   maskSecret,
 } from '../src/modules/ai/crypto.js';
 import {
+  releaseUnusedReservation,
   reserveExternalApiQuota,
   reserveProviderBudget,
   resetMemoryAiUsageForTests,
@@ -33,6 +34,14 @@ import { UsageMeterSchema, AiControlCenterOverviewSchema } from '@jobpilot/share
 
 import { isApprovedFreeOpenRouterModel } from '../src/modules/ai/catalog.js';
 let db: PrismaClient;
+it('returns a reservation only when the deadline elapsed before dispatch',async()=>{
+ const args={vendor:'gemini',pool:'FREE',dailyBudget:1,poolBudget:1,monthlySpendLimitUsd:0} as const;
+ const slot=await reserveProviderBudget(args);
+ expect(slot.allowed).toBe(true);
+ expect((await reserveProviderBudget(args)).allowed).toBe(false);
+ await releaseUnusedReservation('gemini',slot,'FREE');
+ expect((await reserveProviderBudget(args)).allowed).toBe(true);
+});
 it('rejects unlisted free suffixes and serializes the last monthly API slot', async () => {
   expect(isApprovedFreeOpenRouterModel('unknown/model:free')).toBe(false);
   const results = await Promise.all([1, 2].map(day => reserveExternalApiQuota({
@@ -98,6 +107,7 @@ it('encrypts secrets with AES-256-GCM, masks credentials, and rejects unconfigur
     const enc2 = encryptSecret('sk-live-secret-abcdef');
     expect(enc1).not.toBe(enc2); // unique nonces
     expect(decryptSecret(enc1)).toBe('sk-live-secret-abcdef');
+    expect(maskSecret('xy')).not.toContain('xy');
     expect(maskSecret('sk-live-secret-abcdef')).toBe('sk-l••••cdef');
   } finally {
     env.AI_CONFIG_ENCRYPTION_KEY = prevKey;

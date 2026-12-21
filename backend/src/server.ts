@@ -1,3 +1,4 @@
+import { closeRedis } from './queues/redis.js';
 import { startWorkers, startSyncWorker } from './queues/workers.js';
 import { startScheduler } from './modules/job-sources/sources.service.js';
 import { startAiNotificationScheduler } from './modules/ai/geminiPool.js';
@@ -36,7 +37,10 @@ function shutdown(signal: string): void {
   server.close((error) => {
     if (error) process.exitCode = 1;
     void draining
-      .then(() => disconnectPrisma())
+      .then(() => {
+        closeRedis();
+        return disconnectPrisma();
+      })
       .catch(() => {
         logger.error('Database disconnect failed');
         process.exitCode = 1;

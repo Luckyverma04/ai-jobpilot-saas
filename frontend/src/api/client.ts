@@ -97,8 +97,8 @@ function refresh() {
         const next = AuthSessionSchema.parse(await publicPost('refresh'));
         if (before === session) setSession(before && before.user.id !== next.user.id ? null : next);
       } catch (error) {
-        if (before === session) setSession(null);
         if (!(error instanceof ApiClientError && error.status === 401)) throw error;
+        if (before === session) setSession(null);
       }
     };
     pending = (navigator.locks ? navigator.locks.request('jobpilot-session', run) : run())

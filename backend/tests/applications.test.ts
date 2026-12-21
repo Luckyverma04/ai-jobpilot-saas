@@ -69,7 +69,7 @@ vi.mock('../src/modules/automation/network.js', () => ({
         contentType: 'text/html',
         body:
           form +
-          '<script>document.querySelector("form").onsubmit=e=>{e.preventDefault();document.body.innerHTML="Application submitted. Confirmation code: TEST123"}</script>',
+          '<script>document.querySelector("form:not([role=search])").onsubmit=e=>{e.preventDefault();document.body.innerHTML="Application submitted. Confirmation code: TEST123"}</script>',
       }),
     );
   },
@@ -117,7 +117,11 @@ it('creates grounded drafts and protects answers, logs and screenshots', async (
   item = path + '/' + draft.id;
   expect(draft.coverLetter).toContain('SQL');
   expect(splitName('Ada')).toEqual({ name: 'Ada', first: 'Ada', last: '' });
-  expect(splitName('Ada Lovelace')).toEqual({ name: 'Ada Lovelace', first: 'Ada', last: 'Lovelace' });
+  expect(splitName('Ada Lovelace')).toEqual({
+    name: 'Ada Lovelace',
+    first: 'Ada',
+    last: 'Lovelace',
+  });
   expect(splitName('Ada Augusta King Lovelace')).toEqual({
     name: 'Ada Augusta King Lovelace',
     first: 'Ada',
@@ -170,24 +174,47 @@ it('creates grounded drafts and protects answers, logs and screenshots', async (
   await post(item + '/automate', { modeOverride: 'AUTO_SUBMIT' }).expect(409);
 }, 30000);
 it('enforces modes, manual intervention and quota on an isolated form', async () => {
-  const hasBrowser = existsSync(chromium.executablePath());
-  if (!hasBrowser) {
-    const browser = await import('../src/modules/automation/browser.js');
-    vi.spyOn(browser, 'execute').mockImplementation(async (input) => {
-      if (form.includes('captcha')) return { reason: 'CAPTCHA', shot: Buffer.from('test') };
-      if (input.mode === 'AUTO_SUBMIT' || input.mode === 'APPROVE_AND_SUBMIT') {
-        await input.beforeClick();
-        return { reason: null, submitted: true, code: 'TEST123' };
-      }
-      return {
-        reason: 'Review',
-        shot: Buffer.from('test'),
-        review: input.mode === 'REVIEW_BEFORE_SUBMIT' ? 'test' : undefined,
-      };
-    });
-  }
+  expect(
+    existsSync(chromium.executablePath()),
+    'Install Playwright Chromium to run browser integration tests',
+  ).toBe(true);
   const automate = async () =>
     ApplicationSchema.parse((await post(item + '/automate').expect(200)).body.data);
+  const applicationId = item.split('/').at(-1)!;
+  const stale = await db.automationTask.create({
+    data: {
+      userId,
+      taskType: 'AUTO_SUBMIT',
+      status: 'RUNNING',
+      payload: { applicationId },
+      startedAt: new Date(0),
+      updatedAt: new Date(0),
+    },
+  });
+  await db.application.update({ where: { id: applicationId }, data: { status: 'IN_PROGRESS' } });
+  const failedLog = vi
+    .spyOn(db.automationLog, 'createMany')
+    .mockRejectedValueOnce(new Error('log write unavailable'));
+  try {
+    await get(logs).expect(200);
+    expect(failedLog).toHaveBeenCalledOnce();
+  } finally {
+    failedLog.mockRestore();
+  }
+  expect((await db.automationTask.findUniqueOrThrow({ where: { id: stale.id } })).status).toBe(
+    'NEEDS_MANUAL_ACTION',
+  );
+  expect(
+    (await db.application.findUniqueOrThrow({ where: { id: applicationId } })).submissionResult,
+  ).toEqual({ uncertain: true });
+  await api.put(item).set('Authorization', a).send({ coverLetter: 'Edit' }).expect(409);
+  await post(item + '/automate').expect(409);
+  // Fixture explicitly resolves the ambiguous run as not submitted.
+  await db.application.update({
+    where: { id: applicationId },
+    data: { status: 'SAVED', submissionResult: {} },
+  });
+  form += '<form role="search"><input type="search"></form>';
   const filled = await automate();
   expect(filled.errorMessage).toMatch(/Fill only|Review/);
   expect(filled.status).toBe('NEEDS_MANUAL_ACTION');
@@ -207,7 +234,7 @@ it('enforces modes, manual intervention and quota on an isolated form', async ()
   form += '<div class="recaptcha"></div>';
   expect((await automate()).errorMessage).toContain('CAPTCHA');
   form = original;
-  if (hasBrowser) {
+  {
     form = form.replace('</form>', '<input name="mystery" required></form>');
     expect((await automate()).errorMessage).toMatch(/required field/);
     form = original;

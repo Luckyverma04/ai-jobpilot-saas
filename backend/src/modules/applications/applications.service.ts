@@ -1,6 +1,7 @@
 import { AI_CREDIT_COSTS, debit } from '../billing/ledger.js';
 import { getPoolForUser } from '../billing/entitlements.js';
 import { notify } from '../notifications/notifications.service.js';
+import { GeminiPoolExhaustedError } from '../ai/geminiPool.js';
 import { previewUrl } from '../automation/screenshots.js';
 import { Prisma, type Application } from '@prisma/client';
 import type {
@@ -46,6 +47,8 @@ export async function find(userId: string, id: string, tx: Prisma.TransactionCli
   return row;
 }
 export function editable(row: Application) {
+  if ((row.submissionResult as { uncertain?: boolean } | null)?.uncertain)
+    throw conflict('Check with the employer first. Mark as saved only if no submission was made.');
   if (
     row.appliedAt ||
     ['IN_PROGRESS', 'SUBMITTED', 'INTERVIEW', 'OFFER', 'REJECTED'].includes(row.status)
@@ -132,7 +135,10 @@ function dto(userId: string, row: Row, checkpoint?: CheckpointSummary | null) {
     automationLogs: [],
   };
 }
-async function loadAppCheckpoints(userId: string, ids: string[]): Promise<Map<string, CheckpointSummary>> {
+async function loadAppCheckpoints(
+  userId: string,
+  ids: string[],
+): Promise<Map<string, CheckpointSummary>> {
   const map = new Map<string, CheckpointSummary>();
   if (!ids.length) return map;
   try {
@@ -270,6 +276,7 @@ export async function generate(userId: string, q: GenerateApplicationPackage) {
   try {
     draft = await compose(job, candidate, profile, facts, q, canUseAI, { userId, pool });
   } catch (err) {
+    if (!(err instanceof GeminiPoolExhaustedError)) throw err;
     await recordRecoverableCheckpoint({
       userId,
       operation: 'APPLICATION_DRAFT',
@@ -331,6 +338,7 @@ export async function generate(userId: string, q: GenerateApplicationPackage) {
   await discard(userId, prior?.screenshotKey ?? null);
   if (draft.ai) {
     await markCheckpointCompleted(userId, 'APPLICATION_DRAFT', id);
+    await markCheckpointCompleted(userId, 'APPLICATION_DRAFT', jobId);
   } else if (draft.aiFailure) {
     await recordRecoverableCheckpoint({
       userId,

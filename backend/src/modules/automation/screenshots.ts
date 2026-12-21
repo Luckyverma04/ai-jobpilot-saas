@@ -1,3 +1,4 @@
+import { logger } from '../../config/logger.js';
 import { mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -13,14 +14,17 @@ export async function saveShot(userId: string, buffer: Buffer) {
   return key;
 }
 export async function discard(userId: string, key: string | null) {
-  if (key) await rm(path(userId, key), { force: true });
+  if (key)
+    await rm(path(userId, key), { force: true }).catch(() =>
+      logger.warn('Could not remove obsolete screenshot'),
+    );
 }
 export async function discardAll(userId: string) {
   await rm(dir(userId), { recursive: true, force: true });
 }
 export const readShot = (userId: string, key: string) => readFile(path(userId, key));
 
-import { createHmac } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { env } from '../../config/env.js';
 function mac(userId: string, key: string, expires: number) {
   return createHmac('sha256', env.JWT_ACCESS_SECRET)
@@ -40,11 +44,17 @@ export function previewUrl(userId: string, id: string, key: string) {
 }
 export function validPreview(userId: string, key: string, query: unknown) {
   const claim = z
-    .strictObject({ expires: z.coerce.number().int(), signature: z.string().length(64) })
+    .strictObject({
+      expires: z.coerce.number().int(),
+      signature: z.string().regex(/^[a-f0-9]{64}$/),
+    })
     .safeParse(query);
   return (
     claim.success &&
     claim.data.expires > Date.now() &&
-    mac(userId, key, claim.data.expires) === claim.data.signature
+    timingSafeEqual(
+      Buffer.from(mac(userId, key, claim.data.expires)),
+      Buffer.from(claim.data.signature),
+    )
   );
 }

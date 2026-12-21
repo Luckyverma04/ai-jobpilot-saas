@@ -24,12 +24,23 @@ const id = z.string().uuid(),
   maybe = str.nullable(),
   time = str.datetime(),
   count = z.number().int().nonnegative();
+export const applicationDefaults = [
+  'Work authorization',
+  'Do you require visa sponsorship?',
+  'Years of experience',
+  'Notice period',
+  'Salary expectation',
+  'Willing to relocate?',
+  'Preferred work mode',
+] as const;
+export const maxCustomQuestions = 25;
+export const applicationPageSize = 15;
 const question = str.trim().min(1).max(500);
 export const GenerateApplicationPackageSchema = z.strictObject({
   jobId: id,
   resumeId: id.optional(),
   tone: z.enum(CoverLetterTone).optional(),
-  customQuestions: z.array(question).max(25).optional(),
+  customQuestions: z.array(question).max(maxCustomQuestions).optional(),
   regenerate: z.boolean().optional(),
 });
 export const UpdateApplicationDraftSchema = z.strictObject({
@@ -50,7 +61,7 @@ export const ManualStatusSchema = z.strictObject({
 });
 export const LogQuerySchema = z.strictObject({
   page: z.coerce.number().int().min(1).max(100000).default(1),
-  limit: z.coerce.number().int().min(1).max(50).default(15),
+  limit: z.coerce.number().int().min(1).max(50).default(applicationPageSize),
 });
 export const ApplicationListQuerySchema = LogQuerySchema.extend({
   status: z.enum(ApplicationStatus).optional(),

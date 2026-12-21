@@ -6,6 +6,11 @@ import { createApp } from '../src/app.js';
 
 describe('Health and core API middleware', () => {
   const app = createApp();
+  it('rejects invalid Redis database paths before starting workers',()=>{
+    const base={JWT_ACCESS_SECRET:'a'.repeat(48),JWT_REFRESH_SECRET:'b'.repeat(48)};
+    for(const path of ['abc','-1','1/2','1.1']) expect(()=>parseEnv({...base,REDIS_URL:'redis://localhost/'+path})).toThrow(/REDIS_URL/);
+    expect(parseEnv({...base,REDIS_URL:'rediss://localhost/2'}).REDIS_URL).toBe('rediss://localhost/2');
+  });
   it('does not probe Redis from Render readiness with workers off', async () => {
     const previous = { ...env };
     const probe = vi.spyOn(redis, 'health').mockResolvedValue({ redisConnected: false, workersEnabled: false });

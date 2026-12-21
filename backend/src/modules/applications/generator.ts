@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Job, UserProfile } from '@prisma/client';
-import type { GenerateApplicationPackage } from '@jobpilot/shared';
+import { applicationDefaults, type GenerateApplicationPackage } from '@jobpilot/shared';
 import {
   activeFailureReasonAsync,
   selectedAsync,
@@ -136,7 +136,7 @@ export async function compose(
         pref.salaryMin +
         (pref.salaryMax != null ? ' – ' + pref.salaryMax : '+')
       : '';
-  const fields: Record<string, string> = {
+  const fields: Record<(typeof applicationDefaults)[number], string> = {
     'Work authorization': p?.workAuthorization ?? '',
     'Do you require visa sponsorship?':
       p?.visaSponsorshipRequired == null ? '' : p.visaSponsorshipRequired ? 'Yes' : 'No',

@@ -1,7 +1,7 @@
-import { chromium, type Page } from 'playwright';
+import { chromium, type BrowserContext, type Page } from 'playwright';
 import { createHash } from 'node:crypto';
 import { destination } from '../job-sources/http.js';
-import { adapter, check, Pause, type FormDataSet } from './adapters.js';
+import { adapter, applicationForms, check, Pause, type FormDataSet } from './adapters.js';
 import { allowed, guard, greenhouse } from './network.js';
 export type Mode = 'FILL_ONLY' | 'REVIEW_BEFORE_SUBMIT' | 'AUTO_SUBMIT' | 'APPROVE_AND_SUBMIT';
 export type Outcome = {
@@ -22,7 +22,9 @@ type Input = {
 };
 export const ready = 'Ready for user approval before final submit';
 const capture = (page: Page) =>
-  page.screenshot({ type: 'png', fullPage: true, timeout: 5000 }).catch(() => undefined);
+  page
+    .screenshot({ type: 'png', fullPage: true, animations: 'disabled', timeout: 8000 })
+    .catch(() => undefined);
 export async function execute(input: Input): Promise<Outcome> {
   const { mode, data, steps } = input;
   const { url } = await destination(input.url);
@@ -40,29 +42,42 @@ export async function execute(input: Input): Promise<Outcome> {
         'Chromium unavailable. Run npx playwright install chromium and check sandbox support.',
       );
     });
+  let context: BrowserContext | undefined;
   let page: Page | undefined,
     clicked = false;
   const timeout = setTimeout(() => void browser.close().catch(() => {}), 90000);
   try {
-    const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false });
+    context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false });
     let submitOrigin = url.origin;
-    await guard(context, url.origin, () => (clicked ? submitOrigin : null));
+    const nextDocument = await guard(context, url.origin, () => (clicked ? submitOrigin : null));
     page = await context.newPage();
     page.setDefaultTimeout(4500);
-    const response = await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 25000 });
-    await check(page);
-    if (!response?.ok() || new URL(page.url()).origin !== url.origin)
-      throw new Pause('Could not verify application destination.');
+    let href = url.href;
+    const deadline = Date.now() + 25000;
+    for (let hop = 0; ; hop++) {
+      if (hop > 4 || Date.now() >= deadline) throw new Pause('Application redirect limit reached.');
+      const response = await page.goto(href, {
+        waitUntil: 'domcontentloaded',
+        timeout: Math.max(1, deadline - Date.now()),
+      });
+      if (!response?.ok() || new URL(page.url()).origin !== url.origin)
+        throw new Pause('Could not verify application destination.');
+      const next = nextDocument?.();
+      if (!next) break;
+      href = next;
+    }
     steps.push('Opened verified HTTPS destination.');
-    await page
-      .locator('form,iframe')
-      .first()
-      .waitFor({ state: 'attached', timeout: 6000 })
-      .catch(() => {});
-    await check(page);
+    const until = Date.now() + 8000;
     const frames = [];
-    for (const frame of page.frames())
-      if (await frame.locator('form:visible').count()) frames.push(frame);
+    do {
+      await check(page);
+      for (const candidate of page.frames()) {
+        if (!candidate.isDetached() && (await applicationForms(candidate).count()))
+          frames.push(candidate);
+      }
+      if (frames.length) break;
+      await page.waitForTimeout(200);
+    } while (Date.now() < until);
     const frame = frames[0];
     if (
       frames.length !== 1 ||
@@ -79,7 +94,7 @@ export async function execute(input: Input): Promise<Outcome> {
     if (!shot) throw new Pause('Verification screenshot unavailable.');
     if (mode === 'FILL_ONLY') return { shot, reason: 'Fill only complete. No submission made.' };
     const button = form.getByRole('button', {
-      name: /^(?:submit(?: application)?|apply(?: for this job)?|send application)$/i,
+      name: /^(?:submit(?: my)?(?: application)?|apply(?: for this job)?|send application)$/i,
     });
     if ((await button.count()) !== 1 || !(await button.isEnabled()) || !(await button.isVisible()))
       throw new Pause('Submit control requires manual review.');
@@ -142,7 +157,8 @@ export async function execute(input: Input): Promise<Outcome> {
       shot: page ? await capture(page) : undefined,
     };
   } finally {
-    clearTimeout(timeout);
+    await context?.close().catch(() => {});
     await browser.close().catch(() => {});
+    clearTimeout(timeout);
   }
 }

@@ -552,3 +552,42 @@ export async function reserveExternalApiQuota(params: {
     };
   });
 }
+
+// Only call when no request has been dispatched. A failed HTTP call may still consume quota.
+export async function releaseUnusedReservation(
+  vendor: AiVendor,
+  reservation: ReservationResult,
+  pool: BudgetPool | null,
+  key?: { id: string; fingerprint: string; dateKey: string; requestsToday: number },
+) {
+  if (!reservation.allowed) return;
+  const pools = pool ? ['ALL', pool] : ['ALL'];
+  const db = getPrismaClient();
+  if (!db) {
+    for (const p of pools) {
+      const row = memoryUsage.get(memKey(vendor, reservation.dateKey, p));
+      if (row?.reservedCount) row.reservedCount--;
+    }
+    return;
+  }
+  await db
+    .$transaction(async (tx) => {
+      // Match the lock order used during reservation and never debit a rotated credential.
+      if (key)
+        await tx.geminiApiKey.updateMany({
+          where: {
+            id: key.id,
+            keyFingerprint: key.fingerprint,
+            dateKey: key.dateKey,
+            requestsToday: { gte: key.requestsToday },
+          },
+          data: { requestsToday: { decrement: 1 } },
+        });
+      for (const p of pools)
+        await tx.aiProviderUsage.updateMany({
+          where: { vendor, dateKey: reservation.dateKey, pool: p, reservedCount: { gt: 0 } },
+          data: { reservedCount: { decrement: 1 } },
+        });
+    })
+    .catch(() => logger.warn('Could not release unused AI reservation'));
+}

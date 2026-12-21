@@ -87,3 +87,17 @@ it('refreshes once for simultaneous 401 responses', async () => {
   await Promise.all([authorized('/profile'), authorized('/profile')]);
   expect(mock.mock.calls.filter((c) => c[0].endsWith('/auth/refresh'))).toHaveLength(1);
 });
+
+it('keeps the current account after a transient refresh failure', async () => {
+  setSession(session);
+  const mock = vi
+    .fn()
+    .mockResolvedValueOnce(response({}, 401))
+    .mockResolvedValueOnce(response({}, 503))
+    .mockResolvedValueOnce(response({}, 401))
+    .mockResolvedValueOnce(response({ ...session, accessToken: 'renewed' }))
+    .mockResolvedValueOnce(response(profile));
+  vi.stubGlobal('fetch', mock);
+  await expect(authorized('/profile')).rejects.toMatchObject({ status: 503 });
+  expect(await authorized('/profile')).toEqual(profile);
+});

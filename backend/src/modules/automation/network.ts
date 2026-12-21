@@ -1,3 +1,4 @@
+import { env } from '../../config/env.js';
 import { request } from 'node:https';
 import type { BrowserContext } from 'playwright';
 import { destination } from '../job-sources/http.js';
@@ -29,6 +30,9 @@ export async function guard(
   origin: string,
   submitOrigin: () => string | null,
 ) {
+  let nextDocument: string | undefined;
+  let uploaded = 0;
+  const uploadLimit = (env.MAX_RESUME_SIZE_MB + 1) * 1024 * 1024;
   let remaining = 40 * 1024 * 1024,
     requests = 0;
   await context.routeWebSocket('**/*', (socket) => socket.close());
@@ -49,8 +53,18 @@ export async function guard(
         (target.origin !== origin && !embedded && !(asset && staticHost))
       )
         return await route.abort();
+      const body = req.postDataBuffer();
+      if (body && method !== 'POST') return await route.abort();
+      uploaded += body?.length ?? 0;
+      if (uploaded > uploadLimit) return await route.abort();
       const { url, pinned } = await destination(req.url(), AbortSignal.timeout(5000));
       const headers = await req.allHeaders();
+      if (
+        method === 'POST' &&
+        headers['content-length'] !== undefined &&
+        Number(headers['content-length']) !== (body?.length ?? 0)
+      )
+        return await route.abort();
       for (const key of Object.keys(headers))
         if (
           key.startsWith(':') ||
@@ -87,9 +101,12 @@ export async function guard(
           },
           (res) => {
             const chunks: Buffer[] = [];
+            let size = 0;
+            res.once('aborted', () => reject(new Error('Incomplete upstream response')));
             res.on('data', (chunk: Buffer) => {
               remaining -= chunk.length;
-              if (remaining < 0) res.destroy(new Error('Size limit'));
+              size += chunk.length;
+              if (remaining < 0 || size > 12 * 1024 * 1024) res.destroy(new Error('Size limit'));
               else chunks.push(chunk);
             });
             res.on('error', reject);
@@ -106,11 +123,37 @@ export async function guard(
           },
         );
         r.on('error', reject);
-        r.end(req.postDataBuffer() ?? undefined);
+        r.end(body ?? undefined);
       });
+      // Do not hand a redirect chain to Chromium: subsequent hops may bypass routing.
+      if ([301, 302, 303, 307, 308].includes(result.status)) {
+        const location = result.headers.location;
+        if (
+          !location ||
+          method !== 'GET' ||
+          submitOrigin() ||
+          !req.isNavigationRequest() ||
+          req.frame().parentFrame() ||
+          target.origin !== origin
+        )
+          return await route.abort();
+        const next = new URL(location, url);
+        if (next.origin !== origin || next.username || next.password) return await route.abort();
+        nextDocument = next.href;
+        return await route.fulfill({
+          status: 200,
+          contentType: 'text/html',
+          body: '<html></html>',
+        });
+      }
       await route.fulfill(result);
     } catch {
       await route.abort().catch(() => {});
     }
   });
+  return () => {
+    const next = nextDocument;
+    nextDocument = undefined;
+    return next;
+  };
 }

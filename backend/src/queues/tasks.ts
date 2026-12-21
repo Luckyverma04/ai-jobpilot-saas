@@ -23,7 +23,7 @@ import {
 import { owned } from '../modules/resumes/resume.service.js';
 import { preferences } from '../modules/job-preferences/preferences.service.js';
 import { verify } from '../modules/automation/automation.service.js';
-import { health, names, publish, unavailable, type Envelope } from './redis.js';
+import { health, isOrphan, names, publish, unavailable, type Envelope } from './redis.js';
 
 export const schemas = {
   JOB_SYNC: EnqueueJobSyncSchema,
@@ -108,7 +108,15 @@ export async function enqueue(
     });
     if (prior) {
       assertOwnership(userId, prior);
-      return { id: prior.id, duplicate: true, status: prior.status };
+      // Claim a stale publish once under the same user lock. A stable BullMQ jobId
+      // makes recovery safe if Redis accepted the original but the process died.
+      const repair = prior.status === 'QUEUED' && Date.now() - prior.updatedAt.getTime() > 60000;
+      if (repair)
+        await tx.automationTask.update({
+          where: { userId, id: prior.id },
+          data: { updatedAt: new Date() },
+        });
+      return { id: prior.id, duplicate: true, publish: repair };
     }
     const task = await tx.automationTask.create({
       data: {
@@ -120,10 +128,10 @@ export async function enqueue(
     });
     assertOwnership(userId, task);
     await record(tx, { userId, taskId: task.id }, 'QUEUED', 'Queued for background execution.');
-    return { id: task.id, duplicate: false, status: task.status };
+    return { id: task.id, duplicate: false, publish: true };
   });
   const ref = { userId, taskId: result.id };
-  if (result.status === 'QUEUED')
+  if (result.publish)
     try {
       await publish(queue, ref);
     } catch {
@@ -146,10 +154,40 @@ export async function enqueue(
     }
   return { queue, taskId: ref.taskId, jobId: ref.taskId, deduplicated: result.duplicate };
 }
+// Reconcile a bounded batch only after a grace period. Never replay a lost browser job.
+async function reconcile(userId: string) {
+  const stale = await db().automationTask.findMany({
+    where: {
+      userId,
+      taskType: { in: names },
+      status: { in: live },
+      updatedAt: { lt: new Date(Date.now() - 15 * 60_000) },
+    },
+    select: { id: true, taskType: true, status: true, updatedAt: true },
+    orderBy: { updatedAt: 'asc' },
+    take: 5,
+  });
+  for (const task of stale) {
+    if (!(await isOrphan(task.taskType as QueueName, task.id).catch(() => false))) continue;
+    await serial(userId, async (tx) => {
+      const current = await tx.automationTask.findFirst({
+        where: { userId, id: task.id, status: task.status, updatedAt: task.updatedAt },
+      });
+      if (!current) return;
+      await record(
+        tx,
+        { userId, taskId: task.id },
+        'NEEDS_MANUAL_ACTION',
+        'Queue job no longer active. Verify the result before scheduling another run.',
+      );
+    });
+  }
+}
 export async function status(userId: string) {
   const where = { userId, taskType: { in: names } };
-  const [state, groups, rows] = await Promise.all([
-    health(),
+  const state = await health();
+  if (state.redisConnected) await reconcile(userId);
+  const [groups, rows] = await Promise.all([
     db().automationTask.groupBy({ by: ['taskType', 'status'], where, _count: true }),
     db().automationTask.findMany({
       where,

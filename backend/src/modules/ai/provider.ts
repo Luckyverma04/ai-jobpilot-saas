@@ -24,6 +24,7 @@ import {
 } from './geminiPool.js';
 import {
   readRedisConfigVersion,
+  releaseUnusedReservation,
   recordProviderAttempt,
   reserveProviderBudget,
   type BudgetPool,
@@ -227,15 +228,8 @@ export async function loadRuntimeAiConfig(force = false): Promise<RuntimeAiConfi
 
     // Env defaults still permit configured providers when DB row isn't created yet
     const envBudget = envDailyBudgetForVendor(vendor);
-    const poolTotalBudget =
-      vendor === 'gemini'
-        ? allGeminiPoolKeys.filter((k) => k.enabled).reduce((sum, k) => sum + k.dailyLimit, 0)
-        : 0;
-    const dailyRequestBudget = row
-      ? row.dailyRequestBudget
-      : envBudget === 0
-        ? 0
-        : Math.max(envBudget, poolTotalBudget);
+    // Adding keys increases availability, not the configured spending ceiling.
+    const dailyRequestBudget = row?.dailyRequestBudget ?? envBudget;
     const freePoolDailyBudget = row?.freePoolDailyBudget ?? null;
     const premiumPoolDailyBudget = row?.premiumPoolDailyBudget ?? null;
     const monthlySpendLimitUsd = row?.monthlySpendLimitUsd ?? 0;
@@ -883,7 +877,20 @@ export async function structuredWithMeta(
           }
           const start = performance.now();
           const attemptTimeout = Math.min(perRequestTimeout, deadline - Date.now());
-          if (attemptTimeout <= 0) break;
+          if (attemptTimeout <= 0) {
+            await releaseUnusedReservation(
+              'gemini',
+              reservation,
+              poolBudget === null ? null : pool,
+              {
+                id: pk.id,
+                fingerprint: pk.fingerprint,
+                dateKey: slot.dateKey,
+                requestsToday: slot.requestsToday,
+              },
+            );
+            break;
+          }
           try {
             const res = await invokeProviderOnce({
               vendor: 'gemini',
@@ -1017,7 +1024,7 @@ export async function structuredWithMeta(
             ? 'All configured Gemini keys exhausted'
             : 'Gemini pool request failed',
         ).catch(() => {});
-        if (!candidate.primaryDbKey) {
+        if (!candidate.primaryDbKey || !config.failoverEnabled) {
           attemptIndex++;
           continue;
         }
@@ -1077,7 +1084,14 @@ export async function structuredWithMeta(
 
       const start = performance.now();
       const attemptTimeout = Math.min(perRequestTimeout, deadline - Date.now());
-      if (attemptTimeout <= 0) return null;
+      if (attemptTimeout <= 0) {
+        await releaseUnusedReservation(
+          candidate.vendor,
+          reservation,
+          poolBudget === null ? null : pool,
+        );
+        break;
+      }
       try {
         const res = await invokeProviderOnce({
           vendor: candidate.vendor,

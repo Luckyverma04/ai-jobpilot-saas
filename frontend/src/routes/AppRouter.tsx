@@ -2,7 +2,8 @@ import { lazy, Suspense } from 'react';
 import { Loader } from '@/components/ui/Loader';
 import { RocketLaunch } from '@/components/RocketLaunch';
 import { useEffect, useState } from 'react';
-import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { useLocation, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { restore, useSession } from '@/api/client';
 import { AppShell } from '@/components/layout/AppShell';
 import { Button } from '@/components/ui/button';
@@ -30,13 +31,16 @@ const InterviewMockPage = lazy(() => import('@/pages/InterviewMockPage'));
 import Automation from '@/pages/AutomationPage';
 
 export function ProtectedRoute() {
+  const { pathname } = useLocation();
   const user = useSession();
   if (user && !user.emailVerified) return <Navigate to="/verify-email" replace />;
   return user ? (
     <AppShell>
-      <Suspense fallback={<Loader label="Opening workspace…" />}>
-        <Outlet />
-      </Suspense>
+      <ErrorBoundary key={pathname}>
+        <Suspense fallback={<Loader label="Opening workspace…" />}>
+          <Outlet />
+        </Suspense>
+      </ErrorBoundary>
     </AppShell>
   ) : (
     <Navigate to="/login" replace />

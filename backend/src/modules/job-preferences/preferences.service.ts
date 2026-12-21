@@ -1,4 +1,4 @@
-import { tier, refresh } from '../billing/ledger.js';
+import { getConfiguredPlans, resolvePlanTier, refresh } from '../billing/ledger.js';
 import { AppError } from '../../utils/AppError.js';
 import type { JobPreference, Prisma } from '@prisma/client';
 import { JobPreferenceSchema, type UpdateJobPreferenceDto } from '@jobpilot/shared';
@@ -23,8 +23,9 @@ export async function initialize(tx: Prisma.TransactionClient, userId: string) {
   });
   assertOwnership(userId, plan);
   assertOwnership(userId, credits);
-  await refresh(tx, userId, plan, credits);
-  const cap = tier(plan).maxDailyApplications;
+  const catalog = await getConfiguredPlans(tx);
+  await refresh(tx, userId, plan, credits, catalog);
+  const cap = resolvePlanTier(plan, catalog).maxDailyApplications;
   const existing = await tx.jobPreference.findUnique({ where });
   if (existing) {
     assertOwnership(userId, existing);
@@ -67,12 +68,9 @@ export function preferences(userId: string, patch?: UpdateJobPreferenceDto) {
       if (patch.maxApplicationsPerDay !== undefined) {
         const plan = await tx.subscription.findUniqueOrThrow({ where: { userId } });
         assertOwnership(userId, plan);
-        if (patch.maxApplicationsPerDay > tier(plan).maxDailyApplications)
-          throw new AppError(
-            400,
-            'PLAN_LIMIT',
-            'Daily limit exceeds your plan ceiling of ' + tier(plan).maxDailyApplications,
-          );
+        const cap = resolvePlanTier(plan, await getConfiguredPlans(tx)).maxDailyApplications;
+        if (patch.maxApplicationsPerDay > cap)
+          throw new AppError(400, 'PLAN_LIMIT', 'Daily limit exceeds your plan ceiling of ' + cap);
       }
       if (next.defaultResumeId) {
         const resume = await tx.resume.findFirst({

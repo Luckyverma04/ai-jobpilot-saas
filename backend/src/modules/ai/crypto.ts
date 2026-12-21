@@ -62,7 +62,7 @@ export function decryptSecret(payload: string): string {
 export function maskSecret(secret: string): string {
   const clean = secret.trim();
   if (!clean) return '••••';
-  if (clean.length <= 8) return '••••' + clean.slice(-2);
+  if (clean.length <= 8) return '••••';
   return `${clean.slice(0, 4)}••••${clean.slice(-4)}`;
 }
 

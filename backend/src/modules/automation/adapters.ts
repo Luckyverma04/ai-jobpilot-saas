@@ -35,6 +35,13 @@ export async function check(page: Page) {
       throw new Pause('Login or verification required.');
   }
 }
+// Exclude unrelated site-search forms. Never select between two candidate application forms.
+export const applicationForms = (frame: Frame) =>
+  frame.locator('form:visible:not([role="search"])').filter({
+    has: frame.locator(
+      'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="search"]),textarea,select',
+    ),
+  });
 export class GenericFormAdapter {
   platform: Platform = Platform.GENERIC_EXTERNAL;
   aliases: Record<string, string> = {
@@ -66,7 +73,7 @@ export class GenericFormAdapter {
     'current company': 'company',
   };
   async fill(page: Page, frame: Frame, data: FormDataSet) {
-    const form = frame.locator('form:visible');
+    const form = applicationForms(frame);
     if ((await form.count()) !== 1)
       throw new Pause('A single application form could not be identified.');
     const controls = form.locator(
@@ -81,7 +88,15 @@ export class GenericFormAdapter {
       const el = controls.nth(i);
       const info = await el.evaluate((node: HTMLInputElement) => ({
         type: node.type,
-        label: node.labels?.[0]?.innerText || node.getAttribute('aria-label') || '',
+        label:
+          node.labels?.[0]?.innerText ||
+          node.getAttribute('aria-label') ||
+          node
+            .getAttribute('aria-labelledby')
+            ?.split(/\s+/)
+            .map((id) => document.getElementById(id)?.textContent)
+            .join(' ') ||
+          '',
         name: node.name || '',
         id: node.id,
         placeholder: node.placeholder || '',
@@ -101,6 +116,7 @@ export class GenericFormAdapter {
         .map(clean)
         .filter(Boolean);
       const keys = [...new Set(names.map((k) => this.aliases[k]).filter((k): k is string => !!k))];
+      if (keys.length > 1) throw new Pause('Conflicting field labels. Review manually.');
       const k = keys.length === 1 ? keys[0] : undefined;
       const answers = data.answers.filter(
         (a) =>
@@ -142,7 +158,7 @@ export class GenericFormAdapter {
         filled++;
         continue;
       }
-      if (info.required || keys.length > 1)
+      if (info.required)
         throw new Pause('Unmapped or ambiguous required field ' + (i + 1) + '. Review manually.');
     }
     await check(page);

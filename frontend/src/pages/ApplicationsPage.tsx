@@ -8,6 +8,9 @@ import { SlidersHorizontal, Send } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PagePrimitives';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  applicationDefaults,
+  applicationPageSize,
+  maxCustomQuestions,
   ApplicationSchema,
   ApplicationPageSchema,
   ResumeSchema,
@@ -74,6 +77,13 @@ function Studio({
   const settings = activity.data;
   const path = base + '/' + row.id;
   const draft = !row.appliedAt && row.status !== 'IN_PROGRESS';
+  const custom = [
+    ...new Set(
+      answers
+        .map((a) => a.question.trim())
+        .filter((q) => !applicationDefaults.some((d) => d === q)),
+    ),
+  ];
   const changes = answers
     .filter((a, i) => a.answer !== row.answers[i]?.answer)
     .map(({ id, question, answer }) => ({ id, question, answer }));
@@ -203,7 +213,14 @@ function Studio({
               >
                 Save draft
               </Button>
+              {custom.length > maxCustomQuestions && (
+                <p role="alert">
+                  Regeneration supports up to {maxCustomQuestions} custom questions. Your saved
+                  draft is unchanged.
+                </p>
+              )}
               <Button
+                disabled={busy || custom.length > maxCustomQuestions}
                 variant="outline"
                 onClick={() => {
                   if (
@@ -217,7 +234,7 @@ function Studio({
                         jobId: row.jobId,
                         resumeId: resume || undefined,
                         regenerate: true,
-                        customQuestions: answers.slice(7, 32).map((a) => a.question),
+                        customQuestions: custom,
                       },
                     });
                 }}
@@ -349,7 +366,12 @@ export default function ApplicationsPage() {
     [questions, setQuestions] = useState(''),
     [resume, setResume] = useState('');
   const key = ['applications', user?.id];
-  const query = new URLSearchParams({ page: String(page), search, ...(status ? { status } : {}) });
+  const query = new URLSearchParams({
+    page: String(page),
+    limit: String(applicationPageSize),
+    search,
+    ...(status ? { status } : {}),
+  });
   const list = useQuery({
     queryKey: [...key, query.toString()],
     queryFn: async () => ApplicationPageSchema.parse(await authorized(base + '?' + query)),
@@ -578,12 +600,15 @@ export default function ApplicationsPage() {
           </div>
         ))}
       </Results>
-      {data && (page > 1 || data.total > 15) && (
+      {data && (page > 1 || data.total > applicationPageSize) && (
         <div className="flex gap-3">
           <Button disabled={page === 1} onClick={() => setPage(page - 1)}>
             Previous
           </Button>
-          <Button disabled={page * 15 >= data.total} onClick={() => setPage(page + 1)}>
+          <Button
+            disabled={page * applicationPageSize >= data.total}
+            onClick={() => setPage(page + 1)}
+          >
             Next
           </Button>
         </div>

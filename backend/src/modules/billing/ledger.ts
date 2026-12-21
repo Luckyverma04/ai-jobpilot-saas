@@ -265,12 +265,12 @@ export async function event(
 }
 
 // Caller holds the account row lock. Preserve existing balances when first adopting the ledger.
-export async function refresh(tx: Tx, userId: string, plan: Subscription, credit: UsageCredit) {
+export async function refresh(tx: Tx, userId: string, plan: Subscription, credit: UsageCredit, configured?:Record<PlanCode, PlanTierDto>) {
   assertOwnership(userId, plan);
   assertOwnership(userId, credit);
   const where = { userId };
   const now = new Date();
-  const catalog = await getConfiguredPlans(tx);
+  const catalog = configured ?? await getConfiguredPlans(tx);
 
   // Paid access is renewed by a captured payment, never by a calendar reset.
   if (

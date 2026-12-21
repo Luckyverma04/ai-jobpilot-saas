@@ -13,18 +13,21 @@ export const unavailable = () =>
   new AppError(503, 'QUEUE_OFFLINE', 'Redis is offline. Use direct actions or retry later.');
 export function options() {
   const u = env.REDIS_URL ? new URL(env.REDIS_URL) : null;
+  const db = Number(u?.pathname.slice(1) || 0);
+  if (!Number.isSafeInteger(db) || db < 0) throw unavailable();
   return {
     host: u ? u.hostname.replace(/^\[|\]$/g, '') : env.REDIS_HOST,
     port: u ? Number(u.port || 6379) : env.REDIS_PORT,
     username: u?.username ? decodeURIComponent(u.username) : undefined,
     password: u ? decodeURIComponent(u.password) || undefined : env.REDIS_PASSWORD || undefined,
-    db: u ? Number(u.pathname.slice(1) || 0) : 0,
+    db,
     ...(u?.protocol === 'rediss:' || env.REDIS_TLS ? { tls: {} } : {}),
     connectTimeout: 1200,
   };
 }
 export type Envelope = { userId: string; taskId: string };
-export async function withConnection<T>(fn: (redis: Redis) => Promise<T>): Promise<T> {
+// Share only short non-blocking commands. BullMQ workers keep their own blocking sockets.
+function createClient(key: string) {
   const redis = new Redis({
     ...options(),
     lazyConnect: true,
@@ -33,11 +36,40 @@ export async function withConnection<T>(fn: (redis: Redis) => Promise<T>): Promi
     retryStrategy: () => null,
   });
   redis.on('error', () => {});
+  const ready = redis.connect();
+  return { key, redis, ready, users: 0, idle: undefined as NodeJS.Timeout | undefined };
+}
+let shared: ReturnType<typeof createClient> | undefined;
+export function closeRedis() {
+  if (!shared) return;
+  clearTimeout(shared.idle);
+  shared.redis.disconnect();
+  shared = undefined;
+}
+export async function withConnection<T>(fn: (redis: Redis) => Promise<T>): Promise<T> {
+  const key = JSON.stringify(options());
+  if (!shared || shared.key !== key || shared.redis.status === 'end') {
+    if (!shared?.users) closeRedis();
+    shared = createClient(key);
+  }
+  const client = shared;
+  clearTimeout(client.idle);
+  client.users++;
   try {
-    await redis.connect();
-    return await fn(redis);
+    await client.ready;
+    return await fn(client.redis);
   } finally {
-    redis.disconnect();
+    if (--client.users === 0) {
+      if (client !== shared || client.redis.status !== 'ready') {
+        client.redis.disconnect();
+        if (client === shared) shared = undefined;
+      } else {
+        client.idle = setTimeout(() => {
+          if (shared === client && !client.users) closeRedis();
+        }, 30000);
+        client.idle.unref();
+      }
+    }
   }
 }
 export async function health() {
@@ -49,6 +81,19 @@ export async function health() {
   } catch {
     return { redisConnected: false, workersEnabled: false };
   }
+}
+// A completed/missing BullMQ job cannot finish its SQL row after a worker crash.
+export async function isOrphan(queue: QueueName, taskId: string) {
+  return withConnection(async (connection) => {
+    const client = new Queue<Envelope>(channel(queue), { prefix, connection });
+    client.on('error', () => logger.warn('Queue reconciliation unavailable'));
+    try {
+      const state = await client.getJobState(taskId);
+      return ['unknown', 'failed', 'completed'].includes(state);
+    } finally {
+      await client.close();
+    }
+  });
 }
 export async function publish(queue: QueueName, data: Envelope) {
   await withConnection(async (connection) => {

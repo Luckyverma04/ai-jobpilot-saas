@@ -533,7 +533,10 @@ function ProviderCard({
         </div>
 
         {testNotice && (
-          <p role="status" className="rounded border border-primary/25 bg-primary/10 px-2.5 py-1.5 text-xs text-primary">
+          <p
+            role="status"
+            className="rounded border border-primary/25 bg-primary/10 px-2.5 py-1.5 text-xs text-primary"
+          >
             {testNotice}
           </p>
         )}
@@ -763,6 +766,7 @@ function GeminiKeyPoolSection({
     onSuccess: () => {
       setLabel('');
       setApiKey('');
+      setPriority(String(keys.length + 2));
       onUpdated();
     },
   });
@@ -1322,6 +1326,10 @@ function AiControlCenterPanel() {
           </p>
         ))}
       <GeminiKeyPoolSection
+        key={JSON.stringify([
+          data.settings.geminiAdminAlertEmail,
+          data.settings.geminiDailyReminderHourUtc,
+        ])}
         keys={data.geminiKeyPool ?? []}
         dailyReminderEnabled={data.settings.geminiDailyReminderEnabled ?? true}
         dailyReminderHourUtc={data.settings.geminiDailyReminderHourUtc ?? 9}
@@ -1335,9 +1343,7 @@ function AiControlCenterPanel() {
       <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="font-semibold text-foreground">
-              Recoverable AI Checkpoints (Last 24h)
-            </h3>
+            <h3 className="font-semibold text-foreground">Recoverable AI Checkpoints (Last 24h)</h3>
             <p className="text-xs text-muted-foreground">
               Tasks paused on provider auth/quota/circuit errors retain prior extracted steps and
               never auto-submit browser applications on key rotation.
@@ -1347,16 +1353,15 @@ function AiControlCenterPanel() {
             {data.resumableSummary?.total ?? 0} eligible
           </Badge>
         </div>
-        {data.resumableSummary &&
-          Object.keys(data.resumableSummary.byOperation).length > 0 && (
-            <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-              {Object.entries(data.resumableSummary.byOperation).map(([op, count]) => (
-                <span key={op} className="rounded border border-border bg-muted/40 px-2 py-0.5">
-                  {op}: {count}
-                </span>
-              ))}
-            </div>
-          )}
+        {data.resumableSummary && Object.keys(data.resumableSummary.byOperation).length > 0 && (
+          <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+            {Object.entries(data.resumableSummary.byOperation).map(([op, count]) => (
+              <span key={op} className="rounded border border-border bg-muted/40 px-2 py-0.5">
+                {op}: {count}
+              </span>
+            ))}
+          </div>
+        )}
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
@@ -1382,9 +1387,10 @@ function AiControlCenterPanel() {
           <div role="status" className="rounded-xl border border-border bg-muted/40 p-3 text-xs">
             <p className="font-medium text-foreground">
               {retryCheckpoints.data.dryRun ? 'Dry-run preview:' : 'Batch retry complete:'}{' '}
-              {retryCheckpoints.data.eligibleCount} eligible · {retryCheckpoints.data.processedCount}{' '}
-              processed · {retryCheckpoints.data.succeededCount} resumed ·{' '}
-              {retryCheckpoints.data.failedCount} failed
+              {retryCheckpoints.data.eligibleCount} eligible ·{' '}
+              {retryCheckpoints.data.processedCount} processed ·{' '}
+              {retryCheckpoints.data.succeededCount} resumed · {retryCheckpoints.data.failedCount}{' '}
+              failed
             </p>
             {retryCheckpoints.data.items.length > 0 && (
               <ul className="mt-2 space-y-1 text-muted-foreground">
@@ -1408,7 +1414,15 @@ function AiControlCenterPanel() {
       <div className="grid gap-4 lg:grid-cols-2">
         {data.providers.map((card) => (
           <ProviderCard
-            key={card.vendor + '-' + card.selectedModel + '-' + card.priority}
+            key={JSON.stringify([
+              card.vendor,
+              card.selectedModel,
+              card.priority,
+              card.dailyRequestBudget,
+              card.freePoolDailyBudget,
+              card.premiumPoolDailyBudget,
+              card.monthlySpendLimitUsd,
+            ])}
             card={card}
             encryptionConfigured={data.encryptionConfigured}
             confirmPassword={confirmPassword}
@@ -1441,18 +1455,35 @@ function AiControlCenterPanel() {
               const raw = String(fd.get(field) ?? '').trim();
               if (!raw) return fallback;
               const num = Number(raw);
-              return Number.isFinite(num) ? Math.max(min, Math.min(max, Math.trunc(num))) : fallback;
+              return Number.isFinite(num)
+                ? Math.max(min, Math.min(max, Math.trunc(num)))
+                : fallback;
             };
             const rawSaved = String(fd.get('maxSavedJobs') ?? '').trim();
             const parsedSaved = rawSaved ? Number(rawSaved) : NaN;
             savePlanAllowances.mutate({
               planCode: selectedPlanEdit,
               entitlements: {
-                quickSearchesPerDay: readInt('quickSearchesPerDay', currentPlan.quickSearchesPerDay, 1, 1000),
+                quickSearchesPerDay: readInt(
+                  'quickSearchesPerDay',
+                  currentPlan.quickSearchesPerDay,
+                  1,
+                  1000,
+                ),
                 matchRunsPerDay: readInt('matchRunsPerDay', currentPlan.matchRunsPerDay, 1, 1000),
-                maxJobsPerMatchRun: readInt('maxJobsPerMatchRun', currentPlan.maxJobsPerMatchRun, 1, 1000),
+                maxJobsPerMatchRun: readInt(
+                  'maxJobsPerMatchRun',
+                  currentPlan.maxJobsPerMatchRun,
+                  1,
+                  1000,
+                ),
                 maxResumes: readInt('maxResumes', currentPlan.maxResumes, 1, 100),
-                monthlyAiCredits: readInt('monthlyAiCredits', currentPlan.monthlyAiCredits, 0, 100000),
+                monthlyAiCredits: readInt(
+                  'monthlyAiCredits',
+                  currentPlan.monthlyAiCredits,
+                  0,
+                  100000,
+                ),
                 maxSavedJobs:
                   !rawSaved || !Number.isFinite(parsedSaved)
                     ? null
@@ -1580,9 +1611,7 @@ function AiControlCenterPanel() {
         <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
           <h3 className="font-semibold text-foreground">Sanitized Admin Audit Log</h3>
           {!data.auditEvents.length ? (
-            <p className="text-sm text-muted-foreground">
-              No administrative changes recorded yet.
-            </p>
+            <p className="text-sm text-muted-foreground">No administrative changes recorded yet.</p>
           ) : (
             <ul className="divide-y divide-border text-xs">
               {data.auditEvents.map((a) => (
@@ -1847,7 +1876,7 @@ export default function AdminPage() {
               {!d.total && <p>No users found. Try another name or plan.</p>}
               <div className="account-grid">
                 {d.items.map((row) => (
-                  <Account key={row.id} row={row} />
+                  <Account key={JSON.stringify([row.id, row.adminNote])} row={row} />
                 ))}
               </div>
               <div className="flex items-center gap-3">

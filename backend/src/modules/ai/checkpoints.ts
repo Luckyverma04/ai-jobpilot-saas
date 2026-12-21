@@ -134,7 +134,7 @@ export async function markCheckpointCompleted(
         userId,
         operation,
         targetId,
-        status: 'FAILED_RECOVERABLE',
+        status: { in: ['FAILED_RECOVERABLE', 'RETRYING'] },
       },
       data: {
         status: 'COMPLETED',
@@ -147,10 +147,18 @@ export async function markCheckpointCompleted(
   }
 }
 
+// Retry ownership is acquired atomically, without holding a DB transaction across provider I/O.
+async function releaseInterruptedRetries(userId?: string) {
+  await getPrismaClient()?.aiTaskCheckpoint.updateMany({
+    where: { userId, status: 'RETRYING', retriedAt: { lt: new Date(Date.now() - 15 * 60_000) } },
+    data: { status: 'FAILED_RECOVERABLE' },
+  });
+}
 export async function listUserCheckpoints(userId: string): Promise<AiTaskCheckpointDto[]> {
   const prisma = getPrismaClient();
   if (!prisma) return [];
   try {
+    await releaseInterruptedRetries(userId);
     const rows = await prisma.aiTaskCheckpoint.findMany({
       where: { userId, status: 'FAILED_RECOVERABLE' },
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
@@ -220,6 +228,7 @@ export async function resumeCheckpoint(
   if (!prisma) throw new AppError(503, 'DB_UNAVAILABLE', 'Database unavailable.');
   let row;
   try {
+    await releaseInterruptedRetries(userId);
     row = await prisma.aiTaskCheckpoint.findFirst({
       where: { id: checkpointId, userId },
     });
@@ -251,130 +260,148 @@ export async function resumeCheckpoint(
     row.context && typeof row.context === 'object' ? (row.context as Record<string, unknown>) : {};
   const operation = row.operation as AiCheckpointOperation;
 
-  await prisma.aiTaskCheckpoint.update({
-    where: { id: row.id },
-    data: { retriedAt: new Date() },
+  const retriedAt = new Date();
+  const claim = await prisma.aiTaskCheckpoint.updateMany({
+    where: { id: row.id, userId, status: 'FAILED_RECOVERABLE', updatedAt: row.updatedAt },
+    data: { status: 'RETRYING', retriedAt },
   });
-
-  if (operation === 'RESUME_PARSE') {
-    const resumeId = typeof ctx.resumeId === 'string' ? ctx.resumeId : '';
-    const version = await prisma.resumeVersion.findFirst({
-      where: { userId, id: row.targetId, ...(resumeId ? { resumeId } : {}) },
-      select: { id: true, userId: true, resumeId: true, aiModel: true },
-    });
-    assertOwnership(userId, version);
-    const { reparse } = await import('../resumes/resume.service.js');
-    await reparse({ userId, resumeId: version.resumeId, id: version.id }, true);
-    const after = await prisma.aiTaskCheckpoint.findUnique({ where: { id: row.id } });
-    const done = after?.status === 'COMPLETED';
-    return {
-      resumed: true,
-      operation,
-      targetId: row.targetId,
-      skippedSteps: row.completedSteps,
-      executedStep: row.failedStep,
-      checkpointStatus: after?.status ?? 'FAILED_RECOVERABLE',
-      message: done
-        ? 'Resumed AI resume parsing from saved extracted text.'
-        : 'Resume parse retry did not complete AI structuring; checkpoint remains recoverable.',
-    };
-  }
-
-  if (operation === 'MATCH_REVIEW') {
-    const { score } = await import('../matching/matching.service.js');
-    const jobIds = Array.isArray(ctx.jobIds)
-      ? ctx.jobIds.filter((id): id is string => typeof id === 'string')
-      : undefined;
-    const resumeId = typeof ctx.resumeId === 'string' ? ctx.resumeId : undefined;
-    const roleQuery = typeof ctx.roleQuery === 'string' ? ctx.roleQuery : undefined;
-    const minScore = typeof ctx.minScore === 'number' ? ctx.minScore : undefined;
-    await score(
-      userId,
-      {
-        ...(resumeId ? { resumeId } : {}),
-        ...(jobIds?.length ? { jobIds } : {}),
-        ...(roleQuery ? { roleQuery } : {}),
-        ...(minScore !== undefined ? { minScore } : {}),
-        forceRecalculate: true,
-      },
-      { skipRunCount: true },
+  if (!claim.count)
+    throw new AppError(
+      409,
+      'RETRY_CONFLICT',
+      'This checkpoint is already being retried or has changed.',
     );
-    const after = await prisma.aiTaskCheckpoint.findUnique({ where: { id: row.id } });
-    const done = after?.status === 'COMPLETED';
-    return {
-      resumed: true,
-      operation,
-      targetId: row.targetId,
-      skippedSteps: row.completedSteps,
-      executedStep: row.failedStep,
-      checkpointStatus: after?.status ?? 'FAILED_RECOVERABLE',
-      message: done
-        ? 'Resumed AI match evidence review without counting a duplicate daily search/match run.'
-        : 'AI match review retry finished with deterministic fallback; checkpoint remains recoverable.',
-    };
-  }
-
-  if (operation === 'APPLICATION_DRAFT') {
-    const { generate, editable } = await import('../applications/applications.service.js');
-    const prismaDb = prisma;
-    const existingApp = await prismaDb.application.findFirst({
-      where: { userId, OR: [{ id: row.targetId }, { jobId: row.targetId }] },
-      include: { job: true },
-    });
-    if (existingApp) {
-      editable(existingApp);
+  try {
+    if (operation === 'RESUME_PARSE') {
+      const resumeId = typeof ctx.resumeId === 'string' ? ctx.resumeId : '';
+      const version = await prisma.resumeVersion.findFirst({
+        where: { userId, id: row.targetId, ...(resumeId ? { resumeId } : {}) },
+        select: { id: true, userId: true, resumeId: true, aiModel: true },
+      });
+      assertOwnership(userId, version);
+      const { reparse } = await import('../resumes/resume.service.js');
+      await reparse({ userId, resumeId: version.resumeId, id: version.id }, true);
+      const after = await prisma.aiTaskCheckpoint.findUnique({ where: { id: row.id } });
+      const done = after?.status === 'COMPLETED';
+      return {
+        resumed: true,
+        operation,
+        targetId: row.targetId,
+        skippedSteps: row.completedSteps,
+        executedStep: row.failedStep,
+        checkpointStatus: done ? 'COMPLETED' : 'FAILED_RECOVERABLE',
+        message: done
+          ? 'Resumed AI resume parsing from saved extracted text.'
+          : 'Resume parse retry did not complete AI structuring; checkpoint remains recoverable.',
+      };
     }
-    const targetJobId =
-      existingApp?.jobId ?? (typeof ctx.jobId === 'string' ? ctx.jobId : row.targetId);
-    const targetResumeId = existingApp?.resumeId ?? (typeof ctx.resumeId === 'string' ? ctx.resumeId : undefined);
-    const tone: CoverLetterTone =
-      ctx.tone === CoverLetterTone.CONCISE
-        ? CoverLetterTone.CONCISE
-        : ctx.tone === CoverLetterTone.ENTHUSIASTIC
-          ? CoverLetterTone.ENTHUSIASTIC
-          : CoverLetterTone.PROFESSIONAL;
-    const customQuestions = Array.isArray(ctx.customQuestions)
-      ? ctx.customQuestions.filter((q): q is string => typeof q === 'string')
-      : undefined;
-    await generate(userId, {
-      jobId: targetJobId,
-      resumeId: targetResumeId,
-      tone,
-      ...(customQuestions?.length ? { customQuestions } : {}),
-      regenerate: true,
-    });
-    if (existingApp && row.targetId !== existingApp.id) {
-      await markCheckpointCompleted(userId, 'APPLICATION_DRAFT', row.targetId);
-    }
-    const after = await prisma.aiTaskCheckpoint.findUnique({ where: { id: row.id } });
-    const done = after?.status === 'COMPLETED';
-    return {
-      resumed: true,
-      operation,
-      targetId: row.targetId,
-      skippedSteps: row.completedSteps,
-      executedStep: row.failedStep,
-      checkpointStatus: after?.status ?? 'FAILED_RECOVERABLE',
-      message: done
-        ? 'Resumed AI cover letter and highlights generation from saved application draft context.'
-        : 'Application draft retry stayed in deterministic mode; checkpoint remains recoverable.',
-    };
-  }
 
-  throw new AppError(
-    400,
-    'UNSUPPORTED_CHECKPOINT',
-    `Checkpoint operation ${operation} must be retried directly from its workspace.`,
-  );
+    if (operation === 'MATCH_REVIEW') {
+      const { score } = await import('../matching/matching.service.js');
+      const jobIds = Array.isArray(ctx.jobIds)
+        ? ctx.jobIds.filter((id): id is string => typeof id === 'string')
+        : undefined;
+      const resumeId = typeof ctx.resumeId === 'string' ? ctx.resumeId : undefined;
+      const roleQuery = typeof ctx.roleQuery === 'string' ? ctx.roleQuery : undefined;
+      const minScore = typeof ctx.minScore === 'number' ? ctx.minScore : undefined;
+      await score(
+        userId,
+        {
+          ...(resumeId ? { resumeId } : {}),
+          ...(jobIds?.length ? { jobIds } : {}),
+          ...(roleQuery ? { roleQuery } : {}),
+          ...(minScore !== undefined ? { minScore } : {}),
+          forceRecalculate: true,
+        },
+        { skipRunCount: true },
+      );
+      const after = await prisma.aiTaskCheckpoint.findUnique({ where: { id: row.id } });
+      const done = after?.status === 'COMPLETED';
+      return {
+        resumed: true,
+        operation,
+        targetId: row.targetId,
+        skippedSteps: row.completedSteps,
+        executedStep: row.failedStep,
+        checkpointStatus: done ? 'COMPLETED' : 'FAILED_RECOVERABLE',
+        message: done
+          ? 'Resumed AI match evidence review without counting a duplicate daily search/match run.'
+          : 'AI match review retry finished with deterministic fallback; checkpoint remains recoverable.',
+      };
+    }
+
+    if (operation === 'APPLICATION_DRAFT') {
+      const { generate, editable } = await import('../applications/applications.service.js');
+      const prismaDb = prisma;
+      const existingApp = await prismaDb.application.findFirst({
+        where: { userId, OR: [{ id: row.targetId }, { jobId: row.targetId }] },
+        include: { job: true },
+      });
+      if (existingApp) {
+        editable(existingApp);
+        if (
+          existingApp.errorMessage &&
+          CAPTCHA_OR_MANUAL_BLOCK_PATTERN.test(existingApp.errorMessage)
+        )
+          throw new AppError(409, 'MANUAL_REVIEW', 'Review this application manually.');
+      }
+      const targetJobId =
+        existingApp?.jobId ?? (typeof ctx.jobId === 'string' ? ctx.jobId : row.targetId);
+      const targetResumeId =
+        existingApp?.resumeId ?? (typeof ctx.resumeId === 'string' ? ctx.resumeId : undefined);
+      const tone: CoverLetterTone =
+        ctx.tone === CoverLetterTone.CONCISE
+          ? CoverLetterTone.CONCISE
+          : ctx.tone === CoverLetterTone.ENTHUSIASTIC
+            ? CoverLetterTone.ENTHUSIASTIC
+            : CoverLetterTone.PROFESSIONAL;
+      const customQuestions = Array.isArray(ctx.customQuestions)
+        ? ctx.customQuestions.filter((q): q is string => typeof q === 'string')
+        : undefined;
+      await generate(userId, {
+        jobId: targetJobId,
+        resumeId: targetResumeId,
+        tone,
+        ...(customQuestions?.length ? { customQuestions } : {}),
+        regenerate: true,
+      });
+      const after = await prisma.aiTaskCheckpoint.findUnique({ where: { id: row.id } });
+      const done = after?.status === 'COMPLETED';
+      return {
+        resumed: true,
+        operation,
+        targetId: row.targetId,
+        skippedSteps: row.completedSteps,
+        executedStep: row.failedStep,
+        checkpointStatus: done ? 'COMPLETED' : 'FAILED_RECOVERABLE',
+        message: done
+          ? 'Resumed AI cover letter and highlights generation from saved application draft context.'
+          : 'Application draft retry stayed in deterministic mode; checkpoint remains recoverable.',
+      };
+    }
+
+    throw new AppError(
+      400,
+      'UNSUPPORTED_CHECKPOINT',
+      `Checkpoint operation ${operation} must be retried directly from its workspace.`,
+    );
+  } finally {
+    await prisma.aiTaskCheckpoint.updateMany({
+      where: { id: row.id, userId, status: 'RETRYING', retriedAt },
+      data: { status: 'FAILED_RECOVERABLE' },
+    });
+  }
 }
 
 export async function resumeApplicationFromCheckpoint(userId: string, applicationId: string) {
-  const { find, editable, detail, generate, serial, conflict } = await import(
-    '../applications/applications.service.js'
-  );
+  const { find, editable, detail, generate, serial, conflict } =
+    await import('../applications/applications.service.js');
   const prisma = getPrismaClient();
   if (!prisma) throw new AppError(503, 'DB_UNAVAILABLE', 'Database unavailable.');
 
+  await releaseInterruptedRetries(userId).catch((err) => {
+    if (!isMissingCheckpointTable(err)) throw err;
+  });
   const prep = await serial(userId, async (tx) => {
     const row = await find(userId, applicationId, tx);
     editable(row);
@@ -393,7 +420,7 @@ export async function resumeApplicationFromCheckpoint(userId: string, applicatio
         'CAPTCHA, login, verification, or manual form stops require human action and cannot be resumed via AI key rotation.',
       );
     }
-    let cp: { id: string; context: unknown } | null = null;
+    let cp: { id: string; status: string } | null = null;
     try {
       cp = await tx.aiTaskCheckpoint.findUnique({
         where: {
@@ -403,12 +430,14 @@ export async function resumeApplicationFromCheckpoint(userId: string, applicatio
             targetId: applicationId,
           },
         },
-        select: { id: true, context: true, status: true },
+        select: { id: true, status: true },
       });
     } catch (err) {
       if (!isMissingCheckpointTable(err)) throw err;
     }
 
+    if (cp?.status === 'RETRYING') throw conflict('Retry already in progress.');
+    if (cp?.status !== 'FAILED_RECOVERABLE') cp = null;
     const eligible = isApplicationEligibleForAiResume({
       status: row.status,
       appliedAt: row.appliedAt,
@@ -424,34 +453,17 @@ export async function resumeApplicationFromCheckpoint(userId: string, applicatio
     return { row, cp };
   });
 
-  const ctx =
-    prep.cp?.context && typeof prep.cp.context === 'object'
-      ? (prep.cp.context as Record<string, unknown>)
-      : {};
-  const tone: CoverLetterTone =
-    ctx.tone === CoverLetterTone.CONCISE
-      ? CoverLetterTone.CONCISE
-      : ctx.tone === CoverLetterTone.ENTHUSIASTIC
-        ? CoverLetterTone.ENTHUSIASTIC
-        : CoverLetterTone.PROFESSIONAL;
-  const customQuestions = Array.isArray(ctx.customQuestions)
-    ? ctx.customQuestions.filter((q): q is string => typeof q === 'string')
-    : undefined;
-
-  await generate(userId, {
-    jobId: prep.row.jobId,
-    resumeId: prep.row.resumeId ?? undefined,
-    tone,
-    ...(customQuestions?.length ? { customQuestions } : {}),
-    regenerate: true,
-  });
-
   if (prep.cp) {
-    await prisma.aiTaskCheckpoint
-      .update({ where: { id: prep.cp.id }, data: { retriedAt: new Date() } })
-      .catch(() => {});
+    await resumeCheckpoint(userId, prep.cp.id);
+  } else {
+    // Legacy AI failures can predate the checkpoint table. Do not resurrect completed context.
+    await generate(userId, {
+      jobId: prep.row.jobId,
+      resumeId: prep.row.resumeId ?? undefined,
+      tone: CoverLetterTone.PROFESSIONAL,
+      regenerate: true,
+    });
   }
-
   return detail(userId, applicationId);
 }
 
@@ -476,6 +488,7 @@ export async function adminRetryFailedAiCheckpoints(
   }> = [];
 
   try {
+    if (!input.dryRun) await releaseInterruptedRetries();
     const where: Prisma.AiTaskCheckpointWhereInput = {
       status: 'FAILED_RECOVERABLE',
       operation: { in: ops },

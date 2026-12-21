@@ -1,6 +1,7 @@
+import { logger } from '../../config/logger.js';
 import { Prisma, type SubmissionMode } from '@prisma/client';
 import type { TriggerBrowserApply } from '@jobpilot/shared';
-import { tier, event } from '../billing/ledger.js';
+import { getConfiguredPlans, resolvePlanTier, event } from '../billing/ledger.js';
 import { notify } from '../notifications/notifications.service.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { db } from '../auth/session.js';
@@ -33,7 +34,62 @@ async function quota(tx: Prisma.TransactionClient, userId: string) {
     await event(tx, userId, 'DAILY_RESET', 'New UTC day', 0, usage.aiCreditsRemaining);
   return usage.dailyApplicationsUsed;
 }
+const browserModes = ['FILL_ONLY', 'REVIEW_BEFORE_SUBMIT', 'APPROVE_AND_SUBMIT', 'AUTO_SUBMIT'];
+// The watchdog closes Chromium after 90s. Leave room for input and artifact I/O.
+// Run in an independent transaction so a later preflight rejection cannot undo recovery.
+async function recoverRuns(userId: string, failedTaskId?: string) {
+  const warnings = await serial(userId, async (tx) => {
+    const warnings: Prisma.AutomationLogCreateManyInput[] = [];
+    const runs = await tx.automationTask.findMany({
+      where: {
+        userId,
+        status: 'RUNNING',
+        taskType: { in: browserModes },
+        ...(failedTaskId
+          ? { id: failedTaskId }
+          : { updatedAt: { lt: new Date(Date.now() - 10 * 60_000) } }),
+      },
+    });
+    for (const run of runs) {
+      const id = (run.payload as { applicationId?: unknown } | null)?.applicationId;
+      const uncertain = ['AUTO_SUBMIT', 'APPROVE_AND_SUBMIT'].includes(run.taskType);
+      const errorMessage = uncertain
+        ? 'Run interrupted. Verify submission with the employer before retrying.'
+        : 'Run interrupted before submission. Review and retry.';
+      const status = 'NEEDS_MANUAL_ACTION';
+      if (typeof id === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) {
+        await tx.application.updateMany({
+          where: { userId, id, status: 'IN_PROGRESS' },
+          data: {
+            status,
+            errorMessage,
+            submissionResult: uncertain ? { uncertain: true } : Prisma.DbNull,
+          },
+        });
+      }
+      await tx.automationTask.update({
+        where: { userId, id: run.id },
+        data: { status, errorMessage, completedAt: new Date() },
+      });
+      warnings.push({
+        userId,
+        taskId: run.id,
+        taskUserId: userId,
+        message: errorMessage,
+        level: 'WARN',
+      });
+    }
+    return warnings;
+  });
+  // A log-write failure may itself have caused the finalization rollback.
+  if (warnings.length)
+    await db()
+      .automationLog.createMany({ data: warnings })
+      .catch(() => logger.warn('Could not record browser recovery logs'));
+  return warnings.length;
+}
 export async function logs(userId: string, q: { page: number; limit: number }) {
+  await recoverRuns(userId);
   const p = await preferences(userId);
   const dailyApplicationsUsed = await serial(userId, (tx) => quota(tx, userId));
   const items = await db().automationTask.findMany({
@@ -82,7 +138,11 @@ export async function verify(tx: Prisma.TransactionClient, userId: string, reque
   const plan = await tx.subscription.findUnique({ where: { userId } });
   assertOwnership(userId, plan);
   if (
-    (await quota(tx, userId)) >= Math.min(p.maxApplicationsPerDay, tier(plan).maxDailyApplications)
+    (await quota(tx, userId)) >=
+    Math.min(
+      p.maxApplicationsPerDay,
+      resolvePlanTier(plan, await getConfiguredPlans(tx)).maxDailyApplications,
+    )
   )
     throw conflict('Daily application limit reached.');
   return mode;
@@ -140,6 +200,7 @@ export async function run(
 ) {
   const id = q.applicationId;
   await preferences(userId);
+  await recoverRuns(userId);
   const { row, mode, task, review } = await serial(userId, async (tx) => {
     const row = await find(userId, id, tx);
     editable(row);
@@ -166,7 +227,7 @@ export async function run(
           userId,
           status: 'RUNNING',
           taskType: {
-            in: ['FILL_ONLY', 'REVIEW_BEFORE_SUBMIT', 'APPROVE_AND_SUBMIT', 'AUTO_SUBMIT'],
+            in: browserModes,
           },
         },
       })
@@ -194,8 +255,16 @@ export async function run(
     return { row, mode, task, review: result?.review };
   });
   const steps = ['Preflight checks passed.'];
+  async function ensureCurrentTask(tx: Prisma.TransactionClient) {
+    const active = await tx.automationTask.findFirst({
+      where: { userId, id: task.id, status: 'RUNNING' },
+      select: { id: true },
+    });
+    if (!active) throw conflict('Run is no longer active.');
+  }
   const beforeClick = async () => {
     await serial(userId, async (tx) => {
+      await ensureCurrentTask(tx);
       await verify(tx, userId, mode);
       const current = await find(userId, id, tx);
       if (
@@ -235,49 +304,57 @@ export async function run(
       }
     }
   const status = outcome.submitted ? 'SUBMITTED' : 'NEEDS_MANUAL_ACTION';
-  await serial(userId, async (tx) => {
-    const current = await find(userId, id, tx);
-    if (current.status !== 'IN_PROGRESS') throw conflict('Run state changed.');
-    if (outcome.submitted) {
-      await quota(tx, userId);
-      await tx.usageCredit.update({
-        where: { userId },
-        data: { dailyApplicationsUsed: { increment: 1 } },
+  try {
+    await serial(userId, async (tx) => {
+      await ensureCurrentTask(tx);
+      const current = await find(userId, id, tx);
+      if (current.status !== 'IN_PROGRESS') throw conflict('Run state changed.');
+      if (outcome.submitted) {
+        await quota(tx, userId);
+        await tx.usageCredit.update({
+          where: { userId },
+          data: { dailyApplicationsUsed: { increment: 1 } },
+        });
+      }
+      const now = new Date();
+      await tx.application.update({
+        where: { userId, id },
+        data: {
+          status,
+          screenshotKey,
+          confirmationCode: outcome.code ?? null,
+          errorMessage: outcome.reason,
+          appliedAt: outcome.submitted ? now : null,
+          submissionResult:
+            outcome.review && screenshotKey
+              ? { review: outcome.review }
+              : outcome.uncertain
+                ? { uncertain: true }
+                : Prisma.DbNull,
+        },
       });
-    }
-    const now = new Date();
-    await tx.application.update({
-      where: { userId, id },
-      data: {
-        status,
-        screenshotKey,
-        confirmationCode: outcome.code ?? null,
-        errorMessage: outcome.reason,
-        appliedAt: outcome.submitted ? now : null,
-        submissionResult:
-          outcome.review && screenshotKey
-            ? { review: outcome.review }
-            : outcome.uncertain
-              ? { uncertain: true }
-              : Prisma.DbNull,
-      },
+      await tx.automationTask.update({
+        where: { userId, id: task.id },
+        data: { status, errorMessage: outcome.reason, completedAt: now },
+      });
+      steps.push(outcome.reason ?? 'Submission confirmed.');
+      await tx.automationLog.createMany({
+        data: steps.map((message, i) => ({
+          userId,
+          taskId: task.id,
+          taskUserId: userId,
+          message,
+          level: outcome.reason && i === steps.length - 1 ? 'WARN' : 'INFO',
+          createdAt: new Date(task.createdAt.getTime() + i),
+        })),
+      });
     });
-    await tx.automationTask.update({
-      where: { userId, id: task.id },
-      data: { status, errorMessage: outcome.reason, completedAt: now },
-    });
-    steps.push(outcome.reason ?? 'Submission confirmed.');
-    await tx.automationLog.createMany({
-      data: steps.map((message, i) => ({
-        userId,
-        taskId: task.id,
-        taskUserId: userId,
-        message,
-        level: outcome.reason && i === steps.length - 1 ? 'WARN' : 'INFO',
-        createdAt: new Date(task.createdAt.getTime() + i),
-      })),
-    });
-  });
+  } catch (error) {
+    // A commit acknowledgement may have been lost. Never delete a committed shot or replay a click.
+    const recovered = await recoverRuns(userId, task.id).catch(() => 0);
+    if (recovered) await discard(userId, screenshotKey);
+    throw error;
+  }
   if (outcome.submitted)
     notify(userId, 'Application submitted', row.job.title + ' was submitted successfully.');
   else

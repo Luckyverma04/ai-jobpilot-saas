@@ -172,8 +172,9 @@ const envSchema = z
       .string()
       .trim()
       .optional()
-      .refine((v) => !v || validUrl(v, ['redis:', 'rediss:']), {
-        message: 'Use a redis:// or rediss:// URL only. Omit redis-cli and its flags.',
+      .refine((v) => !v || (validUrl(v, ['redis:', 'rediss:']) &&
+        /^\/?\d*$/.test(new URL(v).pathname) && Number.isSafeInteger(Number(new URL(v).pathname.slice(1)))), {
+        message: 'Use a redis:// or rediss:// URL with an optional numeric database index. Omit redis-cli and its flags.',
       }),
     REDIS_HOST: z.string().trim().min(1).default('127.0.0.1'),
     REDIS_PORT: intFlag(1, 65535, 6379),

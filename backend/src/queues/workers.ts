@@ -56,15 +56,17 @@ export function startWorkers(enabled = env.ENABLE_BULLMQ_WORKERS) {
     try {
       await withConnection(async (redis) => {
         if (stopping) return;
-        if (!workers.length) for (const name of names) workers.push(create(name));
+        // A constructor failure must not strand the remaining queue names.
+        for (const name of names)
+          if (!workers.some((worker) => worker.name === channel(name))) workers.push(create(name));
         if (
           workers.length === names.length &&
           workers.every((w) => w.isRunning() && !w.isPaused())
         ) {
           const now = Date.now();
           await redis.zremrangebyscore(heartbeatKey, '-inf', now);
-          await redis.zadd(heartbeatKey, now + 18000, instance);
-          await redis.expire(heartbeatKey, 30);
+          await redis.zadd(heartbeatKey, now + 45000, instance);
+          await redis.expire(heartbeatKey, 60);
           if (offline) logger.info('Queue connection restored');
           offline = false;
         }
@@ -77,7 +79,7 @@ export function startWorkers(enabled = env.ENABLE_BULLMQ_WORKERS) {
   const timer = enabled
     ? setInterval(() => {
         pending = pending.then(tick);
-      }, 6000)
+      }, 15000)
     : undefined;
   return async () => {
     stopping = true;
@@ -108,6 +110,7 @@ export function startSyncWorker(enabled = env.ENABLE_JOB_SYNC_WORKER) {
   };
 
   async function ensure() {
+    if (stopping || worker?.isRunning()) return;
     try {
       await withConnection(async (redis) => {
         if (stopping || (await redis.ping()) !== 'PONG') return;

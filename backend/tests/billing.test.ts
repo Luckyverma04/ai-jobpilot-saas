@@ -401,8 +401,10 @@ if (process.env.ROUTE_SMOKE === '1')
     if (!address || typeof address === 'string') throw new Error('Missing loopback server');
     const origin = 'http://127.0.0.1:' + address.port;
     env.corsOrigins.push(origin);
-    const browser = await chromium.launch({ chromiumSandbox: true });
+    const adminEmails = env.ADMIN_EMAILS;
+    let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
     try {
+      browser = await chromium.launch({ chromiumSandbox: true });
       const page = await browser.newPage({ baseURL: origin });
       await page.route('**/*', (route) =>
         route
@@ -461,9 +463,11 @@ if (process.env.ROUTE_SMOKE === '1')
       }
       expect(errors).toEqual([]);
     } finally {
-      await browser.close();
-      http.closeAllConnections();
-      http.close();
+      env.ADMIN_EMAILS = adminEmails;
       env.corsOrigins.pop();
+      try { await browser?.close(); } finally {
+        http.close();
+        http.closeAllConnections();
+      }
     }
   }, 100000);

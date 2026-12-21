@@ -10,6 +10,7 @@ import { createApp } from '../src/app.js';
 import { env } from '../src/config/env.js';
 import { clearAiProviderCooldownsForTests } from '../src/modules/ai/provider.js';
 import { resetMemoryAiUsageForTests } from '../src/modules/ai/budget.js';
+import { resumeCheckpoint } from '../src/modules/ai/checkpoints.js';
 import { processTask } from '../src/queues/processor.js';
 
 let db: PrismaClient;
@@ -181,6 +182,11 @@ describe('Resumable AI checkpoints & safe recovery after Gemini key rotation', (
       const ops = checkpointsRes.body.data.map((c: { operation: string }) => c.operation).sort();
       expect(ops).toEqual(['APPLICATION_DRAFT', 'MATCH_REVIEW', 'RESUME_PARSE']);
 
+      const claimed = checkpointsRes.body.data[0].id;
+      await db.aiTaskCheckpoint.update({where:{id:claimed},data:{status:'RETRYING',retriedAt:new Date()}});
+      await expect(resumeCheckpoint(userId,claimed)).rejects.toMatchObject({code:'RETRY_CONFLICT'});
+      await db.aiTaskCheckpoint.update({where:{id:claimed},data:{status:'FAILED_RECOVERABLE',retriedAt:null}});
+
       // 2. Admin saves rotated Gemini key -> no blind auto-replay, audit records admin + configVersion + count
       fetchMock.mockReset();
       fetchMock.mockResolvedValueOnce(Response.json({ name: 'models/gemini-2.5-flash' }));
@@ -314,6 +320,9 @@ describe('Resumable AI checkpoints & safe recovery after Gemini key rotation', (
       expect(resumedAppRes.body.data.status).toBe('PENDING');
       expect(resumedAppRes.body.data.appliedAt).toBeNull();
       expect(resumedAppRes.body.data.engineMode).toBe('AI_STRUCTURED');
+
+      await db.application.update({where:{id:appId},data:{status:'NEEDS_MANUAL_ACTION',errorMessage:'Missing required field'}});
+      await api.post('/api/v1/applications/'+appId+'/resume').set('Authorization',userToken).send({}).expect(409);
 
       // CAPTCHA stop must NEVER resume via AI endpoint
       await db.application.update({
