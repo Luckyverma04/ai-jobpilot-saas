@@ -1,6 +1,15 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { HiddenCompanyInputSchema, JobFeedbackSchema, JobSearchQuerySchema } from '@jobpilot/shared';
+import {
+  CompanyWatchInputSchema,
+  HiddenCompanyInputSchema,
+  JobFeedbackSchema,
+  JobReportInputSchema,
+  JobSearchQuerySchema,
+} from '@jobpilot/shared';
+import { getDiscoveryProfile, resetDiscoveryProfile } from './discoveryProfile.js';
+import { listWatched, unwatchCompany, watchCompany } from './watch.js';
+import { reportJob } from './reports.js';
 import { actor, requireAuth, requireVerified } from '../auth/session.js';
 import { endpoint, limit } from '../../utils/endpoint.js';
 import { search, detail, bookmark } from './jobs.service.js';
@@ -64,6 +73,42 @@ jobsRouter.delete(
   limit(60),
   endpoint(async (req) =>
     unhideCompany(actor(req).id, HiddenCompanyInputSchema.parse(req.body).company),
+  ),
+);
+jobsRouter.get(
+  '/discovery-profile',
+  endpoint(async (req) => getDiscoveryProfile(actor(req).id)),
+);
+jobsRouter.delete(
+  '/discovery-profile',
+  limit(30),
+  endpoint(async (req) => resetDiscoveryProfile(actor(req).id)),
+);
+jobsRouter.get(
+  '/companies/watched',
+  endpoint(async (req) => listWatched(actor(req).id)),
+);
+jobsRouter.post(
+  '/companies/:key/watch',
+  limit(120),
+  endpoint(async (req) =>
+    watchCompany(
+      actor(req).id,
+      z.string().min(1).max(400).parse(req.params.key),
+      CompanyWatchInputSchema.parse(req.body ?? {}).displayName,
+    ),
+  ),
+);
+jobsRouter.delete(
+  '/companies/:key/watch',
+  limit(120),
+  endpoint(async (req) => unwatchCompany(actor(req).id, z.string().min(1).max(400).parse(req.params.key))),
+);
+jobsRouter.post(
+  '/:jobId/report',
+  limit(30),
+  endpoint(async (req) =>
+    reportJob(actor(req).id, id.parse(req.params.jobId), JobReportInputSchema.parse(req.body)),
   ),
 );
 jobsRouter.put(

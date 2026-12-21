@@ -21,6 +21,7 @@ import { withDistributedLock } from '../../queues/locks.js';
 import { score } from '../matching/matching.service.js';
 import { drainStorage } from '../../services/storage/cleanup.js';
 import { runDigests, type DigestSummary } from '../notifications/digest.js';
+import { promoteDuplicates } from '../jobs/dedupe.js';
 
 const supported = { type: { in: DiscoveryPlatform.options } };
 const counts = { _count: { select: { jobs: { where: { isExpired: false } } } } };
@@ -368,6 +369,8 @@ export async function cleanupStaleJobs(now = new Date()) {
     where: { isExpired: false, applicationDeadline: { lt: now } },
     data: { isExpired: true, expiresAt: now },
   });
+  // A canonical posting that just closed hands over to the next live duplicate.
+  await promoteDuplicates(db());
   const pruned = await db().job.deleteMany({
     where: {
       isExpired: true,

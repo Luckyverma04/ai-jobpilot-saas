@@ -8,15 +8,27 @@ import {
 import { AppError } from '../../utils/AppError.js';
 import { db } from '../auth/session.js';
 import { locationAliases, parseRoleQuery, roleSearchWhere, expandRoleTokens } from './relevance.js';
-import { familyTag, searchFacts } from './priority.js';
+import { familyTag, indexedFields } from './priority.js';
 import { deadlineFields } from './deadline.js';
+import { resolveDuplicates } from './dedupe.js';
+import { REPORTED_REASON, SEARCH_VERSION, fxToInr } from './quality.js';
+import { loadWeights, weightsSql } from './discoveryProfile.js';
 
+// Rows that still need (re-)indexing: never indexed, or indexed by an older SEARCH_VERSION.
+const needsIndex = {
+  OR: [{ searchRank: null }, { searchVersion: null }, { searchVersion: { lt: SEARCH_VERSION } }],
+};
 // One bounded repair batch for legacy rows. Run the backfill before promoting a release.
+// Request-path callers pass a userId and only repair never-indexed rows: rows indexed by an
+// older SEARCH_VERSION stay searchable with their previous facts until `jobs:index` refreshes
+// them, so a version bump never turns search into INDEX_PENDING for the whole catalog.
 export async function backfillBatch(userId?: string) {
   const rows = await db().job.findMany({
     where: {
-      searchRank: null,
-      ...(userId ? { OR: [{ importedById: null }, { importedById: userId }] } : {}),
+      AND: [
+        userId ? { searchRank: null } : needsIndex,
+        userId ? { OR: [{ importedById: null }, { importedById: userId }] } : {},
+      ],
     },
     take: 200,
     orderBy: { id: 'asc' },
@@ -28,6 +40,15 @@ export async function backfillBatch(userId?: string) {
       experienceLevel: true,
       requirements: true,
       updatedAt: true,
+      applyUrl: true,
+      salaryMin: true,
+      salaryMax: true,
+      salaryCurrency: true,
+      employmentType: true,
+      skills: true,
+      importedById: true,
+      importedCompany: true,
+      company: { select: { name: true } },
     },
   });
   if (!rows.length) return 0;
@@ -35,15 +56,26 @@ export async function backfillBatch(userId?: string) {
   const facts = rows.map((row) => ({
     id: row.id,
     updatedAt: row.updatedAt,
-    ...searchFacts(row),
+    ...indexedFields({ ...row, companyName: row.importedCompany ?? row.company?.name }),
+    ...(row.importedById ? { dedupeKey: null } : {}),
     ...deadlineFields(row, now),
   }));
   await db()
-    .$executeRaw`UPDATE "Job" j SET "searchRank"=r.rank,"searchIndia"=r.india,"searchBand"=r.band,"searchTags"=r.tags,
+    .$executeRaw`UPDATE "Job" j SET "searchRank"=r."searchRank","searchIndia"=r."searchIndia","searchBand"=r."searchBand","searchTags"=r."searchTags",
+ "riskLevel"=CASE WHEN j."riskEscalated" THEN 'HIGH' ELSE r."riskLevel" END,
+ "riskReasons"=CASE WHEN j."riskEscalated" THEN array_append(array_remove(r."riskReasons",${REPORTED_REASON}::text),${REPORTED_REASON}::text) ELSE r."riskReasons" END,
+ "salaryPeriod"=r."salaryPeriod","salaryMinInrYearly"=r."salaryMinInrYearly","salaryMaxInrYearly"=r."salaryMaxInrYearly",
+ "dedupeKey"=r."dedupeKey","searchVersion"=r."searchVersion",
  "applicationDeadline"=coalesce(j."applicationDeadline",r."applicationDeadline"::timestamp),
  "deadlineSource"=CASE WHEN j."applicationDeadline" IS NULL THEN r."deadlineSource" ELSE j."deadlineSource" END
- FROM jsonb_to_recordset(${JSON.stringify(facts)}::jsonb) AS r(id uuid, "updatedAt" timestamp, rank integer,india boolean,band text,tags text[],"applicationDeadline" text,"deadlineSource" text)
- WHERE j.id=r.id AND j."searchRank" IS NULL AND j."updatedAt"=r."updatedAt"`;
+ FROM jsonb_to_recordset(${JSON.stringify(facts)}::jsonb) AS r(id uuid, "updatedAt" timestamp, "searchRank" integer,"searchIndia" boolean,"searchBand" text,"searchTags" text[],
+ "riskLevel" text,"riskReasons" text[],"salaryPeriod" text,"salaryMinInrYearly" integer,"salaryMaxInrYearly" integer,"dedupeKey" text,"searchVersion" integer,
+ "applicationDeadline" text,"deadlineSource" text)
+ WHERE j.id=r.id AND (j."searchRank" IS NULL OR j."searchVersion" IS NULL OR j."searchVersion"<${SEARCH_VERSION}) AND j."updatedAt"=r."updatedAt"`;
+  await resolveDuplicates(
+    db(),
+    facts.map((f) => f.dedupeKey),
+  );
   return rows.length;
 }
 // Cursor pass for rows indexed before deadlines existed. Only rows mentioning a cue word are read.
@@ -123,11 +155,25 @@ function preferenceFilters(p: JobPreferenceDto) {
     conditions.push(sql`j."employmentType"::text=ANY(${p.employmentTypes}::text[])`);
   if (p.experienceLevels.length)
     conditions.push(sql`j."experienceLevel"::text=ANY(${p.experienceLevels}::text[])`);
-  if (p.salaryCurrency) conditions.push(sql`j."salaryCurrency"=${p.salaryCurrency}`);
-  if (p.salaryMin != null)
-    conditions.push(sql`coalesce(j."salaryMax",j."salaryMin")>=${p.salaryMin}`);
-  if (p.salaryMax != null)
-    conditions.push(sql`coalesce(j."salaryMin",j."salaryMax")<=${p.salaryMax}`);
+  // Normalized yearly INR columns are used when the row has them; otherwise the raw comparison applies.
+  const currency = p.salaryCurrency ? sql`j."salaryCurrency"=${p.salaryCurrency}` : null;
+  const fx = fxToInr(p.salaryCurrency ?? 'INR') ?? 1;
+  const hasNormalized = sql`(j."salaryMinInrYearly" IS NOT NULL OR j."salaryMaxInrYearly" IS NOT NULL)`;
+  if (p.salaryMin == null && p.salaryMax == null) {
+    if (currency) conditions.push(currency);
+  } else {
+    const both = (raw: Prisma.Sql) => (currency ? sql`(${currency} AND ${raw})` : raw);
+    if (p.salaryMin != null)
+      conditions.push(
+        sql`CASE WHEN ${hasNormalized} THEN coalesce(j."salaryMaxInrYearly",j."salaryMinInrYearly")>=${Math.round(p.salaryMin * fx)}
+ ELSE ${both(sql`coalesce(j."salaryMax",j."salaryMin")>=${p.salaryMin}`)} END`,
+      );
+    if (p.salaryMax != null)
+      conditions.push(
+        sql`CASE WHEN ${hasNormalized} THEN coalesce(j."salaryMinInrYearly",j."salaryMaxInrYearly")<=${Math.round(p.salaryMax * fx)}
+ ELSE ${both(sql`coalesce(j."salaryMin",j."salaryMax")<=${p.salaryMax}`)} END`,
+      );
+  }
   return conditions;
 }
 type Mode =
@@ -154,7 +200,17 @@ export async function rankedPage(userId: string, roles: string[], mode: Mode) {
   filters.push(
     sql`NOT EXISTS (SELECT 1 FROM "JobFeedback" f WHERE f."userId"=${userId}::uuid AND f."jobId"=j.id AND f.kind='NOT_INTERESTED')`,
     sql`NOT EXISTS (SELECT 1 FROM "HiddenCompany" h WHERE h."userId"=${userId}::uuid AND h."companyKey"=${companyKeySql})`,
+    // A job the user reported disappears for them immediately.
+    sql`NOT EXISTS (SELECT 1 FROM "JobReport" rp WHERE rp."userId"=${userId}::uuid AND rp."jobId"=j.id)`,
   );
+  // Duplicates and high-risk postings stay out of discovery; the saved view keeps showing what was saved.
+  if (!q?.savedOnly) {
+    filters.push(sql`j."duplicateOfId" IS NULL`);
+    if (!(mode.kind === 'jobs' && mode.query.includeRisky))
+      filters.push(
+        sql`(j."riskLevel" IS NULL OR j."riskLevel"<>'HIGH' OR j."importedById" IS NOT NULL)`,
+      );
+  }
   if (mode.kind !== 'matches' && !q?.savedOnly) filters.push(sql`j."searchRank">=${tech ? 0 : -1}`);
   if (q?.savedOnly)
     filters.push(
@@ -189,6 +245,17 @@ export async function rankedPage(userId: string, roles: string[], mode: Mode) {
           sql`(j.title ~* 'engineer|developer|architect|scientist|sde|swe' OR j.title !~* 'sales|marketing|social media|communications|sap |maintenance|technicien|mitarbeiter|werkstudent|m&a|accountant|recruiter|human resources')`,
         );
     }
+    if (f.watchedOnly)
+      filters.push(
+        sql`EXISTS (SELECT 1 FROM "CompanyWatch" w WHERE w."userId"=${userId}::uuid AND w."companyKey"=${companyKeySql})`,
+      );
+    if (f.postedWithinDays) {
+      const since = new Date(Date.now() - f.postedWithinDays * 86_400_000);
+      filters.push(
+        sql`(j."postedAt">=${since} OR (j."postedAt" IS NULL AND j."createdAt">=${since}))`,
+      );
+    }
+    if (f.eligibility?.length) filters.push(sql`j."searchTags" && ${f.eligibility}::text[]`);
     if (mode.preferences) filters.push(...preferenceFilters(mode.preferences));
     if (mode.since) filters.push(sql`j."createdAt">${mode.since}`);
     if (mode.until) filters.push(sql`j."createdAt"<=${mode.until}`);
@@ -206,15 +273,18 @@ export async function rankedPage(userId: string, roles: string[], mode: Mode) {
     if (mode.roleQuery) filters.push(any(roleSearchWhere(mode.roleQuery, title, keyword)));
   }
   const order: Prisma.Sql[] = [];
+  const bonus = weightsSql(await loadWeights(userId));
   if (!q || q.sort === 'RELEVANCE') {
     if (mode.kind === 'matches') order.push(sql`floor(m.score/10.0) DESC`);
     order.push(sql`CASE WHEN j."searchRank"<${tech ? 0 : -1} THEN -1 ELSE
- (CASE WHEN ${fit} THEN 8 ELSE greatest(0,j."searchRank") END)+ (CASE WHEN j."searchIndia" THEN 2 ELSE 0 END)
+ (CASE WHEN ${fit} THEN 8 ELSE greatest(0,j."searchRank") END)+ (CASE WHEN j."searchIndia" THEN 2 ELSE 0 END)+${bonus}
  +(CASE WHEN EXISTS (SELECT 1 FROM "JobFeedback" i WHERE i."userId"=${userId}::uuid AND i."jobId"=j.id AND i.kind='INTERESTED') THEN 2 ELSE 0 END) END DESC`);
   }
   if (q?.sort === 'TITLE_ASC') order.push(sql`j.title ASC`);
   if (q?.sort === 'SALARY_HIGH' || q?.sort === 'SALARY_DESC')
-    order.push(sql`j."salaryMax" DESC NULLS LAST,j."salaryMin" DESC NULLS LAST`);
+    order.push(
+      sql`coalesce(j."salaryMaxInrYearly",j."salaryMax") DESC NULLS LAST,coalesce(j."salaryMinInrYearly",j."salaryMin") DESC NULLS LAST`,
+    );
   if (mode.kind === 'matches') {
     if (q?.sort === 'NEWEST') order.push(sql`j."postedAt" DESC NULLS LAST`);
     order.push(sql`m.score DESC,m.id ASC`);

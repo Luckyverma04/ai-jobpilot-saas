@@ -17,6 +17,8 @@ import {
   catalog,
   include,
   present,
+  presentContext,
+  type PresentContext,
 } from '../jobs/jobs.service.js';
 import { ranking } from '../jobs/priority.js';
 import {candidateIds,rankedPage} from '../jobs/search.js';
@@ -120,10 +122,14 @@ function deriveInsights(row: Prisma.JobMatchGetPayload<{ include: ReturnType<typ
   };
 }
 
-function dto(userId: string, row: Prisma.JobMatchGetPayload<{ include: ReturnType<typeof join> }>) {
+function dto(
+  userId: string,
+  row: Prisma.JobMatchGetPayload<{ include: ReturnType<typeof join> }>,
+  context?: PresentContext,
+) {
   assertOwnership(userId, row);
   const { job, createdAt, updatedAt, inputHash, ...rest } = row;
-  const listing = present(userId, job);
+  const listing = present(userId, job, context);
   const { whyMatched, scoreBreakdown } = deriveInsights(row);
   return {
     ...rest,
@@ -144,8 +150,9 @@ export async function feed(userId: string, q: MatchFeedQuery) {
     include: join(userId),
   });
   rows.sort((a, b) => slice.indexOf(a.jobId) - slice.indexOf(b.jobId));
+  const context = await presentContext(userId);
   return {
-    items: rows.map((row) => dto(userId, row)),
+    items: rows.map((row) => dto(userId, row, context)),
     total,
     page: q.page,
     limit: q.limit,

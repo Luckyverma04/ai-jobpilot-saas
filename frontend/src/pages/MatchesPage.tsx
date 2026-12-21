@@ -36,6 +36,14 @@ import { Loader, LoadingCards } from '@/components/ui/Loader';
 import { Field, FieldGroup, PageHeader, Section, StatCard } from '@/components/ui/PagePrimitives';
 import { Apply } from './JobsPage';
 import { JobFeedback } from '@/components/discovery/JobFeedback';
+import { JobReport } from '@/components/discovery/JobReport';
+import {
+  EligibilityChips,
+  FreshnessBadge,
+  RiskNotice,
+  SalaryApprox,
+  WhyRecommended,
+} from '@/components/discovery/JobSignals';
 import { DeadlineBadge } from '@/components/discovery/deadline';
 import { display } from './SourcesPanel';
 
@@ -1117,7 +1125,12 @@ export function MatchesPage() {
                           source={m.job.deadlineSource}
                         />
                       )}
+                      {!m.job.isExpired && <FreshnessBadge freshness={m.job.freshness} />}
+                      <SalaryApprox job={m.job} />
                     </div>
+                    <RiskNotice job={m.job} />
+                    <EligibilityChips job={m.job} />
+                    <WhyRecommended job={m.job} />
 
                     {(m.matchedSkills.length > 0 || m.missingSkills.length > 0) && (
                       <div className="flex flex-wrap gap-1.5">
@@ -1172,6 +1185,7 @@ export function MatchesPage() {
                       company={m.job.companyName}
                       feedback={m.job.feedback}
                     />
+                    <JobReport jobId={m.jobId} />
                     <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
                       {prepEnabled && (
                         <Button asChild variant="secondary" size="sm">

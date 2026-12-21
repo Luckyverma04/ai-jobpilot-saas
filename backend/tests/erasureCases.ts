@@ -52,6 +52,15 @@ export function erasureTests(database: () => PrismaClient) {
       await db.hiddenCompany.create({
         data: { userId: id, companyKey: 'private co', label: 'Private Co' },
       });
+      await db.discoveryProfile.create({
+        data: { userId: id, likedTags: { 'skill:private': 2 }, dislikedTags: {} },
+      });
+      await db.companyWatch.create({
+        data: { userId: id, companyKey: 'private co', displayName: 'Private Co' },
+      });
+      await db.jobReport.create({
+        data: { userId: id, jobId: privateJob.id, reason: 'SCAM', note: 'Private note' },
+      });
       await db.savedSearch.create({
         data: { userId: id, name: 'Private search', query: { q: 'secret' }, frequency: 'DAILY' },
       });
@@ -233,6 +242,9 @@ export function erasureTests(database: () => PrismaClient) {
         db.resumeDerivedVersion.count(filter),
         db.jobFeedback.count(filter),
         db.hiddenCompany.count(filter),
+        db.discoveryProfile.count(filter),
+        db.companyWatch.count(filter),
+        db.jobReport.count(filter),
         db.savedSearch.count(filter),
         db.notificationPreference.count(filter),
         db.digestDelivery.count(filter),

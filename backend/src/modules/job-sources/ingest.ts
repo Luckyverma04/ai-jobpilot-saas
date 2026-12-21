@@ -1,5 +1,7 @@
 import { indexedFields } from '../jobs/priority.js';
 import { deadlineFields } from '../jobs/deadline.js';
+import { promoteDuplicates, resolveDuplicates } from '../jobs/dedupe.js';
+import { REPORTED_REASON } from '../jobs/quality.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { JobSource } from '@prisma/client';
 import type { NormalizedJobInput } from '@jobpilot/shared';
@@ -116,7 +118,7 @@ export async function ingest(
         const { companyName, companySlug, applicationDeadline: _explicit, ...fields } = job;
         rows.push({
           ...fields,
-          ...indexedFields(fields),
+          ...indexedFields({ ...fields, companyName }),
           ...deadlineFields(job, now),
           id,
           sourceId,
@@ -124,6 +126,8 @@ export async function ingest(
           fingerprint: hash,
           isExpired: false,
           expiresAt: null,
+          lastSeenAt: now,
+          riskEscalated: false,
           createdAt: now,
           updatedAt: now,
         });
@@ -136,6 +140,11 @@ export async function ingest(
  ON CONFLICT ("id") DO UPDATE SET
  "searchRank"=EXCLUDED."searchRank","searchIndia"=EXCLUDED."searchIndia",
  "searchBand"=EXCLUDED."searchBand","searchTags"=EXCLUDED."searchTags",
+ "riskLevel"=CASE WHEN "Job"."riskEscalated" THEN 'HIGH' ELSE EXCLUDED."riskLevel" END,
+ "riskReasons"=CASE WHEN "Job"."riskEscalated" THEN array_append(array_remove(EXCLUDED."riskReasons",${REPORTED_REASON}::text),${REPORTED_REASON}::text) ELSE EXCLUDED."riskReasons" END,
+ "salaryPeriod"=EXCLUDED."salaryPeriod","salaryMinInrYearly"=EXCLUDED."salaryMinInrYearly",
+ "salaryMaxInrYearly"=EXCLUDED."salaryMaxInrYearly","dedupeKey"=EXCLUDED."dedupeKey",
+ "searchVersion"=EXCLUDED."searchVersion","lastSeenAt"=EXCLUDED."lastSeenAt",
  "applicationDeadline"=coalesce(EXCLUDED."applicationDeadline","Job"."applicationDeadline"),
  "deadlineSource"=CASE WHEN EXCLUDED."applicationDeadline" IS NULL THEN "Job"."deadlineSource" ELSE EXCLUDED."deadlineSource" END,
  "sourceId"=EXCLUDED."sourceId","externalId"=EXCLUDED."externalId","companyId"=EXCLUDED."companyId",
@@ -183,6 +192,12 @@ export async function ingest(
             data: { isExpired: true, expiresAt: now },
           })
         : { count: 0 };
+      // Merge cross-source duplicates of everything touched here, then promote where a canonical expired.
+      await resolveDuplicates(
+        tx,
+        rows.map((row) => row.dedupeKey),
+      );
+      if (expired.count) await promoteDuplicates(tx);
       return {
         createdCount,
         updatedCount,

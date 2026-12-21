@@ -43,6 +43,9 @@ model User {
   aiTaskCheckpoints    AiTaskCheckpoint[]
   jobFeedback          JobFeedback[]
   hiddenCompanies      HiddenCompany[]
+  discoveryProfile     DiscoveryProfile?
+  companyWatches       CompanyWatch[]
+  jobReports           JobReport[]
   savedSearches        SavedSearch[]
   notificationPreference NotificationPreference?
   digestDeliveries     DigestDelivery[]
@@ -469,6 +472,20 @@ model Job {
   applicationDeadline DateTime?
   deadlineSource String?
   feedback JobFeedback[]
+  reports JobReport[]
+  // Phase 25: discovery quality, computed at index/ingest time.
+  dedupeKey String?
+  duplicateOfId String? @db.Uuid
+  duplicateOf Job? @relation("JobDuplicates", fields: [duplicateOfId], references: [id], onDelete: SetNull)
+  duplicates Job[] @relation("JobDuplicates")
+  riskLevel String?
+  riskReasons String[] @default([])
+  riskEscalated Boolean @default(false)
+  salaryPeriod String?
+  salaryMinInrYearly Int?
+  salaryMaxInrYearly Int?
+  lastSeenAt DateTime?
+  searchVersion Int?
   importedById    String? @db.Uuid
   importedBy      User?   @relation(fields: [importedById], references: [id], onDelete: Cascade)
   importedCompany String?
@@ -516,6 +533,10 @@ model Job {
   @@index([sourcePlatform, atsIdentifier])
   @@index([applicationDeadline])
   @@index([createdAt])
+  @@index([dedupeKey])
+  @@index([duplicateOfId])
+  @@index([isExpired, duplicateOfId, riskLevel])
+  @@index([searchVersion])
 }
 
 enum MatchEngineMode {
@@ -1543,4 +1564,58 @@ model ResumeDerivedVersion {
   applications Application[]
   @@unique([id,userId])
   @@index([userId,resumeVersionId])
+}
+
+// Phase 25: deterministic personalization, followed companies and community reports.
+model DiscoveryProfile {
+  userId       String   @id @db.Uuid
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  likedTags    Json     @default("{}")
+  dislikedTags Json     @default("{}")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model CompanyWatch {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @db.Uuid
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyKey     String
+  displayName    String
+  lastNotifiedAt DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@unique([userId, companyKey])
+  @@index([companyKey])
+}
+
+enum JobReportReason {
+  SCAM
+  EXPIRED
+  DUPLICATE
+  WRONG_DETAILS
+}
+
+enum JobReportStatus {
+  OPEN
+  CONFIRMED
+  DISMISSED
+}
+
+model JobReport {
+  id         String          @id @default(uuid()) @db.Uuid
+  userId     String          @db.Uuid
+  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobId      String          @db.Uuid
+  job        Job             @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  reason     JobReportReason
+  note       String?
+  status     JobReportStatus @default(OPEN)
+  resolvedAt DateTime?
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+
+  @@unique([userId, jobId])
+  @@index([status, createdAt])
+  @@index([jobId, reason])
 }

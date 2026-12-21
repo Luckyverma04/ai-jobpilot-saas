@@ -236,3 +236,30 @@ Apply migration `20261225120000_resume_intelligence` before rolling out the new 
 - `RESUME_DERIVED_PAID` defaults to 0 (unlimited). A positive value caps active paid accounts.
 - Analysis, comparison, review and export work offline from AI providers. Optional wording checks send one eligible line and a proposed revision through the existing free-provider configuration. Only successful validated changes cost one credit. No new service, keys or PDF runtime are needed.
 - Scores average applicable category percentages and are estimates. File layout detection is heuristic. Comparisons use the second version’s job when available, otherwise the first version’s job. Linking a saved version records a tracking reference only.
+
+## Phase 25 — job discovery quality
+
+Migration `20261226090000_phase25_discovery_quality` is additive: new nullable/defaulted columns on `Job` (`dedupeKey`, `duplicateOfId`, `riskLevel`, `riskReasons`, `riskEscalated`, `salaryPeriod`, `salaryMinInrYearly`, `salaryMaxInrYearly`, `lastSeenAt`, `searchVersion`), the new tables `DiscoveryProfile`, `CompanyWatch` and `JobReport`, and indexes on `dedupeKey`, `duplicateOfId`, `searchVersion` and `(isExpired, duplicateOfId, riskLevel)`. Apply it before the new code.
+
+**Re-index after migrating.** Rows indexed by an older release have `searchVersion IS NULL`. Run `npm run jobs:index --workspace=@jobpilot/backend` once (after building) so every row gets its risk level, normalized salary, eligibility/personalization tags and dedupe key, and duplicates are merged. Search also repairs 200 rows per request, but a large backlog answers `INDEX_PENDING` until the command has run. To re-index everything later (for example after tuning a rule), bump `SEARCH_VERSION` in `backend/src/modules/jobs/quality.ts` and run the command again. The command is idempotent and never deletes jobs.
+
+What the index computes (deterministic rules only; no AI, no Redis, no extra services):
+
+- **Dedupe**: `dedupeKey` hashes the company, a normalized title and the city (or "remote"); URLs are not part of it. Within a key, postings no more than 45 days apart are one group; the canonical is the live posting from the most trusted source (company ATS such as Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee or a career page, then aggregators), then the oldest. Other members get `duplicateOfId` and are excluded from search, matching and digests; saved jobs, applications and direct links to a duplicate keep working, and the job detail lists them under `alsoListedOn`. When a canonical expires, maintenance (and ingest) promotes the next live member.
+- **Risk**: `riskLevel` LOW/MEDIUM/HIGH with `riskReasons`. HIGH needs at least two strong signals (fee or deposit asks, WhatsApp/Telegram-only contact, spam phrases, unrealistic fresher/intern pay); weak signals (free-mail apply address, shortened apply link, missing company) alone stay below HIGH. HIGH jobs are hidden unless `includeRisky=true`. Three distinct SCAM reporters, or an admin confirming a SCAM report, escalate a job to HIGH permanently (`riskEscalated`); re-indexing keeps it.
+- **Salary**: LPA/lakh/CTC, per month, per hour and k/currency amounts are normalized to approximate yearly INR using a fixed table. Override rates with `SALARY_FX_USD` (default 84), `SALARY_FX_EUR` (91), `SALARY_FX_GBP` (106), `SALARY_FX_AUD` (54), `SALARY_FX_CAD` (60), `SALARY_FX_SGD` (62) and `SALARY_FX_AED` (23); hourly pay assumes 2,080 hours a year. Changing a rate only affects rows indexed afterwards, so bump `SEARCH_VERSION` and re-index to apply it everywhere. Salary filters and the salary sort use the normalized columns when present and fall back to the raw fields.
+- **Freshness**: every ingest that still lists a job sets `lastSeenAt`. The API reports `NEW` (posted under 3 days ago), `CLOSING_SOON` (deadline within 7 days) or `STALE` (posted over 30 days ago or not seen for over 7 days).
+- **Eligibility tags** are stored in `searchTags` (`fresher`, `internship`, `batch:YYYY`, `remote-india`, `remote-us-only`, `remote-eu-only`, `visa-sponsorship`, `degree-required`) and filtered with `eligibility=` (array overlap, GIN index).
+
+| Variable | Default | Range | Purpose |
+| --- | --- | --- | --- |
+| `SALARY_FX_USD` … `SALARY_FX_AED` | see above | > 0 | INR per unit of currency for salary normalization. |
+| `WATCHLIST_FREE` | `10` | 0–500 | Followed companies on the FREE plan. |
+| `WATCHLIST_PAID` | `50` | 0–1000 | Followed companies on paid plans (PRO/SCALE). |
+
+Personalization and community features:
+
+- `DiscoveryProfile` stores per-user tag weights (skills, role family, experience band, city, company) learned from interested / not interested feedback, saves and applications. The ranking bonus is capped at ±4, below the role-fit weight of 8. `GET`/`DELETE /api/v1/jobs/discovery-profile` show and reset it.
+- `CompanyWatch`: `GET /api/v1/jobs/companies/watched`, `POST`/`DELETE /api/v1/jobs/companies/:key/watch`, the `watchedOnly` search filter, and a "New at companies you follow" section in the digest, collected with one batched query per user.
+- `JobReport`: `POST /api/v1/jobs/:jobId/report` (rate limited) hides the job for the reporter at once. Admins review the queue with `GET /api/v1/admin/job-reports` and `PATCH /api/v1/admin/job-reports/:id` (`{"action":"CONFIRM"|"DISMISS"}`; confirming a SCAM report makes the job HIGH risk, confirming EXPIRED expires it). Jobs are never deleted by reports.
+- Account erasure removes `DiscoveryProfile`, `CompanyWatch` and `JobReport` rows of the erased user.

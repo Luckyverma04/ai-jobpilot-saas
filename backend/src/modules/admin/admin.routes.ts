@@ -3,6 +3,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import {
   AccessSchema,
+  AdminJobReportActionSchema,
+  AdminJobReportQuerySchema,
   AdminQuerySchema,
   AdminRetryCheckpointsSchema,
   AdminPageSchema,
@@ -41,6 +43,7 @@ import { checkSystemHealth } from '../health/health.service.js';
 import { health as redisHealth } from '../../queues/redis.js';
 import { footprintReport } from './activity.js';
 import { endpoint } from '../../utils/endpoint.js';
+import { listReports, resolveReport } from '../jobs/reports.js';
 import { AppError } from '../../utils/AppError.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 
@@ -178,6 +181,20 @@ async function users({ page, limit, search, planCode }: AdminQuery) {
   return AdminPageSchema.parse({ total, page, limit, items });
 }
 
+adminRouter.get(
+  '/job-reports',
+  endpoint(async (req) => listReports(AdminJobReportQuerySchema.parse(req.query))),
+);
+adminRouter.patch(
+  '/job-reports/:id',
+  endpoint(async (req) =>
+    resolveReport(
+      actor(req).id,
+      z.string().uuid().parse(req.params.id),
+      AdminJobReportActionSchema.parse(req.body).action,
+    ),
+  ),
+);
 adminRouter.get(
   '/footprint',
   endpoint(async (req) => footprintReport(req)),

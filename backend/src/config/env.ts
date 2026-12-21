@@ -59,6 +59,11 @@ const trimmedEnum = <T extends readonly [string, ...string[]]>(
     })
     .pipe(z.enum(values));
 
+const fxFlag = (defaultValue: number) =>
+  z.preprocess(
+    (raw) => (typeof raw === 'string' && raw.trim() === '' ? undefined : raw),
+    z.coerce.number().positive().max(100000).default(defaultValue),
+  );
 const intFlag = (min: number, max: number, defaultValue: number) =>
   z.preprocess(
     (raw) => {
@@ -189,6 +194,16 @@ const envSchema = z
     JOB_SYNC_INTERVAL_MINUTES: intFlag(1, 10080, 60),
     DIGEST_MAX_EMAILS_PER_RUN: intFlag(1, 500, 50),
     DIGEST_MAX_EMAILS_PER_DAY: intFlag(1, 5000, 250),
+    // Phase 25: fixed INR conversion table for approximate salary normalization (no live FX calls).
+    SALARY_FX_USD: fxFlag(84),
+    SALARY_FX_EUR: fxFlag(91),
+    SALARY_FX_GBP: fxFlag(106),
+    SALARY_FX_AUD: fxFlag(54),
+    SALARY_FX_CAD: fxFlag(60),
+    SALARY_FX_SGD: fxFlag(62),
+    SALARY_FX_AED: fxFlag(23),
+    WATCHLIST_FREE: intFlag(0, 500, 10),
+    WATCHLIST_PAID: intFlag(0, 1000, 50),
     S3_REGION: z.string().trim().min(1).default('auto'),
     S3_BUCKET: z.string().trim().optional(),
     S3_ACCESS_KEY_ID: z.string().trim().optional(),

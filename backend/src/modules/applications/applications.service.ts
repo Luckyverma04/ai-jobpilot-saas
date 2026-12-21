@@ -1,3 +1,4 @@
+import { recordSignal } from '../jobs/discoveryProfile.js';
 import { AI_CREDIT_COSTS, releaseCredits, reserveCredits, settleCredits } from '../billing/ledger.js';
 import { getPoolForUser } from '../billing/entitlements.js';
 import { notify } from '../notifications/notifications.service.js';
@@ -348,6 +349,7 @@ export async function generate(userId: string, q: GenerateApplicationPackage) {
       update: data,
     });
     assertOwnership(userId, row);
+    if (!current) await recordSignal(tx, userId, jobId, 'APPLY');
     await tx.applicationAnswer.deleteMany({ where: { userId, applicationId: row.id } });
     await tx.applicationAnswer.createMany({
       data: draft.answers.map((item) => ({ ...item, userId, applicationId: row.id })),

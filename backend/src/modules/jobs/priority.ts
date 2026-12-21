@@ -5,6 +5,14 @@ import {
   roleAligned,
   parseRoleQuery,
 } from './relevance.js';
+import {
+  SEARCH_VERSION,
+  dedupeKey,
+  eligibilityTags,
+  profileTags,
+  riskFacts,
+  salaryFacts,
+} from './quality.js';
 
 type Listing = {
   title: string;
@@ -12,6 +20,16 @@ type Listing = {
   experienceLevel?: string | null;
   requirements?: string[];
   description?: string;
+};
+/** Everything indexedFields() may read; all optional so older call sites keep working. */
+export type IndexInput = Listing & {
+  companyName?: string | null;
+  applyUrl?: string | null;
+  salaryMin?: number | null;
+  salaryMax?: number | null;
+  salaryCurrency?: string | null;
+  employmentType?: string | null;
+  skills?: string[];
 };
 const india =
   /\b(india|bengaluru|bangalore|blr|pune|mumbai|hyderabad|delhi|noida|gurgaon|gurugram|chennai|kolkata|ahmedabad|kochi|jaipur|indore|chandigarh|coimbatore|trivandrum|thiruvananthapuram|ncr)\b/i;
@@ -138,7 +156,35 @@ export function searchFacts(job: Listing) {
     tags,
   };
 }
-export function indexedFields(job: Listing) {
+export function indexedFields(job: IndexInput) {
   const { rank, india, band, tags } = searchFacts(job);
-  return { searchRank: rank, searchIndia: india, searchBand: band, searchTags: tags };
+  const eligibility = eligibilityTags({ ...job, band, india });
+  const salary = salaryFacts(job);
+  const risk = riskFacts({
+    title: job.title,
+    description: job.description,
+    requirements: job.requirements,
+    companyName: job.companyName,
+    applyUrl: job.applyUrl,
+    fresherOrIntern: eligibility.includes('fresher') || eligibility.includes('internship'),
+    maxInrYearly: salary.salaryMaxInrYearly ?? salary.salaryMinInrYearly,
+    indiaOrInr: india || (job.salaryCurrency ?? '').toUpperCase() === 'INR',
+  });
+  const personal = profileTags({
+    skills: job.skills,
+    band,
+    location: job.location,
+    companyName: job.companyName,
+    familyTags: tags,
+  });
+  return {
+    searchRank: rank,
+    searchIndia: india,
+    searchBand: band,
+    searchTags: [...new Set([...tags, ...eligibility, ...personal])],
+    ...risk,
+    ...salary,
+    dedupeKey: dedupeKey(job),
+    searchVersion: SEARCH_VERSION,
+  };
 }

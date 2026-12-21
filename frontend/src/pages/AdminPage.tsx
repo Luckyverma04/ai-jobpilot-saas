@@ -3,6 +3,7 @@ import { AdminFootprintPanel } from '@/components/AdminFootprintPanel';
 import { Sheet } from '@/components/ResultTools';
 import { InterviewControls } from './InterviewControls';
 import { ActivityPanel } from '@/components/ActivityPanel';
+import { JobReportsPanel } from '@/components/discovery/JobReportsPanel';
 import { Loader } from '@/components/ui/Loader';
 import { useId, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -1943,7 +1944,12 @@ export default function AdminPage() {
           <AiControlCenterPanel />
         </>
       )}
-      {tab === 'system' && <SystemAndSourcesPanel />}
+      {tab === 'system' && (
+        <>
+          <SystemAndSourcesPanel />
+          <JobReportsPanel />
+        </>
+      )}
       {activityOpen && (
         <Sheet
           id={activitySheetId}

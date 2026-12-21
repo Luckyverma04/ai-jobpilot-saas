@@ -35,6 +35,16 @@ import { SourcesPanel, display } from './SourcesPanel';
 import { PageHeader, Section } from '@/components/ui/PagePrimitives';
 import { DeadlineBadge } from '@/components/discovery/deadline';
 import { JobFeedback } from '@/components/discovery/JobFeedback';
+import { JobReport } from '@/components/discovery/JobReport';
+import {
+  AlsoListedOn,
+  EligibilityChips,
+  FollowButton,
+  FreshnessBadge,
+  RiskNotice,
+  SalaryApprox,
+  WhyRecommended,
+} from '@/components/discovery/JobSignals';
 import { SavedSearches } from '@/components/discovery/SavedSearches';
 
 function compensation(job: JobListingDto) {
@@ -97,6 +107,7 @@ export function JobInfo({ job }: { job: JobListingDto }) {
         {!job.isExpired && (
           <DeadlineBadge deadline={job.applicationDeadline} source={job.deadlineSource} />
         )}
+        {!job.isExpired && <FreshnessBadge freshness={job.freshness} />}
         {job.postedAt && (
           <time className="text-xs text-muted-foreground" dateTime={job.postedAt}>
             {new Date(job.postedAt).toLocaleDateString()}
@@ -113,6 +124,9 @@ export function JobInfo({ job }: { job: JobListingDto }) {
             {job.companyName}
           </span>
         )}
+        {job.companyName && job.companyKey && (
+          <FollowButton companyKey={job.companyKey} name={job.companyName} />
+        )}
         {job.location && (
           <span className="flex min-w-0 items-center gap-1">
             <MapPin className="shrink-0 text-muted-foreground" size={14} />
@@ -124,7 +138,11 @@ export function JobInfo({ job }: { job: JobListingDto }) {
             {compensation(job)}
           </span>
         )}
+        <SalaryApprox job={job} />
       </div>
+      <RiskNotice job={job} />
+      <EligibilityChips job={job} />
+      <WhyRecommended job={job} />
     </div>
   );
 }
@@ -181,6 +199,7 @@ function Details({
                 Original posting
               </a>
             </div>
+            <AlsoListedOn job={job} />
             {job.skills.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
                 {job.skills.map((s, i) => (
@@ -224,6 +243,24 @@ const flags = {
   savedOnly: 'Saved only',
   useMyPreferences: 'Match my preferences',
   includeExpired: 'Include expired',
+  watchedOnly: 'Followed companies only',
+  includeRisky: 'Show risky postings',
+};
+const postedOptions = [
+  ['', 'Any time'],
+  ['1', 'Last 24 hours'],
+  ['3', 'Last 3 days'],
+  ['7', 'Last 7 days'],
+  ['14', 'Last 14 days'],
+  ['30', 'Last 30 days'],
+] as const;
+const eligibilityFlags = [
+  ['fresher', 'Fresher'],
+  ['internship', 'Internship'],
+] as const;
+const batchYears = () => {
+  const year = new Date().getFullYear();
+  return [year - 1, year, year + 1, year + 2].map(String);
 };
 
 export function JobsPage() {
@@ -248,6 +285,10 @@ export function JobsPage() {
     sort: options.priority ? 'RELEVANCE' : 'NEWEST',
     savedOnly: false,
     includeExpired: false,
+    postedWithinDays: '',
+    watchedOnly: false,
+    includeRisky: false,
+    eligibility: [] as string[],
   };
   const [extra, setExtra] = useState(defaultExtra);
   const form = useRef<HTMLFormElement>(null);
@@ -296,6 +337,10 @@ export function JobsPage() {
     else params.delete('savedOnly');
     if (nextExtra.includeExpired) params.set('includeExpired', 'true');
     else params.delete('includeExpired');
+    if (nextExtra.postedWithinDays) params.set('postedWithinDays', nextExtra.postedWithinDays);
+    for (const name of ['watchedOnly', 'includeRisky'] as const)
+      if (nextExtra[name]) params.set(name, 'true');
+    if (nextExtra.eligibility.length) params.set('eligibility', nextExtra.eligibility.join(','));
     setPage(1);
     setFilters(params.toString());
   }
@@ -321,6 +366,10 @@ export function JobsPage() {
       sort: query.sort,
       savedOnly: query.savedOnly,
       includeExpired: query.includeExpired,
+      postedWithinDays: query.postedWithinDays ? String(query.postedWithinDays) : '',
+      watchedOnly: query.watchedOnly === true,
+      includeRisky: query.includeRisky === true,
+      eligibility: query.eligibility ?? [],
     };
     setExtra(next);
     const params = new URLSearchParams();
@@ -504,8 +553,64 @@ export function JobsPage() {
                 </label>
               );
             })}
+            <label className="block min-w-0 font-medium text-foreground">
+              Posted within
+              <select
+                className="field"
+                value={extra.postedWithinDays}
+                onChange={(e) => updateExtra({ postedWithinDays: e.target.value })}
+              >
+                {postedOptions.map(([value, label]) => (
+                  <option value={value} key={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <fieldset className="space-y-2 border-t border-border pt-3">
+              <legend className="font-medium text-foreground">Eligibility</legend>
+              {eligibilityFlags.map(([tag, label]) => (
+                <label key={tag} className="flex cursor-pointer items-center gap-2 text-foreground">
+                  <input
+                    className="accent-primary"
+                    type="checkbox"
+                    checked={extra.eligibility.includes(tag)}
+                    onChange={(e) =>
+                      updateExtra({
+                        eligibility: e.target.checked
+                          ? [...extra.eligibility, tag]
+                          : extra.eligibility.filter((t) => t !== tag),
+                      })
+                    }
+                  />
+                  {label}
+                </label>
+              ))}
+              <label className="block font-medium text-foreground">
+                Graduation batch
+                <select
+                  className="field"
+                  value={extra.eligibility.find((t) => t.startsWith('batch:'))?.slice(6) ?? ''}
+                  onChange={(e) =>
+                    updateExtra({
+                      eligibility: [
+                        ...extra.eligibility.filter((t) => !t.startsWith('batch:')),
+                        ...(e.target.value ? ['batch:' + e.target.value] : []),
+                      ],
+                    })
+                  }
+                >
+                  <option value="">Any batch</option>
+                  {batchYears().map((year) => (
+                    <option value={year} key={year}>
+                      {year} batch
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </fieldset>
             <div className="space-y-2 border-t border-border pt-3">
-              {(['savedOnly', 'includeExpired'] as const).map((name) => (
+              {(['savedOnly', 'includeExpired', 'watchedOnly', 'includeRisky'] as const).map((name) => (
                 <label
                   key={name}
                   className="flex cursor-pointer items-center gap-2 text-foreground"
@@ -667,6 +772,7 @@ export function JobsPage() {
                     {job.isSaved ? 'Saved' : 'Save'}
                   </Button>
                   <JobFeedback jobId={job.id} company={job.companyName} feedback={job.feedback} />
+                  <JobReport jobId={job.id} />
                   <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
                     {!job.isExpired && (
                       <Button asChild variant="outline" size="sm">

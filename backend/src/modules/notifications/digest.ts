@@ -20,6 +20,7 @@ const DUE_AFTER = { DAILY: 23 * HOUR, WEEKLY: (7 * 24 - 1) * HOUR } as const;
 const DEADLINE_WINDOW = 48 * HOUR;
 const BATCH = 100;
 const JOBS_PER_SEARCH = 10;
+const WATCHED_PER_DIGEST = 10;
 const FOLLOW_UPS_PER_USER = 10;
 const FOLLOW_UPS_PER_RUN = 200;
 const eligible = { emailVerified: true, deletedAt: null, accountStatus: 'ACTIVE' } as const;
@@ -37,7 +38,7 @@ const dueSearchWhere = (now: Date): Prisma.SavedSearchWhereInput => ({
 /** Users with anything pending, oldest work first, excluding users already handled in this run. */
 async function candidates(now: Date, seen: Set<string>) {
   const skip = { notIn: [...seen] };
-  const [searches, followUps, deadlines] = await Promise.all([
+  const [searches, followUps, deadlines, watchers] = await Promise.all([
     db().savedSearch.findMany({
       where: { ...dueSearchWhere(now), userId: skip },
       orderBy: [{ lastRunAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
@@ -64,12 +65,22 @@ async function candidates(now: Date, seen: Set<string>) {
       take: BATCH,
       select: { userId: true },
     }),
+    // Followed companies that posted something since the user was last told about them.
+    db().$queryRaw<{ userId: string }[]>`SELECT DISTINCT w."userId" FROM "CompanyWatch" w
+ JOIN "User" u ON u.id=w."userId" AND u."emailVerified" AND u."deletedAt" IS NULL AND u."status"::text='ACTIVE'
+ JOIN "Company" c ON c."normalizedName"=w."companyKey"
+ JOIN "Job" j ON j."companyId"=c.id AND j."createdAt">coalesce(w."lastNotifiedAt",w."createdAt") AND j."createdAt"<=${now}
+ WHERE w."userId"<>ALL(${[...seen]}::uuid[]) AND NOT j."isExpired" AND j."duplicateOfId" IS NULL AND j."importedById" IS NULL
+ LIMIT ${BATCH}`,
   ]);
-  return [...new Set([...searches, ...followUps, ...deadlines].map((r) => r.userId))].slice(0, BATCH);
+  return [
+    ...new Set([...searches, ...followUps, ...deadlines, ...watchers].map((r) => r.userId)),
+  ].slice(0, BATCH);
 }
 
 type Item = { title: string; company: string | null; extra?: string };
 type Claim = {
+  watches: { id: string; lastNotifiedAt: Date | null }[];
   searches: { id: string; lastRunAt: Date | null; lastNotifiedAt: Date | null }[];
   savedJobIds: string[];
   applicationIds: string[];
@@ -84,16 +95,18 @@ function compose(
     searches: { name: string; items: Item[] }[];
     deadlines: Item[];
     followUps: Item[];
+    watched: Item[];
   },
 ) {
   const line = (i: Item) =>
     '- ' + one(i.title) + (i.company ? ' · ' + one(i.company) : '') + (i.extra ? ' (' + i.extra + ')' : '');
   const out = ['Here is what changed in your AI JobPilot search.', ''];
   for (const s of parts.searches) out.push('New for "' + one(s.name) + '":', ...s.items.map(line), '');
+  if (parts.watched.length) out.push('New at companies you follow:', ...parts.watched.map(line), '');
   if (parts.deadlines.length) out.push('Closing within 48 hours:', ...parts.deadlines.map(line), '');
   if (parts.followUps.length) out.push('Follow-ups due:', ...parts.followUps.map(line), '');
   out.push('Open AI JobPilot: ' + link, '', 'Stop these emails: ' + unsubscribe);
-  const jobs = parts.searches.reduce((n, s) => n + s.items.length, 0);
+  const jobs = parts.searches.reduce((n, s) => n + s.items.length, 0) + parts.watched.length;
   const bits = [
     jobs ? jobs + ' new job' + (jobs === 1 ? '' : 's') : '',
     parts.deadlines.length ? 'closing soon' : '',
@@ -108,6 +121,11 @@ async function release(userId: string, now: Date, claim: Claim) {
       await tx.savedSearch.updateMany({
         where: { id: s.id, userId, lastRunAt: now },
         data: { lastRunAt: s.lastRunAt, lastNotifiedAt: s.lastNotifiedAt },
+      });
+    for (const w of claim.watches)
+      await tx.companyWatch.updateMany({
+        where: { id: w.id, userId },
+        data: { lastNotifiedAt: w.lastNotifiedAt },
       });
     await tx.savedJob.updateMany({
       where: { userId, id: { in: claim.savedJobIds } },
@@ -203,6 +221,37 @@ async function digestUser(
       });
     if (items.length) found.push({ id: row.id, name: row.name, items });
   }
+  // Followed companies: one batched query for every watch, never one per company or job.
+  const watches = await db().companyWatch.findMany({
+    where: { userId },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    take: 100,
+  });
+  const watched: Item[] = [];
+  if (watches.length) {
+    const since = new Map(watches.map((w) => [w.companyKey, w.lastNotifiedAt ?? w.createdAt]));
+    const rows = await db().job.findMany({
+      where: {
+        importedById: null,
+        isExpired: false,
+        duplicateOfId: null,
+        AND: [{ OR: [{ riskLevel: null }, { riskLevel: { not: 'HIGH' } }] }],
+        createdAt: { gt: new Date(Math.min(...[...since.values()].map(Number))), lte: now },
+        company: { normalizedName: { in: [...since.keys()] } },
+        feedback: { none: { userId, kind: 'NOT_INTERESTED' } },
+        reports: { none: { userId } },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      take: 60,
+      select: { id: true, title: true, createdAt: true, company: { select: { name: true, normalizedName: true } } },
+    });
+    for (const job of rows) {
+      if (watched.length >= WATCHED_PER_DIGEST) break;
+      if (jobIds.has(job.id) || job.createdAt <= since.get(job.company!.normalizedName)!) continue;
+      jobIds.add(job.id);
+      watched.push({ title: job.title, company: job.company!.name });
+    }
+  }
   const savedJobs = await db().savedJob.findMany({
     where: {
       userId,
@@ -240,7 +289,7 @@ async function digestUser(
     extra: 'closes ' + day(s.job.applicationDeadline!),
   }));
   const followUps: Item[] = applications.map((a) => ({ title: a.job.title, company: name(a.job) }));
-  const hasDiscovery = found.length > 0 || deadlines.length > 0;
+  const hasDiscovery = found.length > 0 || deadlines.length > 0 || watched.length > 0;
   if (!hasDiscovery && !followUps.length) {
     // Nothing new: remember the check so the search is not re-run until it is due again.
     if (due.length)
@@ -256,16 +305,22 @@ async function digestUser(
   if (wantsEmail && capped()) return 'CAPPED' as const;
 
   const claim: Claim = {
+    watches: watches.map((w) => ({ id: w.id, lastNotifiedAt: w.lastNotifiedAt })),
     searches: due.map((d) => ({ id: d.id, lastRunAt: d.lastRunAt, lastNotifiedAt: d.lastNotifiedAt })),
     savedJobIds: savedJobs.map((s) => s.id),
     applicationIds: applications.map((a) => a.id),
     notificationIds: [],
   };
-  const total = found.reduce((n, s) => n + s.items.length, 0);
+  const total = found.reduce((n, s) => n + s.items.length, 0) + watched.length;
   const notices: { id: string; title: string; body: string }[] = [];
   if (hasDiscovery) {
     const bits = [
-      total ? total + ' new job' + (total === 1 ? '' : 's') + ' for your saved searches' : '',
+      total
+        ? total +
+          ' new job' +
+          (total === 1 ? '' : 's') +
+          (watched.length ? ' for your saved searches and followed companies' : ' for your saved searches')
+        : '',
       deadlines.length ? deadlines.length + ' saved job' + (deadlines.length === 1 ? '' : 's') + ' closing within 48 hours' : '',
     ].filter(Boolean);
     notices.push({ id: randomUUID(), title: 'Your job digest', body: bits.join('; ') + '.' });
@@ -307,6 +362,11 @@ async function digestUser(
           followed.count !== claim.applicationIds.length
         )
           throw new Contended();
+        if (watches.length)
+          await tx.companyWatch.updateMany({
+            where: { userId, id: { in: watches.map((w) => w.id) } },
+            data: { lastNotifiedAt: now },
+          });
         await tx.notification.createMany({ data: notices.map((n) => ({ ...n, userId })) });
       },
       { timeout: 20000 },
@@ -321,13 +381,14 @@ async function digestUser(
 
   const base = env.APP_BASE_URL.replace(/\/$/, '');
   const mail = compose(
-    base + (found.length || deadlines.length ? '/jobs' : '/applications'),
+    base + (found.length || deadlines.length || watched.length ? '/jobs' : '/applications'),
     // `t` rather than `token`: system mail redacts any `token=` value.
     base + '/api/v1/notifications/unsubscribe?t=' + pref.unsubscribeToken,
     {
       searches: pref.digestEmail ? found : [],
       deadlines: pref.digestEmail ? deadlines : [],
       followUps: pref.followUpEmail ? followUps : [],
+      watched: pref.digestEmail ? watched : [],
     },
   );
   let delivered = false;

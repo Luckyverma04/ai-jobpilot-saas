@@ -17,7 +17,7 @@ Run this list for every production release. Migrations in this repository are ad
 
 1. **Run migrations first**, before the new code receives traffic: `npx prisma migrate deploy` from `backend/` against `DIRECT_URL`.
 2. Deploy the application (Vercel).
-3. Rebuild the job search index: `npm run jobs:index --workspace=@jobpilot/backend`. After the Phase 22 migration this also fills `applicationDeadline` for existing listings; run it before relying on deadline badges or expiry.
+3. Rebuild the job search index: `npm run jobs:index --workspace=@jobpilot/backend`. After the Phase 22 migration this also fills `applicationDeadline` for existing listings; run it before relying on deadline badges or expiry. After the Phase 25 migration (`20261226090000_phase25_discovery_quality`) it re-indexes every row whose `searchVersion` is missing or older (risk, normalized salary, eligibility tags, dedupe) and merges cross-source duplicates; run it right after the migration and before routing traffic, otherwise search answers `INDEX_PENDING` while it repairs 200 rows per request.
 
 ## 3. Smoke checks
 
@@ -55,3 +55,14 @@ Run this list for every production release. Migrations in this repository are ad
 - [ ] Tailor for a job. Reject one change, save another and compare the uploaded and derived versions. Verify a second account cannot open the draft.
 - [ ] Open both templates, export PDF using browser print, and check TXT and Markdown. Check that page navigation and controls are absent from the PDF.
 - [ ] Check free limit, paid fallback, application link removal, and account erasure with test accounts.
+
+### Phase 25 · Job discovery quality
+
+- [ ] Run migration `20261226090000_phase25_discovery_quality`, then `npm run jobs:index --workspace=@jobpilot/backend` (see step 2), then smoke test the items below. `cd backend && node check-migrations.mjs` must print "No difference detected."
+- [ ] Job search returns results without `INDEX_PENDING`; the same posting from an ATS and an aggregator appears once, and its detail lists the other source under "Also listed on".
+- [ ] A posting that asks for a fee and WhatsApp-only contact is hidden by default and appears (with a warning) with "Show risky postings"; a single-signal posting shows a caution with its reasons.
+- [ ] Cards show the freshness badge, "₹ LPA (approx.)", eligibility chips and the US/EU-only note for an India profile. The "Posted within", eligibility, batch, "Followed companies only" and risky filters change results.
+- [ ] Follow a company from a card; it appears in Settings with Unfollow; the FREE limit (`WATCHLIST_FREE`) is enforced; the next digest lists new jobs from followed companies once.
+- [ ] Mark a job Interested, then check Settings → Recommendations → Reset recommendations clears the learning.
+- [ ] Report a job: it disappears for the reporter only; Admin → System shows the report in "Job reports"; Confirm on a SCAM report makes the job HIGH risk, Dismiss leaves it unchanged.
+- [ ] Account erasure with test accounts removes the follows, reports and discovery profile.

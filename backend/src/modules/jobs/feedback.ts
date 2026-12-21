@@ -8,6 +8,7 @@ import { assertOwnership } from '../../utils/assertOwnership.js';
 import { db, lock } from '../auth/session.js';
 import { normalizeKey } from '../job-sources/connectors.js';
 import { catalog } from './jobs.service.js';
+import { recordSignal } from './discoveryProfile.js';
 
 export async function setFeedback(userId: string, jobId: string, input: JobFeedbackInput) {
   return db().$transaction(
@@ -20,6 +21,15 @@ export async function setFeedback(userId: string, jobId: string, input: JobFeedb
       });
       if (!job) throw new AppError(404, 'JOB_NOT_FOUND', 'Job not found');
       const data = { kind: input.kind, reason: input.reason ?? null };
+      const previous = await tx.jobFeedback.findUnique({
+        where: { userId_jobId: { userId, jobId } },
+        select: { userId: true, kind: true },
+      });
+      if (previous) {
+        assertOwnership(userId, previous);
+        await recordSignal(tx, userId, jobId, previous.kind, true);
+      }
+      await recordSignal(tx, userId, jobId, input.kind);
       const row = await tx.jobFeedback.upsert({
         where: { userId_jobId: { userId, jobId } },
         create: { userId, jobId, ...data },
@@ -32,8 +42,21 @@ export async function setFeedback(userId: string, jobId: string, input: JobFeedb
   );
 }
 export async function clearFeedback(userId: string, jobId: string) {
-  const { count } = await db().jobFeedback.deleteMany({ where: { userId, jobId } });
-  return { removed: count > 0 };
+  return db().$transaction(
+    async (tx) => {
+      await lock(tx, userId);
+      const previous = await tx.jobFeedback.findUnique({
+        where: { userId_jobId: { userId, jobId } },
+        select: { userId: true, kind: true },
+      });
+      if (!previous) return { removed: false };
+      assertOwnership(userId, previous);
+      await tx.jobFeedback.deleteMany({ where: { userId, jobId } });
+      await recordSignal(tx, userId, jobId, previous.kind, true);
+      return { removed: true };
+    },
+    { timeout: 15000 },
+  );
 }
 const present = (userId: string, row: { id: string; userId: string; label: string; createdAt: Date }) => {
   assertOwnership(userId, row);

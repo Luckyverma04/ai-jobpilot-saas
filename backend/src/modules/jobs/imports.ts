@@ -177,7 +177,9 @@ export async function manual(userId: string, input: ImportJobDto) {
       where: { fingerprint, importedById: userId },
       create: {
         ...fields,
-        ...indexedFields(fields),
+        ...indexedFields({ ...fields, companyName }),
+        dedupeKey: null, // private imports are never merged with the shared catalog
+        lastSeenAt: new Date(),
         sourceId: source.id,
         sourcePlatform: key.type,
         fingerprint,

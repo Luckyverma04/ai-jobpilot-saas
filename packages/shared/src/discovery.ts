@@ -192,8 +192,36 @@ export const PublicFeedItemSchema = listing
     remote: z.boolean().optional(),
   })
   .strict();
+export const EligibilityTagPattern =
+  /^(?:fresher|internship|batch:\d{4}|remote-india|remote-us-only|remote-eu-only|visa-sponsorship|degree-required)$/;
+export const EligibilityTagSchema = z.string().regex(EligibilityTagPattern);
+export const RiskLevelSchema = z.enum(['LOW', 'MEDIUM', 'HIGH']);
+export type RiskLevel = z.infer<typeof RiskLevelSchema>;
+export const FreshnessSchema = z.enum(['NEW', 'CLOSING_SOON', 'STALE']);
+export type Freshness = z.infer<typeof FreshnessSchema>;
+export const SalaryNormalizedSchema = z
+  .object({
+    minInrYearly: z.number().nullable(),
+    maxInrYearly: z.number().nullable(),
+    approx: z.literal(true),
+    label: z.string(),
+  })
+  .strict();
+export type SalaryNormalizedDto = z.infer<typeof SalaryNormalizedSchema>;
 export const JobListingSchema = listing
   .extend({
+    // Phase 25 additions are all optional so older clients and payloads stay valid.
+    riskLevel: RiskLevelSchema.nullable().optional(),
+    riskReasons: z.array(z.string()).optional(),
+    salaryNormalized: SalaryNormalizedSchema.nullable().optional(),
+    freshness: FreshnessSchema.nullable().optional(),
+    eligibility: z.array(z.string()).optional(),
+    eligibilityNote: z.string().nullable().optional(),
+    whyRecommended: z.array(z.string()).max(3).optional(),
+    companyKey: z.string().nullable().optional(),
+    alsoListedOn: z
+      .array(z.object({ sourcePlatform: JobPlatform, jobUrl: https }).strict())
+      .optional(),
     experienceLabel: z.string().optional(),
     id,
     isExpired: z.boolean(),
@@ -224,6 +252,15 @@ export const JobSearchQuerySchema = z
     includeExpired: flag,
     savedOnly: flag,
     useMyPreferences: flag,
+    postedWithinDays: z.coerce.number().int().min(1).max(365).optional(),
+    eligibility: z
+      .preprocess(
+        (v) => (typeof v === 'string' ? v.split(',').map((x) => x.trim()).filter(Boolean) : v),
+        z.array(EligibilityTagSchema).max(8),
+      )
+      .optional(),
+    includeRisky: flag.optional(),
+    watchedOnly: flag.optional(),
     sort: z.enum(JobSortOption).default(JobSortOption.RELEVANCE),
   })
   .strict();
@@ -232,3 +269,61 @@ export const JobPageSchema = z
   .object({ items: z.array(JobListingSchema), total: count, page: count, limit: count })
   .strict();
 export type JobPageDto = z.infer<typeof JobPageSchema>;
+
+// Phase 25: personalization, followed companies and reports.
+const weights = z.array(z.object({ tag: z.string(), label: z.string(), weight: z.number() }).strict());
+export const DiscoveryProfileSchema = z
+  .object({ liked: weights, disliked: weights, updatedAt: timestamp.nullable() })
+  .strict();
+export type DiscoveryProfileDto = z.infer<typeof DiscoveryProfileSchema>;
+export const CompanyWatchInputSchema = z
+  .object({ displayName: z.string().trim().min(1).max(160).optional() })
+  .strict();
+export const CompanyWatchSchema = z
+  .object({ companyKey: z.string(), displayName: z.string(), createdAt: timestamp })
+  .strict();
+export const CompanyWatchListSchema = z
+  .object({ items: z.array(CompanyWatchSchema), used: count, limit: count })
+  .strict();
+export type CompanyWatchDto = z.infer<typeof CompanyWatchSchema>;
+export type CompanyWatchListDto = z.infer<typeof CompanyWatchListSchema>;
+export const JobReportReasons = ['SCAM', 'EXPIRED', 'DUPLICATE', 'WRONG_DETAILS'] as const;
+export const JobReportStatuses = ['OPEN', 'CONFIRMED', 'DISMISSED'] as const;
+export const JobReportInputSchema = z
+  .object({
+    reason: z.enum(JobReportReasons),
+    note: z.string().trim().max(500).nullable().optional(),
+  })
+  .strict();
+export type JobReportInput = z.infer<typeof JobReportInputSchema>;
+export const AdminJobReportQuerySchema = z
+  .object({
+    page: z.coerce.number().int().min(1).max(100000).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+    status: z.enum(JobReportStatuses).optional(),
+  })
+  .strict();
+export const AdminJobReportActionSchema = z
+  .object({ action: z.enum(['CONFIRM', 'DISMISS']) })
+  .strict();
+export const AdminJobReportSchema = z
+  .object({
+    id,
+    jobId: id,
+    jobTitle: z.string(),
+    companyName: z.string().nullable(),
+    sourcePlatform: z.string(),
+    jobUrl: z.string(),
+    riskLevel: RiskLevelSchema.nullable(),
+    reason: z.enum(JobReportReasons),
+    note: z.string().nullable(),
+    status: z.enum(JobReportStatuses),
+    reporterCount: count,
+    createdAt: timestamp,
+  })
+  .strict();
+export const AdminJobReportPageSchema = z
+  .object({ items: z.array(AdminJobReportSchema), total: count, page: count, limit: count })
+  .strict();
+export type AdminJobReportDto = z.infer<typeof AdminJobReportSchema>;
+export type AdminJobReportPageDto = z.infer<typeof AdminJobReportPageSchema>;
