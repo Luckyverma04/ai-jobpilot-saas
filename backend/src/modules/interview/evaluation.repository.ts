@@ -339,12 +339,14 @@ export async function evaluateSessionTurn(
     ? `eval:${input.idempotencyKey}`
     : `eval:${turn.id}:${randomUUID()}`;
 
-  const [ragResources, groundedResumeFacts, projectConnections, reservation] = await Promise.all([
+  // Load context first: reserving in parallel would leak the credit and daily quota
+  // reservation if any loader throws before the try/finally below takes ownership.
+  const [ragResources, groundedResumeFacts, projectConnections] = await Promise.all([
     loadRagResources(userId, topic, expectedConcepts),
     extractGroundedProfileFacts(userId, sessionRow.interviewProfileId),
     loadUserProjectConnections(userId, topic, expectedConcepts, true),
-    reserveEvaluationCredits(userId, input.useAi, opKey, 'AI interview answer evaluation'),
   ]);
+  const reservation = await reserveEvaluationCredits(userId, input.useAi, opKey, 'AI interview answer evaluation');
 
   let hybrid: Awaited<ReturnType<typeof evaluateAnswerHybrid>>;
   let persistedResult: {
@@ -652,12 +654,13 @@ export async function evaluateQuestionBankAnswer(
     ? `qeval:${input.idempotencyKey}`
     : `qeval:${questionRow.id}:${randomUUID()}`;
 
-  const [ragResources, groundedResumeFacts, projectConnections, reservation] = await Promise.all([
+  // Reserve only after context loads succeed (see evaluateSessionTurn).
+  const [ragResources, groundedResumeFacts, projectConnections] = await Promise.all([
     loadRagResources(userId, questionRow.topic, questionRow.expectedConcepts),
     extractGroundedProfileFacts(userId, questionRow.questionSet.interviewProfileId),
     loadUserProjectConnections(userId, questionRow.topic, questionRow.expectedConcepts, true),
-    reserveEvaluationCredits(userId, input.useAi, opKey, 'AI question-bank answer evaluation'),
   ]);
+  const reservation = await reserveEvaluationCredits(userId, input.useAi, opKey, 'AI question-bank answer evaluation');
 
   let hybrid: Awaited<ReturnType<typeof evaluateAnswerHybrid>>;
   let persisted: {
