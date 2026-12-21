@@ -113,6 +113,20 @@ export function erasureTests(database: () => PrismaClient) {
           },
         },
       });
+      await db.projectRepository.create({
+        data: {
+          userId: id,
+          owner: 'acme',
+          name: 'private-repo',
+          displayName: 'acme/private-repo',
+          url: 'https://github.com/acme/private-repo',
+          defaultBranch: 'main',
+          commitSha: 'a'.repeat(40),
+          analysis: { facts: [] },
+          analysisVersion: '1',
+        },
+      });
+      await db.projectAnalysisRun.create({ data: { userId: id } });
       await db.workspaceActivity.create({
         data: {
           userId: id,
@@ -176,6 +190,8 @@ export function erasureTests(database: () => PrismaClient) {
         db.interviewProfile.count(filter),
         db.knowledgeDocument.count(filter),
         db.knowledgeChunk.count({ where: { ownerId: id } }),
+        db.projectRepository.count(filter),
+        db.projectAnalysisRun.count(filter),
         db.workspaceActivity.count(filter),
         db.aiTaskCheckpoint.count(filter),
         db.job.count({ where: { importedById: id } }),

@@ -100,6 +100,8 @@ export async function remove(userId: string) {
       await tx.interviewSession.deleteMany({ where }); // cascades to turns
       await tx.interviewQuestionSet.deleteMany({ where }); // cascades to questions
       await tx.interviewProjectGuide.deleteMany({ where });
+      await tx.projectRepository.deleteMany({ where });
+      await tx.projectAnalysisRun.deleteMany({ where });
       await tx.interviewProfile.deleteMany({ where }); // cascades to learning plans
       await tx.interviewPracticeAttempt.deleteMany({ where });
       await tx.interviewFailure.deleteMany({ where });

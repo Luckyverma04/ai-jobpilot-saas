@@ -63,7 +63,7 @@ export default function InterviewLibraryPage() {
 
   const [noteTitle, setNoteTitle] = useState('');
   const [noteTopic, setNoteTopic] = useState('Backend');
-  const [noteType, setNoteType] = useState<KnowledgeSourceType>('NOTES');
+  const [noteType, setNoteType] = useState<Exclude<KnowledgeSourceType, 'CODE'>>('NOTES');
   const [noteVideoId, setNoteVideoId] = useState('');
   const [noteContent, setNoteContent] = useState('');
 
@@ -378,7 +378,7 @@ export default function InterviewLibraryPage() {
                     <select
                       aria-label="Note source type"
                       value={noteType}
-                      onChange={(e) => setNoteType(e.target.value as KnowledgeSourceType)}
+                      onChange={(e) => setNoteType(e.target.value as Exclude<KnowledgeSourceType, 'CODE'>)}
                       className="w-full rounded-lg border border-border bg-card px-2.5 py-2 text-sm"
                     >
                       <option value="NOTES">Interview notes</option>

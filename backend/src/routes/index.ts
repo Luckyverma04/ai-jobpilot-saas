@@ -17,6 +17,7 @@ import { Router } from 'express';
 import { healthRouter } from '../modules/health/health.routes.js';
 
 import { authRouter } from '../modules/auth/auth.routes.js';
+import { projectsRouter } from '../modules/projects/projects.routes.js';
 import { profileRouter } from '../modules/profiles/profile.routes.js';
 import { env } from '../config/env.js';
 import { AppError } from '../utils/AppError.js';
@@ -30,6 +31,7 @@ apiV1Router.use(
     '/ai',
     '/billing',
     '/interview',
+    '/projects',
     '/analytics',
     '/activity',
     '/coach',
@@ -85,6 +87,7 @@ apiV1Router.use('/applications', applicationsRouter);
 apiV1Router.use('/automation', automationRouter);
 apiV1Router.use('/billing', billingRouter);
 apiV1Router.use('/interview', interviewRouter);
+apiV1Router.use('/projects/repositories', projectsRouter);
 apiV1Router.use('/analytics', analyticsRouter);
 apiV1Router.use('/notifications', notificationsRouter);
 apiV1Router.use('/saved-searches', savedSearchRouter);

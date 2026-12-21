@@ -713,6 +713,7 @@ export const KnowledgeSourceTypeSchema = z.enum([
   'TEXT',
   'TRANSCRIPT',
   'PROJECT_DOC',
+  'CODE',
 ]);
 export type KnowledgeSourceType = z.infer<typeof KnowledgeSourceTypeSchema>;
 
@@ -745,7 +746,7 @@ export type TranscriptSegmentInputDto = z.infer<typeof TranscriptSegmentInputSch
 export const CreateKnowledgeDocumentSchema = z.strictObject({
   title: z.string().trim().min(2).max(200),
   topic: z.string().trim().min(1).max(120).default('General'),
-  sourceType: KnowledgeSourceTypeSchema.default('NOTES'),
+  sourceType: KnowledgeSourceTypeSchema.exclude(['CODE']).default('NOTES'),
   content: z.string().trim().min(10).max(250000),
   videoId: z.string().trim().max(120).optional(),
   visibility: KnowledgeVisibilitySchema.default('PRIVATE'),

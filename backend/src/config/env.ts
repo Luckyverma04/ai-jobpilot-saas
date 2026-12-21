@@ -294,6 +294,14 @@ const envSchema = z
         message: 'CONTEXTVAULT_INTERNAL_URL must be an HTTP(S) origin',
       }),
     CONTEXTVAULT_INTERNAL_TOKEN: optionalString,
+    GITHUB_TOKEN: optionalString,
+    GITHUB_MAX_REPO_KB: intFlag(1, 1_000_000, 51200),
+    GITHUB_MAX_ARCHIVE_MB: intFlag(1, 100, 15),
+    GITHUB_MAX_UNPACKED_MB: intFlag(1, 200, 60),
+    GITHUB_ANALYSIS_BUDGET_MS: intFlag(1000, 55000, 25000),
+    PROJECT_REPOS_FREE: intFlag(0, 100, 3),
+    PROJECT_REPOS_PAID: intFlag(0, 100, 10),
+    PROJECT_ANALYSES_PER_DAY: intFlag(1, 100, 5),
     GEMINI_API_KEY: optionalString,
     GEMINI_MODEL: z
       .string()

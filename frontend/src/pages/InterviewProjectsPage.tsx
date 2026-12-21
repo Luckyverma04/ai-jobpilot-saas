@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { ApiClientError, useSession } from '@/api/client';
 import { InterviewSubNav } from '@/components/interview/InterviewSubNav';
+import { ConnectRepository } from '@/components/projects/ConnectRepository';
 import { PageHeader } from '@/components/ui/PagePrimitives';
 import {
   useDeleteProjectDeepDive,
@@ -250,6 +251,8 @@ export default function InterviewProjectsPage() {
         subtitle="Prepare 15-section architecture defense notes, timed explanations (Simple / Technical / Hinglish), and trade-off follow-ups grounded in real project facts."
         icon={FolderGit2}
       />
+
+      <ConnectRepository />
 
       {/* Selector & Manual Toggle */}
       <Card className="border-border shadow-sm">

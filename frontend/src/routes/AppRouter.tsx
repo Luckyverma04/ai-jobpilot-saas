@@ -27,6 +27,7 @@ const InterviewQuestionsPage = lazy(() => import('@/pages/InterviewQuestionsPage
 const InterviewJobPrepPage = lazy(() => import('@/pages/InterviewJobPrepPage'));
 const InterviewLibraryPage = lazy(() => import('@/pages/InterviewLibraryPage'));
 const InterviewProjectsPage = lazy(() => import('@/pages/InterviewProjectsPage'));
+const RepositoryPage = lazy(() => import('@/pages/RepositoryPage'));
 const InterviewMockPage = lazy(() => import('@/pages/InterviewMockPage'));
 import Automation from '@/pages/AutomationPage';
 
@@ -106,6 +107,7 @@ export function AppRouter() {
           <Route path="/interview/jobs/:jobId" element={<InterviewJobPrepPage />} />
           <Route path="/interview/library" element={<InterviewLibraryPage />} />
           <Route path="/interview/projects" element={<InterviewProjectsPage />} />
+          <Route path="/interview/projects/repo/:id" element={<RepositoryPage />} />
           <Route path="/interview/mock" element={<InterviewMockPage />} />
           <Route path="/interview/mock/:sessionId" element={<InterviewMockPage />} />
           <Route path="/settings" element={<SettingsPage />} />

@@ -32,7 +32,7 @@ function mapDocument(
     id: string;
     userId: string;
     visibility: 'PRIVATE' | 'ADMIN_APPROVED_SHARED';
-    sourceType: 'NOTES' | 'PDF' | 'MARKDOWN' | 'TEXT' | 'TRANSCRIPT' | 'PROJECT_DOC';
+    sourceType: 'NOTES' | 'PDF' | 'MARKDOWN' | 'TEXT' | 'TRANSCRIPT' | 'PROJECT_DOC' | 'CODE';
     title: string;
     topic: string;
     originalFileName: string | null;

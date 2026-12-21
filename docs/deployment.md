@@ -169,3 +169,25 @@ Digest behaviour (maintenance step `digests`, after scheduled matching and befor
 - The maintenance summary gains `digests: { users, emails, notifications, skipped, failed }`; a non-zero `failed` makes the run `PARTIAL`.
 
 Deadlines: connectors may supply an explicit `applicationDeadline` (stored as `SOURCE`); otherwise a conservative parser reads dates written right after phrases such as "last date", "apply by" or "deadline" (stored as `PARSED`, day-first for numeric dates, at most 183 days ahead). Maintenance marks listings expired once their deadline has passed.
+
+## Phase 23A — Evidence Vault (public GitHub repositories)
+
+Users connect a public `https://github.com/<owner>/<name>` repository at `/interview/projects`. The backend resolves the default branch and latest commit with the GitHub REST API, downloads that commit's `tar.gz` from `codeload.github.com`, and analyses it with deterministic rules. Repository code is never executed or imported. Only allow-listed text sources are read (no `.env`, keys, lockfiles, `node_modules`, binaries), secrets are redacted before storage and `.env.example` keeps variable names only. One migration (`20261224090000_phase23a_evidence_vault`) is additive: `KnowledgeSourceType` gains `CODE`, plus the `ProjectRepository` and `ProjectAnalysisRun` tables.
+
+Environment (all optional; defaults shown):
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `GITHUB_TOKEN` | unset | Sent only to `api.github.com` to raise the REST rate limit (60/hour per server IP unauthenticated). A fine-grained token with no scopes is enough. Private repositories are always rejected. |
+| `GITHUB_MAX_REPO_KB` | `51200` | Rejects repositories whose reported size exceeds this (413 `REPOSITORY_TOO_LARGE`). |
+| `GITHUB_MAX_ARCHIVE_MB` | `15` | Hard cap on the downloaded archive, enforced while streaming. |
+| `GITHUB_MAX_UNPACKED_MB` | `60` | Decompression-bomb cap on the unpacked tar. |
+| `GITHUB_ANALYSIS_BUDGET_MS` | `25000` | Total time for resolve + download + analysis (504 `ANALYSIS_TIMEOUT`; nothing partial is saved). |
+| `PROJECT_REPOS_FREE` / `PROJECT_REPOS_PAID` | `3` / `10` | Connected repositories per user (Pro/Scale count as paid). |
+| `PROJECT_ANALYSES_PER_DAY` | `5` | Analyses that download code per user per rolling 24 hours. Refreshing an unchanged commit is free. |
+
+Fixed limits: at most 1500 files and 3 MB of text kept per repository, 200 KB per file.
+
+Vercel: the function `maxDuration` in `vercel.json` is 60 s, so keep `GITHUB_ANALYSIS_BUDGET_MS` at or below roughly 55000 (the schema allows at most 55000). Analysis runs inside the request; the default 25 s leaves headroom for the database transaction that stores the chunks. Large repositories fail fast with 413 instead of timing out. The AI write-up (`POST /:id/ai-summary`) reuses the existing AI credit reservation and costs the same as a project guide (1 credit); it is cached per commit and never charged when the provider fails.
+
+New endpoints (session + verified email, Interview Prep enabled): `/api/v1/projects/repositories` (`POST`, `GET`), `/:id` (`GET`, `DELETE`), `/:id/refresh`, `/:id/ask` (30 per hour per user), `/:id/ai-summary`. Account erasure removes repositories, analysis runs and the `CODE` knowledge documents.

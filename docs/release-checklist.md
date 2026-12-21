@@ -31,6 +31,7 @@ Run this list for every production release. Migrations in this repository are ad
 - [ ] Billing page loads; credits balance matches the previous release.
 - [ ] Phase 22: maintenance history summary contains `digests` with `failed: 0`; `DIGEST_MAX_EMAILS_PER_RUN` / `DIGEST_MAX_EMAILS_PER_DAY` fit the mail provider's daily allowance.
 - [ ] Phase 22: open an unsubscribe link from a test digest (`/api/v1/notifications/unsubscribe?t=…`) and confirm the confirmation page and that Settings shows both email toggles off.
+- [ ] Phase 23A: Interview → Projects → connect a small public repository (for example `https://github.com/octocat/Hello-World`). It appears in the list with a short commit SHA, the repository page shows Implemented / Suggestion chips with working GitHub line links, Ask returns a cited answer for something in the repo and "I couldn't find this in your repository" for something unrelated, Refresh reports it is up to date, and Delete removes it. If `GITHUB_TOKEN` is set, confirm it is not required for this smoke test.
 
 ## 4. After release
 

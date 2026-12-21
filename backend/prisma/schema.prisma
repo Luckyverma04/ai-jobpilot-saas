@@ -42,6 +42,8 @@ model User {
   savedSearches        SavedSearch[]
   notificationPreference NotificationPreference?
   digestDeliveries     DigestDelivery[]
+  projectRepositories  ProjectRepository[]
+  projectAnalysisRuns  ProjectAnalysisRun[]
 
   resumes            Resume[]
   resumeVersions     ResumeVersion[]
@@ -1169,6 +1171,7 @@ enum KnowledgeSourceType {
   TEXT
   TRANSCRIPT
   PROJECT_DOC
+  CODE
 }
 
 model KnowledgeDocument {
@@ -1242,6 +1245,8 @@ model InterviewProjectGuide {
   projectTitle       String                  @db.VarChar(180)
   isManual           Boolean                 @default(false)
   repositoryUrl      String?                 @db.VarChar(512)
+  projectRepositoryId String?                @db.Uuid
+  projectRepository  ProjectRepository?      @relation(fields: [projectRepositoryId], references: [id], onDelete: SetNull)
   sourceSnapshot     Json
   deepDivePayload    Json
   generationMode     InterviewGenerationMode @default(DETERMINISTIC)
@@ -1427,4 +1432,43 @@ model DigestDelivery {
 
   @@index([sentAt])
   @@index([userId])
+}
+
+// Phase 23A: Evidence Vault. Code text lives in the knowledge library (sourceType CODE).
+model ProjectRepository {
+  id                  String                  @id @default(uuid()) @db.Uuid
+  userId              String                  @db.Uuid
+  user                User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  owner               String                  @db.VarChar(39)
+  name                String                  @db.VarChar(100)
+  displayName         String                  @db.VarChar(160)
+  url                 String                  @db.VarChar(200)
+  defaultBranch       String                  @db.VarChar(255)
+  commitSha           String                  @db.VarChar(40)
+  status              String                  @default("READY") @db.VarChar(16)
+  errorCode           String?                 @db.VarChar(60)
+  fileCount           Int                     @default(0)
+  skippedCount        Int                     @default(0)
+  bytesStored         Int                     @default(0)
+  analysis            Json
+  analysisVersion     String                  @db.VarChar(16)
+  aiSummary           Json?
+  aiSummaryCommit     String?                 @db.VarChar(40)
+  knowledgeDocumentId String?                 @db.Uuid
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
+  guides              InterviewProjectGuide[]
+
+  @@unique([userId, owner, name])
+  @@index([userId, updatedAt])
+}
+
+// One row per analysis that downloaded code; counted for the rolling daily limit.
+model ProjectAnalysisRun {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
 }
