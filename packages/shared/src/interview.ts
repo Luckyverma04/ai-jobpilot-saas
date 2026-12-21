@@ -909,6 +909,7 @@ export const GenerateProjectDeepDiveRequestSchema = z.strictObject({
 export type GenerateProjectDeepDiveRequestDto = z.infer<typeof GenerateProjectDeepDiveRequestSchema>;
 
 export const InterviewProjectGuideDtoSchema = z.strictObject({
+  projectRepositoryId: z.string().uuid().nullable().optional(),
   id: z.uuid(),
   interviewProfileId: z.uuid().nullable(),
   projectKey: z.string().max(80),

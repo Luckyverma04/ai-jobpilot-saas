@@ -487,7 +487,7 @@ describe('digest', () => {
   it('respects opt-out for email but still creates the in-app summary', async () => {
     const u = await searcher('dg-optout');
     await db.notificationPreference.create({ data: { userId: u.id, digestEmail: false, unsubscribeToken: 'a'.repeat(64) } });
-    await job({ title: 'Platform Engineer Optout' });
+    await job({ title: 'Platform Engineer Optout', createdAt: ago(60_000) });
     expect(await runDigests()).toEqual({ users: 1, emails: 0, notifications: 1, skipped: 0, failed: 0 });
     expect(sendSystemEmail).not.toHaveBeenCalled();
     expect((await db.savedSearch.findUniqueOrThrow({ where: { id: u.searchId } })).lastNotifiedAt).not.toBeNull();
@@ -532,7 +532,7 @@ describe('digest', () => {
 
   it('respects the per-run and per-day email caps and resumes next run', async () => {
     const users = [await searcher('cap-1'), await searcher('cap-2'), await searcher('cap-3')];
-    await job({ title: 'Platform Engineer Cap' });
+    await job({ title: 'Platform Engineer Cap', createdAt: ago(60_000) });
     const perRun = env.DIGEST_MAX_EMAILS_PER_RUN;
     const perDay = env.DIGEST_MAX_EMAILS_PER_DAY;
     try {

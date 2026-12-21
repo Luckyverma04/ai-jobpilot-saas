@@ -49,6 +49,7 @@ function mapProjectGuide(
     projectTitle: string;
     isManual: boolean;
     repositoryUrl: string | null;
+    projectRepositoryId?: string | null;
     deepDivePayload: unknown;
     generationMode: 'DETERMINISTIC' | 'AI_BATCHED' | 'MANUAL';
     createdAt: Date;
@@ -65,6 +66,7 @@ function mapProjectGuide(
     projectTitle: row.projectTitle,
     isManual: row.isManual,
     repositoryUrl: row.repositoryUrl,
+    projectRepositoryId: row.projectRepositoryId ?? null,
     technicalStack: payload.technicalStack,
     generationMode: row.generationMode,
     sections: payload.sections,

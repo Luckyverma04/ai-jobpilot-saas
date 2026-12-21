@@ -1,3 +1,4 @@
+import { credential, checkConnection, githubStatus } from './githubApp.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Prisma, ProjectRepository } from '@prisma/client';
 import {
@@ -19,14 +20,31 @@ import { logger } from '../../config/logger.js';
 import { structuredWithMeta, selectedAsync } from '../ai/provider.js';
 import { db, lock } from '../auth/session.js';
 import { getPoolForUser, getUserEntitlementsAndPool } from '../billing/entitlements.js';
-import { AI_CREDIT_COSTS, releaseCredits, reserveCredits, settleCredits } from '../billing/ledger.js';
+import {
+  AI_CREDIT_COSTS,
+  releaseCredits,
+  reserveCredits,
+  settleCredits,
+} from '../billing/ledger.js';
 import { effective } from '../interview/controls.js';
 import type { SearchableChunkRow } from '../interview/retrieval.js';
 import { analyzeRepository } from './analyze.js';
 import { answerQuestion } from './ask.js';
-import { mapFetchError, parseRepositoryUrl, resolveRepository, type RepoRef, type ResolvedRepo } from './github.js';
+import {
+  mapFetchError,
+  parseRepositoryUrl,
+  resolveRepository,
+  type RepoRef,
+  type ResolvedRepo,
+} from './github.js';
 import { fetchSourceFiles, type SourceFile } from './ingest.js';
-import { SUMMARY_SCHEMA, SUMMARY_SYSTEM_PROMPT, deterministicSections, summaryPrompt, validateSummary } from './summary.js';
+import {
+  SUMMARY_SCHEMA,
+  SUMMARY_SYSTEM_PROMPT,
+  deterministicSections,
+  summaryPrompt,
+  validateSummary,
+} from './summary.js';
 import { buildQuestions, buildViews } from './views.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -35,12 +53,18 @@ const CHUNK_LINES = 40;
 const CHUNK_LINE_CHARS = 400;
 const INSERT_BATCH = 500;
 
-const notFound = () => new AppError(404, 'REPOSITORY_NOT_FOUND', 'Repository not found or not public');
+const notFound = () =>
+  new AppError(404, 'REPOSITORY_NOT_FOUND', 'Repository not found or not public');
 const missing = () => new AppError(404, 'REPOSITORY_NOT_CONNECTED', 'Repository not found');
 
-function item(row: Omit<ProjectRepository, 'analysis' | 'aiSummary'> & { aiSummary?: unknown }, hasAi: boolean): ProjectRepositoryItemDto {
+function item(
+  row: Omit<ProjectRepository, 'analysis' | 'aiSummary'> & { aiSummary?: unknown },
+  hasAi: boolean,
+): ProjectRepositoryItemDto {
   return {
     id: row.id,
+    visibility: row.visibility === 'PRIVATE' ? 'PRIVATE' : 'PUBLIC',
+    provider: row.provider === 'GITHUB_APP' ? 'GITHUB_APP' : 'GITHUB_PUBLIC',
     owner: row.owner,
     name: row.name,
     displayName: row.displayName,
@@ -59,7 +83,9 @@ function item(row: Omit<ProjectRepository, 'analysis' | 'aiSummary'> & { aiSumma
 
 const cachedSummary = (row: ProjectRepository) => {
   const parsed = ProjectAiSummarySchema.safeParse(row.aiSummary);
-  return parsed.success && row.aiSummaryCommit === row.commitSha && parsed.data.commitSha === row.commitSha
+  return parsed.success &&
+    row.aiSummaryCommit === row.commitSha &&
+    parsed.data.commitSha === row.commitSha
     ? parsed.data
     : null;
 };
@@ -95,12 +121,18 @@ export async function listRepositories(userId: string): Promise<ProjectRepositor
     db().$transaction(async (tx) => repositoryLimit(tx, userId)),
   ]);
   return {
-    repositories: rows.map((row) => item(row, row.aiSummary != null && row.aiSummaryCommit === row.commitSha)),
+    github: await githubStatus(userId),
+    repositories: rows.map((row) =>
+      item(row, row.aiSummary != null && row.aiSummaryCommit === row.commitSha),
+    ),
     limit,
   };
 }
 
-export async function getRepository(userId: string, id: string): Promise<ProjectRepositoryDetailDto> {
+export async function getRepository(
+  userId: string,
+  id: string,
+): Promise<ProjectRepositoryDetailDto> {
   return detail(await owned(userId, id));
 }
 
@@ -122,8 +154,15 @@ async function reserveAnalysis(userId: string): Promise<void> {
     await lock(tx, userId);
     const since = new Date(Date.now() - DAY_MS);
     await tx.projectAnalysisRun.deleteMany({ where: { userId, createdAt: { lt: since } } });
-    if ((await tx.projectAnalysisRun.count({ where: { userId, createdAt: { gte: since } } })) >= env.PROJECT_ANALYSES_PER_DAY)
-      throw new AppError(429, 'ANALYSIS_RATE_LIMITED', 'Daily repository analysis limit reached. Try again tomorrow.');
+    if (
+      (await tx.projectAnalysisRun.count({ where: { userId, createdAt: { gte: since } } })) >=
+      env.PROJECT_ANALYSES_PER_DAY
+    )
+      throw new AppError(
+        429,
+        'ANALYSIS_RATE_LIMITED',
+        'Daily repository analysis limit reached. Try again tomorrow.',
+      );
     await tx.projectAnalysisRun.create({ data: { userId } });
   });
 }
@@ -143,23 +182,50 @@ export function chunkSourceFiles(files: SourceFile[]): Analysed['chunks'] {
     while (start < lines.length) {
       let end = start;
       let size = 0;
-      while (end < lines.length && end - start < CHUNK_LINES && (size < CHUNK_CHARS || end === start)) {
+      while (
+        end < lines.length &&
+        end - start < CHUNK_LINES &&
+        (size < CHUNK_CHARS || end === start)
+      ) {
         size += Math.min(lines[end]!.length, CHUNK_LINE_CHARS) + 1;
         end++;
       }
-      const content = lines.slice(start, end).map((l) => l.slice(0, CHUNK_LINE_CHARS)).join('\n');
-      if (content.trim()) chunks.push({ chunkIndex: chunks.length, content, pageNumber: start + 1, sectionTitle: file.path });
+      const content = lines
+        .slice(start, end)
+        .map((l) => l.slice(0, CHUNK_LINE_CHARS))
+        .join('\n');
+      if (content.trim())
+        chunks.push({
+          chunkIndex: chunks.length,
+          content,
+          pageNumber: start + 1,
+          sectionTitle: file.path,
+        });
       start = end;
     }
   }
   return chunks;
 }
 
-async function download(resolved: ResolvedRepo, signal: AbortSignal): Promise<Analysed> {
+async function download(
+  resolved: ResolvedRepo,
+  signal: AbortSignal,
+  token?: string,
+): Promise<Analysed> {
   try {
-    const ingest = await fetchSourceFiles(resolved.owner, resolved.name, resolved.sha, signal);
+    const ingest = await fetchSourceFiles(
+      resolved.owner,
+      resolved.name,
+      resolved.sha,
+      signal,
+      token,
+    );
     if (!ingest.files.length)
-      throw new AppError(422, 'NO_SOURCE_FILES', 'No analysable source files were found in this repository.');
+      throw new AppError(
+        422,
+        'NO_SOURCE_FILES',
+        'No analysable source files were found in this repository.',
+      );
     const result = analyzeRepository(ingest.files);
     signal.throwIfAborted();
     return {
@@ -187,6 +253,7 @@ async function writeDocument(
   userId: string,
   resolved: ResolvedRepo,
   data: Analysed,
+  privateSource = false,
 ): Promise<string> {
   const title = `${resolved.owner}/${resolved.name}@${resolved.sha.slice(0, 7)}`;
   const documentId = randomUUID();
@@ -197,14 +264,18 @@ async function writeDocument(
       visibility: 'PRIVATE',
       sourceType: 'CODE',
       title,
-      topic: 'project',
-      sha256: createHash('sha256').update(`github:${resolved.owner}/${resolved.name}@${resolved.sha}`.toLowerCase()).digest('hex'),
+      topic: privateSource ? 'private-github' : 'project',
+      sha256: createHash('sha256')
+        .update(`github:${resolved.owner}/${resolved.name}@${resolved.sha}`.toLowerCase())
+        .digest('hex'),
       chunkCount: data.chunks.length,
     },
   });
   for (let i = 0; i < data.chunks.length; i += INSERT_BATCH)
     await tx.knowledgeChunk.createMany({
-      data: data.chunks.slice(i, i + INSERT_BATCH).map((c) => ({ ...c, documentId, ownerId: userId, visibility: 'PRIVATE' as const })),
+      data: data.chunks
+        .slice(i, i + INSERT_BATCH)
+        .map((c) => ({ ...c, documentId, ownerId: userId, visibility: 'PRIVATE' as const })),
     });
   return documentId;
 }
@@ -225,7 +296,11 @@ function snapshot(resolved: ResolvedRepo, data: Analysed) {
   };
 }
 
-export async function connectRepository(userId: string, rawUrl: string): Promise<ProjectRepositoryDetailDto> {
+export async function connectRepository(
+  userId: string,
+  rawUrl: string,
+  privateRepo = false,
+): Promise<ProjectRepositoryDetailDto> {
   const ref = parseRepositoryUrl(rawUrl);
   const key = { owner: ref.ownerKey, name: ref.nameKey };
   // Cheap early checks; the authoritative ones repeat under the user lock when saving.
@@ -237,78 +312,126 @@ export async function connectRepository(userId: string, rawUrl: string): Promise
   }));
   if (early.count >= early.limit) throw limitReached(early.limit);
 
-  const signal = AbortSignal.timeout(env.GITHUB_ANALYSIS_BUDGET_MS);
+  const access = privateRepo ? await credential(userId) : null;
+  const signal = AbortSignal.timeout(
+    access ? Math.min(env.GITHUB_ANALYSIS_BUDGET_MS, 18000) : env.GITHUB_ANALYSIS_BUDGET_MS,
+  );
   let resolved: ResolvedRepo;
   try {
-    resolved = await resolveRepository(ref, signal);
+    resolved = await resolveRepository(ref, signal, access?.token);
   } catch (error) {
     return mapFetchError(error);
   }
   await reserveAnalysis(userId);
-  const data = await download(resolved, signal);
+  const data = await download(resolved, signal, access?.token);
 
   const id = await db().$transaction(
     async (tx) => {
       await lock(tx, userId);
+      if (access) await checkConnection(tx, userId, access.generation);
       if (await tx.projectRepository.findFirst({ where: { userId, ...key }, select: { id: true } }))
         throw new AppError(409, 'REPOSITORY_EXISTS', 'This repository is already connected.');
       const limit = await repositoryLimit(tx, userId);
-      if ((await tx.projectRepository.count({ where: { userId } })) >= limit) throw limitReached(limit);
-      const knowledgeDocumentId = await writeDocument(tx, userId, resolved, data);
+      if ((await tx.projectRepository.count({ where: { userId } })) >= limit)
+        throw limitReached(limit);
+      const knowledgeDocumentId = await writeDocument(tx, userId, resolved, data, !!access);
       const created = await tx.projectRepository.create({
-        data: { userId, ...key, ...snapshot(resolved, data), knowledgeDocumentId },
+        data: {
+          userId,
+          ...(access ? { provider: 'GITHUB_APP', visibility: 'PRIVATE' } : {}),
+          ...key,
+          ...snapshot(resolved, data),
+          knowledgeDocumentId,
+        },
         select: { id: true },
       });
       return created.id;
     },
-    { timeout: 30000 },
+    { timeout: access ? 22000 : 30000 },
   );
-  logger.info({ userId, repository: `${resolved.owner}/${resolved.name}`, files: data.analysis.stats.fileCount }, 'repository analysed');
+  if (!access)
+    logger.info(
+      {
+        userId,
+        repository: `${resolved.owner}/${resolved.name}`,
+        files: data.analysis.stats.fileCount,
+      },
+      'repository analysed',
+    );
   return getRepository(userId, id);
 }
 
 const limitReached = (limit: number) =>
-  new AppError(409, 'REPOSITORY_LIMIT', `Repository limit reached (${limit}). Delete one or upgrade your plan.`);
+  new AppError(
+    409,
+    'REPOSITORY_LIMIT',
+    `Repository limit reached (${limit}). Delete one or upgrade your plan.`,
+  );
 
-export async function refreshRepository(userId: string, id: string): Promise<RefreshRepositoryResponseDto> {
+export async function refreshRepository(
+  userId: string,
+  id: string,
+): Promise<RefreshRepositoryResponseDto> {
   const row = await owned(userId, id);
   const ref: RepoRef = parseRepositoryUrl(row.url);
-  const signal = AbortSignal.timeout(env.GITHUB_ANALYSIS_BUDGET_MS);
+  const access = row.provider === 'GITHUB_APP' ? await credential(userId) : null;
+  const signal = AbortSignal.timeout(
+    access ? Math.min(env.GITHUB_ANALYSIS_BUDGET_MS, 18000) : env.GITHUB_ANALYSIS_BUDGET_MS,
+  );
   let resolved: ResolvedRepo;
   try {
-    resolved = await resolveRepository(ref, signal);
+    resolved = await resolveRepository(ref, signal, access?.token);
   } catch (error) {
     return mapFetchError(error);
   }
   if (resolved.sha === row.commitSha) return { unchanged: true, repository: detail(row) };
 
   await reserveAnalysis(userId);
-  const data = await download(resolved, signal);
+  const data = await download(resolved, signal, access?.token);
   await db().$transaction(
     async (tx) => {
       await lock(tx, userId);
+      if (access) await checkConnection(tx, userId, access.generation);
       const current = await tx.projectRepository.findFirst({ where: { id, userId } });
       if (!current) throw missing();
       if (current.knowledgeDocumentId)
-        await tx.knowledgeDocument.deleteMany({ where: { id: current.knowledgeDocumentId, userId } });
-      const knowledgeDocumentId = await writeDocument(tx, userId, resolved, data);
+        await tx.knowledgeDocument.deleteMany({
+          where: { id: current.knowledgeDocumentId, userId },
+        });
+      const knowledgeDocumentId = await writeDocument(tx, userId, resolved, data, !!access);
       await tx.projectRepository.updateMany({
         where: { id, userId },
         data: { ...snapshot(resolved, data), knowledgeDocumentId },
       });
     },
-    { timeout: 30000 },
+    { timeout: access ? 22000 : 30000 },
   );
   return { unchanged: false, repository: await getRepository(userId, id) };
 }
 
-export async function askRepository(userId: string, id: string, question: string): Promise<AskRepositoryResponseDto> {
+export async function askRepository(
+  userId: string,
+  id: string,
+  question: string,
+): Promise<AskRepositoryResponseDto> {
   const row = await owned(userId, id);
   const analysis = ProjectAnalysisSchema.parse(row.analysis);
   const rows: SearchableChunkRow[] = row.knowledgeDocumentId
     ? await db().knowledgeChunk.findMany({
         where: { documentId: row.knowledgeDocumentId, ownerId: userId },
-        include: { document: { select: { id: true, title: true, topic: true, sourceType: true, visibility: true, videoId: true, contentVersion: true } } },
+        include: {
+          document: {
+            select: {
+              id: true,
+              title: true,
+              topic: true,
+              sourceType: true,
+              visibility: true,
+              videoId: true,
+              contentVersion: true,
+            },
+          },
+        },
       })
     : [];
   return answerQuestion(question, analysis.facts, rows);
@@ -325,7 +448,8 @@ export async function aiSummary(userId: string, id: string): Promise<ProjectAiSu
     creditsCharged: 0,
     sections: deterministicSections(analysis.views),
   };
-  if (!effective().ENABLE_INTERVIEW_AI || !(await selectedAsync())) return fallback;
+  if (row.visibility === 'PRIVATE' || !effective().ENABLE_INTERVIEW_AI || !(await selectedAsync()))
+    return fallback;
 
   const key = `project-summary:${id}:${row.commitSha}`;
   const reservation = await reserveCredits(userId, AI_CREDIT_COSTS.AI_INTERVIEW_PROJECT_GUIDE, {
@@ -337,7 +461,9 @@ export async function aiSummary(userId: string, id: string): Promise<ProjectAiSu
   if (reservation.existing) {
     // Charged earlier for this commit (or in flight): serve the stored write-up when present.
     const again = cachedSummary(await owned(userId, id));
-    return again ? { mode: 'AI', cached: true, creditsCharged: 0, sections: again.sections } : fallback;
+    return again
+      ? { mode: 'AI', cached: true, creditsCharged: 0, sections: again.sections }
+      : fallback;
   }
   let settled = false;
   try {
@@ -348,21 +474,38 @@ export async function aiSummary(userId: string, id: string): Promise<ProjectAiSu
         { role: 'system', content: SUMMARY_SYSTEM_PROMPT },
         { role: 'user', content: summaryPrompt(analysis.facts) },
       ],
-      { timeout: 15000, maxDeadlineMs: 25000, userId, pool: await getPoolForUser(userId), operation: 'PROJECT_SUMMARY' },
+      {
+        timeout: 15000,
+        maxDeadlineMs: 25000,
+        userId,
+        pool: await getPoolForUser(userId),
+        operation: 'PROJECT_SUMMARY',
+      },
     );
     const valid = result ? validateSummary(result.content, analysis.facts, row.commitSha) : null;
     if (result && valid) {
       const saved = await db().projectRepository.updateMany({
         where: { id, userId, commitSha: row.commitSha },
-        data: { aiSummary: valid as unknown as Prisma.InputJsonValue, aiSummaryCommit: row.commitSha },
+        data: {
+          aiSummary: valid as unknown as Prisma.InputJsonValue,
+          aiSummaryCommit: row.commitSha,
+        },
       });
       if (saved.count === 1) {
         settled = await settleCredits(userId, key, { vendor: result.vendor, model: result.model });
-        return { mode: 'AI', cached: false, creditsCharged: AI_CREDIT_COSTS.AI_INTERVIEW_PROJECT_GUIDE, sections: valid.sections };
+        return {
+          mode: 'AI',
+          cached: false,
+          creditsCharged: AI_CREDIT_COSTS.AI_INTERVIEW_PROJECT_GUIDE,
+          sections: valid.sections,
+        };
       }
     }
   } catch (error) {
-    logger.warn({ userId, err: error instanceof Error ? error.message : 'unknown' }, 'repository AI write-up failed');
+    logger.warn(
+      { userId, err: error instanceof Error ? error.message : 'unknown' },
+      'repository AI write-up failed',
+    );
   } finally {
     // Every path that did not deliver an AI write-up returns the reserved credits.
     if (!settled) await releaseCredits(userId, key).catch(() => {});

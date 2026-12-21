@@ -37,3 +37,13 @@ Run this list for every production release. Migrations in this repository are ad
 
 - Watch error rates and the billing events ledger for unexpected `AI_REFUND` or `PAYMENT_*` spikes for the first hour.
 - Record the deployed commit and migration name in the release notes.
+
+## Phase 23B staging smoke checks
+
+- [ ] Apply the single Phase 23B migration in staging. Verify existing repositories still open and private controls are absent without configuration.
+- [ ] Open Interview Prep → Projects, connect a public fixture, generate or open a guide, select its repository and reload. Check cited implementation lines, resume or manual provenance and suggestions. Unlink and reload.
+- [ ] Compare Resume vs code for supported, missing and unclaimed technologies. Verify the resume remains unchanged.
+- [ ] Save and apply to the same job. Follow Knowledge gaps from Dashboard. Verify one vote per skill and job and labelled practice ideas.
+- [ ] Ask about a known implementation and an unrelated topic. Check the code link and the no-evidence response.
+- [ ] Optional configured app: install for a selected test repository, authorize on the same origin, select it and verify read-only lines. Test denied consent and expired authorization. Verify another account cannot see, query or link it.
+- [ ] Disconnect GitHub and verify private snapshots, documents, chunks and guide links disappear while public snapshots remain. Verify account deletion against isolated fixtures.

@@ -1,3 +1,4 @@
+import { PrivateAccess } from './EvidenceDepth';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Github, RefreshCw, Trash2 } from 'lucide-react';
@@ -48,10 +49,12 @@ export function ConnectRepository() {
         </CardTitle>
         <CardDescription>
           Analyse a public repository to get evidence-backed architecture notes and interview
-          questions. Only public code is read; secrets are redacted and nothing is executed.
+          questions. For public URLs, only public code is read; secrets are redacted and nothing is
+          executed.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        <PrivateAccess github={list.data?.github} />
         <form className="flex flex-wrap items-end gap-3" onSubmit={submit}>
           <label className="min-w-[260px] flex-1 space-y-1 text-xs">
             <span className="font-medium text-muted-foreground">Repository URL</span>
@@ -92,10 +95,11 @@ export function ConnectRepository() {
                     className="font-medium text-primary hover:underline"
                   >
                     {repo.displayName}
+                    {repo.visibility === 'PRIVATE' ? ' (Private)' : null}
                   </Link>
                   <p className="text-xs text-muted-foreground">
-                    <span className="font-mono">{repo.commitSha.slice(0, 7)}</span> · {repo.fileCount} files ·
-                    analysed {new Date(repo.analyzedAt).toLocaleString()}
+                    <span className="font-mono">{repo.commitSha.slice(0, 7)}</span> ·{' '}
+                    {repo.fileCount} files · analysed {new Date(repo.analyzedAt).toLocaleString()}
                   </p>
                 </div>
                 <div className="flex gap-2">
@@ -106,10 +110,12 @@ export function ConnectRepository() {
                     aria-label={`Refresh ${repo.displayName}`}
                     disabled={refresh.isPending}
                     onClick={() =>
-                      void run(() => refresh.mutateAsync(repo.id), (r) =>
-                        r.unchanged
-                          ? `${repo.displayName} is already up to date.`
-                          : `Re-analysed ${repo.displayName}.`,
+                      void run(
+                        () => refresh.mutateAsync(repo.id),
+                        (r) =>
+                          r.unchanged
+                            ? `${repo.displayName} is already up to date.`
+                            : `Re-analysed ${repo.displayName}.`,
                       )
                     }
                   >
@@ -123,8 +129,12 @@ export function ConnectRepository() {
                     aria-label={`Delete ${repo.displayName}`}
                     disabled={remove.isPending}
                     onClick={() => {
-                      if (!window.confirm(`Delete ${repo.displayName} and its stored analysis?`)) return;
-                      void run(() => remove.mutateAsync(repo.id), () => `Deleted ${repo.displayName}.`);
+                      if (!window.confirm(`Delete ${repo.displayName} and its stored analysis?`))
+                        return;
+                      void run(
+                        () => remove.mutateAsync(repo.id),
+                        () => `Deleted ${repo.displayName}.`,
+                      );
                     }}
                   >
                     <Trash2 className="h-3.5 w-3.5" />

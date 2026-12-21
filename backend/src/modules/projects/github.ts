@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { env } from '../../config/env.js';
 import { AppError } from '../../utils/AppError.js';
 
-const URL_PATTERN = /^https:\/\/github\.com\/([A-Za-z0-9-]{1,39})\/([A-Za-z0-9._-]{1,100})(?:\.git)?\/?$/;
+const URL_PATTERN =
+  /^https:\/\/github\.com\/([A-Za-z0-9-]{1,39})\/([A-Za-z0-9._-]{1,100})(?:\.git)?\/?$/;
 
 export interface RepoRef {
   owner: string;
@@ -50,19 +51,26 @@ const notFound = () =>
 export function mapFetchError(error: unknown): never {
   if (error instanceof AppError) throw error;
   if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError'))
-    throw new AppError(504, 'ANALYSIS_TIMEOUT', 'Analysis took too long. Try a smaller repository.');
+    throw new AppError(
+      504,
+      'ANALYSIS_TIMEOUT',
+      'Analysis took too long. Try a smaller repository.',
+    );
   throw new AppError(502, 'GITHUB_UNAVAILABLE', 'GitHub could not be reached. Try again shortly.');
 }
 
-async function getJson(url: string, signal: AbortSignal): Promise<unknown> {
+async function getJson(url: string, signal: AbortSignal, token?: string): Promise<unknown> {
   let res: Response;
   try {
     res = await fetch(url, {
       signal,
+      redirect: 'error',
       headers: {
         Accept: 'application/vnd.github+json',
         'User-Agent': 'ai-jobpilot',
-        ...(env.GITHUB_TOKEN ? { Authorization: 'Bearer ' + env.GITHUB_TOKEN } : {}),
+        ...(token || env.GITHUB_TOKEN
+          ? { Authorization: 'Bearer ' + (token ?? env.GITHUB_TOKEN) }
+          : {}),
       },
     });
   } catch (error) {
@@ -70,8 +78,17 @@ async function getJson(url: string, signal: AbortSignal): Promise<unknown> {
   }
   if (res.status === 404 || res.status === 409 || res.status === 451) throw notFound();
   if (res.status === 403 || res.status === 429)
-    throw new AppError(503, 'GITHUB_RATE_LIMITED', 'GitHub is rate limiting requests. Try again later.');
-  if (!res.ok) throw new AppError(502, 'GITHUB_UNAVAILABLE', 'GitHub could not be reached. Try again shortly.');
+    throw new AppError(
+      503,
+      'GITHUB_RATE_LIMITED',
+      'GitHub is rate limiting requests. Try again later.',
+    );
+  if (!res.ok)
+    throw new AppError(
+      502,
+      'GITHUB_UNAVAILABLE',
+      'GitHub could not be reached. Try again shortly.',
+    );
   try {
     return await res.json();
   } catch (error) {
@@ -79,20 +96,37 @@ async function getJson(url: string, signal: AbortSignal): Promise<unknown> {
   }
 }
 
-export async function resolveRepository(ref: RepoRef, signal: AbortSignal): Promise<ResolvedRepo> {
+export async function resolveRepository(
+  ref: RepoRef,
+  signal: AbortSignal,
+  token?: string,
+): Promise<ResolvedRepo> {
   const base = `https://api.github.com/repos/${ref.owner}/${ref.name}`;
-  const repo = repoResponse.safeParse(await getJson(base, signal));
-  if (!repo.success) throw new AppError(502, 'GITHUB_UNAVAILABLE', 'Unexpected response from GitHub.');
-  // A configured token can see private repositories; they must never be ingested.
-  if (repo.data.private) throw notFound();
+  const repo = repoResponse.safeParse(await getJson(base, signal, token));
+  if (!repo.success)
+    throw new AppError(502, 'GITHUB_UNAVAILABLE', 'Unexpected response from GitHub.');
+  // The public server credential must never authorize a private snapshot.
+  if (
+    (token && repo.data.private !== true) ||
+    (!token && repo.data.private === true) ||
+    (token && repo.data.full_name.toLowerCase() !== ref.ownerKey + '/' + ref.nameKey)
+  )
+    throw notFound();
   if (repo.data.size > env.GITHUB_MAX_REPO_KB)
     throw new AppError(413, 'REPOSITORY_TOO_LARGE', 'Repository is too large to analyse.');
   const commit = commitResponse.safeParse(
-    await getJson(`${base}/commits/${encodeURIComponent(repo.data.default_branch)}`, signal),
+    await getJson(`${base}/commits/${encodeURIComponent(repo.data.default_branch)}`, signal, token),
   );
-  if (!commit.success) throw new AppError(502, 'GITHUB_UNAVAILABLE', 'Unexpected response from GitHub.');
+  if (!commit.success)
+    throw new AppError(502, 'GITHUB_UNAVAILABLE', 'Unexpected response from GitHub.');
   const [owner, name] = repo.data.full_name.split('/') as [string, string];
-  return { owner, name, defaultBranch: repo.data.default_branch, sha: commit.data.sha, sizeKb: repo.data.size };
+  return {
+    owner,
+    name,
+    defaultBranch: repo.data.default_branch,
+    sha: commit.data.sha,
+    sizeKb: repo.data.size,
+  };
 }
 
 const tooLarge = () =>
@@ -104,18 +138,47 @@ export async function downloadArchive(
   name: string,
   sha: string,
   signal: AbortSignal,
+  token?: string,
 ): Promise<Buffer> {
   const cap = env.GITHUB_MAX_ARCHIVE_MB * 1024 * 1024;
   try {
-    const res = await fetch(`https://codeload.github.com/${owner}/${name}/tar.gz/${sha}`, {
+    let url = new URL(`https://codeload.github.com/${owner}/${name}/tar.gz/${sha}`);
+    if (token) {
+      const redirect = await fetch(`https://api.github.com/repos/${owner}/${name}/tarball/${sha}`, {
+        signal,
+        redirect: 'manual',
+        headers: { Authorization: 'Bearer ' + token, 'User-Agent': 'ai-jobpilot' },
+      });
+      if (redirect.status !== 302) throw notFound();
+      url = new URL(redirect.headers.get('location') ?? '');
+      if (
+        url.origin !== 'https://codeload.github.com' ||
+        url.username ||
+        url.password ||
+        !url.pathname
+          .toLowerCase()
+          .startsWith('/' + owner.toLowerCase() + '/' + name.toLowerCase() + '/')
+      )
+        throw notFound();
+    }
+    const res = await fetch(url.href, {
+      redirect: 'error',
       signal,
       headers: { 'User-Agent': 'ai-jobpilot' },
     });
     if (res.status === 404) throw notFound();
     if (res.status === 403 || res.status === 429)
-      throw new AppError(503, 'GITHUB_RATE_LIMITED', 'GitHub is rate limiting requests. Try again later.');
+      throw new AppError(
+        503,
+        'GITHUB_RATE_LIMITED',
+        'GitHub is rate limiting requests. Try again later.',
+      );
     if (!res.ok || !res.body)
-      throw new AppError(502, 'GITHUB_UNAVAILABLE', 'GitHub could not be reached. Try again shortly.');
+      throw new AppError(
+        502,
+        'GITHUB_UNAVAILABLE',
+        'GitHub could not be reached. Try again shortly.',
+      );
     if (Number(res.headers.get('content-length') ?? 0) > cap) {
       await res.body.cancel();
       throw tooLarge();

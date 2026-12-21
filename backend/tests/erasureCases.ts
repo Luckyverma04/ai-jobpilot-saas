@@ -113,6 +113,10 @@ export function erasureTests(database: () => PrismaClient) {
           },
         },
       });
+      await db.gitHubConnection.create({ data: { userId: id, access: 'encrypted-fixture' } });
+      await db.gitHubAuthState.create({
+        data: { userId: id, digest: 'fixture', expiresAt: new Date() },
+      });
       await db.projectRepository.create({
         data: {
           userId: id,
@@ -190,6 +194,8 @@ export function erasureTests(database: () => PrismaClient) {
         db.interviewProfile.count(filter),
         db.knowledgeDocument.count(filter),
         db.knowledgeChunk.count({ where: { ownerId: id } }),
+        db.gitHubConnection.count(filter),
+        db.gitHubAuthState.count(filter),
         db.projectRepository.count(filter),
         db.projectAnalysisRun.count(filter),
         db.workspaceActivity.count(filter),

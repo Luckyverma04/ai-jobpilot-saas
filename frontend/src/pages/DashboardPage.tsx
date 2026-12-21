@@ -339,6 +339,14 @@ function Overview({ data }: { data: DashboardAnalyticsDto }) {
           Plan &amp; live usage
         </Button>
         {features?.prepEnabled && (
+          <Link
+            className="text-sm font-medium text-primary underline"
+            to="/interview/projects#knowledge-gaps"
+          >
+            Knowledge gaps
+          </Link>
+        )}
+        {features?.prepEnabled && (
           <Button
             size="sm"
             variant="outline"
@@ -410,9 +418,23 @@ function Overview({ data }: { data: DashboardAnalyticsDto }) {
           )}
         </Sheet>
       )}
-      <Link className="block rounded-xl border border-primary/30 bg-card px-4 py-3 text-sm font-semibold text-primary hover:underline" to={k.matchedJobsCount?'/matches':k.totalDiscoveredJobs?'/preferences':'/jobs'}>
-{k.strongMatchesCount?'Review '+k.strongMatchesCount+' strong '+(k.strongMatchesCount===1?'match':'matches'):k.matchedJobsCount?'Review your matches':k.totalDiscoveredJobs?'Check your job preferences':'Discover your first job'} →</Link>
-<div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <Link
+        className="block rounded-xl border border-primary/30 bg-card px-4 py-3 text-sm font-semibold text-primary hover:underline"
+        to={k.matchedJobsCount ? '/matches' : k.totalDiscoveredJobs ? '/preferences' : '/jobs'}
+      >
+        {k.strongMatchesCount
+          ? 'Review ' +
+            k.strongMatchesCount +
+            ' strong ' +
+            (k.strongMatchesCount === 1 ? 'match' : 'matches')
+          : k.matchedJobsCount
+            ? 'Review your matches'
+            : k.totalDiscoveredJobs
+              ? 'Check your job preferences'
+              : 'Discover your first job'}{' '}
+        →
+      </Link>
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard label="Matched jobs" value={k.matchedJobsCount} icon={Target} />
         <StatCard label="Strong matches" value={k.strongMatchesCount} icon={Sparkles} />
         <StatCard label="Submitted applications" value={k.submittedApplications} icon={Send} />

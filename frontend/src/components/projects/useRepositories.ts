@@ -28,7 +28,9 @@ export function useRepository(id: string | undefined) {
     queryKey: repositoryKeys.detail(id ?? ''),
     enabled: Boolean(id),
     queryFn: async ({ signal }) =>
-      ProjectRepositoryDetailSchema.parse(await authorized(`${base}/${id}`, 'GET', undefined, signal)),
+      ProjectRepositoryDetailSchema.parse(
+        await authorized(`${base}/${id}`, 'GET', undefined, signal),
+      ),
   });
 }
 
@@ -37,7 +39,11 @@ export function useConnectRepository() {
   return useMutation({
     mutationFn: async (url: string) =>
       ProjectRepositoryDetailSchema.parse(await authorized(base, 'POST', { url })),
-    onSuccess: () => qc.invalidateQueries({ queryKey: repositoryKeys.list }),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['projects'] }),
+        qc.invalidateQueries({ queryKey: ['interview', 'projects'] }),
+      ]),
   });
 }
 
@@ -46,7 +52,11 @@ export function useRefreshRepository() {
   return useMutation({
     mutationFn: async (id: string) =>
       RefreshRepositoryResponseSchema.parse(await authorized(`${base}/${id}/refresh`, 'POST')),
-    onSuccess: () => qc.invalidateQueries({ queryKey: repositoryKeys.list }),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['projects'] }),
+        qc.invalidateQueries({ queryKey: ['interview', 'projects'] }),
+      ]),
   });
 }
 
@@ -54,14 +64,20 @@ export function useDeleteRepository() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => authorized(`${base}/${id}`, 'DELETE'),
-    onSuccess: () => qc.invalidateQueries({ queryKey: repositoryKeys.list }),
+    onSuccess: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: ['projects'] }),
+        qc.invalidateQueries({ queryKey: ['interview', 'projects'] }),
+      ]),
   });
 }
 
 export function useAskRepository(id: string) {
   return useMutation({
     mutationFn: async (question: string) =>
-      AskRepositoryResponseSchema.parse(await authorized(`${base}/${id}/ask`, 'POST', { question })),
+      AskRepositoryResponseSchema.parse(
+        await authorized(`${base}/${id}/ask`, 'POST', { question }),
+      ),
   });
 }
 

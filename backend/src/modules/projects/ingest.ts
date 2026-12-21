@@ -122,8 +122,9 @@ export async function fetchSourceFiles(
   name: string,
   sha: string,
   signal: AbortSignal,
+  token?: string,
 ): Promise<IngestResult> {
-  const tar = await unpack(await downloadArchive(owner, name, sha, signal));
+  const tar = await unpack(await downloadArchive(owner, name, sha, signal, token));
   signal.throwIfAborted();
   return selectSourceFiles(tar);
 }

@@ -67,7 +67,12 @@ function Overview({ repo }: { repo: Repo }) {
   const sections = summary.data?.sections ?? repo.aiSummary?.sections ?? null;
   return (
     <div className="space-y-4">
-      <Section title="Overview" summary={views.overview.summary} factIds={views.overview.factIds.slice(0, 12)} repo={repo} />
+      <Section
+        title="Overview"
+        summary={views.overview.summary}
+        factIds={views.overview.factIds.slice(0, 12)}
+        repo={repo}
+      />
       <p className="text-xs text-muted-foreground">
         Analysed {stats.fileCount} files ({stats.skippedCount} skipped) at commit{' '}
         <span className="font-mono">{repo.commitSha.slice(0, 7)}</span> on {repo.defaultBranch}.
@@ -75,48 +80,62 @@ function Overview({ repo }: { repo: Repo }) {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Improvement suggestions</CardTitle>
-          <CardDescription>Derived from what was not found. These are not implemented in your code.</CardDescription>
+          <CardDescription>
+            Derived from what was not found. These are not implemented in your code.
+          </CardDescription>
         </CardHeader>
         <CardContent>
           {views.risks.length ? (
             <FactList ids={views.risks.map((r) => r.factId)} repo={repo} />
           ) : (
-            <p className="text-sm text-muted-foreground">No suggestions: common basics were detected.</p>
+            <p className="text-sm text-muted-foreground">
+              No suggestions: common basics were detected.
+            </p>
           )}
         </CardContent>
       </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">AI write-up</CardTitle>
-          <CardDescription>
-            Optional narrative built only from the facts above. Uses 1 AI credit; if the AI is
-            unavailable or cannot be verified you get the deterministic overview and no charge.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <Button type="button" disabled={summary.isPending} onClick={() => summary.mutate()}>
-            {summary.isPending ? <Spinner /> : <Sparkles className="mr-1.5 h-4 w-4" />}
-            Generate AI write-up
-          </Button>
-          {summary.isError ? <p role="alert" className="text-sm text-rose-600">{repositoryErrorMessage(summary.error)}</p> : null}
-          {summary.data ? (
-            <p role="status" className="text-xs text-muted-foreground">
-              {summary.data.mode === 'AI'
-                ? summary.data.cached
-                  ? 'Showing the saved AI write-up for this commit (no credit used).'
-                  : `AI write-up generated (${summary.data.creditsCharged} credit used).`
-                : 'AI was unavailable, so this is the deterministic overview (no credit used).'}
-            </p>
-          ) : null}
-          {sections?.map((s) => (
-            <div key={s.title} className="space-y-1 rounded-lg border border-border p-3">
-              <h4 className="text-sm font-medium">{s.title}</h4>
-              <p className="text-sm">{s.body}</p>
-              <FactList ids={s.factIds} repo={repo} />
-            </div>
-          ))}
-        </CardContent>
-      </Card>
+      {repo.visibility === 'PRIVATE' ? (
+        <p className="text-sm text-muted-foreground">
+          Private repository · Local analysis only. External AI write-ups are disabled.
+        </p>
+      ) : (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">AI write-up</CardTitle>
+            <CardDescription>
+              Optional narrative built only from the facts above. Uses 1 AI credit; if the AI is
+              unavailable or cannot be verified you get the deterministic overview and no charge.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <Button type="button" disabled={summary.isPending} onClick={() => summary.mutate()}>
+              {summary.isPending ? <Spinner /> : <Sparkles className="mr-1.5 h-4 w-4" />}
+              Generate AI write-up
+            </Button>
+            {summary.isError ? (
+              <p role="alert" className="text-sm text-rose-600">
+                {repositoryErrorMessage(summary.error)}
+              </p>
+            ) : null}
+            {summary.data ? (
+              <p role="status" className="text-xs text-muted-foreground">
+                {summary.data.mode === 'AI'
+                  ? summary.data.cached
+                    ? 'Showing the saved AI write-up for this commit (no credit used).'
+                    : `AI write-up generated (${summary.data.creditsCharged} credit used).`
+                  : 'AI was unavailable, so this is the deterministic overview (no credit used).'}
+              </p>
+            ) : null}
+            {sections?.map((s) => (
+              <div key={s.title} className="space-y-1 rounded-lg border border-border p-3">
+                <h4 className="text-sm font-medium">{s.title}</h4>
+                <p className="text-sm">{s.body}</p>
+                <FactList ids={s.factIds} repo={repo} />
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

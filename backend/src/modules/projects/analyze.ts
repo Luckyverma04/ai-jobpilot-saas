@@ -395,6 +395,17 @@ export function analyzeRepository(input: AnalysisInput[]): AnalysisResult {
       src.lines.forEach((line, i) => {
         const m = /^\s*(FROM|EXPOSE|CMD|ENTRYPOINT)\s+(.+)$/i.exec(line);
         if (!m) return;
+        if (
+          /^FROM$/i.test(m[1]!) &&
+          /^(?:docker\.io\/library\/)?node(?:[:@\s]|$)/i.test(m[2]!.trim())
+        )
+          add(
+            'stack:node-runtime',
+            'stack',
+            'Node.js',
+            'Node.js is a Docker build stage base image.',
+            src.evidence(i + 1),
+          );
         parts.push(`${m[1]!.toUpperCase()} ${m[2]!.trim()}`);
         if (ev.length < MAX_EVIDENCE) ev.push(src.evidence(i + 1));
       });

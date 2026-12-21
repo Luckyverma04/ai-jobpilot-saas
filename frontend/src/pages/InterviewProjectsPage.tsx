@@ -1,3 +1,4 @@
+import { GuideEvidence, EvidenceReports } from '@/components/projects/EvidenceDepth';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import type { ExplainProjectLanguageStyle } from '@jobpilot/shared';
@@ -253,6 +254,7 @@ export default function InterviewProjectsPage() {
       />
 
       <ConnectRepository />
+      <EvidenceReports />
 
       {/* Selector & Manual Toggle */}
       <Card className="border-border shadow-sm">
@@ -380,7 +382,9 @@ export default function InterviewProjectsPage() {
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-muted-foreground">Your personal contribution</span>
+                  <span className="font-medium text-muted-foreground">
+                    Your personal contribution
+                  </span>
                   <textarea
                     aria-label="Personal contribution"
                     rows={2}
@@ -390,7 +394,9 @@ export default function InterviewProjectsPage() {
                   />
                 </label>
                 <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-muted-foreground">Architecture & data flow</span>
+                  <span className="font-medium text-muted-foreground">
+                    Architecture & data flow
+                  </span>
                   <textarea
                     aria-label="Architecture notes"
                     rows={2}
@@ -445,7 +451,9 @@ export default function InterviewProjectsPage() {
                   />
                 </label>
                 <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-muted-foreground">Public GitHub URL (optional)</span>
+                  <span className="font-medium text-muted-foreground">
+                    Public GitHub URL (optional)
+                  </span>
                   <input
                     aria-label="Public GitHub repository URL"
                     type="url"
@@ -458,7 +466,9 @@ export default function InterviewProjectsPage() {
               </div>
 
               <label className="block space-y-1 text-xs">
-                <span className="font-medium text-muted-foreground">Technical challenges overcome</span>
+                <span className="font-medium text-muted-foreground">
+                  Technical challenges overcome
+                </span>
                 <input
                   aria-label="Technical challenges"
                   value={challengesNotes}
@@ -538,6 +548,7 @@ export default function InterviewProjectsPage() {
 
           {activeGuide && (
             <div className="space-y-6">
+              <GuideEvidence guide={activeGuide} key={activeGuide.id} />
               {/* Explain My Project */}
               <Card className="border-primary/25 bg-primary/5 shadow-sm">
                 <CardHeader>
@@ -600,10 +611,7 @@ export default function InterviewProjectsPage() {
                       </p>
                       <div className="grid gap-2 md:grid-cols-3">
                         {activeGuide.frequentlyAskedQuestions.map((faq, i) => (
-                          <div
-                            key={i}
-                            className="rounded-lg border border-border bg-card p-2.5"
-                          >
+                          <div key={i} className="rounded-lg border border-border bg-card p-2.5">
                             <p className="font-semibold text-foreground">{faq.question}</p>
                             <p className="mt-1 text-muted-foreground">{faq.suggestedStructure}</p>
                           </div>

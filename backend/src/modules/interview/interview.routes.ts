@@ -3,7 +3,10 @@ import { adminControls, loadPolicy, exclusive } from './controls.js';
 import { learning } from './learning.js';
 import { Router } from 'express';
 import { endpoint, limit } from '../../utils/endpoint.js';
-import { requireAuth, requireVerified } from '../auth/session.js';
+import { z } from 'zod';
+import { GuideRepositorySchema } from '@jobpilot/shared';
+import { linkGuide } from '../projects/reports.js';
+import { actor, requireAuth, requireVerified } from '../auth/session.js';
 import { requireInterviewPrepEnabled, requireInterviewRagEnabled } from './interview.policy.js';
 import { uploadKnowledgeMiddleware } from './retrieval.js';
 import * as controller from './interview.controller.js';
@@ -133,5 +136,16 @@ interviewRouter.post(
   '/projects',
   limit(20),
   endpoint(exclusive(controller.postGenerateProjectGuide), 201),
+);
+interviewRouter.patch(
+  '/projects/:guideId/repository',
+  limit(30),
+  endpoint((req) =>
+    linkGuide(
+      actor(req).id,
+      z.string().uuid().parse(req.params.guideId),
+      GuideRepositorySchema.parse(req.body).projectRepositoryId,
+    ),
+  ),
 );
 interviewRouter.delete('/projects/:guideId', limit(20), endpoint(controller.deleteProjectGuide));

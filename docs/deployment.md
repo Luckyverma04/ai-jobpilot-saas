@@ -191,3 +191,39 @@ Fixed limits: at most 1500 files and 3 MB of text kept per repository, 200 KB pe
 Vercel: the function `maxDuration` in `vercel.json` is 60 s, so keep `GITHUB_ANALYSIS_BUDGET_MS` at or below roughly 55000 (the schema allows at most 55000). Analysis runs inside the request; the default 25 s leaves headroom for the database transaction that stores the chunks. Large repositories fail fast with 413 instead of timing out. The AI write-up (`POST /:id/ai-summary`) reuses the existing AI credit reservation and costs the same as a project guide (1 credit); it is cached per commit and never charged when the provider fails.
 
 New endpoints (session + verified email, Interview Prep enabled): `/api/v1/projects/repositories` (`POST`, `GET`), `/:id` (`GET`, `DELETE`), `/:id/refresh`, `/:id/ask` (30 per hour per user), `/:id/ai-summary`. Account erasure removes repositories, analysis runs and the `CODE` knowledge documents.
+
+## Phase 23B — project evidence and optional GitHub App
+
+Deploy the additive 20261224120000_phase23b_evidence_depth migration after Phase 23A and regenerate Prisma before serving new requests. Existing snapshots default to public. No data backfill, scheduled job, vector service or additional package is required. Refresh earlier snapshots manually to pick up the new Docker Node.js detector.
+
+### Register the GitHub App
+
+1. In GitHub Settings → Developer settings → GitHub Apps → New GitHub App, choose a unique name. Use the public frontend origin for Homepage URL. Select installation on your account only for a smoke test, or any account when ready for other users. No Marketplace listing is needed.
+2. Set Callback URL to **https://ai-jobpilot-saas.vercel.app/interview/projects**. For a different deployment use its exact APP_BASE_URL origin plus /interview/projects, without a trailing slash. The frontend must serve its SPA on direct navigation and proxy /api/v1. Use a separate development app for http://localhost:5173/interview/projects. Keep the browser on the same JobPilot account and origin throughout authorization.
+3. Leave Setup URL empty. Disable redirects on installation updates, request for user authorization during installation, device flow and webhooks. Enable expiring user authorization tokens. Installation and authorization are two separate steps here. The signed-in user installs the app for selected repositories in a new tab, then returns to Projects and chooses Connect private repositories.
+4. Under Repository permissions choose Contents **Read-only** and Metadata **Read-only**. Leave all other repository, organization and user permissions unset. Subscribe to no events.
+5. Register, generate a client secret, and generate a private key. Store the following only in the backend runtime secret store. Never use a VITE_ prefix, paste tokens into the browser, or commit the PEM.
+
+| Setting | Value |
+| --- | --- |
+| GITHUB_APP_ID | Numeric App ID |
+| GITHUB_APP_SLUG | Exact slug following github.com/apps/ |
+| GITHUB_APP_CLIENT_ID | App Client ID |
+| GITHUB_APP_CLIENT_SECRET | Generated client secret |
+| GITHUB_APP_PRIVATE_KEY | Complete RSA PEM including header and footer, with real newlines or literal backslash-n separators |
+| AI_CONFIG_ENCRYPTION_KEY | Existing stable 32-byte application encryption key, hex or base64. Do not replace it to enable this feature. |
+| APP_BASE_URL | Canonical frontend origin used in the callback |
+
+The feature stays hidden and GitHub App endpoints return 404 unless all five GitHub settings and the encryption key are configured. GITHUB_TOKEN remains separate for public metadata requests.
+
+### Privacy and recovery
+
+The server validates the App identity with an RS256 JWT. OAuth uses PKCE and a user-bound HMAC state with a ten-minute lifetime. The SPA submits the returned code and state to authenticated POST /api/v1/projects/github/callback. Exclude query strings and authorization bodies from infrastructure logs and analytics. Access and refresh tokens are encrypted at rest. A failed refresh requires reauthorization.
+
+Only the requested private snapshot is ingested. Archive redirects must point at the repository on codeload.github.com and receive no authorization header. Source text is filtered and redacted, never executed. Detection is heuristic. Exclude repositories containing sensitive material. Private write-ups are local only. Evidence links require separate GitHub access.
+
+Disconnect GitHub deletes local credentials, outstanding authorization, private snapshots, documents and code chunks, and unlinks affected guides. Revoke the app in GitHub Settings → Applications to remove GitHub-side permissions as well. Revoking access on GitHub alone does not remove previously stored snapshots. Disconnect before disabling the configuration. Account erasure also removes these records.
+
+Reports read up to 20 active resume versions, 300 profile skills and 100 ready repositories. Job demand counts a skill once per distinct job across the last 50 saves, 50 applications and 50 highest scoring matches. Requirement descriptions use a small vocabulary. Missing evidence is inconclusive. No resume changes are made.
+
+References: [GitHub App registration](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app), [user authorization](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app), [refresh](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens).

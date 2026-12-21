@@ -136,6 +136,8 @@ export const ProjectAiSummarySchema = z.strictObject({
 export type ProjectAiSummaryDto = z.infer<typeof ProjectAiSummarySchema>;
 
 export const ProjectRepositoryItemSchema = z.strictObject({
+  visibility: z.enum(['PRIVATE', 'PUBLIC']).optional(),
+  provider: z.enum(['GITHUB_APP', 'GITHUB_PUBLIC']).optional(),
   id,
   owner: z.string(),
   name: z.string(),
@@ -196,7 +198,59 @@ export const ProjectAiSummaryResponseSchema = z.strictObject({
 export type ProjectAiSummaryResponseDto = z.infer<typeof ProjectAiSummaryResponseSchema>;
 
 export const ProjectRepositoryListSchema = z.strictObject({
+  github: z
+    .object({ connected: z.boolean(), needsReauth: z.boolean(), installUrl: z.string().url() })
+    .optional(),
   repositories: z.array(ProjectRepositoryItemSchema),
   limit: z.number().int(),
 });
 export type ProjectRepositoryListDto = z.infer<typeof ProjectRepositoryListSchema>;
+
+export const GuideRepositorySchema = z.strictObject({
+  projectRepositoryId: z.string().uuid().nullable(),
+});
+const proof = z.object({
+  owner: z.string(),
+  name: z.string(),
+  commitSha: z.string(),
+  repositoryId: z.string(),
+  evidence: ProjectEvidenceSchema,
+});
+const technology = z.object({
+  skill: z.string(),
+  claims: z.array(z.string()),
+  proofs: z.array(proof),
+});
+export const ConsistencySchema = z.object({
+  repositories: z.number(),
+  items: z.array(
+    technology.extend({ status: z.enum(['SUPPORTED', 'UNSUPPORTED_CLAIM', 'UNCLAIMED_STRENGTH']) }),
+  ),
+});
+export const KnowledgeGapsSchema = z.object({
+  jobs: z.number(),
+  gaps: z.array(
+    z.object({
+      skill: z.string(),
+      count: z.number(),
+      actions: z.array(z.string()),
+      suggestion: z.string(),
+    }),
+  ),
+  strengths: z.array(technology.extend({ count: z.number() })),
+});
+export const GitHubCallbackSchema = z.strictObject({
+  code: z.string().min(1).max(512),
+  state: z.string().max(200),
+});
+export const GitHubStartSchema = z.object({ url: z.string().url() });
+export const GitHubChoicesSchema = z.object({
+  repositories: z.array(z.string()),
+  more: z.boolean(),
+  nextInstallation: z.boolean(),
+});
+export const PrivateRepositorySchema = z.strictObject({
+  fullName: z.string().regex(/^[a-zA-Z0-9-]{1,39}\/[a-zA-Z0-9._-]{1,100}$/),
+});
+export type ConsistencyDto = z.infer<typeof ConsistencySchema>;
+export type KnowledgeGapsDto = z.infer<typeof KnowledgeGapsSchema>;

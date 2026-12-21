@@ -19,6 +19,8 @@ enum AccountStatus {
 }
 
 model User {
+ gitHubConnection GitHubConnection?
+ gitHubAuthState GitHubAuthState?
   interviewOperation InterviewOperation?
   interviewFailures InterviewFailure[]
   activity WorkspaceActivity[]
@@ -587,6 +589,7 @@ model Application {
 
   @@unique([userId, jobId])
   @@unique([id, userId])
+  @@index([userId, createdAt])
   @@index([userId, nextFollowUpAt])
   @@index([userId, interviewAt])
   @@index([jobId])
@@ -1436,6 +1439,8 @@ model DigestDelivery {
 
 // Phase 23A: Evidence Vault. Code text lives in the knowledge library (sourceType CODE).
 model ProjectRepository {
+ visibility String @default("PUBLIC")
+ provider String @default("GITHUB_PUBLIC")
   id                  String                  @id @default(uuid()) @db.Uuid
   userId              String                  @db.Uuid
   user                User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -1471,4 +1476,23 @@ model ProjectAnalysisRun {
   createdAt DateTime @default(now())
 
   @@index([userId, createdAt])
+}
+
+model GitHubConnection {
+ userId String @id @db.Uuid
+ user User @relation(fields:[userId], references:[id], onDelete:Cascade)
+ generation String @default(uuid()) @db.Uuid
+ access String
+ refresh String?
+ expiresAt DateTime?
+ refreshUntil DateTime?
+ needsReauth Boolean @default(false)
+ refreshingUntil DateTime?
+ updatedAt DateTime @updatedAt
+}
+model GitHubAuthState {
+ userId String @id @db.Uuid
+ user User @relation(fields:[userId], references:[id], onDelete:Cascade)
+ digest String
+ expiresAt DateTime
 }

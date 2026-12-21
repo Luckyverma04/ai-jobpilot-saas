@@ -116,6 +116,7 @@ async function loadRagResources(
 
   const chunks = await db().knowledgeChunk.findMany({
     where: {
+      document: { topic: { not: 'private-github' } },
       OR: [{ ownerId: userId }, { visibility: 'ADMIN_APPROVED_SHARED' }],
       AND: [
         {
