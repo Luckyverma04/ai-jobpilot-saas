@@ -150,7 +150,17 @@ export async function remove(userId: string) {
       await tx.automationTask.deleteMany({ where });
       await tx.job.deleteMany({ where: { importedById: userId } });
       await tx.notification.deleteMany({ where });
-      // Preserve billing receipts and immutable admin audit history under the tombstone ID.
+      // Preserve billing receipts, invoices, credit notes, and immutable admin audit history anonymized.
+      await tx.invoice.updateMany({
+        where,
+        data: { userId: null, customerName: null, customerEmail: null },
+      });
+      await tx.creditNote.updateMany({ where, data: { userId: null } });
+      await tx.couponRedemption.deleteMany({ where });
+      await tx.referral.deleteMany({
+        where: { OR: [{ referrerUserId: userId }, { refereeUserId: userId }] },
+      });
+      await tx.referralCode.deleteMany({ where });
       await tx.subscription.deleteMany({ where });
       await tx.usageCredit.deleteMany({ where });
       await eraseFiles(tx, userId);

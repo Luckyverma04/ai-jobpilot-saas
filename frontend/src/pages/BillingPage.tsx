@@ -1,18 +1,33 @@
-import { INR_AMOUNTS_PAISE } from '@jobpilot/shared';
+import {
+  BillingOverviewSchema,
+  CheckoutSessionSchema,
+  CouponValidateResponseSchema,
+  INR_AMOUNTS_PAISE,
+  INR_YEARLY_PAISE,
+  InvoiceDtoSchema,
+  PLAN_RANK,
+  PlanCode,
+  YEARLY_DISCOUNT_LABEL,
+  type BillingIntervalDto,
+  type CouponValidateResponseDto,
+  type InvoiceDto,
+  type PlanTierDto,
+} from '@jobpilot/shared';
 import { ToolDrawer } from '@/components/ToolDrawer';
 import { Quotas } from '@/components/WorkspaceTools';
 import { Loader } from '@/components/ui/Loader';
 import { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { BillingOverviewSchema, CheckoutSessionSchema, type PlanTierDto } from '@jobpilot/shared';
 import { authorized, useSession } from '@/api/client';
 import { cancelSubscription } from '@/api/billing';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Check, Coins, Gauge, ReceiptText, WalletCards } from 'lucide-react';
+import { AlertTriangle, Check, Coins, FileText, Gauge, Printer, ReceiptText, Tag, WalletCards } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Sheet } from '@/components/ResultTools';
 import { PageHeader } from '@/components/ui/PagePrimitives';
+import { InvoicePrintModal, formatInrPaise } from '@/components/billing/InvoicePrintModal';
+import { ReferralCard } from '@/components/billing/ReferralCard';
 type PaymentResult = {
   razorpay_payment_id: string;
   razorpay_order_id: string;
@@ -56,6 +71,10 @@ function Plan({
   stripeEnabled,
   razorpayEnabled,
   checkoutPending,
+  billingInterval,
+  isDowngrade,
+  canScheduleDowngrade,
+  couponDiscountPaise,
 }: {
   plan: PlanTierDto;
   selected: boolean;
@@ -65,6 +84,10 @@ function Plan({
   stripeEnabled?: boolean;
   razorpayEnabled?: boolean;
   checkoutPending?: boolean;
+  billingInterval: BillingIntervalDto;
+  isDowngrade?: boolean;
+  canScheduleDowngrade?: boolean;
+  couponDiscountPaise?: number;
 }) {
   const featureLines = [
     plan.monthlyAiCredits + ' AI credits per month',
@@ -85,6 +108,16 @@ function Plan({
     'Up to ' + plan.maxDailyApplications + ' applications per day',
     ...plan.features,
   ];
+  const baseInrPaise =
+    plan.planCode === 'PRO' || plan.planCode === 'SCALE'
+      ? billingInterval === 'YEARLY'
+        ? (plan.yearlyPriceInrPaise ?? INR_YEARLY_PAISE[plan.planCode])
+        : (plan.monthlyPriceInrPaise ?? INR_AMOUNTS_PAISE[plan.planCode])
+      : 0;
+  const discountedPaise =
+    couponDiscountPaise && baseInrPaise > 0
+      ? Math.max(0, baseInrPaise - couponDiscountPaise)
+      : baseInrPaise;
 
   return (
     <article
@@ -101,8 +134,13 @@ function Plan({
       <div>
         <strong className="text-3xl">${plan.monthlyPriceUsd}</strong>
         <span className="text-sm text-muted-foreground"> / month</span>
-        {razorpayEnabled && (plan.planCode === 'PRO' || plan.planCode === 'SCALE') && (
-          <p>Razorpay INR {INR_AMOUNTS_PAISE[plan.planCode] / 100} per month</p>
+        {(plan.planCode === 'PRO' || plan.planCode === 'SCALE') && (
+          <p className="text-xs text-muted-foreground">
+            {razorpayEnabled ? 'Razorpay ' : ''}
+            INR {(discountedPaise / 100).toLocaleString('en-IN')} per{' '}
+            {billingInterval === 'YEARLY' ? 'year' : 'month'}
+            {billingInterval === 'YEARLY' ? ` (${plan.yearlyDiscountLabel ?? YEARLY_DISCOUNT_LABEL})` : ''}
+          </p>
         )}
       </div>
       <ul className="flex-1 space-y-2.5 border-t pt-4 text-sm">
@@ -113,7 +151,11 @@ function Plan({
           </li>
         ))}
       </ul>
-      {plan.planCode !== 'FREE' && !selected && !enabled && (stripeEnabled || razorpayEnabled) ? (
+      {plan.planCode !== 'FREE' &&
+      !selected &&
+      !enabled &&
+      !isDowngrade &&
+      (stripeEnabled || razorpayEnabled) ? (
         <div className="flex flex-col gap-2">
           {stripeEnabled && (
             <Button disabled={checkoutPending} onClick={() => onCheckout?.('STRIPE')}>
@@ -133,10 +175,16 @@ function Plan({
       ) : (
         <Button
           variant={selected ? 'outline' : 'default'}
-          disabled={selected || !enabled}
+          disabled={selected || (!enabled && !canScheduleDowngrade)}
           onClick={choose}
         >
-          {selected ? 'Selected' : enabled ? 'Switch to ' + plan.name : 'Unavailable'}
+          {selected
+            ? 'Selected'
+            : canScheduleDowngrade && !enabled
+              ? 'Schedule downgrade'
+              : enabled || canScheduleDowngrade
+                ? 'Switch to ' + plan.name
+                : 'Unavailable'}
         </Button>
       )}
     </article>
@@ -153,9 +201,45 @@ export default function BillingPage() {
       BillingOverviewSchema.parse(await authorized('/billing/overview', 'GET', undefined, signal)),
   });
   const [amount, setAmount] = useState('25');
+  const [billingInterval, setBillingInterval] = useState<BillingIntervalDto>('MONTHLY');
+  const [couponCodeInput, setCouponCodeInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<CouponValidateResponseDto | null>(null);
+  const [selectedInvoice, setSelectedInvoice] = useState<InvoiceDto | null>(null);
   const [pending, setPending] = useState<Action>();
   const [ledgerOpen, setLedgerOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
+
+  const invoicesQuery = useQuery({
+    queryKey: ['billing', user?.id, 'invoices'],
+    enabled: Boolean(user?.id),
+    retry: false,
+    queryFn: async () => {
+      const raw = await authorized('/billing/invoices');
+      const parsed = InvoiceDtoSchema.array().safeParse(raw);
+      return parsed.success ? parsed.data : [];
+    },
+  });
+
+  const validateCoupon = useMutation({
+    mutationFn: async (code: string) =>
+      CouponValidateResponseSchema.parse(
+        await authorized('/billing/coupon/validate', 'POST', {
+          code: code.trim().toUpperCase(),
+          planCode: PlanCode.PRO,
+          billingInterval,
+        }),
+      ),
+    onSuccess: (res) => setAppliedCoupon(res),
+  });
+
+  const cancelScheduled = useMutation({
+    mutationFn: async () =>
+      BillingOverviewSchema.parse(await authorized('/billing/cancel-scheduled-change', 'POST', {})),
+    onSuccess: async (next) => {
+      client.setQueryData(key, next);
+      await client.invalidateQueries({ queryKey: key });
+    },
+  });
   const mutation = useMutation({
     mutationFn: async (action: Action) =>
       BillingOverviewSchema.parse(await authorized('/billing/' + action.path, 'POST', action.body)),
@@ -171,7 +255,12 @@ export default function BillingPage() {
     },
   });
   const checkout = useMutation({
-    mutationFn: async (input: { planCode: 'PRO' | 'SCALE'; provider: 'STRIPE' | 'RAZORPAY' }) => {
+    mutationFn: async (input: {
+      planCode: 'PRO' | 'SCALE';
+      provider: 'STRIPE' | 'RAZORPAY';
+      billingInterval?: BillingIntervalDto;
+      couponCode?: string;
+    }) => {
       const session = CheckoutSessionSchema.parse(
         await authorized('/billing/checkout', 'POST', input),
       );
@@ -270,6 +359,9 @@ export default function BillingPage() {
         }
       />
       <p className="rounded-xl border border-primary/25 bg-primary/10 p-4 text-sm text-foreground">
+        {!providers?.livePaymentsEnabled && (
+          <strong className="mr-1">Payments are in test mode.</strong>
+        )}
         {sandbox
           ? 'Test changes update your account balance. No payment will be taken.'
           : gatewayActive
@@ -279,6 +371,51 @@ export default function BillingPage() {
             : 'Plan changes and test grants are disabled. No payment gateway is connected.'}{' '}
         Confirm the final amount and currency at checkout.
       </p>
+      {s.status === 'PAST_DUE' && s.gracePeriodEndsAt && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm"
+        >
+          <span className="flex items-center gap-2">
+            <AlertTriangle size={16} className="text-amber-500" />
+            Payment failed — your {s.planCode} access remains active during your grace period until{' '}
+            {date(s.gracePeriodEndsAt)}.
+          </span>
+        </div>
+      )}
+      {s.pendingPlanCode && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/10 p-4 text-sm"
+        >
+          <span>
+            Scheduled change: your plan will switch to <strong>{s.pendingPlanCode}</strong>{' '}
+            {s.pendingPlanEffectiveAt ? `on ${date(s.pendingPlanEffectiveAt)}` : 'at period end'}
+            . Your existing paid limits stay active until then.
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            loading={cancelScheduled.isPending}
+            onClick={() => cancelScheduled.mutate()}
+          >
+            Undo scheduled change
+          </Button>
+        </div>
+      )}
+      {data.overLimitWarnings && data.overLimitWarnings.length > 0 && (
+        <div
+          role="alert"
+          className="space-y-1 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm"
+        >
+          <p className="font-semibold">Over current plan allowance (existing data preserved)</p>
+          {data.overLimitWarnings.map((w) => (
+            <p key={w.resource} className="text-xs text-muted-foreground">
+              {w.message}
+            </p>
+          ))}
+        </div>
+      )}
       {checkout.isError && <p role="alert">{checkout.error.message}</p>}
       {checkout.data && <p role="status">Payment verified. Your plan is updated.</p>}
       {query.isError && <p role="alert">Unable to refresh your usage.</p>}
@@ -469,36 +606,213 @@ export default function BillingPage() {
         </section>
       )}
 
-      <h2 className="text-lg font-semibold">Compare plans</h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-lg font-semibold">Compare plans</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-lg border border-border bg-card p-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setBillingInterval('MONTHLY')}
+              className={
+                'rounded-md px-3 py-1 font-medium transition ' +
+                (billingInterval === 'MONTHLY'
+                  ? 'bg-primary text-primary-foreground'
+                  : 'text-muted-foreground')
+              }
+            >
+              Monthly
+            </button>
+            <button
+              type="button"
+              onClick={() => setBillingInterval('YEARLY')}
+              className={
+                'rounded-md px-3 py-1 font-medium transition ' +
+                (billingInterval === 'YEARLY'
+                  ? 'bg-primary text-primary-foreground'
+                  : 'text-muted-foreground')
+              }
+            >
+              Yearly ({YEARLY_DISCOUNT_LABEL})
+            </button>
+          </div>
+          <form
+            className="flex items-center gap-1.5 text-xs"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (couponCodeInput.trim()) validateCoupon.mutate(couponCodeInput);
+            }}
+          >
+            <Tag size={14} className="text-muted-foreground" />
+            <input
+              aria-label="Coupon code"
+              value={couponCodeInput}
+              maxLength={40}
+              placeholder="Coupon code"
+              className="field h-8 w-32 text-xs uppercase"
+              onChange={(e) => setCouponCodeInput(e.target.value)}
+            />
+            <Button type="submit" size="sm" variant="outline" loading={validateCoupon.isPending}>
+              Apply
+            </Button>
+          </form>
+        </div>
+      </div>
+      {appliedCoupon && (
+        <p role="status" className="text-xs text-muted-foreground">
+          {appliedCoupon.valid
+            ? `Coupon ${appliedCoupon.code} applied (-${formatInrPaise(appliedCoupon.discountPaise)} on Pro).`
+            : appliedCoupon.reason || 'Coupon could not be applied.'}
+        </p>
+      )}
       <section className="grid gap-4 lg:grid-cols-3">
-        {data.availablePlans.map((plan) => (
-          <Plan
-            key={plan.planCode}
-            plan={plan}
-            enabled={enabled}
-            selected={plan.planCode === s.planCode}
-            stripeEnabled={providers?.stripeEnabled}
-            razorpayEnabled={providers?.razorpayEnabled}
-            checkoutPending={checkout.isPending}
-            onCheckout={(provider) =>
-              plan.planCode !== 'FREE' && checkout.mutate({ planCode: plan.planCode, provider })
-            }
-            choose={() =>
-              ask({
-                path: 'change-plan',
-                label: 'Switch to ' + plan.name,
-                body: { planCode: plan.planCode },
-                detail:
-                  'Your new balance will be ' +
-                  (Math.max(0, plan.monthlyAiCredits - u.monthlyUsed) + u.bonusRemaining) +
-                  ' credits. The daily ceiling becomes ' +
-                  plan.maxDailyApplications +
-                  '. A lower custom cap is preserved.',
-              })
-            }
-          />
-        ))}
+        {data.availablePlans.map((plan) => {
+          const isDowngrade = PLAN_RANK[plan.planCode] < PLAN_RANK[s.planCode];
+          const canScheduleDowngrade = Boolean(isDowngrade && s.provider && s.planCode !== 'FREE');
+          const couponDiscount =
+            appliedCoupon?.valid && plan.planCode !== 'FREE'
+              ? appliedCoupon.discountType === 'PERCENT' && appliedCoupon.discountValue
+                ? Math.floor(
+                    ((billingInterval === 'YEARLY'
+                      ? INR_YEARLY_PAISE[plan.planCode]
+                      : INR_AMOUNTS_PAISE[plan.planCode]) *
+                      appliedCoupon.discountValue) /
+                      100,
+                  )
+                : appliedCoupon.discountPaise
+              : 0;
+          return (
+            <Plan
+              key={plan.planCode}
+              plan={plan}
+              enabled={enabled}
+              selected={plan.planCode === s.planCode}
+              stripeEnabled={providers?.stripeEnabled}
+              razorpayEnabled={providers?.razorpayEnabled}
+              checkoutPending={checkout.isPending}
+              billingInterval={billingInterval}
+              isDowngrade={isDowngrade}
+              canScheduleDowngrade={canScheduleDowngrade}
+              couponDiscountPaise={couponDiscount}
+              onCheckout={(provider) =>
+                plan.planCode !== 'FREE' &&
+                checkout.mutate({
+                  planCode: plan.planCode,
+                  provider,
+                  billingInterval,
+                  ...(appliedCoupon?.valid ? { couponCode: appliedCoupon.code } : {}),
+                })
+              }
+              choose={() => {
+                if (canScheduleDowngrade || (isDowngrade && s.planCode !== 'FREE' && !sandbox)) {
+                  ask({
+                    path: 'change-plan',
+                    label: 'Schedule downgrade to ' + plan.name,
+                    body: { planCode: plan.planCode, billingInterval, schedule: true },
+                    detail:
+                      'Your current ' +
+                      s.planCode +
+                      ' plan stays active until ' +
+                      date(s.currentPeriodEnd) +
+                      ', then switches to ' +
+                      plan.name +
+                      ' with no refund. Existing resumes and saved jobs are preserved.',
+                  });
+                  return;
+                }
+                ask({
+                  path: 'change-plan',
+                  label: 'Switch to ' + plan.name,
+                  body: {
+                    planCode: plan.planCode,
+                    ...(plan.planCode !== 'FREE' ? { billingInterval } : {}),
+                  },
+                  detail:
+                    'Your new balance will be ' +
+                    (Math.max(0, plan.monthlyAiCredits - u.monthlyUsed) + u.bonusRemaining) +
+                    ' credits. The daily ceiling becomes ' +
+                    plan.maxDailyApplications +
+                    '. A lower custom cap is preserved.',
+                });
+              }}
+            />
+          );
+        })}
       </section>
+
+      <ReferralCard />
+
+      <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-foreground">
+            <FileText size={16} className="text-primary" />
+            Invoices &amp; credit notes
+          </h2>
+          <Button
+            size="sm"
+            variant="outline"
+            loading={invoicesQuery.isFetching}
+            onClick={() => void invoicesQuery.refetch()}
+          >
+            Refresh invoices
+          </Button>
+        </div>
+        {!invoicesQuery.data?.length ? (
+          <p className="text-sm text-muted-foreground">No invoices issued yet.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-border text-xs text-muted-foreground">
+                  <th className="py-2 pr-3">Invoice #</th>
+                  <th className="py-2 pr-3">Plan</th>
+                  <th className="py-2 pr-3">Total (incl. GST)</th>
+                  <th className="py-2 pr-3">Status</th>
+                  <th className="py-2 pr-3">Issued</th>
+                  <th className="py-2 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {invoicesQuery.data.map((inv) => (
+                  <tr key={inv.id}>
+                    <td className="py-2.5 pr-3 font-mono text-xs font-semibold">
+                      {inv.invoiceNumber}
+                    </td>
+                    <td className="py-2.5 pr-3">
+                      {inv.planCode} ({inv.billingInterval.toLowerCase()})
+                    </td>
+                    <td className="py-2.5 pr-3 tabular-nums">{formatInrPaise(inv.totalPaise)}</td>
+                    <td className="py-2.5 pr-3">
+                      <Badge variant={inv.status === 'PAID' ? 'success' : 'outline'}>
+                        {inv.status}
+                      </Badge>
+                    </td>
+                    <td className="py-2.5 pr-3 text-xs text-muted-foreground">
+                      {new Date(inv.createdAt).toLocaleDateString()}
+                    </td>
+                    <td className="py-2.5 text-right">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setSelectedInvoice(inv)}
+                      >
+                        <Printer size={13} />
+                        View / Print
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {selectedInvoice && (
+        <InvoicePrintModal
+          invoice={selectedInvoice}
+          onClose={() => setSelectedInvoice(null)}
+        />
+      )}
 
       {ledgerOpen && (
         <Sheet title="Credit rules & account ledger" close={() => setLedgerOpen(false)}>
@@ -597,7 +911,11 @@ export default function BillingPage() {
           {pending?.label}
         </h3>
         <p>{pending?.detail}</p>
-        <p className="text-sm text-muted-foreground">Sandbox only. No charge.</p>
+        <p className="text-sm text-muted-foreground">
+          {pending?.body?.schedule
+            ? 'Takes effect at the end of your current period. No refund or charge.'
+            : 'Sandbox only. No charge.'}
+        </p>
         {mutation.error && <p role="alert">{mutation.error.message}</p>}
         <div className="flex justify-end gap-2">
           <Button
@@ -609,7 +927,7 @@ export default function BillingPage() {
           </Button>
           <Button
             loading={mutation.isPending}
-            disabled={!enabled}
+            disabled={!enabled && !pending?.body?.schedule}
             onClick={() => pending && mutation.mutate(pending)}
           >
             {mutation.isPending ? 'Updating…' : 'Confirm'}

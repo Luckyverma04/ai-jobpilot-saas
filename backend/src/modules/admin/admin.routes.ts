@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import {
   AccessSchema,
+  AdminCreateCouponSchema,
   AdminJobReportActionSchema,
   AdminJobReportQuerySchema,
   AdminQuerySchema,
@@ -42,6 +43,9 @@ import { adminRetryFailedAiCheckpoints } from '../ai/checkpoints.js';
 import { checkSystemHealth } from '../health/health.service.js';
 import { health as redisHealth } from '../../queues/redis.js';
 import { footprintReport } from './activity.js';
+import { getReconciliationReport } from '../billing/invoices.js';
+import { getAdminCostPerUserAnalytics } from '../billing/analytics.js';
+import { createAdminCoupon, listAdminCoupons } from '../billing/coupons.js';
 import { endpoint } from '../../utils/endpoint.js';
 import { listReports, resolveReport } from '../jobs/reports.js';
 import { AppError } from '../../utils/AppError.js';
@@ -508,4 +512,34 @@ systemHealth: {
       })),
     };
   }),
+);
+
+adminRouter.get(
+  '/billing/reconciliation',
+  endpoint(async () => getReconciliationReport()),
+);
+
+adminRouter.get(
+  '/billing/cost-per-user',
+  endpoint(async (req) => {
+    const query = z
+      .strictObject({
+        page: z.coerce.number().int().min(1).default(1),
+        limit: z.coerce.number().int().min(1).max(100).default(25),
+      })
+      .parse(req.query);
+    return getAdminCostPerUserAnalytics(query.page, query.limit);
+  }),
+);
+
+adminRouter.get(
+  '/billing/coupons',
+  endpoint(async () => listAdminCoupons()),
+);
+
+adminRouter.post(
+  '/billing/coupons',
+  endpoint(async (req) =>
+    createAdminCoupon(actor(req).id, AdminCreateCouponSchema.parse(req.body)),
+  ),
 );

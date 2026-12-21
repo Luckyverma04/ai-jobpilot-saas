@@ -26,6 +26,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PageHeader } from '@/components/ui/PagePrimitives';
 import { SourcesPanel } from './SourcesPanel';
+import { AdminBillingPanels } from '@/components/billing/AdminBillingPanels';
 import {
   Activity,
   Bell,
@@ -1946,6 +1947,7 @@ export default function AdminPage() {
       )}
       {tab === 'system' && (
         <>
+          <AdminBillingPanels />
           <SystemAndSourcesPanel />
           <JobReportsPanel />
         </>

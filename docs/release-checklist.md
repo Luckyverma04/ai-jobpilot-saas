@@ -88,3 +88,11 @@ Run this list for every production release. Migrations in this repository are ad
 - [ ] Evaluate a Behavioral answer (check STAR breakdown + `[add result]` placeholder) and a Technical answer (check 4-level depth meter + public project file citation if connected).
 - [ ] Confirm Due Spaced Repetition Reviews (`/interview`) queue populates after evaluations and grading updates the next interval.
 - [ ] Add an interview event for tomorrow and verify compressed "Interview Tomorrow — Final Checklist" + 7-day Weekly Revision Schedule + Readiness Trend chart (`30d` / `90d`) on `/interview/analytics` + Company-Specific Prep Pack on `/interview/jobs/:jobId`.
+
+## Phase 28 — Monetization smoke test
+
+- [ ] Apply migration `20261229090000_phase28_monetization` (`cd backend && node check-migrations.mjs` prints `No difference detected.`).
+- [ ] Keep `ENABLE_LIVE_PAYMENTS=false` and `ENABLE_PAID_AI_PROVIDERS=false`; confirm `/billing` shows `"Payments are in test mode."`.
+- [ ] Verify Monthly/Yearly toggle, prorated upgrade quote (`POST /billing/proration-preview`), scheduled downgrade + `"Undo scheduled change"` (`POST /billing/cancel-scheduled-change`), and over-limit preservation warning without data loss.
+- [ ] Verify sequential invoice numbering (`JP-YYYY-...`), printable invoice modal (`View / Print`), refund `CreditNote` generation, and Admin → Sources & Billing reconciliation + cost-per-user + coupon manager.
+- [ ] Confirm referral anti-abuse checks (`SELF_REFERRAL`, `DISPOSABLE_EMAIL`, duplicate device/IP signal) and invoice anonymization on account deletion.

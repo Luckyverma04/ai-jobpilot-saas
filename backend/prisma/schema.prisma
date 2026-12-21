@@ -57,6 +57,13 @@ model User {
   agentMemories        AgentMemory[]
   agentSettings        AgentSettings?
 
+  invoices           Invoice[]
+  creditNotes        CreditNote[]
+  referralCode       ReferralCode?
+  referralsSent      Referral[]          @relation("Referrer")
+  referralReceived   Referral?           @relation("Referee")
+  couponRedemptions  CouponRedemption[]
+
   resumes            Resume[]
   resumeVersions     ResumeVersion[]
   parsedResumes      ResumeParsedData[]
@@ -725,9 +732,15 @@ model Subscription {
 
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
-  planCode         String    @default("FREE")
-  status           String    @default("ACTIVE")
-  currentPeriodEnd DateTime?
+  planCode               String    @default("FREE")
+  status                 String    @default("ACTIVE")
+  currentPeriodEnd       DateTime?
+  billingInterval        String    @default("MONTHLY")
+  pendingPlanCode        String?
+  pendingBillingInterval String?
+  pendingPlanEffectiveAt DateTime?
+  gracePeriodEndsAt      DateTime?
+  dunningNotifiedAt      DateTime?
 }
 
 model BillingEvent {
@@ -1837,4 +1850,125 @@ model InterviewReadinessSnapshot {
 
   @@unique([userId, date])
   @@index([userId, date])
+}
+
+model InvoiceSequence {
+  year      Int      @id
+  lastValue Int      @default(0)
+  updatedAt DateTime @updatedAt
+}
+
+model Invoice {
+  id                   String       @id @default(uuid()) @db.Uuid
+  userId               String?      @db.Uuid
+  user                 User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  invoiceNumber        String       @unique
+  kind                 String
+  status               String       @default("PAID")
+  planCode             String
+  billingInterval      String       @default("MONTHLY")
+  currency             String       @default("INR")
+  subtotalPaise        Int
+  prorationCreditPaise Int          @default(0)
+  discountPaise        Int          @default(0)
+  taxRateBps           Int          @default(1800)
+  taxPaise             Int          @default(0)
+  totalPaise           Int
+  couponCode           String?
+  provider             String?
+  providerOrderId      String?
+  providerPaymentId    String?
+  externalEventId      String?      @unique
+  periodStart          DateTime
+  periodEnd            DateTime
+  customerName         String?
+  customerEmail        String?
+  lines                Json
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+  creditNotes          CreditNote[]
+
+  @@index([userId, createdAt])
+  @@index([providerPaymentId])
+  @@index([createdAt])
+}
+
+model CreditNote {
+  id               String   @id @default(uuid()) @db.Uuid
+  userId           String?  @db.Uuid
+  user             User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  invoiceId        String?  @db.Uuid
+  invoice          Invoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  creditNoteNumber String   @unique
+  reason           String
+  subtotalPaise    Int
+  taxPaise         Int
+  totalPaise       Int
+  providerRefundId String?
+  externalEventId  String?  @unique
+  createdAt        DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([invoiceId])
+  @@index([createdAt])
+}
+
+model ReferralCode {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @unique @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  code      String   @unique
+  createdAt DateTime @default(now())
+}
+
+model Referral {
+  id                String    @id @default(uuid()) @db.Uuid
+  referrerUserId    String    @db.Uuid
+  referrer          User      @relation("Referrer", fields: [referrerUserId], references: [id], onDelete: Cascade)
+  refereeUserId     String    @unique @db.Uuid
+  referee           User      @relation("Referee", fields: [refereeUserId], references: [id], onDelete: Cascade)
+  code              String
+  status            String    @default("PENDING")
+  bonusCredits      Int       @default(20)
+  ipHash            String?
+  deviceHash        String?
+  blockReason       String?
+  qualifyingEventId String?   @unique
+  matureAt          DateTime?
+  rewardedAt        DateTime?
+  reversedAt        DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([referrerUserId, status, createdAt])
+  @@index([ipHash, createdAt])
+  @@index([deviceHash, createdAt])
+}
+
+model Coupon {
+  id              String             @id @default(uuid()) @db.Uuid
+  code            String             @unique
+  discountType    String
+  discountValue   Int
+  expiresAt       DateTime?
+  maxRedemptions  Int?
+  redemptionCount Int                @default(0)
+  active          Boolean            @default(true)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  redemptions     CouponRedemption[]
+}
+
+model CouponRedemption {
+  id            String   @id @default(uuid()) @db.Uuid
+  couponId      String   @db.Uuid
+  coupon        Coupon   @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  userId        String   @db.Uuid
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  invoiceId     String?  @db.Uuid
+  discountPaise Int      @default(0)
+  createdAt     DateTime @default(now())
+
+  @@unique([couponId, userId])
+  @@index([userId, createdAt])
 }

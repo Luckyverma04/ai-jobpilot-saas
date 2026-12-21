@@ -444,3 +444,24 @@
 .pilot-workspace main :is(article, section) {
   transition: none;
 }
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .print-invoice-root,
+  .print-invoice-root * {
+    visibility: visible;
+  }
+  .print-invoice-backdrop {
+    position: static;
+    background: transparent;
+    padding: 0;
+  }
+  .print-invoice-root {
+    position: static;
+    max-height: none;
+    box-shadow: none;
+    border: none;
+  }
+}

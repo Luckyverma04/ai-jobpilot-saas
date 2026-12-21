@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
+  BASE_PLAN_CATALOG,
+  DEFAULT_PLAN_ENTITLEMENTS,
   PlanCode,
   PlanEntitlementsSchema,
   type PlanEntitlementsDto,
@@ -32,86 +34,8 @@ export const AI_CREDIT_COSTS = {
   AI_CAREER_AGENT: 1,
 } as const;
 
-export const DEFAULT_PLAN_ENTITLEMENTS: Record<PlanCode, PlanEntitlementsDto> = {
-  FREE: {
-    quickSearchesPerDay: 3,
-    matchRunsPerDay: 3,
-    maxJobsPerMatchRun: 30,
-    maxResumes: 1,
-    monthlyAiCredits: 3,
-    maxSavedJobs: 20,
-    advancedAnalytics: false,
-    scheduledMatching: false,
-    maxDailyApplications: 10,
-  },
-  PRO: {
-    quickSearchesPerDay: 20,
-    matchRunsPerDay: 15,
-    maxJobsPerMatchRun: 200,
-    maxResumes: 5,
-    monthlyAiCredits: 100,
-    maxSavedJobs: 200,
-    advancedAnalytics: true,
-    scheduledMatching: true,
-    maxDailyApplications: 30,
-  },
-  SCALE: {
-    quickSearchesPerDay: 50,
-    matchRunsPerDay: 30,
-    maxJobsPerMatchRun: 500,
-    maxResumes: 15,
-    monthlyAiCredits: 300,
-    maxSavedJobs: null,
-    advancedAnalytics: true,
-    scheduledMatching: true,
-    maxDailyApplications: 75,
-  },
-};
-
-export const plans: Record<PlanCode, PlanTierDto> = {
-  FREE: {
-    planCode: PlanCode.FREE,
-    name: 'Free',
-    tagline: 'Start your search',
-    monthlyPriceUsd: 0,
-    draftMonthlyPriceInr: 0,
-    pricingStatus: 'DRAFT_INACTIVE',
-    ...DEFAULT_PLAN_ENTITLEMENTS.FREE,
-    features: [
-      'Job browsing & plan-based match runs',
-      '3 quick searches & 3 match runs per day (up to 30 jobs)',
-      '1 resume & up to 20 saved jobs',
-    ],
-  },
-  PRO: {
-    planCode: PlanCode.PRO,
-    name: 'Pro',
-    tagline: 'For an active job search',
-    monthlyPriceUsd: 19,
-    draftMonthlyPriceInr: 199,
-    pricingStatus: 'DRAFT_INACTIVE',
-    ...DEFAULT_PLAN_ENTITLEMENTS.PRO,
-    features: [
-      '20 quick searches & 15 match runs per day (up to 200 jobs)',
-      '5 resumes, 200 saved jobs & scheduled matching',
-      'Advanced analytics & 100 monthly AI credits',
-    ],
-  },
-  SCALE: {
-    planCode: PlanCode.SCALE,
-    name: 'Scale',
-    tagline: 'For higher volume searches',
-    monthlyPriceUsd: 49,
-    draftMonthlyPriceInr: 499,
-    pricingStatus: 'DRAFT_INACTIVE',
-    ...DEFAULT_PLAN_ENTITLEMENTS.SCALE,
-    features: [
-      '50 quick searches & 30 match runs per day (up to 500 jobs)',
-      '15 resumes, unlimited saved jobs & scheduled matching',
-      'Advanced analytics & 300 monthly AI credits',
-    ],
-  },
-};
+export { DEFAULT_PLAN_ENTITLEMENTS };
+export const plans: Record<PlanCode, PlanTierDto> = BASE_PLAN_CATALOG;
 
 async function readPlanAllowancesSafe(
   dbClient: Prisma.TransactionClient | NonNullable<ReturnType<typeof getPrismaClient>>,
@@ -181,11 +105,104 @@ export async function getConfiguredPlans(
   };
 }
 
+export const SUBSCRIPTION_CORE_SELECT = {
+  id: true,
+  userId: true,
+  planCode: true,
+  status: true,
+  complimentary: true,
+  dailyOverride: true,
+  entitlementOverrides: true,
+  grantedByAdminId: true,
+  adminNote: true,
+  provider: true,
+  providerCustomerId: true,
+  providerSubscriptionId: true,
+  providerOrderId: true,
+  providerPaymentId: true,
+  currentPeriodEnd: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
+type SubscriptionExtras = {
+  billingInterval: string;
+  pendingPlanCode: string | null;
+  pendingBillingInterval: string | null;
+  pendingPlanEffectiveAt: Date | null;
+  gracePeriodEndsAt: Date | null;
+  dunningNotifiedAt: Date | null;
+};
+
+const DEFAULT_SUB_EXTRAS: SubscriptionExtras = {
+  billingInterval: 'MONTHLY',
+  pendingPlanCode: null,
+  pendingBillingInterval: null,
+  pendingPlanEffectiveAt: null,
+  gracePeriodEndsAt: null,
+  dunningNotifiedAt: null,
+};
+
+async function readSubscriptionExtrasSafe(tx: Tx, userId: string): Promise<SubscriptionExtras> {
+  const hasRaw =
+    '$queryRaw' in tx &&
+    typeof (tx as { $queryRaw?: unknown }).$queryRaw === 'function' &&
+    '$executeRawUnsafe' in tx &&
+    typeof (tx as { $executeRawUnsafe?: unknown }).$executeRawUnsafe === 'function';
+  if (!hasRaw) return { ...DEFAULT_SUB_EXTRAS };
+  await tx.$executeRawUnsafe('SAVEPOINT sp_sub_extras').catch(() => {});
+  try {
+    const rows = await tx.$queryRaw<SubscriptionExtras[]>`
+      SELECT "billingInterval", "pendingPlanCode", "pendingBillingInterval",
+             "pendingPlanEffectiveAt", "gracePeriodEndsAt", "dunningNotifiedAt"
+      FROM "Subscription"
+      WHERE "userId" = ${userId}::uuid
+      LIMIT 1
+    `;
+    await tx.$executeRawUnsafe('RELEASE SAVEPOINT sp_sub_extras').catch(() => {});
+    return rows[0] ?? { ...DEFAULT_SUB_EXTRAS };
+  } catch {
+    await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT sp_sub_extras').catch(() => {});
+    return { ...DEFAULT_SUB_EXTRAS };
+  }
+}
+
+export async function upsertSubscriptionSafe(tx: Tx, userId: string): Promise<Subscription> {
+  const core = await tx.subscription.upsert({
+    where: { userId },
+    create: { userId },
+    update: {},
+    select: SUBSCRIPTION_CORE_SELECT,
+  });
+  const extras = await readSubscriptionExtrasSafe(tx, userId);
+  return { ...core, ...extras };
+}
+
+export async function findSubscriptionSafe(tx: Tx, userId: string): Promise<Subscription | null> {
+  const core = await tx.subscription.findUnique({
+    where: { userId },
+    select: SUBSCRIPTION_CORE_SELECT,
+  });
+  if (!core) return null;
+  const extras = await readSubscriptionExtrasSafe(tx, userId);
+  return { ...core, ...extras };
+}
+
+export async function findSubscriptionOrThrowSafe(tx: Tx, userId: string): Promise<Subscription> {
+  const row = await findSubscriptionSafe(tx, userId);
+  if (!row) throw new AppError(404, 'SUBSCRIPTION_NOT_FOUND', 'Subscription not found');
+  return row;
+}
+
 export function resolvePlanTier(
-  plan: Subscription,
+  plan: Pick<Subscription, 'planCode' | 'status' | 'dailyOverride' | 'entitlementOverrides'> &
+    Partial<Subscription>,
   catalog: Record<PlanCode, PlanTierDto> = plans,
 ): PlanTierDto & { effectiveEntitlements: PlanEntitlementsDto } {
-  const activeStatus = ['ACTIVE', 'TRIALING'].includes(plan.status);
+  const inGrace =
+    plan.status === 'PAST_DUE' &&
+    Boolean(plan.gracePeriodEndsAt && plan.gracePeriodEndsAt.getTime() > Date.now());
+  const activeStatus = ['ACTIVE', 'TRIALING'].includes(plan.status) || inGrace;
   const base = activeStatus
     ? (Object.values(catalog).find((p) => p.planCode === plan.planCode) ?? catalog.FREE)
     : catalog.FREE;
@@ -276,8 +293,73 @@ export async function refresh(tx: Tx, userId: string, plan: Subscription, credit
   const now = new Date();
   const catalog = configured ?? await getConfiguredPlans(tx);
 
-  // Paid access is renewed by a captured payment, never by a calendar reset.
-  if (
+  const dueAt = plan.pendingPlanEffectiveAt ?? plan.currentPeriodEnd;
+  if (plan.pendingPlanCode && dueAt && dueAt <= now) {
+    const nextPlanCode =
+      plan.pendingPlanCode === PlanCode.SCALE
+        ? PlanCode.SCALE
+        : plan.pendingPlanCode === PlanCode.PRO
+          ? PlanCode.PRO
+          : PlanCode.FREE;
+    const nextInterval =
+      nextPlanCode === PlanCode.FREE
+        ? 'MONTHLY'
+        : plan.pendingBillingInterval === 'YEARLY'
+          ? 'YEARLY'
+          : 'MONTHLY';
+    Object.assign(
+      plan,
+      await tx.subscription.update({
+        where,
+        data: {
+          planCode: nextPlanCode,
+          billingInterval: nextInterval,
+          status: 'ACTIVE',
+          pendingPlanCode: null,
+          pendingBillingInterval: null,
+          pendingPlanEffectiveAt: null,
+          gracePeriodEndsAt: null,
+          dailyOverride: null,
+          ...(nextPlanCode === PlanCode.FREE
+            ? { provider: null, providerSubscriptionId: null }
+            : {}),
+        },
+      }),
+    );
+    await event(
+      tx,
+      userId,
+      'PLAN_CHANGE',
+      `Scheduled plan change applied: ${nextPlanCode}`,
+      0,
+      credit.aiCreditsRemaining,
+    );
+  } else if (
+    plan.status === 'PAST_DUE' &&
+    plan.gracePeriodEndsAt &&
+    plan.gracePeriodEndsAt > now
+  ) {
+    // Dunning grace period keeps current paid entitlements active until gracePeriodEndsAt.
+  } else if (
+    plan.status === 'PAST_DUE' &&
+    plan.gracePeriodEndsAt &&
+    plan.gracePeriodEndsAt <= now &&
+    plan.planCode !== 'FREE'
+  ) {
+    Object.assign(
+      plan,
+      await tx.subscription.update({
+        where,
+        data: {
+          planCode: 'FREE',
+          status: 'PAST_DUE',
+          gracePeriodEndsAt: null,
+          dailyOverride: null,
+        },
+        select: SUBSCRIPTION_CORE_SELECT,
+      }),
+    );
+  } else if (
     plan.provider &&
     !plan.complimentary &&
     plan.planCode !== 'FREE' &&
@@ -289,6 +371,7 @@ export async function refresh(tx: Tx, userId: string, plan: Subscription, credit
       await tx.subscription.update({
         where,
         data: { planCode: 'FREE', status: 'PAST_DUE', dailyOverride: null },
+        select: SUBSCRIPTION_CORE_SELECT,
       }),
     );
   } else if (
@@ -308,6 +391,7 @@ export async function refresh(tx: Tx, userId: string, plan: Subscription, credit
           complimentary: false,
           dailyOverride: null,
         },
+        select: SUBSCRIPTION_CORE_SELECT,
       }),
     );
   }
@@ -320,7 +404,11 @@ export async function refresh(tx: Tx, userId: string, plan: Subscription, credit
     const monthlyUsed = first ? Math.max(0, allowance - before) : 0;
     const bonusRemaining = first ? Math.max(0, before - allowance) : credit.bonusRemaining;
     const balance = Math.max(0, allowance - monthlyUsed) + bonusRemaining;
-    await tx.subscription.update({ where, data: { currentPeriodEnd: end } });
+    await tx.subscription.update({
+      where,
+      data: { currentPeriodEnd: end },
+      select: { id: true },
+    });
     credit = await tx.usageCredit.update({
       where,
       data: {
@@ -583,4 +671,76 @@ export async function releaseStaleReservations(
     }
   }
   return released;
+}
+
+/** Idempotently grants bonus AI credits inside the user's locked billing transaction. */
+export async function grantBonusCredits(
+  tx: Tx,
+  userId: string,
+  amount: number,
+  kind: string,
+  description: string,
+  externalEventId: string,
+): Promise<boolean> {
+  if (amount <= 0) return false;
+  const seen = await tx.billingEvent.findUnique({
+    where: { externalEventId },
+    select: { id: true, userId: true },
+  });
+  if (seen) {
+    assertOwnership(userId, seen);
+    return false;
+  }
+  const usage = await tx.usageCredit.findUnique({ where: { userId } });
+  if (!usage) return false;
+  const updated = await tx.usageCredit.update({
+    where: { userId },
+    data: {
+      bonusRemaining: { increment: amount },
+      aiCreditsRemaining: { increment: amount },
+    },
+  });
+  await event(tx, userId, kind, description, amount, updated.aiCreditsRemaining, externalEventId);
+  return true;
+}
+
+/** Idempotently claws back previously granted bonus credits without going negative. */
+export async function clawbackBonusCredits(
+  tx: Tx,
+  userId: string,
+  amount: number,
+  kind: string,
+  description: string,
+  externalEventId: string,
+): Promise<boolean> {
+  if (amount <= 0) return false;
+  const seen = await tx.billingEvent.findUnique({
+    where: { externalEventId },
+    select: { id: true, userId: true },
+  });
+  if (seen) {
+    assertOwnership(userId, seen);
+    return false;
+  }
+  const usage = await tx.usageCredit.findUnique({ where: { userId } });
+  if (!usage) return false;
+  const clawBonus = Math.min(amount, usage.bonusRemaining);
+  const clawTotal = Math.min(amount, usage.aiCreditsRemaining);
+  const updated = await tx.usageCredit.update({
+    where: { userId },
+    data: {
+      bonusRemaining: Math.max(0, usage.bonusRemaining - clawBonus),
+      aiCreditsRemaining: Math.max(0, usage.aiCreditsRemaining - clawTotal),
+    },
+  });
+  await event(
+    tx,
+    userId,
+    kind,
+    description,
+    -clawTotal,
+    updated.aiCreditsRemaining,
+    externalEventId,
+  );
+  return true;
 }

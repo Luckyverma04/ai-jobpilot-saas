@@ -3,7 +3,10 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import {
   CheckoutSessionSchema,
+  INR_AMOUNTS_PAISE,
   PlanCode,
+  getPlanBasePaise,
+  type BillingIntervalDto,
   type CheckoutRequestDto,
   type VerifyRazorpayPaymentDto,
 } from '@jobpilot/shared';
@@ -11,9 +14,18 @@ import { env } from '../../config/env.js';
 import { AppError } from '../../utils/AppError.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { db } from '../auth/session.js';
+import { sendSystemEmail } from '../auth/mail.js';
 import { serial } from '../applications/applications.service.js';
 import { initialize } from '../job-preferences/preferences.service.js';
 import { event, getConfiguredPlans, resolvePlanTier } from './ledger.js';
+import {
+  calculateProration,
+  extractGstFromInclusiveTotal,
+  periodDaysForInterval,
+} from './proration.js';
+import { createCreditNoteForRefund, createInvoiceForPayment } from './invoices.js';
+import { redeemCouponTx, validateCouponForPlan } from './coupons.js';
+import { qualifyReferralOnPayment, reverseReferralForRefund } from './referrals.js';
 
 export const livePaymentsEnabled = () => env.ENABLE_LIVE_PAYMENTS;
 export const stripeConfigured = () => Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET);
@@ -37,7 +49,6 @@ function assertPaymentModeSafe(provider: 'STRIPE' | 'RAZORPAY') {
   }
 }
 
-import { INR_AMOUNTS_PAISE } from '@jobpilot/shared';
 // Caller holds the user's billing lock. Write the clock and the state in the same transaction.
 async function stale(tx: Prisma.TransactionClient, userId: string, at?: Date, terminal = false) {
   if (!at) return false;
@@ -97,14 +108,81 @@ export function verifyRazorpaySignature(
 
 export async function createCheckout(userId: string, input: CheckoutRequestDto) {
   await serial(userId, (tx) => initialize(tx, userId));
-  const tierInfo = (await getConfiguredPlans())[input.planCode];
+  const [tierInfo, currentSub] = await Promise.all([
+    getConfiguredPlans().then((p) => p[input.planCode]),
+    db().subscription.findUnique({ where: { userId } }),
+  ]);
+  const currentCode =
+    currentSub?.planCode === PlanCode.SCALE
+      ? PlanCode.SCALE
+      : currentSub?.planCode === PlanCode.PRO
+        ? PlanCode.PRO
+        : PlanCode.FREE;
+  const currentInterval = (
+    currentSub?.billingInterval === 'YEARLY' ? 'YEARLY' : 'MONTHLY'
+  ) as BillingIntervalDto;
+  const targetInterval = (input.billingInterval ?? 'MONTHLY') as BillingIntervalDto;
+
+  const proration = calculateProration({
+    currentPlanCode: currentCode,
+    targetPlanCode: input.planCode,
+    currentInterval,
+    targetInterval,
+    currentPeriodEnd: currentSub?.currentPeriodEnd ?? null,
+  });
+
+  if (proration.direction === 'DOWNGRADE') {
+    throw new AppError(
+      400,
+      'DOWNGRADE_NO_CHECKOUT',
+      'Downgrades take effect at period end without checkout.',
+    );
+  }
+
+  const baseForCoupon =
+    proration.proratedChargePaise > 0
+      ? proration.proratedChargePaise
+      : getPlanBasePaise(input.planCode, targetInterval);
+
+  let discountPaise = 0;
+  let couponCode: string | null = null;
+  if (input.couponCode) {
+    const check = await validateCouponForPlan({
+      userId,
+      code: input.couponCode,
+      planCode: input.planCode,
+      billingInterval: targetInterval,
+      basePaiseOverride: baseForCoupon,
+    });
+    if (!check.valid) {
+      throw new AppError(400, 'INVALID_COUPON', check.reason ?? 'Coupon is invalid.');
+    }
+    discountPaise = check.discountPaise;
+    couponCode = check.code;
+  }
+
+  const finalTotalPaise = Math.max(100, baseForCoupon - discountPaise);
+  const { subtotalPaise, taxPaise } = extractGstFromInclusiveTotal(finalTotalPaise);
 
   if (input.provider === 'STRIPE') {
     if (!stripeConfigured()) {
       throw new AppError(503, 'PROVIDER_UNCONFIGURED', 'Stripe checkout is not configured');
     }
     assertPaymentModeSafe('STRIPE');
-    const priceId = input.planCode === PlanCode.PRO ? env.STRIPE_PRICE_PRO : env.STRIPE_PRICE_SCALE;
+    const useCustomAmount =
+      discountPaise > 0 ||
+      proration.unusedCreditPaise > 0 ||
+      targetInterval === 'YEARLY';
+    const priceId =
+      !useCustomAmount && input.planCode === PlanCode.PRO
+        ? env.STRIPE_PRICE_PRO
+        : !useCustomAmount && input.planCode === PlanCode.SCALE
+          ? env.STRIPE_PRICE_SCALE
+          : undefined;
+    const stripeAmount = useCustomAmount
+      ? finalTotalPaise
+      : tierInfo.monthlyPriceUsd * 100;
+    const stripeCurrency = useCustomAmount ? 'inr' : 'usd';
     const params = new URLSearchParams({
       mode: 'subscription',
       client_reference_id: userId,
@@ -112,17 +190,26 @@ export async function createCheckout(userId: string, input: CheckoutRequestDto) 
       cancel_url: env.APP_BASE_URL + '/billing?checkout=cancelled',
       'metadata[userId]': userId,
       'metadata[planCode]': input.planCode,
+      'metadata[billingInterval]': targetInterval,
+      'metadata[expectedTotalPaise]': String(finalTotalPaise),
+      'metadata[prorationCreditPaise]': String(proration.unusedCreditPaise),
+      'metadata[discountPaise]': String(discountPaise),
+      ...(couponCode ? { 'metadata[couponCode]': couponCode } : {}),
       'subscription_data[metadata][userId]': userId,
       'subscription_data[metadata][planCode]': input.planCode,
+      'subscription_data[metadata][billingInterval]': targetInterval,
     });
     if (priceId) {
       params.set('line_items[0][price]', priceId);
       params.set('line_items[0][quantity]', '1');
     } else {
-      params.set('line_items[0][price_data][currency]', 'usd');
+      params.set('line_items[0][price_data][currency]', stripeCurrency);
       params.set('line_items[0][price_data][product_data][name]', `AI JobPilot ${tierInfo.name}`);
-      params.set('line_items[0][price_data][unit_amount]', String(tierInfo.monthlyPriceUsd * 100));
-      params.set('line_items[0][price_data][recurring][interval]', 'month');
+      params.set('line_items[0][price_data][unit_amount]', String(stripeAmount));
+      params.set(
+        'line_items[0][price_data][recurring][interval]',
+        targetInterval === 'YEARLY' ? 'year' : 'month',
+      );
       params.set('line_items[0][quantity]', '1');
     }
     const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
@@ -145,9 +232,15 @@ export async function createCheckout(userId: string, input: CheckoutRequestDto) 
       provider: 'STRIPE',
       orderId: session.id,
       checkoutUrl: session.url,
-      amount: tierInfo.monthlyPriceUsd * 100,
-      currency: 'USD',
+      amount: stripeAmount,
+      currency: stripeCurrency.toUpperCase(),
       planCode: input.planCode,
+      billingInterval: targetInterval,
+      subtotalPaise,
+      prorationCreditPaise: proration.unusedCreditPaise,
+      discountPaise,
+      taxPaise,
+      couponCode,
     });
   }
 
@@ -155,7 +248,7 @@ export async function createCheckout(userId: string, input: CheckoutRequestDto) 
     throw new AppError(503, 'PROVIDER_UNCONFIGURED', 'Razorpay checkout is not configured');
   }
   assertPaymentModeSafe('RAZORPAY');
-  const amount = INR_AMOUNTS_PAISE[input.planCode];
+  const amount = finalTotalPaise;
   const auth = Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString('base64');
   const response = await fetch('https://api.razorpay.com/v1/orders', {
     method: 'POST',
@@ -169,7 +262,15 @@ export async function createCheckout(userId: string, input: CheckoutRequestDto) 
       amount,
       currency: 'INR',
       receipt: `jp_${userId.slice(0, 8)}_${Date.now()}`,
-      notes: { userId, planCode: input.planCode },
+      notes: {
+        userId,
+        planCode: input.planCode,
+        billingInterval: targetInterval,
+        expectedTotalPaise: String(amount),
+        prorationCreditPaise: String(proration.unusedCreditPaise),
+        discountPaise: String(discountPaise),
+        ...(couponCode ? { couponCode } : {}),
+      },
     }),
   });
   if (!response.ok) {
@@ -187,7 +288,10 @@ export async function createCheckout(userId: string, input: CheckoutRequestDto) 
       tx,
       userId,
       'CHECKOUT_CREATED',
-      'Razorpay 30-day one-time order · ' + input.planCode,
+      'Razorpay order · ' +
+        input.planCode +
+        (couponCode ? ` · coupon=${couponCode}` : '') +
+        ` · interval=${targetInterval} · total=${amount}`,
       0,
       credit.aiCreditsRemaining,
       'razorpay:order:' + order.id + ':' + input.planCode,
@@ -200,6 +304,12 @@ export async function createCheckout(userId: string, input: CheckoutRequestDto) 
     amount: order.amount,
     currency: order.currency,
     planCode: input.planCode,
+    billingInterval: targetInterval,
+    subtotalPaise,
+    prorationCreditPaise: proration.unusedCreditPaise,
+    discountPaise,
+    taxPaise,
+    couponCode,
   });
 }
 
@@ -207,6 +317,7 @@ async function activatePaidPlan(params: {
   userId: string;
   provider: 'STRIPE' | 'RAZORPAY';
   planCode: PlanCode;
+  billingInterval?: BillingIntervalDto;
   externalEventId: string;
   customerId?: string | null;
   subscriptionId?: string | null;
@@ -215,6 +326,10 @@ async function activatePaidPlan(params: {
   periodEnd?: Date;
   eventAt?: Date;
   description: string;
+  totalPaise?: number;
+  prorationCreditPaise?: number;
+  discountPaise?: number;
+  couponCode?: string | null;
 }) {
   return serial(params.userId, async (tx) => {
     const existingEvent = await tx.billingEvent.findUnique({
@@ -258,15 +373,25 @@ async function activatePaidPlan(params: {
     assertOwnership(params.userId, pref);
     assertOwnership(params.userId, usage);
 
+    const billingInterval = params.billingInterval ?? 'MONTHLY';
+    const now = new Date();
     const before = usage.aiCreditsRemaining;
     const balance = target.monthlyAiCredits + usage.bonusRemaining;
-    const periodEnd = params.periodEnd ?? new Date(Date.now() + 30 * 86400000);
+    const periodEnd =
+      params.periodEnd ??
+      new Date(now.getTime() + periodDaysForInterval(billingInterval) * 86400000);
 
-    await advance(tx, params.userId, params.eventAt ?? new Date());
+    await advance(tx, params.userId, params.eventAt ?? now);
     await tx.subscription.update({
       where: { userId: params.userId },
       data: {
         planCode: params.planCode,
+        billingInterval,
+        pendingPlanCode: null,
+        pendingBillingInterval: null,
+        pendingPlanEffectiveAt: null,
+        gracePeriodEndsAt: null,
+        dunningNotifiedAt: null,
         status: 'ACTIVE',
         complimentary: false,
         dailyOverride: null,
@@ -302,6 +427,47 @@ async function activatePaidPlan(params: {
       balance,
       params.externalEventId,
     );
+
+    const invoiceTotal =
+      typeof params.totalPaise === 'number' && params.totalPaise >= 0
+        ? params.totalPaise
+        : getPlanBasePaise(params.planCode, billingInterval);
+    const invoiceKind =
+      (params.prorationCreditPaise ?? 0) > 0
+        ? 'UPGRADE_PRORATION'
+        : previous.planCode === params.planCode && previous.provider === params.provider
+          ? 'RENEWAL'
+          : 'SUBSCRIPTION';
+
+    const inv = await createInvoiceForPayment(tx, {
+      userId: params.userId,
+      kind: invoiceKind,
+      planCode: params.planCode,
+      billingInterval,
+      totalPaise: invoiceTotal,
+      prorationCreditPaise: params.prorationCreditPaise ?? 0,
+      discountPaise: params.discountPaise ?? 0,
+      couponCode: params.couponCode ?? null,
+      provider: params.provider,
+      providerOrderId: params.orderId ?? null,
+      providerPaymentId: params.paymentId ?? null,
+      externalEventId: params.externalEventId,
+      periodStart: now,
+      periodEnd,
+      description: params.description,
+    });
+
+    if (params.couponCode) {
+      await redeemCouponTx(tx, {
+        userId: params.userId,
+        code: params.couponCode,
+        invoiceId: inv.id,
+        discountPaise: params.discountPaise ?? 0,
+      });
+    }
+
+    await qualifyReferralOnPayment(tx, params.userId, params.externalEventId);
+
     await tx.notification.create({
       data: {
         userId: params.userId,
@@ -398,6 +564,16 @@ export async function verifyRazorpayCheckout(userId: string, input: VerifyRazorp
   assertOwnership(userId, receipt);
   if (!env.RAZORPAY_KEY_ID || !/^pay_[a-zA-Z0-9_]+$/.test(input.paymentId))
     throw new AppError(400, 'PAYMENT_INVALID', 'Invalid payment');
+  const matchTotal = /total=(\d+)/.exec(receipt.description);
+  const expectedAmount = matchTotal
+    ? Number(matchTotal[1])
+    : INR_AMOUNTS_PAISE[input.planCode];
+  const billingInterval: BillingIntervalDto = receipt.description.includes('interval=YEARLY')
+    ? 'YEARLY'
+    : (input.billingInterval ?? 'MONTHLY');
+  const matchCoupon = /coupon=([A-Z0-9_-]+)/.exec(receipt.description);
+  const couponCode = matchCoupon?.[1] ?? input.couponCode ?? null;
+
   const payment = await fetch('https://api.razorpay.com/v1/payments/' + input.paymentId, {
     redirect: 'error',
     signal: AbortSignal.timeout(10000),
@@ -412,7 +588,7 @@ export async function verifyRazorpayCheckout(userId: string, input: VerifyRazorp
     details?.id !== input.paymentId ||
     details?.order_id !== input.orderId ||
     details.status !== 'captured' ||
-    details.amount !== INR_AMOUNTS_PAISE[input.planCode] ||
+    details.amount !== expectedAmount ||
     details.currency !== 'INR'
   )
     throw new AppError(
@@ -424,9 +600,12 @@ export async function verifyRazorpayCheckout(userId: string, input: VerifyRazorp
     userId,
     provider: 'RAZORPAY',
     planCode: input.planCode,
+    billingInterval,
     externalEventId: `razorpay:${input.paymentId}`,
     orderId: input.orderId,
     paymentId: input.paymentId,
+    totalPaise: details.amount,
+    couponCode,
     description: `Razorpay payment · ${input.planCode}`,
   });
   return { verified: true };
@@ -536,17 +715,31 @@ export async function handleStripeWebhook(
     const invoice = checkout ? obj.invoice : obj.id;
     const end = (obj.lines as { data?: { period?: { end?: number } }[] } | undefined)?.data?.[0]
       ?.period?.end;
+    const billingInterval: BillingIntervalDto =
+      meta.billingInterval === 'YEARLY' ? 'YEARLY' : 'MONTHLY';
+    const expectedTotal = Number(meta.expectedTotalPaise);
+    const prorationCredit = Number(meta.prorationCreditPaise);
+    const discountPaise = Number(meta.discountPaise);
     const res = await activatePaidPlan({
       eventAt,
       userId,
       provider: 'STRIPE',
       planCode,
+      billingInterval,
       externalEventId: typeof invoice === 'string' ? 'stripe:invoice:' + invoice : externalEventId,
       periodEnd: typeof end === 'number' ? new Date(end * 1000) : undefined,
       customerId,
       subscriptionId,
       orderId: typeof obj.id === 'string' ? obj.id : null,
       paymentId: typeof obj.payment_intent === 'string' ? obj.payment_intent : null,
+      totalPaise:
+        Number.isSafeInteger(expectedTotal) && expectedTotal >= 0
+          ? expectedTotal
+          : getPlanBasePaise(planCode, billingInterval),
+      prorationCreditPaise:
+        Number.isSafeInteger(prorationCredit) && prorationCredit > 0 ? prorationCredit : 0,
+      discountPaise: Number.isSafeInteger(discountPaise) && discountPaise > 0 ? discountPaise : 0,
+      couponCode: typeof meta.couponCode === 'string' ? meta.couponCode : null,
       description: `Stripe subscription · ${planCode}`,
     });
     return { received: true, ...res };
@@ -563,6 +756,8 @@ export async function handleStripeWebhook(
     return { received: true, ...res };
   }
   if (payload.type === 'invoice.payment_failed') {
+    let dunningEmailTo: string | null = null;
+    const graceEnds = new Date(Date.now() + env.DUNNING_GRACE_DAYS * 86_400_000);
     const res = await serial(userId, async (tx) => {
       const existingEvent = await tx.billingEvent.findUnique({
         where: { externalEventId },
@@ -582,10 +777,22 @@ export async function handleStripeWebhook(
         !current.complimentary
       ) {
         await advance(tx, userId, eventAt);
+        const now = new Date();
         await tx.subscription.update({
           where: { userId },
-          data: { status: 'PAST_DUE' },
+          data: {
+            status: 'PAST_DUE',
+            gracePeriodEndsAt: current.gracePeriodEndsAt ?? graceEnds,
+            dunningNotifiedAt: current.dunningNotifiedAt ?? now,
+          },
         });
+        if (!current.dunningNotifiedAt) {
+          const user = await tx.user.findUnique({
+            where: { id: userId },
+            select: { email: true },
+          });
+          dunningEmailTo = user?.email ?? null;
+        }
       }
       const credit = await tx.usageCredit.findUniqueOrThrow({ where: { userId } });
       await event(
@@ -599,10 +806,26 @@ export async function handleStripeWebhook(
       );
       return { applied: true, duplicate: false };
     });
+    if (dunningEmailTo) {
+      void sendSystemEmail({
+        to: dunningEmailTo,
+        subject: 'AI JobPilot · Action needed: payment failed',
+        text: `Your recent subscription renewal payment failed. Your paid access remains active during a ${env.DUNNING_GRACE_DAYS}-day grace period until ${graceEnds.toISOString().slice(0, 10)}. Update your payment method in Billing to avoid downgrade.`,
+      }).catch(() => {});
+    }
     return { received: true, ...res };
   }
   if (payload.type === 'charge.refunded') {
     const paymentIntent = typeof obj.payment_intent === 'string' ? obj.payment_intent : null;
+    const isFullRefund =
+      obj.refunded === true || fullyRefunded(obj.amount, obj.amount_refunded);
+    const refundAmountPaise =
+      typeof obj.amount_refunded === 'number' && obj.amount_refunded > 0
+        ? Math.trunc(obj.amount_refunded)
+        : typeof obj.amount === 'number' && obj.amount > 0
+          ? Math.trunc(obj.amount)
+          : null;
+    let shouldReverseReferral = false;
     const res = await serial(userId, async (tx) => {
       const existingEvent = await tx.billingEvent.findUnique({
         where: { externalEventId },
@@ -616,14 +839,26 @@ export async function handleStripeWebhook(
       const usage = await tx.usageCredit.findUniqueOrThrow({ where: { userId } });
       const free = (await getConfiguredPlans(tx)).FREE;
       let balance = usage.aiCreditsRemaining;
-      if (
+      const matchesCharge =
         current?.provider === 'STRIPE' &&
         !current.complimentary &&
         !(await stale(tx, userId, eventAt)) &&
-        (obj.refunded === true || fullyRefunded(obj.amount, obj.amount_refunded)) &&
         paymentIntent &&
-        current.providerPaymentId === paymentIntent
-      ) {
+        current.providerPaymentId === paymentIntent;
+
+      if (matchesCharge) {
+        await createCreditNoteForRefund(tx, {
+          userId,
+          providerPaymentId: paymentIntent,
+          providerRefundId: typeof obj.id === 'string' ? obj.id : null,
+          externalEventId,
+          refundAmountPaise,
+          isFullRefund,
+          reason: isFullRefund ? 'Stripe full refund' : 'Stripe partial refund',
+        });
+      }
+
+      if (matchesCharge && isFullRefund) {
         balance = Math.max(0, free.monthlyAiCredits - usage.monthlyUsed) + usage.bonusRemaining;
         await advance(tx, userId, eventAt);
         await tx.subscription.update({
@@ -631,23 +866,30 @@ export async function handleStripeWebhook(
           data: {
             planCode: PlanCode.FREE,
             status: 'CANCELED',
-
+            gracePeriodEndsAt: null,
+            pendingPlanCode: null,
+            pendingBillingInterval: null,
+            pendingPlanEffectiveAt: null,
             dailyOverride: null,
           },
         });
         await tx.usageCredit.update({ where: { userId }, data: { aiCreditsRemaining: balance } });
+        shouldReverseReferral = true;
       }
       await event(
         tx,
         userId,
         'PAYMENT_REFUNDED',
-        'Stripe charge refunded',
+        isFullRefund ? 'Stripe charge refunded' : 'Stripe partial refund',
         balance - usage.aiCreditsRemaining,
         balance,
         externalEventId,
       );
       return { applied: true, duplicate: false };
     });
+    if (shouldReverseReferral) {
+      await reverseReferralForRefund(userId);
+    }
     return { received: true, ...res };
   }
   return { received: true, ignored: true };
@@ -731,9 +973,16 @@ export async function handleRazorpayWebhook(
     parsed.event === 'subscription.charged'
   ) {
     const rawPlan = receipt?.externalEventId?.split(':').at(-1) ?? notes.planCode;
+    if (rawPlan !== 'PRO' && rawPlan !== 'SCALE') return { received: true, ignored: true };
+    const billingInterval: BillingIntervalDto =
+      notes.billingInterval === 'YEARLY' ? 'YEARLY' : 'MONTHLY';
+    const noteExpected = Number(notes.expectedTotalPaise);
+    const expectedAmount =
+      Number.isSafeInteger(noteExpected) && noteExpected >= 100
+        ? noteExpected
+        : getPlanBasePaise(rawPlan === 'SCALE' ? PlanCode.SCALE : PlanCode.PRO, billingInterval);
     if (
-      (rawPlan !== 'PRO' && rawPlan !== 'SCALE') ||
-      paymentEntity?.amount !== INR_AMOUNTS_PAISE[rawPlan] ||
+      paymentEntity?.amount !== expectedAmount ||
       paymentEntity?.currency !== 'INR' ||
       paymentEntity?.status !== 'captured'
     )
@@ -741,15 +990,23 @@ export async function handleRazorpayWebhook(
     if (!receipt && !subId) return { received: true, ignored: true };
     const planCode = rawPlan === PlanCode.SCALE ? PlanCode.SCALE : PlanCode.PRO;
     const isRecurringSub = parsed.event === 'subscription.charged' && !!subId;
+    const prorationCredit = Number(notes.prorationCreditPaise);
+    const discountPaise = Number(notes.discountPaise);
     const res = await activatePaidPlan({
       eventAt,
       userId,
       provider: 'RAZORPAY',
       planCode,
+      billingInterval,
       externalEventId,
       subscriptionId: subId,
       orderId,
       paymentId,
+      totalPaise: paymentEntity.amount,
+      prorationCreditPaise:
+        Number.isSafeInteger(prorationCredit) && prorationCredit > 0 ? prorationCredit : 0,
+      discountPaise: Number.isSafeInteger(discountPaise) && discountPaise > 0 ? discountPaise : 0,
+      couponCode: typeof notes.couponCode === 'string' ? notes.couponCode : null,
       description: isRecurringSub
         ? `Razorpay subscription renewal · ${planCode}`
         : `Razorpay 30-day one-time order · ${planCode}`,
@@ -759,6 +1016,8 @@ export async function handleRazorpayWebhook(
   if (parsed.event === 'payment.failed') {
     if (!paymentId) return { received: true, ignored: true };
     const failEventId = `razorpay:failed:${paymentId}`;
+    let dunningEmailTo: string | null = null;
+    const graceEnds = new Date(Date.now() + env.DUNNING_GRACE_DAYS * 86_400_000);
     const res = await serial(userId, async (tx) => {
       const existingEvent = await tx.billingEvent.findUnique({
         where: { externalEventId: failEventId },
@@ -767,6 +1026,32 @@ export async function handleRazorpayWebhook(
       if (existingEvent) {
         assertOwnership(userId, existingEvent);
         return { applied: false, duplicate: true };
+      }
+      const current = await tx.subscription.findUnique({ where: { userId } });
+      if (
+        current?.provider === 'RAZORPAY' &&
+        !current.complimentary &&
+        current.status !== 'CANCELED' &&
+        current.planCode !== PlanCode.FREE &&
+        !(await stale(tx, userId, eventAt))
+      ) {
+        await advance(tx, userId, eventAt);
+        const now = new Date();
+        await tx.subscription.update({
+          where: { userId },
+          data: {
+            status: 'PAST_DUE',
+            gracePeriodEndsAt: current.gracePeriodEndsAt ?? graceEnds,
+            dunningNotifiedAt: current.dunningNotifiedAt ?? now,
+          },
+        });
+        if (!current.dunningNotifiedAt) {
+          const user = await tx.user.findUnique({
+            where: { id: userId },
+            select: { email: true },
+          });
+          dunningEmailTo = user?.email ?? null;
+        }
       }
       const usage = await tx.usageCredit.findUniqueOrThrow({ where: { userId } });
       await event(
@@ -780,12 +1065,20 @@ export async function handleRazorpayWebhook(
       );
       return { applied: true, duplicate: false };
     });
+    if (dunningEmailTo) {
+      void sendSystemEmail({
+        to: dunningEmailTo,
+        subject: 'AI JobPilot · Action needed: payment failed',
+        text: `Your recent Razorpay payment failed. Your paid access remains active during a ${env.DUNNING_GRACE_DAYS}-day grace period until ${graceEnds.toISOString().slice(0, 10)}. Please retry checkout in Billing to keep your plan active.`,
+      }).catch(() => {});
+    }
     return { received: true, ...res };
   }
   if (refund) {
     const refundId = typeof refundEntity?.id === 'string' ? refundEntity.id : paymentId;
     if (!refundId) return { received: true, ignored: true };
     const refundEventId = `razorpay:refund:${refundId}`;
+    let shouldReverseReferral = false;
     const res = await serial(userId, async (tx) => {
       const existingEvent = await tx.billingEvent.findUnique({
         where: { externalEventId: refundEventId },
@@ -799,18 +1092,51 @@ export async function handleRazorpayWebhook(
       const usage = await tx.usageCredit.findUniqueOrThrow({ where: { userId } });
       const free = (await getConfiguredPlans(tx)).FREE;
       let balance = usage.aiCreditsRemaining;
-      if (
+      const matchesPayment =
         current?.provider === 'RAZORPAY' &&
         !current.complimentary &&
         !(await stale(tx, userId, eventAt)) &&
-        (paymentEntity?.status === 'refunded' ||
-          fullyRefunded(paymentEntity?.amount, paymentEntity?.amount_refunded) ||
-          ((current.planCode === 'PRO' || current.planCode === 'SCALE') &&
-            refundEntity?.currency === 'INR' &&
-            fullyRefunded(INR_AMOUNTS_PAISE[current.planCode], refundEntity.amount))) &&
         paymentId &&
-        current.providerPaymentId === paymentId
-      ) {
+        current.providerPaymentId === paymentId;
+
+      const matchingInvoice =
+        matchesPayment && paymentId
+          ? await tx.invoice.findFirst({
+              where: { userId, providerPaymentId: paymentId },
+              orderBy: { createdAt: 'desc' },
+              select: { totalPaise: true },
+            })
+          : null;
+
+      const isFullRefund = Boolean(
+        matchesPayment &&
+          (paymentEntity?.status === 'refunded' ||
+            fullyRefunded(paymentEntity?.amount, paymentEntity?.amount_refunded) ||
+            (refundEntity?.currency === 'INR' &&
+              (fullyRefunded(matchingInvoice?.totalPaise, refundEntity.amount) ||
+                ((current.planCode === 'PRO' || current.planCode === 'SCALE') &&
+                  fullyRefunded(INR_AMOUNTS_PAISE[current.planCode], refundEntity.amount))))),
+      );
+      const refundAmountPaise =
+        typeof refundEntity?.amount === 'number' && refundEntity.amount > 0
+          ? Math.trunc(refundEntity.amount)
+          : typeof paymentEntity?.amount_refunded === 'number' && paymentEntity.amount_refunded > 0
+            ? Math.trunc(paymentEntity.amount_refunded)
+            : (matchingInvoice?.totalPaise ?? null);
+
+      if (matchesPayment) {
+        await createCreditNoteForRefund(tx, {
+          userId,
+          providerPaymentId: paymentId,
+          providerRefundId: refundId,
+          externalEventId: refundEventId,
+          refundAmountPaise,
+          isFullRefund,
+          reason: isFullRefund ? 'Razorpay full refund' : 'Razorpay partial refund',
+        });
+      }
+
+      if (matchesPayment && isFullRefund) {
         balance = Math.max(0, free.monthlyAiCredits - usage.monthlyUsed) + usage.bonusRemaining;
         await advance(tx, userId, eventAt);
         await tx.subscription.update({
@@ -818,23 +1144,30 @@ export async function handleRazorpayWebhook(
           data: {
             planCode: PlanCode.FREE,
             status: 'CANCELED',
-
+            gracePeriodEndsAt: null,
+            pendingPlanCode: null,
+            pendingBillingInterval: null,
+            pendingPlanEffectiveAt: null,
             dailyOverride: null,
           },
         });
         await tx.usageCredit.update({ where: { userId }, data: { aiCreditsRemaining: balance } });
+        shouldReverseReferral = true;
       }
       await event(
         tx,
         userId,
         'PAYMENT_REFUNDED',
-        'Razorpay payment refunded',
+        isFullRefund ? 'Razorpay payment refunded' : 'Razorpay partial refund',
         balance - usage.aiCreditsRemaining,
         balance,
         refundEventId,
       );
       return { applied: true, duplicate: false };
     });
+    if (shouldReverseReferral) {
+      await reverseReferralForRefund(userId);
+    }
     return { received: true, ...res };
   }
   if (parsed.event === 'subscription.cancelled' || parsed.event === 'subscription.halted') {

@@ -1,0 +1,323 @@
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  AdminCostPerUserResponseSchema,
+  AdminCouponSchema,
+  AdminCreateCouponSchema,
+  AdminReconciliationReportSchema,
+} from '@jobpilot/shared';
+import { authorized, useSession } from '@/api/client';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { formatInrPaise } from './InvoicePrintModal';
+
+export function AdminBillingPanels() {
+  const user = useSession();
+  const client = useQueryClient();
+  const [costPage, setCostPage] = useState(1);
+  const [couponCode, setCouponCode] = useState('');
+  const [discountType, setDiscountType] = useState<'PERCENT' | 'FIXED_PAISE'>('PERCENT');
+  const [discountValue, setDiscountValue] = useState('20');
+  const [maxRedemptions, setMaxRedemptions] = useState('');
+
+  const reconQuery = useQuery({
+    queryKey: ['admin-billing-reconciliation', user?.id],
+    queryFn: async () =>
+      AdminReconciliationReportSchema.parse(await authorized('/admin/billing/reconciliation')),
+  });
+
+  const costQuery = useQuery({
+    queryKey: ['admin-billing-cost-per-user', user?.id, costPage],
+    queryFn: async () =>
+      AdminCostPerUserResponseSchema.parse(
+        await authorized(`/admin/billing/cost-per-user?page=${costPage}&limit=10`),
+      ),
+  });
+
+  const couponsQuery = useQuery({
+    queryKey: ['admin-billing-coupons', user?.id],
+    queryFn: async () => AdminCouponSchema.array().parse(await authorized('/admin/billing/coupons')),
+  });
+
+  const createCoupon = useMutation({
+    mutationFn: async () => {
+      const payload = AdminCreateCouponSchema.parse({
+        code: couponCode,
+        discountType,
+        discountValue: Number(discountValue),
+        maxRedemptions: maxRedemptions ? Number(maxRedemptions) : null,
+        active: true,
+      });
+      return AdminCouponSchema.parse(await authorized('/admin/billing/coupons', 'POST', payload));
+    },
+    onSuccess: async () => {
+      setCouponCode('');
+      setMaxRedemptions('');
+      await client.invalidateQueries({ queryKey: ['admin-billing-coupons', user?.id] });
+    },
+  });
+
+  const recon = reconQuery.data;
+  const cost = costQuery.data;
+  const coupons = couponsQuery.data;
+
+  return (
+    <div className="space-y-6">
+      <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-semibold text-foreground">Billing reconciliation report</h3>
+            <p className="text-xs text-muted-foreground">
+              Compares recorded payment events against issued GST invoices and refund credit notes.
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            loading={reconQuery.isFetching}
+            onClick={() => void reconQuery.refetch()}
+          >
+            Refresh reconciliation
+          </Button>
+        </div>
+
+        {recon && (
+          <>
+            <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+              <div className="rounded-xl border border-border bg-background/60 p-3">
+                <span className="text-muted-foreground">Gross billed</span>
+                <strong className="mt-1 block text-base">
+                  {formatInrPaise(recon.summary.grossBilledPaise)}
+                </strong>
+              </div>
+              <div className="rounded-xl border border-border bg-background/60 p-3">
+                <span className="text-muted-foreground">Refunded</span>
+                <strong className="mt-1 block text-base">
+                  {formatInrPaise(recon.summary.refundedPaise)}
+                </strong>
+              </div>
+              <div className="rounded-xl border border-border bg-background/60 p-3">
+                <span className="text-muted-foreground">Net revenue</span>
+                <strong className="mt-1 block text-base">
+                  {formatInrPaise(recon.summary.netBilledPaise)}
+                </strong>
+              </div>
+              <div className="rounded-xl border border-border bg-background/60 p-3">
+                <span className="text-muted-foreground">Mismatches</span>
+                <strong className="mt-1 block text-base">{recon.summary.mismatchCount}</strong>
+              </div>
+            </div>
+
+            {recon.mismatches.length === 0 ? (
+              <p className="text-xs text-emerald-600 dark:text-emerald-400">
+                All {recon.summary.totalInvoicesIssued} invoices and{' '}
+                {recon.summary.totalCreditNotesIssued} credit notes reconcile cleanly.
+              </p>
+            ) : (
+              <ul className="divide-y divide-border text-xs">
+                {recon.mismatches.map((m, idx) => (
+                  <li key={`${m.kind}-${m.referenceId}-${idx}`} className="py-2">
+                    <Badge variant="destructive" className="mr-2">
+                      {m.kind}
+                    </Badge>
+                    <span className="font-medium">{m.referenceId}</span> · {m.details}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </section>
+
+      <section className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-semibold text-foreground">Cost-per-user &amp; plan margins (30d)</h3>
+            <p className="text-xs text-muted-foreground">
+              Aggregated AI spend vs net billed revenue over the trailing 30 days.
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            loading={costQuery.isFetching}
+            onClick={() => void costQuery.refetch()}
+          >
+            Refresh costs
+          </Button>
+        </div>
+
+        {cost && (
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-border text-muted-foreground">
+                    <th className="py-2 pr-3">Plan</th>
+                    <th className="py-2 pr-3">Users</th>
+                    <th className="py-2 pr-3">Net revenue</th>
+                    <th className="py-2 pr-3">AI calls (30d)</th>
+                    <th className="py-2 pr-3">AI cost (USD)</th>
+                    <th className="py-2">Est. margin</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {cost.byPlan.map((row) => (
+                    <tr key={row.planCode}>
+                      <td className="py-2 pr-3 font-semibold">{row.planCode}</td>
+                      <td className="py-2 pr-3 tabular-nums">{row.activeUsers}</td>
+                      <td className="py-2 pr-3 tabular-nums">
+                        {formatInrPaise(row.netRevenuePaise)}
+                      </td>
+                      <td className="py-2 pr-3 tabular-nums">{row.aiRequests30d}</td>
+                      <td className="py-2 pr-3 tabular-nums">${row.aiCostUsd30d.toFixed(4)}</td>
+                      <td className="py-2 tabular-nums">
+                        {formatInrPaise(row.estimatedMarginPaise)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-border text-muted-foreground">
+                    <th className="py-2 pr-3">User</th>
+                    <th className="py-2 pr-3">Plan</th>
+                    <th className="py-2 pr-3">Net rev (30d)</th>
+                    <th className="py-2 pr-3">AI calls</th>
+                    <th className="py-2 pr-3">Credits used</th>
+                    <th className="py-2">Margin est.</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {cost.items.map((row) => (
+                    <tr key={row.userId}>
+                      <td className="py-2 pr-3">{row.email}</td>
+                      <td className="py-2 pr-3">{row.planCode}</td>
+                      <td className="py-2 pr-3 tabular-nums">
+                        {formatInrPaise(row.netRevenue30dPaise)}
+                      </td>
+                      <td className="py-2 pr-3 tabular-nums">{row.aiRequests30d}</td>
+                      <td className="py-2 pr-3 tabular-nums">{row.creditsUsed30d}</td>
+                      <td className="py-2 tabular-nums">
+                        {formatInrPaise(row.marginPaiseApprox)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex items-center gap-2 text-xs">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={costPage === 1}
+                onClick={() => setCostPage((p) => Math.max(1, p - 1))}
+              >
+                Prev
+              </Button>
+              <span>
+                Page {cost.page} of {Math.max(1, Math.ceil(cost.total / cost.limit))}
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={cost.page * cost.limit >= cost.total}
+                onClick={() => setCostPage((p) => p + 1)}
+              >
+                Next
+              </Button>
+            </div>
+          </>
+        )}
+      </section>
+
+      <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
+        <h3 className="font-semibold text-foreground">Promotional coupons</h3>
+        <form
+          className="flex flex-wrap items-end gap-2 text-xs"
+          onSubmit={(e) => {
+            e.preventDefault();
+            createCoupon.mutate();
+          }}
+        >
+          <label>
+            Code
+            <input
+              required
+              maxLength={40}
+              value={couponCode}
+              placeholder="WELCOME20"
+              className="field mt-1 w-32 uppercase"
+              onChange={(e) => setCouponCode(e.target.value)}
+            />
+          </label>
+          <label>
+            Type
+            <select
+              className="field mt-1 w-32"
+              value={discountType}
+              onChange={(e) => setDiscountType(e.target.value as 'PERCENT' | 'FIXED_PAISE')}
+            >
+              <option value="PERCENT">Percent (%)</option>
+              <option value="FIXED_PAISE">Fixed (paise)</option>
+            </select>
+          </label>
+          <label>
+            Value
+            <input
+              required
+              type="number"
+              min={1}
+              value={discountValue}
+              className="field mt-1 w-24"
+              onChange={(e) => setDiscountValue(e.target.value)}
+            />
+          </label>
+          <label>
+            Max uses
+            <input
+              type="number"
+              min={1}
+              value={maxRedemptions}
+              placeholder="Unlimited"
+              className="field mt-1 w-24"
+              onChange={(e) => setMaxRedemptions(e.target.value)}
+            />
+          </label>
+          <Button type="submit" size="sm" loading={createCoupon.isPending}>
+            Create coupon
+          </Button>
+        </form>
+        {createCoupon.isError && (
+          <p role="alert" className="text-xs text-destructive">
+            {createCoupon.error.message}
+          </p>
+        )}
+        {coupons && coupons.length > 0 && (
+          <ul className="divide-y divide-border text-xs">
+            {coupons.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <span>
+                  <strong className="font-mono">{c.code}</strong> ·{' '}
+                  {c.discountType === 'PERCENT'
+                    ? `${c.discountValue}% off`
+                    : `${formatInrPaise(c.discountValue)} off`}{' '}
+                  · {c.redemptionCount}
+                  {c.maxRedemptions ? `/${c.maxRedemptions}` : ''} redeemed
+                </span>
+                <Badge variant={c.active ? 'success' : 'outline'}>
+                  {c.active ? 'Active' : 'Inactive'}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}

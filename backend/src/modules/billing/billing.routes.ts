@@ -1,16 +1,27 @@
 import { Router, type Request } from 'express';
 import { z } from 'zod';
 import {
+  ApplyReferralSchema,
   CancelSubscriptionResultSchema,
   ChangePlanSchema,
   CheckoutRequestSchema,
+  CouponValidateRequestSchema,
   GrantCreditsSchema,
+  ProrationPreviewRequestSchema,
   VerifyRazorpayPaymentSchema,
 } from '@jobpilot/shared';
 import { requireAuth, requireVerified, actor } from '../auth/session.js';
 import { endpoint, limit } from '../../utils/endpoint.js';
-import { billing, cancelSubscription } from './billing.service.js';
+import {
+  billing,
+  cancelScheduledPlanChange,
+  cancelSubscription,
+  getProrationPreview,
+} from './billing.service.js';
 import { getUsageMeter } from './entitlements.js';
+import { getUserInvoiceDetail, listUserInvoices } from './invoices.js';
+import { applyReferralCode, getReferralOverview } from './referrals.js';
+import { validateCouponForPlan } from './coupons.js';
 import {
   createCheckout,
   handleRazorpayWebhook,
@@ -44,6 +55,73 @@ billingRouter.post(
   endpoint(async (req) =>
     billing(actor(req).id, { kind: 'PLAN', ...ChangePlanSchema.parse(req.body) }),
   ),
+);
+billingRouter.post(
+  '/proration-preview',
+  requireAuth,
+  endpoint(async (req) => {
+    const body = ProrationPreviewRequestSchema.parse(req.body);
+    return getProrationPreview(actor(req).id, body.targetPlanCode, body.targetInterval);
+  }),
+);
+billingRouter.post(
+  '/cancel-scheduled-change',
+  requireAuth,
+  requireVerified,
+  throttle,
+  endpoint(async (req) => {
+    empty.parse(req.body ?? {});
+    return cancelScheduledPlanChange(actor(req).id);
+  }),
+);
+billingRouter.get(
+  '/invoices',
+  requireAuth,
+  endpoint(async (req) => {
+    empty.parse(req.query);
+    return listUserInvoices(actor(req).id);
+  }),
+);
+billingRouter.get(
+  '/invoices/:invoiceId',
+  requireAuth,
+  endpoint(async (req) => {
+    empty.parse(req.query);
+    const invoiceId = z.string().uuid().parse(req.params.invoiceId);
+    return getUserInvoiceDetail(actor(req).id, invoiceId);
+  }),
+);
+billingRouter.get(
+  '/referral',
+  requireAuth,
+  endpoint(async (req) => {
+    empty.parse(req.query);
+    return getReferralOverview(actor(req).id);
+  }),
+);
+billingRouter.post(
+  '/referral/apply',
+  requireAuth,
+  requireVerified,
+  throttle,
+  endpoint(async (req) => {
+    const body = ApplyReferralSchema.parse(req.body);
+    return applyReferralCode(actor(req).id, body.code, req.ip, body.deviceId);
+  }),
+);
+billingRouter.post(
+  '/coupon/validate',
+  requireAuth,
+  throttle,
+  endpoint(async (req) => {
+    const body = CouponValidateRequestSchema.parse(req.body);
+    return validateCouponForPlan({
+      userId: actor(req).id,
+      code: body.code,
+      planCode: body.planCode,
+      billingInterval: body.billingInterval,
+    });
+  }),
 );
 billingRouter.post(
   '/credits/topup',

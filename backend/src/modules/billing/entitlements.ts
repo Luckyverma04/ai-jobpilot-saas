@@ -5,7 +5,13 @@ import { AppError } from '../../utils/AppError.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { db, lock } from '../auth/session.js';
 import { initialize } from '../job-preferences/preferences.service.js';
-import { getConfiguredPlans, refresh, resolvePlanTier } from './ledger.js';
+import {
+  findSubscriptionOrThrowSafe,
+  findSubscriptionSafe,
+  getConfiguredPlans,
+  refresh,
+  resolvePlanTier,
+} from './ledger.js';
 import type { BudgetPool } from '../ai/budget.js';
 
 export async function getUserEntitlementsAndPool(
@@ -20,7 +26,7 @@ export async function getUserEntitlementsAndPool(
   currentPeriodEnd: Date;
 }> {
   await initialize(tx, userId);
-  const plan = await tx.subscription.findUniqueOrThrow({ where: { userId } });
+  const plan = await findSubscriptionOrThrowSafe(tx, userId);
   const catalog = await getConfiguredPlans(tx);
   assertOwnership(userId, plan);
   const resolved = resolvePlanTier(plan, catalog);
@@ -38,7 +44,7 @@ export async function getUserEntitlementsAndPool(
 }
 
 export async function getPoolForUser(userId: string, tx: Prisma.TransactionClient = db()): Promise<BudgetPool> {
-  const plan = await tx.subscription.findUnique({ where: { userId } });
+  const plan = await findSubscriptionSafe(tx, userId);
   if (!plan) return 'FREE';
   assertOwnership(userId, plan);
   if (
@@ -56,7 +62,7 @@ export async function consumeQuickSearchQuota(userId: string) {
     async (tx) => {
       await lock(tx, userId);
       const { entitlements, pool } = await getUserEntitlementsAndPool(tx, userId);
-      const plan = await tx.subscription.findUniqueOrThrow({ where: { userId } });
+      const plan = await findSubscriptionOrThrowSafe(tx, userId);
       const rawCredit = await tx.usageCredit.findUniqueOrThrow({ where: { userId } });
       const credit = await refresh(tx, userId, plan, rawCredit);
       if (credit.dailySearchesUsed >= entitlements.quickSearchesPerDay) {
@@ -158,7 +164,7 @@ export async function getUsageMeter(userId: string): Promise<UsageMeterDto> {
       await lock(tx, userId);
       const { entitlements, planCode, complimentary, status, currentPeriodEnd } =
         await getUserEntitlementsAndPool(tx, userId);
-      const plan = await tx.subscription.findUniqueOrThrow({ where: { userId } });
+      const plan = await findSubscriptionOrThrowSafe(tx, userId);
       const rawCredit = await tx.usageCredit.findUniqueOrThrow({ where: { userId } });
       const credit = await refresh(tx, userId, plan, rawCredit);
       const pref = await tx.jobPreference.findUnique({

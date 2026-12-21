@@ -1,5 +1,7 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import { releaseStaleReservations } from '../billing/ledger.js';
+import { processScheduledBillingTransitions } from '../billing/billing.service.js';
+import { settleMaturedReferrals } from '../billing/referrals.js';
 import { z } from 'zod';
 import {
   fixedFeeds,
@@ -521,8 +523,15 @@ export async function runMaintenanceCycle(
         storage = { removed: drained.removed, failed: drained.failed };
       }
       let reservations = { released: 0 };
+      let billingMaintenance = { scheduledTransitions: 0, settledReferrals: 0 };
       if (passed()) stoppedEarly = true;
-      else reservations = { released: await releaseStaleReservations() };
+      else {
+        reservations = { released: await releaseStaleReservations() };
+        billingMaintenance = {
+          scheduledTransitions: await processScheduledBillingTransitions(50),
+          settledReferrals: await settleMaturedReferrals(50),
+        };
+      }
       if (passed()) stoppedEarly = true;
       const summary = {
         syncCount: syncResults.length,
@@ -532,6 +541,7 @@ export async function runMaintenanceCycle(
         digests,
         storage,
         reservations,
+        billingMaintenance,
         stoppedEarly,
       };
       const status =

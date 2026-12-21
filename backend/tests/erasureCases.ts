@@ -251,6 +251,47 @@ export function erasureTests(database: () => PrismaClient) {
         balance: 0,
       },
     });
+    const invoice = await db.invoice.create({
+      data: {
+        userId,
+        invoiceNumber: 'JP-2026-900001',
+        kind: 'SUBSCRIPTION',
+        status: 'PAID',
+        planCode: 'PRO',
+        billingInterval: 'MONTHLY',
+        currency: 'INR',
+        subtotalPaise: 149900,
+        taxRateBps: 1800,
+        taxPaise: 26982,
+        totalPaise: 176882,
+        periodStart: new Date(),
+        periodEnd: new Date(Date.now() + 30 * 86_400_000),
+        customerName: 'Erase User',
+        customerEmail: 'erase@example.org',
+        lines: [{ description: 'Pro Plan', quantity: 1, unitAmountPaise: 149900, amountPaise: 149900 }],
+      },
+    });
+    const creditNote = await db.creditNote.create({
+      data: {
+        userId,
+        invoiceId: invoice.id,
+        creditNoteNumber: 'CN-2026-900001',
+        reason: 'Test refund',
+        subtotalPaise: 149900,
+        taxPaise: 26982,
+        totalPaise: 176882,
+      },
+    });
+    await db.referralCode.create({ data: { userId, code: 'ERASE001' } });
+    const refCoupon = await db.coupon.create({
+      data: { code: 'ERASECOUPON', discountType: 'PERCENT', discountValue: 10 },
+    });
+    await db.couponRedemption.create({
+      data: { couponId: refCoupon.id, userId, invoiceId: invoice.id, discountPaise: 14990 },
+    });
+    await db.referral.create({
+      data: { referrerUserId: other.id, refereeUserId: userId, code: 'KEEP001' },
+    });
     const usage = {
       userId,
       operation: 'test',
@@ -275,6 +316,21 @@ export function erasureTests(database: () => PrismaClient) {
       accountStatus: 'SUSPENDED',
     });
     expect(await db.billingEvent.findUnique({ where: { id: receipt.id } })).not.toBeNull();
+    expect(await db.invoice.findUnique({ where: { id: invoice.id } })).toMatchObject({
+      userId: null,
+      customerName: null,
+      customerEmail: null,
+    });
+    expect(await db.creditNote.findUnique({ where: { id: creditNote.id } })).toMatchObject({
+      userId: null,
+    });
+    expect(await db.referralCode.count({ where })).toBe(0);
+    expect(await db.couponRedemption.count({ where })).toBe(0);
+    expect(
+      await db.referral.count({
+        where: { OR: [{ referrerUserId: userId }, { refereeUserId: userId }] },
+      }),
+    ).toBe(0);
     for (const id of [userId, other.id]) {
       const expected = id === userId ? 0 : 1;
       const filter = { where: { userId: id } };

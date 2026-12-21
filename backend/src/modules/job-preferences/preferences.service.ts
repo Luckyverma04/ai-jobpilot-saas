@@ -1,4 +1,9 @@
-import { getConfiguredPlans, resolvePlanTier, refresh } from '../billing/ledger.js';
+import {
+  getConfiguredPlans,
+  resolvePlanTier,
+  refresh,
+  upsertSubscriptionSafe,
+} from '../billing/ledger.js';
 import { AppError } from '../../utils/AppError.js';
 import type { JobPreference, Prisma } from '@prisma/client';
 import { JobPreferenceSchema, type UpdateJobPreferenceDto } from '@jobpilot/shared';
@@ -15,7 +20,7 @@ export async function initialize(tx: Prisma.TransactionClient, userId: string) {
   const where = { userId };
   const tomorrow = new Date();
   tomorrow.setUTCHours(24, 0, 0, 0);
-  const plan = await tx.subscription.upsert({ where, create: where, update: {} });
+  const plan = await upsertSubscriptionSafe(tx, userId);
   const credits = await tx.usageCredit.upsert({
     where,
     create: { userId, dailyResetAt: tomorrow },

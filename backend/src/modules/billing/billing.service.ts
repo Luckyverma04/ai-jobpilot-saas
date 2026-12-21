@@ -1,4 +1,9 @@
-import { BillingOverviewSchema, type GrantCreditsDto, type PlanCode } from '@jobpilot/shared';
+import {
+  BillingOverviewSchema,
+  PlanCode,
+  type BillingIntervalDto,
+  type GrantCreditsDto,
+} from '@jobpilot/shared';
 import { env } from '../../config/env.js';
 import { AppError } from '../../utils/AppError.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
@@ -14,15 +19,27 @@ import {
 import { db } from '../auth/session.js';
 import { cancelStripeAtPeriodEnd, stripeCancelable } from './stripe.js';
 import { livePaymentsEnabled, razorpayConfigured, stripeConfigured } from './payments.js';
+import {
+  calculateProration,
+  getOverLimitWarnings,
+  periodDaysForInterval,
+  syntheticPaymentOrderId,
+} from './proration.js';
+import { createInvoiceForPayment } from './invoices.js';
 
 type Action =
-  | { kind: 'PLAN'; planCode: PlanCode }
+  | {
+      kind: 'PLAN';
+      planCode: PlanCode;
+      billingInterval?: BillingIntervalDto;
+      schedule?: boolean;
+    }
   | { kind: 'GRANT'; grant: GrantCreditsDto }
   | { kind: 'QUOTA_RESET' };
 
 export async function billing(userId: string, action?: Action) {
   const sandbox = env.NODE_ENV !== 'production' && env.ENABLE_BILLING_SANDBOX;
-  if (action && !sandbox)
+  if (action && action.kind !== 'PLAN' && !sandbox)
     throw new AppError(403, 'SANDBOX_DISABLED', 'Billing changes require the development sandbox.');
   return serial(userId, async (tx) => {
     const where = { userId };
@@ -34,40 +51,140 @@ export async function billing(userId: string, action?: Action) {
     assertOwnership(userId, pref);
     assertOwnership(userId, usage);
     const before = usage.aiCreditsRemaining;
-    if (action?.kind === 'PLAN' && plan.planCode !== action.planCode) {
-      const target = catalog[action.planCode];
-      const currentTier = resolvePlanTier(plan, catalog);
-      const limit =
-        pref.maxApplicationsPerDay === currentTier.maxDailyApplications
-          ? target.maxDailyApplications
-          : Math.min(pref.maxApplicationsPerDay, target.maxDailyApplications);
-      const balance =
-        Math.max(0, target.monthlyAiCredits - usage.monthlyUsed) + usage.bonusRemaining;
-      const previous = plan.planCode;
-      plan = await tx.subscription.update({
-        where,
-        data: {
-          planCode: action.planCode,
-          status: 'ACTIVE',
-          complimentary: false,
-          provider: null,
-          providerSubscriptionId: null,
-          providerCustomerId: null,
-          providerPaymentId: null,
-          providerOrderId: null,
-          dailyOverride: null,
-        },
+
+    if (action?.kind === 'PLAN') {
+      const currentCode =
+        plan.planCode === PlanCode.SCALE
+          ? PlanCode.SCALE
+          : plan.planCode === PlanCode.PRO
+            ? PlanCode.PRO
+            : PlanCode.FREE;
+      const currentInterval = (
+        plan.billingInterval === 'YEARLY' ? 'YEARLY' : 'MONTHLY'
+      ) as BillingIntervalDto;
+      const targetInterval = (
+        action.planCode === PlanCode.FREE
+          ? 'MONTHLY'
+          : (action.billingInterval ?? currentInterval)
+      ) as BillingIntervalDto;
+
+      const quote = calculateProration({
+        currentPlanCode: currentCode,
+        targetPlanCode: action.planCode,
+        currentInterval,
+        targetInterval,
+        currentPeriodEnd: plan.currentPeriodEnd,
       });
-      pref = await tx.jobPreference.update({ where, data: { maxApplicationsPerDay: limit } });
-      usage = await tx.usageCredit.update({ where, data: { aiCreditsRemaining: balance } });
-      await event(
-        tx,
-        userId,
-        action.kind,
-        'Sandbox plan change · ' + previous + ' → ' + action.planCode,
-        balance - before,
-        balance,
-      );
+      const shouldScheduleDowngrade =
+        quote.direction === 'DOWNGRADE' &&
+        (action.schedule === true || plan.provider !== null);
+
+      if (!shouldScheduleDowngrade && !sandbox) {
+        throw new AppError(
+          403,
+          'SANDBOX_DISABLED',
+          'Billing changes require the development sandbox.',
+        );
+      }
+
+      if (shouldScheduleDowngrade) {
+        const effectiveAt = plan.currentPeriodEnd ?? tomorrow();
+        plan = await tx.subscription.update({
+          where,
+          data: {
+            pendingPlanCode: action.planCode,
+            pendingBillingInterval: targetInterval,
+            pendingPlanEffectiveAt: effectiveAt,
+          },
+        });
+        await event(
+          tx,
+          userId,
+          'PLAN_CHANGE_SCHEDULED',
+          `Scheduled downgrade · ${currentCode} → ${action.planCode} on ${effectiveAt.toISOString().slice(0, 10)}`,
+          0,
+          before,
+        );
+      } else if (currentCode !== action.planCode || currentInterval !== targetInterval) {
+        const target = catalog[action.planCode];
+        const currentTier = resolvePlanTier(plan, catalog);
+        const limit =
+          pref.maxApplicationsPerDay === currentTier.maxDailyApplications
+            ? target.maxDailyApplications
+            : Math.min(pref.maxApplicationsPerDay, target.maxDailyApplications);
+        const balance =
+          Math.max(0, target.monthlyAiCredits - usage.monthlyUsed) + usage.bonusRemaining;
+        const previous = plan.planCode;
+        const now = new Date();
+        const needsNewPeriodEnd =
+          currentCode === PlanCode.FREE ||
+          currentInterval !== targetInterval ||
+          !plan.currentPeriodEnd ||
+          plan.currentPeriodEnd <= now;
+        const nextPeriodEnd =
+          action.planCode === PlanCode.FREE
+            ? plan.currentPeriodEnd
+            : needsNewPeriodEnd
+              ? new Date(now.getTime() + periodDaysForInterval(targetInterval) * 86_400_000)
+              : plan.currentPeriodEnd;
+
+        plan = await tx.subscription.update({
+          where,
+          data: {
+            planCode: action.planCode,
+            billingInterval: action.planCode === PlanCode.FREE ? 'MONTHLY' : targetInterval,
+            pendingPlanCode: null,
+            pendingBillingInterval: null,
+            pendingPlanEffectiveAt: null,
+            gracePeriodEndsAt: null,
+            status: 'ACTIVE',
+            complimentary: false,
+            provider: null,
+            providerSubscriptionId: null,
+            providerCustomerId: null,
+            providerPaymentId: null,
+            providerOrderId: null,
+            dailyOverride: null,
+            ...(nextPeriodEnd ? { currentPeriodEnd: nextPeriodEnd } : {}),
+          },
+        });
+        pref = await tx.jobPreference.update({ where, data: { maxApplicationsPerDay: limit } });
+        usage = await tx.usageCredit.update({ where, data: { aiCreditsRemaining: balance } });
+        await event(
+          tx,
+          userId,
+          action.kind,
+          'Sandbox plan change · ' + previous + ' → ' + action.planCode,
+          balance - before,
+          balance,
+        );
+        if (quote.immediate && quote.proratedChargePaise > 0) {
+          const periodStart = now;
+          const periodEnd =
+            nextPeriodEnd ??
+            new Date(now.getTime() + periodDaysForInterval(targetInterval) * 86_400_000);
+          await createInvoiceForPayment(tx, {
+            userId,
+            kind:
+              previous !== PlanCode.FREE && quote.unusedCreditPaise > 0
+                ? 'UPGRADE_PRORATION'
+                : 'SUBSCRIPTION',
+            planCode: action.planCode,
+            billingInterval: targetInterval,
+            totalPaise: quote.proratedChargePaise,
+            prorationCreditPaise: quote.unusedCreditPaise,
+            provider: 'SANDBOX',
+            providerOrderId: syntheticPaymentOrderId('sbx_ord'),
+            providerPaymentId: syntheticPaymentOrderId('sbx_pay'),
+            periodStart,
+            periodEnd,
+            description:
+              previous !== PlanCode.FREE && quote.unusedCreditPaise > 0
+                ? `Plan upgrade · ${previous} → ${action.planCode} (prorated)`
+                : `AI JobPilot ${action.planCode} plan (sandbox)`,
+          });
+        }
+      }
     } else if (action?.kind === 'GRANT') {
       const { amount, reason } = action.grant;
       if (before + amount > 1000000)
@@ -111,6 +228,7 @@ export async function billing(userId: string, action?: Action) {
 
     const resolvedTier = resolvePlanTier(plan, catalog);
     const entitlements = resolvedTier.effectiveEntitlements;
+    const overLimitWarnings = await getOverLimitWarnings(tx, userId, entitlements);
     const {
       monthlyUsed,
       bonusRemaining,
@@ -136,6 +254,16 @@ export async function billing(userId: string, action?: Action) {
         status: plan.status,
         currentPeriodEnd: plan.currentPeriodEnd?.toISOString(),
         adminNote: plan.adminNote ?? null,
+        billingInterval: plan.billingInterval === 'YEARLY' ? 'YEARLY' : 'MONTHLY',
+        pendingPlanCode: (plan.pendingPlanCode as PlanCode | null) ?? null,
+        pendingBillingInterval:
+          plan.pendingBillingInterval === 'YEARLY'
+            ? 'YEARLY'
+            : plan.pendingBillingInterval === 'MONTHLY'
+              ? 'MONTHLY'
+              : null,
+        pendingPlanEffectiveAt: plan.pendingPlanEffectiveAt?.toISOString() ?? null,
+        gracePeriodEndsAt: plan.gracePeriodEndsAt?.toISOString() ?? null,
       },
       usage: {
         monthlyUsed,
@@ -175,8 +303,93 @@ export async function billing(userId: string, action?: Action) {
           createdAt: createdAt.toISOString(),
         };
       }),
+      overLimitWarnings,
     });
   });
+}
+
+export async function getProrationPreview(
+  userId: string,
+  targetPlanCode: PlanCode,
+  targetInterval?: BillingIntervalDto,
+) {
+  return serial(userId, async (tx) => {
+    const pref = await initialize(tx, userId);
+    assertOwnership(userId, pref);
+    const plan = await tx.subscription.findUniqueOrThrow({ where: { userId } });
+    assertOwnership(userId, plan);
+    const currentCode =
+      plan.planCode === PlanCode.SCALE
+        ? PlanCode.SCALE
+        : plan.planCode === PlanCode.PRO
+          ? PlanCode.PRO
+          : PlanCode.FREE;
+    const currentInterval = (
+      plan.billingInterval === 'YEARLY' ? 'YEARLY' : 'MONTHLY'
+    ) as BillingIntervalDto;
+    const resolvedTargetInterval = (
+      targetPlanCode === PlanCode.FREE ? 'MONTHLY' : (targetInterval ?? currentInterval)
+    ) as BillingIntervalDto;
+    return calculateProration({
+      currentPlanCode: currentCode,
+      targetPlanCode,
+      currentInterval,
+      targetInterval: resolvedTargetInterval,
+      currentPeriodEnd: plan.currentPeriodEnd,
+    });
+  });
+}
+
+export async function cancelScheduledPlanChange(userId: string) {
+  await serial(userId, async (tx) => {
+    const sub = await tx.subscription.findUnique({ where: { userId } });
+    if (!sub || !sub.pendingPlanCode) {
+      throw new AppError(404, 'NO_SCHEDULED_CHANGE', 'No scheduled plan change to cancel.');
+    }
+    assertOwnership(userId, sub);
+    await tx.subscription.update({
+      where: { userId },
+      data: {
+        pendingPlanCode: null,
+        pendingBillingInterval: null,
+        pendingPlanEffectiveAt: null,
+      },
+    });
+    const usage = await tx.usageCredit.findUniqueOrThrow({ where: { userId } });
+    await event(
+      tx,
+      userId,
+      'PLAN_CHANGE_CANCELLED',
+      `Cancelled scheduled change to ${sub.pendingPlanCode}`,
+      0,
+      usage.aiCreditsRemaining,
+    );
+  });
+  return billing(userId);
+}
+
+export async function processScheduledBillingTransitions(limit = 50): Promise<number> {
+  const now = new Date();
+  const due = await db().subscription.findMany({
+    where: {
+      OR: [
+        { pendingPlanCode: { not: null }, pendingPlanEffectiveAt: { lte: now } },
+        { status: 'PAST_DUE', gracePeriodEndsAt: { lte: now } },
+      ],
+    },
+    select: { userId: true },
+    take: limit,
+  });
+  let processed = 0;
+  for (const row of due) {
+    try {
+      await billing(row.userId);
+      processed++;
+    } catch {
+      /* Suspended/erased accounts are skipped. */
+    }
+  }
+  return processed;
 }
 
 const noCancelable = () =>
@@ -221,6 +434,14 @@ export async function cancelSubscription(userId: string) {
       );
     }
     const end = stripe.currentPeriodEnd ?? latest.currentPeriodEnd;
+    await tx.subscription.update({
+      where: { userId },
+      data: {
+        pendingPlanCode: PlanCode.FREE,
+        pendingBillingInterval: 'MONTHLY',
+        pendingPlanEffectiveAt: end ?? null,
+      },
+    });
     return { cancelAtPeriodEnd: true as const, currentPeriodEnd: end ? end.toISOString() : null };
   });
 }
