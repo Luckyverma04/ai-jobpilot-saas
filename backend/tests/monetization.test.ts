@@ -647,13 +647,15 @@ it('supports coupons, dunning PAST_DUE grace period with email, admin cost-per-u
 
   // Cost-per-user analytics reports net revenue & AI cost per plan
   await db.aiRequestLog.create({
-    userId: buyer.userId,
-    operation: 'AI_RESUME_ANALYSIS',
-    vendor: 'gemini',
-    model: 'gemini-3.6-flash',
-    success: true,
-    latencyMs: 120,
-    estimatedCostUsd: 0.01,
+    data: {
+      userId: buyer.userId,
+      operation: 'AI_RESUME_ANALYSIS',
+      vendor: 'gemini',
+      model: 'gemini-3.6-flash',
+      success: true,
+      latencyMs: 120,
+      estimatedCostUsd: 0.01,
+    },
   });
   const costAnalytics = await api
     .get('/api/v1/admin/billing/cost-per-user')
@@ -671,4 +673,62 @@ it('supports coupons, dunning PAST_DUE grace period with email, admin cost-per-u
   expect(invAfter.customerName).toBeNull();
   expect(invAfter.customerEmail).toBeNull();
   expect(await db.couponRedemption.count({ where: { userId: buyer.userId } })).toBe(0);
+});
+
+it('ignores customer-set Razorpay payment notes: plan terms come from the server receipt', async () => {
+  env.RAZORPAY_KEY_ID = 'rzp_test_123';
+  env.RAZORPAY_KEY_SECRET = 'rzp_secret_123';
+  env.RAZORPAY_WEBHOOK_SECRET = 'rzp_wh_123';
+  const buyer = await makeUser({ fullName: 'Notes Tamper', email: 'notes-tamper@example.com' });
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValueOnce(Response.json({ id: 'order_tamper_1', amount: 149900, currency: 'INR' })),
+  );
+  const checkout = await api
+    .post('/api/v1/billing/checkout')
+    .set('Authorization', buyer.token)
+    .send({ provider: 'RAZORPAY', planCode: 'PRO', billingInterval: 'MONTHLY' })
+    .expect(200);
+  expect(checkout.body.data.amount).toBe(149900);
+
+  // The browser can attach arbitrary notes to the payment. Claim a yearly plan for the monthly price.
+  const body = JSON.stringify({
+    event: 'payment.captured',
+    payload: {
+      payment: {
+        entity: {
+          id: 'pay_tamper_1',
+          order_id: 'order_tamper_1',
+          amount: 149900,
+          currency: 'INR',
+          status: 'captured',
+          notes: {
+            userId: buyer.userId,
+            planCode: 'PRO',
+            billingInterval: 'YEARLY',
+            expectedTotalPaise: '149900',
+            discountPaise: '99999',
+            couponCode: 'FAKE',
+          },
+        },
+      },
+    },
+  });
+  await api
+    .post('/api/v1/billing/webhooks/razorpay')
+    .set('x-razorpay-signature', signRazorpay(body))
+    .set('Content-Type', 'application/json')
+    .send(body)
+    .expect(200);
+
+  const sub = await db.subscription.findUniqueOrThrow({ where: { userId: buyer.userId } });
+  expect(sub.planCode).toBe('PRO');
+  expect(sub.billingInterval).toBe('MONTHLY');
+  const days = (sub.currentPeriodEnd!.getTime() - Date.now()) / 86_400_000;
+  expect(days).toBeLessThan(40);
+  const invoice = await db.invoice.findFirstOrThrow({ where: { userId: buyer.userId } });
+  expect(invoice.billingInterval).toBe('MONTHLY');
+  expect(invoice.discountPaise).toBe(0);
+  expect(invoice.couponCode).toBeNull();
 });

@@ -291,7 +291,8 @@ export async function createCheckout(userId: string, input: CheckoutRequestDto) 
       'Razorpay order · ' +
         input.planCode +
         (couponCode ? ` · coupon=${couponCode}` : '') +
-        ` · interval=${targetInterval} · total=${amount}`,
+        ` · interval=${targetInterval} · total=${amount}` +
+        ` · discount=${discountPaise} · credit=${proration.unusedCreditPaise}`,
       0,
       credit.aiCreditsRemaining,
       'razorpay:order:' + order.id + ':' + input.planCode,
@@ -564,15 +565,11 @@ export async function verifyRazorpayCheckout(userId: string, input: VerifyRazorp
   assertOwnership(userId, receipt);
   if (!env.RAZORPAY_KEY_ID || !/^pay_[a-zA-Z0-9_]+$/.test(input.paymentId))
     throw new AppError(400, 'PAYMENT_INVALID', 'Invalid payment');
-  const matchTotal = /total=(\d+)/.exec(receipt.description);
-  const expectedAmount = matchTotal
-    ? Number(matchTotal[1])
-    : INR_AMOUNTS_PAISE[input.planCode];
-  const billingInterval: BillingIntervalDto = receipt.description.includes('interval=YEARLY')
-    ? 'YEARLY'
-    : (input.billingInterval ?? 'MONTHLY');
-  const matchCoupon = /coupon=([A-Z0-9_-]+)/.exec(receipt.description);
-  const couponCode = matchCoupon?.[1] ?? input.couponCode ?? null;
+  // Never trust the client's interval or coupon: use the server-written receipt only.
+  const terms = razorpayReceiptTerms(receipt.description);
+  const expectedAmount = terms.totalPaise ?? INR_AMOUNTS_PAISE[input.planCode];
+  const billingInterval = terms.billingInterval;
+  const couponCode = terms.couponCode;
 
   const payment = await fetch('https://api.razorpay.com/v1/payments/' + input.paymentId, {
     redirect: 'error',
@@ -609,6 +606,25 @@ export async function verifyRazorpayCheckout(userId: string, input: VerifyRazorp
     description: `Razorpay payment · ${input.planCode}`,
   });
   return { verified: true };
+}
+
+/**
+ * Razorpay payment notes can be set by the customer's browser at checkout, so the plan terms
+ * (interval, total, coupon, discount, proration credit) are read only from the receipt this
+ * server wrote when it created the order.
+ */
+function razorpayReceiptTerms(description: string) {
+  const num = (key: string) => {
+    const m = new RegExp(`${key}=(\\d+)`).exec(description);
+    return m ? Number(m[1]) : null;
+  };
+  return {
+    billingInterval: (description.includes('interval=YEARLY') ? 'YEARLY' : 'MONTHLY') as BillingIntervalDto,
+    totalPaise: num('total'),
+    discountPaise: num('discount') ?? 0,
+    prorationCreditPaise: num('credit') ?? 0,
+    couponCode: /coupon=([A-Z0-9_-]+)/.exec(description)?.[1] ?? null,
+  };
 }
 
 async function paymentOwner(provider: 'STRIPE' | 'RAZORPAY', providerPaymentId: string) {
@@ -974,13 +990,15 @@ export async function handleRazorpayWebhook(
   ) {
     const rawPlan = receipt?.externalEventId?.split(':').at(-1) ?? notes.planCode;
     if (rawPlan !== 'PRO' && rawPlan !== 'SCALE') return { received: true, ignored: true };
+    // Order payments: terms come from our own receipt. Subscription charges: from the
+    // subscription's notes (set server-side), never from customer-settable payment notes.
+    const subNotes = (subEntity?.notes as Record<string, unknown> | undefined) ?? {};
+    const receiptTerms = receipt ? razorpayReceiptTerms(receipt.description) : null;
     const billingInterval: BillingIntervalDto =
-      notes.billingInterval === 'YEARLY' ? 'YEARLY' : 'MONTHLY';
-    const noteExpected = Number(notes.expectedTotalPaise);
+      receiptTerms?.billingInterval ?? (subNotes.billingInterval === 'YEARLY' ? 'YEARLY' : 'MONTHLY');
     const expectedAmount =
-      Number.isSafeInteger(noteExpected) && noteExpected >= 100
-        ? noteExpected
-        : getPlanBasePaise(rawPlan === 'SCALE' ? PlanCode.SCALE : PlanCode.PRO, billingInterval);
+      receiptTerms?.totalPaise ??
+      getPlanBasePaise(rawPlan === 'SCALE' ? PlanCode.SCALE : PlanCode.PRO, billingInterval);
     if (
       paymentEntity?.amount !== expectedAmount ||
       paymentEntity?.currency !== 'INR' ||
@@ -990,8 +1008,8 @@ export async function handleRazorpayWebhook(
     if (!receipt && !subId) return { received: true, ignored: true };
     const planCode = rawPlan === PlanCode.SCALE ? PlanCode.SCALE : PlanCode.PRO;
     const isRecurringSub = parsed.event === 'subscription.charged' && !!subId;
-    const prorationCredit = Number(notes.prorationCreditPaise);
-    const discountPaise = Number(notes.discountPaise);
+    const prorationCredit = receiptTerms?.prorationCreditPaise ?? 0;
+    const discountPaise = receiptTerms?.discountPaise ?? 0;
     const res = await activatePaidPlan({
       eventAt,
       userId,
@@ -1006,7 +1024,7 @@ export async function handleRazorpayWebhook(
       prorationCreditPaise:
         Number.isSafeInteger(prorationCredit) && prorationCredit > 0 ? prorationCredit : 0,
       discountPaise: Number.isSafeInteger(discountPaise) && discountPaise > 0 ? discountPaise : 0,
-      couponCode: typeof notes.couponCode === 'string' ? notes.couponCode : null,
+      couponCode: receiptTerms?.couponCode ?? null,
       description: isRecurringSub
         ? `Razorpay subscription renewal · ${planCode}`
         : `Razorpay 30-day one-time order · ${planCode}`,

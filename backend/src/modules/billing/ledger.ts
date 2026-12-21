@@ -168,10 +168,15 @@ async function readSubscriptionExtrasSafe(tx: Tx, userId: string): Promise<Subsc
 }
 
 export async function upsertSubscriptionSafe(tx: Tx, userId: string): Promise<Subscription> {
-  const core = await tx.subscription.upsert({
+  // Prisma's create() writes every defaulted column (e.g. billingInterval), which fails while the
+  // Phase 28 migration is still pending. Insert only the original columns, then read the core set.
+  await tx.$executeRaw`
+    INSERT INTO "Subscription" ("id", "userId", "createdAt", "updatedAt")
+    VALUES (${randomUUID()}::uuid, ${userId}::uuid, NOW(), NOW())
+    ON CONFLICT ("userId") DO NOTHING
+  `;
+  const core = await tx.subscription.findUniqueOrThrow({
     where: { userId },
-    create: { userId },
-    update: {},
     select: SUBSCRIPTION_CORE_SELECT,
   });
   const extras = await readSubscriptionExtrasSafe(tx, userId);

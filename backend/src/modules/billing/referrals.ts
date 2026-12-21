@@ -374,14 +374,18 @@ export async function qualifyReferralOnPayment(
     });
   }
 
-  const monthStart = new Date(
-    Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1),
-  );
+  // Serialize qualification per referrer so parallel payments cannot both slip under the cap.
+  await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${ref.referrerUserId}::uuid FOR UPDATE`;
+  const now = new Date();
+  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const holdMs = env.REFERRAL_HOLD_DAYS * 86_400_000;
+  // The cap counts referrals that QUALIFIED this month (matureAt = qualifiedAt + hold),
+  // not when the code was applied, so old pending referrals can't bypass it.
   const monthlyCount = await tx.referral.count({
     where: {
       referrerUserId: ref.referrerUserId,
       status: { in: ['QUALIFIED', 'REWARDED'] },
-      createdAt: { gte: monthStart },
+      matureAt: { gte: new Date(monthStart.getTime() + holdMs) },
     },
   });
 
@@ -392,8 +396,7 @@ export async function qualifyReferralOnPayment(
     });
   }
 
-  const holdMs = env.REFERRAL_HOLD_DAYS * 86_400_000;
-  const matureAt = new Date(Date.now() + holdMs);
+  const matureAt = new Date(now.getTime() + holdMs);
   return tx.referral.update({
     where: { id: ref.id },
     data: {
