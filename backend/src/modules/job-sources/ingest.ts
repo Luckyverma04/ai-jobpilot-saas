@@ -1,3 +1,4 @@
+import { indexedFields } from '../jobs/priority.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { JobSource } from '@prisma/client';
 import type { NormalizedJobInput } from '@jobpilot/shared';
@@ -114,6 +115,7 @@ export async function ingest(
         const { companyName, companySlug, ...fields } = job;
         rows.push({
           ...fields,
+          ...indexedFields(fields),
           id,
           sourceId,
           companyId: companyName ? ids.get(normalizeKey(companyName)) : null,
@@ -130,6 +132,8 @@ export async function ingest(
         await tx.$executeRaw`INSERT INTO "Job"
  SELECT * FROM jsonb_populate_recordset(NULL::"Job",${batch}::jsonb)
  ON CONFLICT ("id") DO UPDATE SET
+ "searchRank"=EXCLUDED."searchRank","searchIndia"=EXCLUDED."searchIndia",
+ "searchBand"=EXCLUDED."searchBand","searchTags"=EXCLUDED."searchTags",
  "sourceId"=EXCLUDED."sourceId","externalId"=EXCLUDED."externalId","companyId"=EXCLUDED."companyId",
  "title"=EXCLUDED."title","location"=EXCLUDED."location","salaryMin"=EXCLUDED."salaryMin",
  "salaryMax"=EXCLUDED."salaryMax","salaryCurrency"=EXCLUDED."salaryCurrency",

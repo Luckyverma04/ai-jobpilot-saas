@@ -471,7 +471,8 @@ adminRouter.get(
     ]);
 
     return {
-      systemHealth: {
+      maintenance:await client.maintenanceRun.findMany({orderBy:{startedAt:'desc'},take:5,select:{startedAt:true,status:true,summary:true}}),
+systemHealth: {
         api: sysHealth.payload.checks.api.status,
         database: sysHealth.payload.checks.database.status,
         redisConnected: Boolean(redis.redisConnected),

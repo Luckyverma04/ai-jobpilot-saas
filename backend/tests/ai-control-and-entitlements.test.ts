@@ -21,6 +21,7 @@ import {
   maskSecret,
 } from '../src/modules/ai/crypto.js';
 import {
+  recordProviderAttempt,
   releaseUnusedReservation,
   reserveExternalApiQuota,
   reserveProviderBudget,
@@ -34,21 +35,34 @@ import { UsageMeterSchema, AiControlCenterOverviewSchema } from '@jobpilot/share
 
 import { isApprovedFreeOpenRouterModel } from '../src/modules/ai/catalog.js';
 let db: PrismaClient;
-it('returns a reservation only when the deadline elapsed before dispatch',async()=>{
- const args={vendor:'gemini',pool:'FREE',dailyBudget:1,poolBudget:1,monthlySpendLimitUsd:0} as const;
- const slot=await reserveProviderBudget(args);
- expect(slot.allowed).toBe(true);
- expect((await reserveProviderBudget(args)).allowed).toBe(false);
- await releaseUnusedReservation('gemini',slot,'FREE');
- expect((await reserveProviderBudget(args)).allowed).toBe(true);
+it('returns a reservation only when the deadline elapsed before dispatch', async () => {
+  const args = {
+    vendor: 'gemini',
+    pool: 'FREE',
+    dailyBudget: 1,
+    poolBudget: 1,
+    monthlySpendLimitUsd: 0,
+  } as const;
+  const slot = await reserveProviderBudget(args);
+  expect(slot.allowed).toBe(true);
+  expect((await reserveProviderBudget(args)).allowed).toBe(false);
+  await releaseUnusedReservation('gemini', slot, 'FREE');
+  expect((await reserveProviderBudget(args)).allowed).toBe(true);
 });
 it('rejects unlisted free suffixes and serializes the last monthly API slot', async () => {
   expect(isApprovedFreeOpenRouterModel('unknown/model:free')).toBe(false);
-  const results = await Promise.all([1, 2].map(day => reserveExternalApiQuota({
-    sourceKey: 'jsearch', dailyLimit: 5, monthlyLimit: 1, units: 1,
-    now: new Date(Date.UTC(2031, 1, day)),
-  })));
-  expect(results.filter(r => r.allowed)).toHaveLength(1);
+  const results = await Promise.all(
+    [1, 2].map((day) =>
+      reserveExternalApiQuota({
+        sourceKey: 'jsearch',
+        dailyLimit: 5,
+        monthlyLimit: 1,
+        units: 1,
+        now: new Date(Date.UTC(2031, 1, day)),
+      }),
+    ),
+  );
+  expect(results.filter((r) => r.allowed)).toHaveLength(1);
 });
 let pg: PGlite;
 let server: PGLiteSocketServer;
@@ -99,7 +113,9 @@ it('encrypts secrets with AES-256-GCM, masks credentials, and rejects unconfigur
   try {
     env.AI_CONFIG_ENCRYPTION_KEY = undefined;
     expect(isEncryptionConfigured()).toBe(false);
-    expect(() => encryptSecret('sk-test-secret-123456')).toThrow(/ENCRYPTION_UNCONFIGURED|AI_CONFIG_ENCRYPTION_KEY/);
+    expect(() => encryptSecret('sk-test-secret-123456')).toThrow(
+      /ENCRYPTION_UNCONFIGURED|AI_CONFIG_ENCRYPTION_KEY/,
+    );
 
     env.AI_CONFIG_ENCRYPTION_KEY = randomBytes(32).toString('hex');
     expect(isEncryptionConfigured()).toBe(true);
@@ -233,13 +249,19 @@ it('charges credits provider-independently for Gemini/Groq on success only, prev
     );
     expect(firstDebit).toBe(true);
     expect(secondDebit).toBe(true);
-    expect((await db.usageCredit.findUniqueOrThrow({ where: { userId } })).aiCreditsRemaining).toBe(2);
+    expect((await db.usageCredit.findUniqueOrThrow({ where: { userId } })).aiCreditsRemaining).toBe(
+      2,
+    );
 
     // Provider-independent AI credit deduction: Gemini succeeds for Application Package (cost 2)
     env.GEMINI_API_KEY = 'gem-test-key';
     env.GEMINI_DAILY_BUDGET = 20;
     const src = await db.jobSource.create({
-      data: { name: 'Co', type: 'GREENHOUSE', baseUrl: 'https://boards-api.greenhouse.io/v1/boards/co/jobs?content=true' },
+      data: {
+        name: 'Co',
+        type: 'GREENHOUSE',
+        baseUrl: 'https://boards-api.greenhouse.io/v1/boards/co/jobs?content=true',
+      },
     });
     const job = await db.job.create({
       data: {
@@ -265,7 +287,9 @@ it('charges credits provider-independently for Gemini/Groq on success only, prev
       .send({ jobId: job.id })
       .expect(200);
     expect(fallbackApp.body.data.engineMode).toBe('DETERMINISTIC_FALLBACK');
-    expect((await db.usageCredit.findUniqueOrThrow({ where: { userId } })).aiCreditsRemaining).toBe(2);
+    expect((await db.usageCredit.findUniqueOrThrow({ where: { userId } })).aiCreditsRemaining).toBe(
+      2,
+    );
 
     // Successful Gemini call -> AI_STRUCTURED -> 2 credits deducted (2 -> 0)
     clearAiProviderCooldownsForTests();
@@ -285,7 +309,9 @@ it('charges credits provider-independently for Gemini/Groq on success only, prev
       .send({ jobId: job.id, regenerate: true })
       .expect(200);
     expect(aiApp.body.data.engineMode).toBe('AI_STRUCTURED');
-    expect((await db.usageCredit.findUniqueOrThrow({ where: { userId } })).aiCreditsRemaining).toBe(0);
+    expect((await db.usageCredit.findUniqueOrThrow({ where: { userId } })).aiCreditsRemaining).toBe(
+      0,
+    );
 
     // FREE tier advanced analytics blocked (403); match runs capped at 3/day & quick searches capped at 3/day
     await api.get('/api/v1/analytics/advanced').set('Authorization', userToken).expect(403);
@@ -311,7 +337,8 @@ it('charges credits provider-independently for Gemini/Groq on success only, prev
 
     await api.get('/api/v1/analytics/advanced').set('Authorization', userToken).expect(200);
     const meter = UsageMeterSchema.parse(
-      (await api.get('/api/v1/billing/usage-meter').set('Authorization', userToken).expect(200)).body.data,
+      (await api.get('/api/v1/billing/usage-meter').set('Authorization', userToken).expect(200))
+        .body.data,
     );
     expect(meter.planCode).toBe('PRO');
     expect(meter.maxMatchRunsPerDay).toBe(15);
@@ -319,7 +346,8 @@ it('charges credits provider-independently for Gemini/Groq on success only, prev
 
     // Cross-user isolation on usage-meter
     const otherMeter = UsageMeterSchema.parse(
-      (await api.get('/api/v1/billing/usage-meter').set('Authorization', otherToken).expect(200)).body.data,
+      (await api.get('/api/v1/billing/usage-meter').set('Authorization', otherToken).expect(200))
+        .body.data,
     );
     expect(otherMeter.planCode).toBe('FREE');
 
@@ -421,20 +449,41 @@ it('normalizes Recruitee/Careerjet/Jooble India/JSearch, guards partial snapshot
 
     // Partial snapshot with allowExpiration: false preserves existing jobs
     const partialSrc = await db.jobSource.create({
-      data: { name: 'PartialSrc', type: 'ARBEITNOW', baseUrl: 'https://www.arbeitnow.com/api/job-board-api' },
+      data: {
+        name: 'PartialSrc',
+        type: 'ARBEITNOW',
+        baseUrl: 'https://www.arbeitnow.com/api/job-board-api',
+      },
     });
     const normA = registry.ARBEITNOW.normalize(
       {
         data: [
-          { slug: 'a1', title: 'Job A', company_name: 'Co', description: 'Desc A', url: 'https://example.org/a1', remote: true },
-          { slug: 'a2', title: 'Job B', company_name: 'Co', description: 'Desc B', url: 'https://example.org/a2', remote: true },
+          {
+            slug: 'a1',
+            title: 'Job A',
+            company_name: 'Co',
+            description: 'Desc A',
+            url: 'https://example.org/a1',
+            remote: true,
+          },
+          {
+            slug: 'a2',
+            title: 'Job B',
+            company_name: 'Co',
+            description: 'Desc B',
+            url: 'https://example.org/a2',
+            remote: true,
+          },
         ],
       },
       { name: 'PartialSrc', type: 'ARBEITNOW', baseUrl: partialSrc.baseUrl },
     );
     await ingest(partialSrc, normA, { allowExpiration: true });
     const freshSrc = await db.jobSource.findUniqueOrThrow({ where: { id: partialSrc.id } });
-    const partialRes = await ingest(freshSrc, [normA[0]!], { allowExpiration: false, invalidCount: 1 });
+    const partialRes = await ingest(freshSrc, [normA[0]!], {
+      allowExpiration: false,
+      invalidCount: 1,
+    });
     expect(partialRes.expiredCount).toBe(0);
     expect(await db.job.count({ where: { sourceId: partialSrc.id, isExpired: false } })).toBe(2);
 
@@ -454,23 +503,73 @@ it('normalizes Recruitee/Careerjet/Jooble India/JSearch, guards partial snapshot
     const userId = payer.body.data.user.id;
     await db.subscription.upsert({
       where: { userId },
-      create: { userId, planCode: 'PRO', status: 'ACTIVE', provider: 'STRIPE', providerPaymentId: 'pi_refund_1' },
-      update: { planCode: 'PRO', status: 'ACTIVE', provider: 'STRIPE', providerPaymentId: 'pi_refund_1' },
+      create: {
+        userId,
+        planCode: 'PRO',
+        status: 'ACTIVE',
+        provider: 'STRIPE',
+        providerPaymentId: 'pi_refund_1',
+      },
+      update: {
+        planCode: 'PRO',
+        status: 'ACTIVE',
+        provider: 'STRIPE',
+        providerPaymentId: 'pi_refund_1',
+      },
     });
     const refundBody = JSON.stringify({
       id: 'evt_refund_1',
       type: 'charge.refunded',
-      data: { object: { id: 'ch_1', payment_intent: 'pi_refund_1', metadata: { userId } } },
+      data: {
+        object: {
+          id: 'ch_1',
+          amount: 1000,
+          amount_refunded: 1000,
+          payment_intent: 'pi_refund_1',
+          metadata: { userId },
+        },
+      },
     });
     const ts = Math.floor(Date.now() / 1000);
-    const sig = createHmac('sha256', env.STRIPE_WEBHOOK_SECRET).update(`${ts}.${refundBody}`).digest('hex');
+    const sig = createHmac('sha256', env.STRIPE_WEBHOOK_SECRET)
+      .update(`${ts}.${refundBody}`)
+      .digest('hex');
+    for (const [index, amount] of [undefined, 200].entries()) {
+      const partial = JSON.stringify({
+        id: 'evt_partial_' + index,
+        type: 'charge.refunded',
+        data: {
+          object: {
+            id: 'ch_1',
+            payment_intent: 'pi_refund_1',
+            amount: 1000,
+            amount_refunded: amount,
+            metadata: { userId },
+          },
+        },
+      });
+      const sign = createHmac('sha256', env.STRIPE_WEBHOOK_SECRET)
+        .update(ts + '.' + partial)
+        .digest('hex');
+      await api
+        .post('/api/v1/billing/webhooks/stripe')
+        .set('Stripe-Signature', 't=' + ts + ',v1=' + sign)
+        .set('Content-Type', 'application/json')
+        .send(partial)
+        .expect(200);
+      expect((await db.subscription.findUniqueOrThrow({ where: { userId } })).planCode).toBe('PRO');
+    }
     const firstRefund = await api
       .post('/api/v1/billing/webhooks/stripe')
       .set('Stripe-Signature', `t=${ts},v1=${sig}`)
       .set('Content-Type', 'application/json')
       .send(refundBody)
       .expect(200);
-    expect(firstRefund.body.data).toMatchObject({ received: true, applied: true, duplicate: false });
+    expect(firstRefund.body.data).toMatchObject({
+      received: true,
+      applied: true,
+      duplicate: false,
+    });
     expect((await db.subscription.findUniqueOrThrow({ where: { userId } })).planCode).toBe('FREE');
 
     const dupRefund = await api
@@ -483,18 +582,30 @@ it('normalizes Recruitee/Careerjet/Jooble India/JSearch, guards partial snapshot
 
     await db.subscription.update({
       where: { userId },
-      data: { planCode: 'PRO', status: 'ACTIVE', provider: 'RAZORPAY', providerPaymentId: 'pay_refund' },
+      data: {
+        planCode: 'PRO',
+        status: 'ACTIVE',
+        provider: 'RAZORPAY',
+        providerPaymentId: 'pay_refund',
+      },
     });
     env.RAZORPAY_WEBHOOK_SECRET = 'fixture_webhook_secret';
     const body = JSON.stringify({
       event: 'refund.processed',
-      payload: { refund: { entity: { id: 'rfnd_1', payment_id: 'pay_refund' } } },
+      payload: {
+        refund: {
+          entity: { id: 'rfnd_1', currency: 'INR', amount: 149900, payment_id: 'pay_refund' },
+        },
+      },
     });
     const signature = createHmac('sha256', env.RAZORPAY_WEBHOOK_SECRET).update(body).digest('hex');
     for (const duplicate of [false, true]) {
-      const result = await api.post('/api/v1/billing/webhooks/razorpay')
+      const result = await api
+        .post('/api/v1/billing/webhooks/razorpay')
         .set('x-razorpay-signature', signature)
-        .set('Content-Type', 'application/json').send(body).expect(200);
+        .set('Content-Type', 'application/json')
+        .send(body)
+        .expect(200);
       expect(result.body.data.duplicate).toBe(duplicate);
     }
     expect((await db.subscription.findUniqueOrThrow({ where: { userId } })).planCode).toBe('FREE');
@@ -590,7 +701,9 @@ it('prefers encrypted DB Gemini key over env, resets open circuit breaker on sav
       .mockResolvedValueOnce(new Response('not found', { status: 404 }))
       .mockResolvedValueOnce(
         Response.json({
-          models: [{ name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] }],
+          models: [
+            { name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] },
+          ],
         }),
       );
     const saveRes = await api
@@ -599,7 +712,11 @@ it('prefers encrypted DB Gemini key over env, resets open circuit breaker on sav
       .send({ apiKey: 'AIzaSyFreshDbKey99999999' })
       .expect(200);
     const card = (
-      saveRes.body.data.providers as Array<{ vendor: string; keySource: string; selectedModel: string }>
+      saveRes.body.data.providers as Array<{
+        vendor: string;
+        keySource: string;
+        selectedModel: string;
+      }>
     ).find((p) => p.vendor === 'gemini');
     expect(card?.keySource).toBe('DATABASE');
     expect(card?.selectedModel).toBe('gemini-2.5-flash');
@@ -638,3 +755,70 @@ it('prefers encrypted DB Gemini key over env, resets open circuit breaker on sav
     vi.unstubAllGlobals();
   }
 }, 30000);
+
+it('includes in-flight spend and releases only undispatched holds once', async () => {
+  const args = {
+    vendor: 'openai',
+    pool: 'FREE',
+    dailyBudget: 100,
+    poolBudget: null,
+    monthlySpendLimitUsd: 1,
+    estimatedMaxUsd: 0.6,
+  } as const;
+  const slots = await Promise.all([reserveProviderBudget(args), reserveProviderBudget(args)]);
+  expect(slots.filter((s) => s.allowed)).toHaveLength(1);
+  const slot = slots.find((s) => s.allowed)!;
+  await releaseUnusedReservation('openai', slot, 'FREE');
+  await releaseUnusedReservation('openai', slot, 'FREE');
+  const next = await reserveProviderBudget(args);
+  expect(next.allowed).toBe(true);
+  await releaseUnusedReservation('openai', next, 'FREE');
+});
+
+import { reserve as reserveInterview } from '../src/modules/interview/controls.js';
+it('releases both interview quotas exactly once on local fallback', async () => {
+  const release = await reserveInterview('fixture', 'eval', 1);
+  expect(release).toBeTruthy();
+  expect(await reserveInterview('fixture', 'eval', 1)).toBeNull();
+  await Promise.all([release!(), release!()]);
+  const rows = await db.aiProviderUsage.findMany({ where: { pool: 'JOB_API' } });
+  expect(rows).toHaveLength(2);
+  expect(rows.every((r) => r.reservedCount === 0)).toBe(true);
+});
+it('keeps ambiguous spend held and settles reported usage once', async () => {
+  const args = {
+    vendor: 'openai',
+    pool: 'FREE',
+    dailyBudget: 100,
+    poolBudget: null,
+    monthlySpendLimitUsd: 1,
+    estimatedMaxUsd: 0.6,
+  } as const;
+  const first = await reserveProviderBudget(args);
+  const attempt = {
+    ...args,
+    ...first,
+    operation: 'test',
+    model: 'test',
+    success: true,
+    inputTokens: 100,
+    outputTokens: 50,
+    latencyMs: 10,
+  };
+  await recordProviderAttempt(attempt);
+  await recordProviderAttempt(attempt);
+  expect((await db.aiProviderUsage.findFirstOrThrow({ where: { pool: 'ALL' } })).requestCount).toBe(
+    1,
+  );
+  const next = await reserveProviderBudget(args);
+  expect(next.allowed).toBe(true);
+  await recordProviderAttempt({
+    ...attempt,
+    ...next,
+    inputTokens: undefined,
+    outputTokens: undefined,
+    success: false,
+  });
+  expect((await reserveProviderBudget(args)).allowed).toBe(false);
+  expect(await db.aiCostHold.count({ where: { state: 'UNCERTAIN' } })).toBe(1);
+});

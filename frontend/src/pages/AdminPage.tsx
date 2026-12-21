@@ -1639,6 +1639,15 @@ function SystemAndSourcesPanel() {
     queryKey: ['admin-system-analytics', user?.id],
     queryFn: async () =>
       (await authorized('/admin/system-analytics')) as {
+        maintenance?: {
+          startedAt: string;
+          status: string;
+          summary?: {
+            syncCount: number;
+            syncErrors: number;
+            rematch: { processed: number; failed: number };
+          } | null;
+        }[];
         systemHealth: {
           api: string;
           database: string;
@@ -1667,6 +1676,32 @@ function SystemAndSourcesPanel() {
     <div className="space-y-6">
       {sysQuery.data && (
         <>
+          <section className="rounded-xl border border-border bg-card p-4 text-sm">
+            <h3 className="font-semibold">Scheduled maintenance</h3>
+            <p>
+              Queue worker heartbeat:{' '}
+              {sysQuery.data.systemHealth.workersEnabled ? 'Detected' : 'Not detected'} (dedicated
+              sync runs tracked separately)
+            </p>
+            {sysQuery.data.maintenance?.length ? (
+              sysQuery.data.maintenance.map((r, i) => (
+                <p key={i}>
+                  {new Date(r.startedAt).toLocaleString()} - {r.status}
+                  {r.summary &&
+                    ' / Sources: ' +
+                      r.summary.syncCount +
+                      ' / Sync errors: ' +
+                      r.summary.syncErrors +
+                      ' / Rematched: ' +
+                      r.summary.rematch.processed +
+                      ' / Failed: ' +
+                      r.summary.rematch.failed}
+                </p>
+              ))
+            ) : (
+              <p>No recorded runs yet.</p>
+            )}
+          </section>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div className="rounded-xl border border-border bg-card p-4 text-sm">
               <span className="text-xs text-muted-foreground">API Server</span>
@@ -1691,7 +1726,7 @@ function SystemAndSourcesPanel() {
             <div className="rounded-xl border border-border bg-card p-4 text-sm">
               <span className="text-xs text-muted-foreground">General Workers</span>
               <strong className="mt-1 block text-base">
-                {sysQuery.data.systemHealth.workersEnabled ? 'ACTIVE' : 'DISABLED (SAFE)'}
+                {sysQuery.data.systemHealth.workersEnabled ? 'ACTIVE' : 'NO HEARTBEAT'}
               </strong>
             </div>
           </div>

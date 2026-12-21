@@ -3,7 +3,14 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom';
 import { it, expect, vi, afterEach } from 'vitest';
 import { AccountStatus, UserRole } from '@jobpilot/shared';
-import { queryClient, setSession, authorized } from '@/api/client';
+import {
+  apiFetch,
+  logout,
+  logoutUnconfirmed,
+  queryClient,
+  setSession,
+  authorized,
+} from '@/api/client';
 import { ProfilePage } from './ProfilePage';
 import { AuthPage } from './AuthPage';
 const user = {
@@ -100,4 +107,36 @@ it('keeps the current account after a transient refresh failure', async () => {
   vi.stubGlobal('fetch', mock);
   await expect(authorized('/profile')).rejects.toMatchObject({ status: 503 });
   expect(await authorized('/profile')).toEqual(profile);
+});
+
+it('clears local private data on offline logout until explicit login', async () => {
+  setSession(session);
+  queryClient.setQueryData(['private'], 42);
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+  await logout();
+  expect(queryClient.getQueryData(['private'])).toBeUndefined();
+  expect(logoutUnconfirmed()).toBe(true);
+  await expect(authorized('/profile')).rejects.toThrow();
+  setSession(session);
+  expect(logoutUnconfirmed()).toBe(false);
+});
+it('aborts stalled session requests without replaying them', async () => {
+  vi.useFakeTimers();
+  try {
+    const fetcher = vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) =>
+          init.signal?.addEventListener('abort', () => reject(Error('aborted'))),
+        ),
+    );
+    vi.stubGlobal('fetch', fetcher);
+    const check = expect(
+      apiFetch('/auth/refresh', () => true, { method: 'POST' }),
+    ).rejects.toMatchObject({ status: 408, code: 'TIMEOUT' });
+    await vi.advanceTimersByTimeAsync(15001);
+    await check;
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });

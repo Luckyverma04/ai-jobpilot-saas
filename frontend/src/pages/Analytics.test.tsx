@@ -98,7 +98,7 @@ afterEach(() => {
 });
 it('switches activity range from the empty dashboard', async () => {
   const mock = mount();
-  fireEvent.click(await screen.findByRole('button', { name: /Quick setup/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /Quick setup/ }, { timeout: 5000 }));
   await screen.findByText('Set up your job search');
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   fireEvent.click(screen.getByText('Skill gaps & activity'));

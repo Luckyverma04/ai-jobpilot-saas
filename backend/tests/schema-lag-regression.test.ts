@@ -171,30 +171,13 @@ describe('Schema lag & null-state resilience for core dashboard endpoints', () =
       const source = await db.jobSource.create({
         data: { name: 'Lag Co', type: 'LEVER', baseUrl: 'https://jobs.lever.co/lag/' },
       });
-      const job1 = await db.job.create({
-        data: {
-          sourceId: source.id,
-          sourcePlatform: 'LEVER',
-          externalId: 'j1',
-          title: 'Engineer 1',
-          description: '',
-          applyUrl: 'https://jobs.lever.co/lag/1',
-          jobUrl: 'https://jobs.lever.co/lag/1',
-          fingerprint: 'lag-fp-1',
-        },
-      });
-      const job2 = await db.job.create({
-        data: {
-          sourceId: source.id,
-          sourcePlatform: 'LEVER',
-          externalId: 'j2',
-          title: 'Engineer 2',
-          description: '',
-          applyUrl: 'https://jobs.lever.co/lag/2',
-          jobUrl: 'https://jobs.lever.co/lag/2',
-          fingerprint: 'lag-fp-2',
-        },
-      });
+      // Seed the legacy table directly. The current generated client includes new default columns.
+      const [job1,job2] = await db.$queryRaw<{id:string}[]>`
+        INSERT INTO "Job" (id,"sourceId","sourcePlatform","externalId",title,description,"applyUrl","jobUrl",fingerprint,"updatedAt")
+        SELECT md5('lag-'||n)::uuid,${source.id}::uuid,'LEVER','j'||n,'Engineer '||n,'',
+          'https://jobs.lever.co/lag/'||n,'https://jobs.lever.co/lag/'||n,'lag-fp-'||n,now()
+        FROM generate_series(1,2) n RETURNING id`;
+      if(!job1||!job2) throw Error('Missing dashboard fixtures');
       await db.application.createMany({
         data: [
           {

@@ -4,11 +4,9 @@ import type { ParsedResumeContent } from '@jobpilot/shared';
 
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { AppError } from '../../utils/AppError.js';
+import { afterCommit } from '../../services/storage/cleanup.js';
 import { storage, storageKey, eraseFiles } from '../../services/storage/index.js';
-import {
-  markCheckpointCompleted,
-  recordRecoverableCheckpoint,
-} from '../ai/checkpoints.js';
+import { markCheckpointCompleted, recordRecoverableCheckpoint } from '../ai/checkpoints.js';
 import { parseResume } from '../ai/resumeParser.service.js';
 import { db, lock } from '../auth/session.js';
 import { assertResumeStorageQuota } from '../billing/entitlements.js';
@@ -133,6 +131,7 @@ export async function remove(userId: string, id: string) {
     await owned(tx, userId, id);
     await eraseFiles(tx, userId, id);
   });
+  await afterCommit(db(), userId);
   return { ok: true };
 }
 async function save(
@@ -226,9 +225,24 @@ export async function create(
   const key = { userId, resumeId, id: randomUUID() };
   const raw = { ...key, ...(await extract(file)) };
   const stored = { ...raw, storageKey: storageKey(raw) };
-  await storage.put(userId, stored, file.buffer);
+  // Stage cleanup before upload. A crash or rolled-back insert leaves a durable retry.
+  const staged = await db().storageDeletionTask.create({
+    data: {
+      userId,
+      resumeId,
+      versionId: key.id,
+      fileType: stored.fileType,
+      storageKey: stored.storageKey,
+      dueAt: new Date(Date.now() + 3600000),
+    },
+  });
   try {
+    await storage.put(userId, stored, file.buffer);
     await serialized(userId, async (tx) => {
+      const cancelled = await tx.storageDeletionTask.deleteMany({
+        where: { id: staged.id, userId, attempts: 0 },
+      });
+      if (!cancelled.count) throw new AppError(409, 'UPLOAD_EXPIRED', 'Please upload again.');
       if ('resumeId' in params) await owned(tx, userId, resumeId);
       else {
         await assertResumeStorageQuota(tx, userId);
@@ -257,7 +271,13 @@ export async function create(
       });
     });
   } catch (error) {
-    await storage.remove(userId, stored);
+    await db()
+      .storageDeletionTask.updateMany({
+        where: { id: staged.id, attempts: 0 },
+        data: { dueAt: new Date() },
+      })
+      .catch(() => undefined);
+    await afterCommit(db(), userId);
     throw error;
   }
   const owner = await db().user.findUniqueOrThrow({

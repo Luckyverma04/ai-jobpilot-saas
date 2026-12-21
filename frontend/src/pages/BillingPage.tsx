@@ -1,3 +1,4 @@
+import { INR_AMOUNTS_PAISE } from '@jobpilot/shared';
 import { ToolDrawer } from '@/components/ToolDrawer';
 import { Quotas } from '@/components/WorkspaceTools';
 import { Loader } from '@/components/ui/Loader';
@@ -99,10 +100,8 @@ function Plan({
       <div>
         <strong className="text-3xl">${plan.monthlyPriceUsd}</strong>
         <span className="text-sm text-muted-foreground"> / month</span>
-        {plan.draftMonthlyPriceInr !== undefined && plan.draftMonthlyPriceInr > 0 && (
-          <p className="mt-1 text-xs text-muted-foreground">
-            Proposed INR draft: ₹{plan.draftMonthlyPriceInr}/month (inactive)
-          </p>
+        {razorpayEnabled && (plan.planCode === 'PRO' || plan.planCode === 'SCALE') && (
+          <p>Razorpay INR {INR_AMOUNTS_PAISE[plan.planCode] / 100} per month</p>
         )}
       </div>
       <ul className="flex-1 space-y-2.5 border-t pt-4 text-sm">
@@ -267,8 +266,7 @@ export default function BillingPage() {
               ? 'Upgrade securely via Stripe or Razorpay. Credits activate automatically on confirmation.'
               : 'Payment gateways are running in test/sandbox mode (ENABLE_LIVE_PAYMENTS=false). Razorpay orders grant 30-day access; Stripe manages recurring subscriptions.'
             : 'Plan changes and test grants are disabled. No payment gateway is connected.'}{' '}
-        Prices shown are illustrative USD amounts; INR draft pricing (₹199 Pro / ₹499 Scale) is
-        inactive pending approval.
+        Confirm the final amount and currency at checkout.
       </p>
       {checkout.isError && <p role="alert">{checkout.error.message}</p>}
       {checkout.data && <p role="status">Payment verified. Your plan is updated.</p>}
@@ -288,7 +286,9 @@ export default function BillingPage() {
               {s.planCode} · {s.status}
               {s.complimentary ? ' · Complimentary' : ''}
             </strong>
-            <p className="text-xs text-muted-foreground">Allowance renews {date(s.currentPeriodEnd)}</p>
+            <p className="text-xs text-muted-foreground">
+              Allowance renews {date(s.currentPeriodEnd)}
+            </p>
             {s.adminNote && <p className="text-xs text-muted-foreground">{s.adminNote}</p>}
           </div>
           <div className="space-y-3 rounded-xl border bg-card p-5">
@@ -444,7 +444,9 @@ export default function BillingPage() {
           <section className="space-y-2 rounded-xl border border-border bg-muted/40 p-4">
             <div className="flex items-center gap-2">
               <Coins size={18} className="text-primary" />
-              <h3 className="text-base font-semibold text-foreground">AI credit accounting rules</h3>
+              <h3 className="text-base font-semibold text-foreground">
+                AI credit accounting rules
+              </h3>
             </div>
             <p className="text-xs text-muted-foreground">
               Credits are provider-independent and only charged on validated, successful AI

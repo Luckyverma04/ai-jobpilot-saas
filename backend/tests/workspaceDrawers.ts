@@ -7,6 +7,7 @@ export async function checkDrawers(
   origin: string,
   db: PrismaClient,
   userId: string,
+  email:string, password:string,
 ) {
   const resume = await db.resume.create({
     data: { userId, title: "Practice CV" },
@@ -161,11 +162,19 @@ export async function checkDrawers(
     await leave.click();
     await sheet.getByText("Are you sure you want to log out?").waitFor();
     expect(exits).toBe(before);
+    const logoutResponse=page.waitForResponse("**/api/v1/auth/logout");
     await sheet.getByText("Confirm").click();
+    expect((await logoutResponse).ok()).toBe(true);
     await page.waitForURL("**/login");
     expect(exits).toBe(before + 1);
     expect(await workspace.count()).toBe(0);
-    for (const [path, name] of cases) {
+    // A reload after logout must not silently reinstate the stubbed cookie session.
+    await page.reload();
+    await page.locator('input[name="email"]').fill(email);
+    await page.locator('input[name="password"]').fill(password);
+    await page.getByRole("button",{name:"Sign in",exact:true}).click();
+    await page.waitForURL("**/dashboard");
+        for (const [path, name] of cases) {
       if (!page.url().endsWith("/" + path))
         await page.goto(origin + "/" + path);
       // These controls are now inline. Exercise the actual form/navigation on both viewports.

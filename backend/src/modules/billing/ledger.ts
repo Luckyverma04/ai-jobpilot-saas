@@ -74,7 +74,7 @@ export const plans: Record<PlanCode, PlanTierDto> = {
     pricingStatus: 'DRAFT_INACTIVE',
     ...DEFAULT_PLAN_ENTITLEMENTS.FREE,
     features: [
-      'Unlimited job browsing & deterministic matching',
+      'Job browsing & plan-based match runs',
       '3 quick searches & 3 match runs per day (up to 30 jobs)',
       '1 resume & up to 20 saved jobs',
     ],

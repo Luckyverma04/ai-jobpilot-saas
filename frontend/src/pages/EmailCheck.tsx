@@ -25,7 +25,7 @@ export function EmailCheck({ email, id }: { email: string; id: string }) {
     staleTime: 0,
     queryFn: async () =>
       z
-        .object({ available: z.boolean(), retryAfter: z.number() })
+        .object({ available: z.boolean(), delivery: z.string().optional(), retryAfter: z.number() })
         .parse(await authorized('/auth/verification')),
   });
   useEffect(() => {
@@ -114,7 +114,11 @@ export function EmailCheck({ email, id }: { email: string; id: string }) {
           !message &&
           !(busy && action.variables === 'send') &&
           !action.error && (
-            <p role="status">No active code. Select Resend code to request a new email.</p>
+            <p role="status">
+              {status.data.delivery === 'FAILED'
+                ? 'We could not send your email. Check your address, then select Resend code.'
+                : 'No active code. Select Resend code to request a new email.'}
+            </p>
           )
         )}
         <Button

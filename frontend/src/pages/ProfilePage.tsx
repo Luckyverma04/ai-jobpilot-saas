@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { LogoutButton } from '@/components/WorkspaceTools';
 import { PracticePreferences } from '@/components/interview/PracticePreferences';
 import { WorkspaceSettings } from '@/components/Workspace';
-import { COLOR_PALETTES, useTheme } from '@/components/theme/ThemeProvider';
+import { COLOR_PALETTES, PALETTE_STORAGE_KEY, THEME_STORAGE_KEY, useTheme } from '@/components/theme/ThemeProvider';
 import { Loader } from '@/components/ui/Loader';
 import { useId, useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -445,6 +445,24 @@ export function ProfilePage() {
     </div>
   );
 }
+function clearBrowserSettings(userId: string, deleting = false) {
+  const keys = [
+    'jobpilot:display:', 'studio-recent:', 'studio-pins:',
+    'jobpilot:interview:pinned:', 'jobpilot:interview:recent:',
+  ];
+  if (deleting) {
+    keys.push('practice:', 'verification-read:', THEME_STORAGE_KEY + ':', PALETTE_STORAGE_KEY + ':');
+  }
+  let removed = 0;
+  for (const prefix of keys) {
+    const key = prefix + userId;
+    if (localStorage.getItem(key) === null) continue;
+    localStorage.removeItem(key);
+    removed++;
+  }
+  return removed;
+}
+
 export function SettingsPage() {
   const user = useSession();
   const { theme, resolvedTheme, setTheme, palette, setPalette } = useTheme();
@@ -454,6 +472,11 @@ export function SettingsPage() {
   const deletion = useMutation({
     mutationFn: async () => {
       await authorized('/profile/account', 'DELETE');
+      try {
+        if (user) clearBrowserSettings(user.id, true);
+      } catch {
+        // Browser storage may be disabled. Always clear the authenticated session.
+      }
       setSession(null);
     },
   });
@@ -464,19 +487,12 @@ export function SettingsPage() {
   });
   const resetLocalPreferences = () => {
     try {
-      const prefixes = ['jobpilot:display:', 'jobpilot:interview:pinned:', 'jobpilot:interview:recent:'];
-      const toRemove: string[] = [];
-      for (let i = 0; i < localStorage.length; i += 1) {
-        const key = localStorage.key(i);
-        if (key && prefixes.some((prefix) => key.startsWith(prefix))) {
-          toRemove.push(key);
-        }
-      }
-      toRemove.forEach((key) => localStorage.removeItem(key));
+      if (!user) return;
+      const removed = clearBrowserSettings(user.id);
       window.dispatchEvent(new Event('pilot:settings'));
       setUiResetNote(
-        toRemove.length
-          ? `Reset ${toRemove.length} saved browser preference entries.`
+        removed
+          ? `Reset ${removed} saved browser preference entries.`
           : 'All browser UI preferences are already at defaults.',
       );
     } catch {
@@ -778,7 +794,7 @@ export function SettingsPage() {
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-destructive">Delete account permanently</p>
                   <p className="text-xs text-muted-foreground">
-                    Erases your profile, resumes, job matches, and interview history immediately.
+                    Removes your workspace and signs you out on all devices.
                   </p>
                 </div>
                 <Button
@@ -811,11 +827,12 @@ export function SettingsPage() {
         >
           <div className="space-y-4">
             <p className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
-              Permanent action: erasing your account removes your profile, resumes, interview prep
-              history, and session tokens immediately.
+              This permanently removes your profile, resumes, private jobs, interview history and
+              study documents, including any you shared. File cleanup can finish later. Billing
+              and admin audit records are retained.
             </p>
             <label className="block text-sm">
-              Your profile and all entries will be permanently erased. Type DELETE to confirm.
+              Type DELETE to confirm.
               <input
                 className="field"
                 value={confirm}

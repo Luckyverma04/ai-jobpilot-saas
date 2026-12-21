@@ -17,14 +17,11 @@ import { logger } from '../../config/logger.js';
 import { syncOne } from '../job-sources/sources.service.js';
 import {
   catalog,
-  candidateIds,
-  contains,
   include,
-  keyword,
-  matchingLocationIds,
   present,
 } from './jobs.service.js';
-import { ranking } from './priority.js';
+import { candidateIds } from './search.js';
+import { indexedFields, ranking } from './priority.js';
 import { score } from '../matching/matching.service.js';
 import { consumeQuickSearchQuota } from '../billing/entitlements.js';
 import {
@@ -33,7 +30,7 @@ import {
   isOffDomainTitle,
   isTechTitle,
   parseRoleQuery,
-  roleSearchWhere,
+
 } from './relevance.js';
 import { owned } from '../resumes/resume.service.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
@@ -180,6 +177,7 @@ export async function manual(userId: string, input: ImportJobDto) {
       where: { fingerprint, importedById: userId },
       create: {
         ...fields,
+        ...indexedFields(fields),
         sourceId: source.id,
         sourcePlatform: key.type,
         fingerprint,
@@ -325,25 +323,8 @@ export async function quickSearch(userId: string, input: QuickSearchJobsDto) {
   }
   const plan = parseRoleQuery(input.role);
   const loc = input.location?.trim();
-  const locIds = loc ? await matchingLocationIds(userId, [loc]) : null;
-  const rows =
-    locIds && locIds.length === 0
-      ? []
-      : await db().job.findMany({
-          where: {
-            ...activeFilter,
-            id: {
-              in: await candidateIds(
-                userId,
-                {
-                  ...activeFilter,
-                  ...(locIds ? { id: { in: locIds } } : {}),
-                  OR: roleSearchWhere(input.role, (t) => ({ title: contains(t) }), keyword),
-                },
-                [input.role],
-              ),
-            },
-          },
+  const rows = await db().job.findMany({
+          where: { ...activeFilter, id:{in:await candidateIds(userId,[input.role],input.role,loc)} },
           include: include(userId),
           orderBy: [
             { postedAt: { sort: 'desc', nulls: 'last' } },
@@ -386,10 +367,8 @@ export async function quickSearch(userId: string, input: QuickSearchJobsDto) {
     // Only fall back when literally zero jobs match the role query, and never auto-match them as matches.
     const broaderPool = rows.length
       ? rows
-      : locIds && locIds.length === 0
-        ? []
-        : await db().job.findMany({
-            where: { ...activeFilter, ...(locIds ? { id: { in: locIds } } : {}) },
+      : await db().job.findMany({
+            where: { ...activeFilter, id:{in:await candidateIds(userId,[input.role],undefined,loc)} },
             include: include(userId),
             orderBy: [
               { postedAt: { sort: 'desc', nulls: 'last' } },

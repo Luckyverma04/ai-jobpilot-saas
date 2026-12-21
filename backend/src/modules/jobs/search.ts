@@ -1,0 +1,206 @@
+import { Prisma } from '@prisma/client';
+import {
+  DiscoveryPlatform,
+  type JobPreferenceDto,
+  type JobSearchQuery,
+  type MatchFeedQuery,
+} from '@jobpilot/shared';
+import { AppError } from '../../utils/AppError.js';
+import { db } from '../auth/session.js';
+import { locationAliases, parseRoleQuery, roleSearchWhere, expandRoleTokens } from './relevance.js';
+import { familyTag, searchFacts } from './priority.js';
+
+// One bounded repair batch for legacy rows. Run the backfill before promoting a release.
+export async function backfillBatch(userId?: string) {
+  const rows = await db().job.findMany({
+    where: {
+      searchRank: null,
+      ...(userId ? { OR: [{ importedById: null }, { importedById: userId }] } : {}),
+    },
+    take: 200,
+    orderBy: { id: 'asc' },
+    select: {
+      id: true,
+      title: true,
+      location: true,
+      description: true,
+      experienceLevel: true,
+      requirements: true,
+      updatedAt: true,
+    },
+  });
+  if (!rows.length) return 0;
+  const facts = rows.map((row) => ({ id: row.id, updatedAt: row.updatedAt, ...searchFacts(row) }));
+  await db()
+    .$executeRaw`UPDATE "Job" j SET "searchRank"=r.rank,"searchIndia"=r.india,"searchBand"=r.band,"searchTags"=r.tags
+ FROM jsonb_to_recordset(${JSON.stringify(facts)}::jsonb) AS r(id uuid, "updatedAt" timestamp, rank integer,india boolean,band text,tags text[])
+ WHERE j.id=r.id AND j."searchRank" IS NULL AND j."updatedAt"=r."updatedAt"`;
+  return rows.length;
+}
+const sql = Prisma.sql;
+const any = (clauses: Prisma.Sql[]) =>
+  clauses.length ? sql`(${Prisma.join(clauses, ' OR ')})` : sql`false`;
+const pattern = (s: string) => '%' + s.replace(/[\\%_]/g, (c) => '\\' + c) + '%';
+const title = (s: string) => sql`j.title ILIKE ${pattern(s)}`;
+const keyword = (s: string) =>
+  sql`(${title(s)} OR j.description ILIKE ${pattern(s)} OR ${s}=ANY(j.skills) OR ${s}=ANY(j.requirements))`;
+const company = (s: string) =>
+  sql`(coalesce(j."importedCompany",'') ILIKE ${pattern(s)} OR EXISTS (SELECT FROM "Company" c WHERE c.id=j."companyId" AND c.name ILIKE ${pattern(s)}))`;
+function location(terms: string[]) {
+  const patterns = [
+    ...new Set(
+      terms
+        .flatMap(locationAliases)
+        .map((t) => t.trim())
+        .filter(Boolean),
+    ),
+  ].map((t) => '(^|[^[:alnum:]])' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^[:alnum:]])');
+  return sql`j.location ~* ANY(${patterns}::text[])`;
+}
+const remote = sql`(j.location ILIKE '%remote%' AND j.location !~* 'hybrid|on-?site|not remote|non-remote')`;
+function roleFit(roles: string[]) {
+  const tags = [...new Set(roles.map(familyTag).filter((x): x is string => !!x))];
+  const parts = tags.length ? [sql`j."searchTags" && ${tags}::text[]`] : [];
+  for (const role of roles.filter((r) => !familyTag(r))) {
+    const words = expandRoleTokens(role);
+    const hits = Math.max(Math.min(2, words.length), Math.ceil(words.length / 2));
+    const phrase = role.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    parts.push(sql`j.title ~* ${'(^|[^[:alnum:]+#])' + phrase + '($|[^[:alnum:]+#])'}`);
+    if (hits)
+      parts.push(
+        sql`(SELECT count(*) FROM unnest(${words}::text[]) w WHERE w=ANY(j."searchTags"))>=${hits}`,
+      );
+  }
+  return any(parts);
+}
+function preferenceFilters(p: JobPreferenceDto) {
+  const conditions: Prisma.Sql[] = [];
+  const group = (terms: string[], filter: (s: string) => Prisma.Sql, exclude = false) => {
+    if (terms.length) {
+      const part = any(terms.map(filter));
+      conditions.push(exclude ? sql`NOT ${part}` : part);
+    }
+  };
+  group(p.jobTitles, title);
+  for (const terms of [p.locations, p.preferredCountries])
+    if (terms.length) conditions.push(location(terms));
+  group(p.includedCompanies, company);
+  group(p.excludedCompanies, company, true);
+  group(p.includedKeywords, keyword);
+  group(p.excludedKeywords, keyword, true);
+  if (p.remotePreference === 'REMOTE') conditions.push(remote);
+  if (p.remotePreference === 'HYBRID') conditions.push(sql`j.location ILIKE '%hybrid%'`);
+  if (p.remotePreference === 'ONSITE') conditions.push(sql`j.location ~* 'on[- ]?site'`);
+  if (p.employmentTypes.length)
+    conditions.push(sql`j."employmentType"::text=ANY(${p.employmentTypes}::text[])`);
+  if (p.experienceLevels.length)
+    conditions.push(sql`j."experienceLevel"::text=ANY(${p.experienceLevels}::text[])`);
+  if (p.salaryCurrency) conditions.push(sql`j."salaryCurrency"=${p.salaryCurrency}`);
+  if (p.salaryMin != null)
+    conditions.push(sql`coalesce(j."salaryMax",j."salaryMin")>=${p.salaryMin}`);
+  if (p.salaryMax != null)
+    conditions.push(sql`coalesce(j."salaryMin",j."salaryMax")<=${p.salaryMax}`);
+  return conditions;
+}
+type Mode =
+  | { kind: 'jobs'; query: JobSearchQuery; preferences?: JobPreferenceDto }
+  | { kind: 'matches'; query: MatchFeedQuery }
+  | { kind: 'candidates'; roleQuery?: string; place?: string };
+export async function rankedPage(userId: string, roles: string[], mode: Mode) {
+  if (
+    (await backfillBatch(userId)) === 200 &&
+    (await db().job.findFirst({
+      where: { searchRank: null, OR: [{ importedById: null }, { importedById: userId }] },
+      select: { id: true },
+    }))
+  )
+    throw new AppError(503, 'INDEX_PENDING', 'Catalog indexing in progress. Retry shortly.');
+  const q = mode.kind === 'candidates' ? undefined : mode.query;
+  if (q?.role) roles = [q.role];
+  const tech = !roles.length || roles.some((r) => parseRoleQuery(r).isTech);
+  const filters = [
+    sql`((j."importedById" IS NULL AND j."sourcePlatform"::text=ANY(${DiscoveryPlatform.options}::text[])) OR (j."importedById"=${userId}::uuid AND j."sourcePlatform"='MANUAL_IMPORT'))`,
+  ];
+  if (mode.kind !== 'jobs' || !mode.query.includeExpired) filters.push(sql`NOT j."isExpired"`);
+  if (mode.kind !== 'matches' && !q?.savedOnly) filters.push(sql`j."searchRank">=${tech ? 0 : -1}`);
+  if (q?.savedOnly)
+    filters.push(
+      sql`EXISTS(SELECT FROM "SavedJob" s WHERE s."userId"=${userId}::uuid AND s."jobId"=j.id)`,
+    );
+  if (q?.experienceBand) filters.push(sql`j."searchBand"=${q.experienceBand}`);
+  if (q?.indiaOnly) filters.push(sql`j."searchIndia"`);
+  if (q?.remoteOnly) filters.push(remote);
+  const fit = roleFit(roles);
+  if (q?.role) filters.push(fit);
+  let join = Prisma.empty;
+  if (mode.kind === 'jobs') {
+    const f = mode.query;
+    if (f.location) filters.push(location([f.location]));
+    if (f.employmentType) filters.push(sql`j."employmentType"::text=${f.employmentType}`);
+    if (f.experienceLevel) filters.push(sql`j."experienceLevel"::text=${f.experienceLevel}`);
+    if (f.sourcePlatform) filters.push(sql`j."sourcePlatform"::text=${f.sourcePlatform}`);
+    if (f.q) {
+      const plan = parseRoleQuery(f.q);
+      filters.push(
+        any([
+          keyword(f.q),
+          company(f.q),
+          location([f.q]),
+          ...plan.titleTerms.map(title),
+          ...plan.compounds.map(keyword),
+          ...plan.specificTokens.map(keyword),
+        ]),
+      );
+      if (plan.isTech)
+        filters.push(
+          sql`(j.title ~* 'engineer|developer|architect|scientist|sde|swe' OR j.title !~* 'sales|marketing|social media|communications|sap |maintenance|technicien|mitarbeiter|werkstudent|m&a|accountant|recruiter|human resources')`,
+        );
+    }
+    if (mode.preferences) filters.push(...preferenceFilters(mode.preferences));
+  } else if (mode.kind === 'matches') {
+    const f = mode.query;
+    join = sql`JOIN "JobMatch" m ON m."jobId"=j.id AND m."userId"=${userId}::uuid`;
+    filters.push(sql`m.score>=${f.minScore ?? 0}`);
+    if (f.recommendation) filters.push(sql`m.recommendation::text=${f.recommendation}`);
+    if (f.search)
+      filters.push(
+        any([keyword(f.search), company(f.search), sql`j.location ILIKE ${pattern(f.search)}`]),
+      );
+  } else {
+    if (mode.place) filters.push(location([mode.place]));
+    if (mode.roleQuery) filters.push(any(roleSearchWhere(mode.roleQuery, title, keyword)));
+  }
+  const order: Prisma.Sql[] = [];
+  if (!q || q.sort === 'RELEVANCE') {
+    if (mode.kind === 'matches') order.push(sql`floor(m.score/10.0) DESC`);
+    order.push(sql`CASE WHEN j."searchRank"<${tech ? 0 : -1} THEN -1 ELSE
+ (CASE WHEN ${fit} THEN 8 ELSE greatest(0,j."searchRank") END)+ (CASE WHEN j."searchIndia" THEN 2 ELSE 0 END) END DESC`);
+  }
+  if (q?.sort === 'TITLE_ASC') order.push(sql`j.title ASC`);
+  if (q?.sort === 'SALARY_HIGH' || q?.sort === 'SALARY_DESC')
+    order.push(sql`j."salaryMax" DESC NULLS LAST,j."salaryMin" DESC NULLS LAST`);
+  if (mode.kind === 'matches') {
+    if (q?.sort === 'NEWEST') order.push(sql`j."postedAt" DESC NULLS LAST`);
+    order.push(sql`m.score DESC,m.id ASC`);
+  } else order.push(sql`j."postedAt" DESC NULLS LAST,j."createdAt" DESC,j.id ASC`);
+  const from = sql`FROM "Job" j ${join} WHERE ${Prisma.join(filters, ' AND ')}`;
+  const limit = q?.limit ?? 500;
+  const offset = ((q?.page ?? 1) - 1) * limit;
+  const client = db();
+  const rows = await client.$queryRaw<
+    { id: string; total: bigint }[]
+  >`SELECT j.id, ${q ? sql`count(*) OVER()` : sql`0`} AS total ${from}
+ ORDER BY ${Prisma.join(order)} LIMIT ${limit} OFFSET ${offset}`;
+  const total =
+    rows[0]?.total ??
+    (offset ? (await client.$queryRaw<{ n: bigint }[]>`SELECT count(*) n ${from}`)[0]?.n : 0);
+  return { ids: rows.map((r) => r.id), total: Number(total ?? 0) };
+}
+export async function candidateIds(
+  userId: string,
+  roles: string[],
+  roleQuery?: string,
+  place?: string,
+) {
+  return (await rankedPage(userId, roles, { kind: 'candidates', roleQuery, place })).ids;
+}

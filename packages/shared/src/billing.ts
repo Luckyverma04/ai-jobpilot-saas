@@ -178,3 +178,8 @@ export type BillingEventDto = z.infer<typeof BillingEventSchema>;
 export type CheckoutRequestDto = z.infer<typeof CheckoutRequestSchema>;
 export type CheckoutSessionDto = z.infer<typeof CheckoutSessionSchema>;
 export type VerifyRazorpayPaymentDto = z.infer<typeof VerifyRazorpayPaymentSchema>;
+
+export const INR_AMOUNTS_PAISE: Record<'PRO' | 'SCALE', number> = {
+  PRO: 149900,
+  SCALE: 399900,
+};

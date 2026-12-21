@@ -6,7 +6,7 @@ import { logger } from '../../config/logger.js';
 import { getPrismaClient } from '../../config/prisma.js';
 import {
   ALL_AI_VENDORS,
-  VENDOR_SPECS,
+  estimateCostUsd, VENDOR_SPECS,
   envDailyBudgetForVendor,
   envKeyForVendor,
   envModelForVendor,
@@ -471,7 +471,7 @@ export async function invokeProviderOnce(params: {
       const reply = await client.chat.completions.create({
         model,
         store: false,
-        messages,
+        messages,max_completion_tokens:8192,
         response_format: { type: 'json_schema', json_schema: { name, strict: true, schema } },
       });
       const choice = reply.choices[0];
@@ -631,6 +631,7 @@ export async function invokeProviderOnce(params: {
     {
       model,
       messages: payloadMessages,
+ ...(VENDOR_SPECS[vendor].isPaid?{max_tokens:8192}:{}),
       temperature: 0,
       response_format: useJsonSchema
         ? { type: 'json_schema', json_schema: { name, strict: true, schema } }
@@ -937,7 +938,7 @@ export async function structuredWithMeta(
                 model: candidate.model,
                 pool,
                 dateKey: reservation.dateKey,
-                monthKey: reservation.monthKey,
+                monthKey: reservation.monthKey, holdId:reservation.holdId,
                 success: true,
                 latencyMs,
                 inputTokens: res.inputTokens,
@@ -985,7 +986,7 @@ export async function structuredWithMeta(
                 model: candidate.model,
                 pool,
                 dateKey: reservation.dateKey,
-                monthKey: reservation.monthKey,
+                monthKey: reservation.monthKey, holdId:reservation.holdId,
                 success: false,
                 errorKind: pErr.kind,
                 httpStatus: pErr.status,
@@ -1050,7 +1051,7 @@ export async function structuredWithMeta(
         pool,
         dailyBudget: candidate.dailyRequestBudget,
         poolBudget,
-        monthlySpendLimitUsd: candidate.monthlySpendLimitUsd,
+        monthlySpendLimitUsd: candidate.monthlySpendLimitUsd,estimatedMaxUsd:estimateCostUsd(candidate.vendor,Buffer.byteLength(JSON.stringify({messages,schema}))*2+512,8192),
       }).catch(() => null);
       if (!reservation) {
         logger.warn('AI budget unavailable, skipping external requests');
@@ -1132,7 +1133,7 @@ export async function structuredWithMeta(
             model: candidate.model,
             pool,
             dateKey: reservation.dateKey,
-            monthKey: reservation.monthKey,
+            monthKey: reservation.monthKey, holdId:reservation.holdId,
             success: true,
             latencyMs,
             inputTokens: res.inputTokens,
@@ -1175,7 +1176,7 @@ export async function structuredWithMeta(
             model: candidate.model,
             pool,
             dateKey: reservation.dateKey,
-            monthKey: reservation.monthKey,
+            monthKey: reservation.monthKey, holdId:reservation.holdId,
             success: false,
             errorKind: pErr.kind,
             httpStatus: pErr.status,

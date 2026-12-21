@@ -35,16 +35,16 @@ const s3 =
     : null;
 export interface StorageService {
   put(userId: string, v: Stored, content: Buffer): Promise<void>;
-  remove(userId: string, v: Stored): Promise<void>;
+  remove(userId: string, v: Omit<Stored, 'mimeType'>): Promise<void>;
   sign(userId: string, v: Stored): Promise<{ url: string; local: boolean; expiresIn: number }>;
 }
-function key(v: Omit<Stored, 'storageKey'>) {
+function key(v: Omit<Stored, 'storageKey' | 'mimeType'>) {
   return [v.userId, v.resumeId, v.id + '.' + v.fileType.toLowerCase()].join('/');
 }
 export function storageKey(v: Omit<Stored, 'storageKey'>) {
   return (s3 ? 's3:' : 'local:') + key(v);
 }
-function resolve(userId: string, v: Stored) {
+function resolve(userId: string, v: Omit<Stored, 'mimeType'>) {
   assertOwnership(userId, v);
   if (![v.resumeId, v.id].every((id) => /^[a-f0-9-]{36}$/i.test(id)))
     throw new Error('Invalid key');
@@ -70,6 +70,7 @@ export const storage: StorageService = {
           Body: content,
           ContentDisposition: 'attachment',
         }),
+        { abortSignal: AbortSignal.timeout(30000) },
       );
       return;
     }
@@ -78,7 +79,10 @@ export const storage: StorageService = {
   },
   async remove(uid, v) {
     const dest = resolve(uid, v);
-    if (dest.client) await dest.client.send(new DeleteObjectCommand(dest.params));
+    if (dest.client)
+      await dest.client.send(new DeleteObjectCommand(dest.params), {
+        abortSignal: AbortSignal.timeout(4000),
+      });
     else await rm(dest.path, { force: true });
   },
   async sign(uid, v) {
@@ -144,6 +148,10 @@ export async function eraseFiles(tx: Prisma.TransactionClient, userId: string, r
       where: { userId, resumeId },
       data: { resumeId: null, resumeVersionId: null },
     });
+    await tx.interviewSession.updateMany({
+      where: { userId, resumeId },
+      data: { resumeId: null },
+    });
     await tx.interviewProfile.updateMany({
       where: { userId, resumeId },
       data: { resumeId: null, resumeVersionId: null },
@@ -153,7 +161,17 @@ export async function eraseFiles(tx: Prisma.TransactionClient, userId: string, r
       data: { resumeId: null, resumeVersionId: null },
     });
   }
-  for (const v of versions) await storage.remove(userId, v);
+  if (versions.length) {
+    await tx.storageDeletionTask.createMany({
+      data: versions.map(({ id, resumeId, storageKey, fileType }) => ({
+        userId,
+        resumeId,
+        versionId: id,
+        storageKey,
+        fileType,
+      })),
+    });
+  }
   await tx.resume.deleteMany({ where: { userId, id: resumeId } });
 }
 export async function readResume(userId: string, v: Stored) {

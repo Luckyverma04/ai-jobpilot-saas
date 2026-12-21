@@ -18,6 +18,7 @@ async function makeToken(tx: Prisma.TransactionClient, userId: string, type: Ver
     data: { usedAt: new Date() },
   });
   await tx.verificationToken.create({
+    select: { id: true },
     data: {
       userId,
       type,
@@ -145,15 +146,21 @@ function verificationCode(id: string, digest: string) {
 async function sendVerification(id: string, email: string, token: string, resend = false) {
   try {
     await deliver(email, 'verify-email', token, verificationCode(id, hash(token)), resend);
-    return true;
   } catch {
     mailFailure();
     await db().verificationToken.updateMany({
       where: { userId: id, tokenHash: challenge(hash(token), 0), usedAt: null },
-      data: { usedAt: new Date() },
+      data: { usedAt: new Date(), delivery: 'FAILED' },
     });
     return false;
   }
+  await db()
+    .verificationToken.updateMany({
+      where: { userId: id, tokenHash: challenge(hash(token), 0), usedAt: null },
+      data: { delivery: 'ACCEPTED' },
+    })
+    .catch(() => mailFailure());
+  return true;
 }
 const latest = (tx: Prisma.TransactionClient, id: string) =>
   tx.verificationToken.findFirst({
@@ -174,6 +181,7 @@ export async function verificationStatus(id: string) {
   const row = await latest(db(), id);
   return {
     available: hasActiveCode(row),
+    delivery: row?.delivery ?? 'UNKNOWN',
     retryAfter: Math.max(
       0,
       Math.ceil(((row?.createdAt.getTime() ?? 0) + resendDelay - Date.now()) / 1000),

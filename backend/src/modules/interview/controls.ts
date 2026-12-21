@@ -6,7 +6,6 @@ import { z } from 'zod';
 import { env } from '../../config/env.js';
 import { actor, db, lock, requireAdmin, requireVerified } from '../auth/session.js';
 import { getUserEntitlementsAndPool } from '../billing/entitlements.js';
-import { reserveExternalApiQuota } from '../ai/budget.js';
 import { AppError } from '../../utils/AppError.js';
 import { endpoint, limit } from '../../utils/endpoint.js';
 import { Router } from 'express';
@@ -175,22 +174,36 @@ export async function usage(userId: string) {
   };
 }
 export async function reserve(userId: string, kind: 'batch' | 'eval', dailyLimit: number) {
-  const sourceKey = 'interview_ai_' + kind + ':' + userId;
-  const dateKey = today().toISOString().slice(0, 10);
-  const release = async () => {
-    await db().aiProviderUsage.updateMany({
-      where: { vendor: 'job_api:' + sourceKey, dateKey, pool: 'JOB_API', reservedCount: { gt: 0 } },
-      data: { reservedCount: { decrement: 1 } },
+  const dateKey = today().toISOString().slice(0, 10),
+    pool = 'JOB_API';
+  const vendors = ['job_api:interview_global', 'job_api:interview_ai_' + kind + ':' + userId];
+  const limits = [settings().dailyAI, dailyLimit];
+  const taken = await db().$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('job_api:interview_global'))::text`;
+    const rows = await tx.aiProviderUsage.findMany({
+      where: { vendor: { in: vendors }, dateKey, pool },
     });
-  };
-  const take = (key: string, count: number) =>
-    reserveExternalApiQuota({ sourceKey: key, units: 1, dailyLimit: count, monthlyLimit: null });
-  if (!(await take(sourceKey, dailyLimit)).allowed) return null;
-  if (!(await take('interview_global', settings().dailyAI)).allowed) {
-    await release();
-    return null;
-  }
-  return release;
+    if (
+      vendors.some((v, i) => (rows.find((r) => r.vendor === v)?.reservedCount ?? 0) >= limits[i]!)
+    )
+      return false;
+    for (const vendor of vendors)
+      await tx.aiProviderUsage.upsert({
+        where: { vendor_dateKey_pool: { vendor, dateKey, pool } },
+        create: { vendor, dateKey, monthKey: dateKey.slice(0, 7), pool, reservedCount: 1 },
+        update: { reservedCount: { increment: 1 } },
+      });
+    return true;
+  });
+  if (!taken) return null;
+  let released: Promise<void> | undefined;
+  return () =>
+    (released ??= db()
+      .aiProviderUsage.updateMany({
+        where: { vendor: { in: vendors }, dateKey, pool, reservedCount: { gt: 0 } },
+        data: { reservedCount: { decrement: 1 } },
+      })
+      .then(() => {}));
 }
 export const digest = (s: string) => createHash('sha256').update(s).digest('hex');
 export async function retryWrite<T>(fn: () => Promise<T>): Promise<T> {

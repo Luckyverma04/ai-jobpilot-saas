@@ -46,6 +46,30 @@ function jsonResponse(data: unknown) {
   });
 }
 
+it('resets and deletes only the active account’s browser preferences', async () => {
+  signIn();
+  const keys = ['studio-pins:', 'studio-recent:', 'jobpilot:display:', 'practice:', 'verification-read:', 'jobpilot-theme:', 'jobpilot-palette:'];
+  for (const key of keys) {
+    localStorage.setItem(key + userId, '1');
+    localStorage.setItem(key + 'another', '1');
+  }
+  vi.stubGlobal('fetch', vi.fn(() => jsonResponse({ ok: true })));
+  renderWithClient(<SettingsPage />);
+  fireEvent.click(screen.getByRole('button', { name: 'Reset UI state' }));
+  expect(localStorage.getItem('studio-pins:' + userId)).toBeNull();
+  expect(localStorage.getItem('studio-recent:' + userId)).toBeNull();
+  expect(localStorage.getItem('practice:' + userId)).toBe('1');
+  expect(localStorage.getItem('jobpilot:display:another')).toBe('1');
+  fireEvent.click(screen.getByRole('button', { name: 'Delete account…' }));
+  fireEvent.change(screen.getByLabelText(/Type DELETE to confirm/i), { target: { value: 'DELETE' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
+  await waitFor(() => expect(localStorage.getItem('practice:' + userId)).toBeNull());
+  for (const key of keys) {
+    expect(localStorage.getItem(key + userId)).toBeNull();
+    expect(localStorage.getItem(key + 'another')).toBe('1');
+  }
+});
+
 afterEach(() => {
   cleanup();
   localStorage.clear();

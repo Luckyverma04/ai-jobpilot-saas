@@ -21,35 +21,65 @@ export async function apiFetch<T>(
   init?: RequestInit,
   binary = false,
 ): Promise<T> {
-  const response = await fetch(API_BASE_URL.replace(/\/$/, '') + path, {
-    credentials: 'include',
-    ...init,
-  });
-  if (binary && response.ok) {
-    const blob = decode(await response.blob(), response.status);
-    if (blob !== undefined) return blob;
-  }
-  const payload: unknown = await response.json().catch(() => null);
-  if (payload && typeof payload === 'object' && 'success' in payload) {
-    if (payload.success === true && 'data' in payload) {
-      const result = decode(payload.data, response.status);
-      if (result !== undefined) return result;
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (init?.signal?.aborted) abort();
+  else init?.signal?.addEventListener('abort', abort, { once: true });
+  let timedOut = false;
+  const timer = setTimeout(
+    () => {
+      timedOut = true;
+      abort();
+    },
+    ['/auth/logout', '/auth/refresh'].includes(path)
+      ? 15000
+      : path.startsWith('/auth/')
+        ? 60000
+        : 120000,
+  );
+  try {
+    const response = await fetch(API_BASE_URL.replace(/\/$/, '') + path, {
+      credentials: 'include',
+      ...init,
+      signal: controller.signal,
+    });
+    if (binary && response.ok) {
+      const blob = decode(await response.blob(), response.status);
+      if (blob !== undefined) return blob;
     }
-    if (payload.success === false && 'error' in payload) {
-      const error = payload.error;
-      if (
-        error &&
-        typeof error === 'object' &&
-        'code' in error &&
-        'message' in error &&
-        typeof error.code === 'string' &&
-        typeof error.message === 'string'
-      ) {
-        throw new ApiClientError(response.status, error.code, error.message);
+    const payload: unknown = await response.json().catch(() => null);
+    if (payload && typeof payload === 'object' && 'success' in payload) {
+      if (payload.success === true && 'data' in payload) {
+        const result = decode(payload.data, response.status);
+        if (result !== undefined) return result;
+      }
+      if (payload.success === false && 'error' in payload) {
+        const error = payload.error;
+        if (
+          error &&
+          typeof error === 'object' &&
+          'code' in error &&
+          'message' in error &&
+          typeof error.code === 'string' &&
+          typeof error.message === 'string'
+        ) {
+          throw new ApiClientError(response.status, error.code, error.message);
+        }
       }
     }
+    throw new ApiClientError(response.status, 'INVALID_RESPONSE', 'Unexpected API response');
+  } catch (error) {
+    if (timedOut)
+      throw new ApiClientError(
+        408,
+        'TIMEOUT',
+        'Request timed out. Check the current state before trying again.',
+      );
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    init?.signal?.removeEventListener('abort', abort);
   }
-  throw new ApiClientError(response.status, 'INVALID_RESPONSE', 'Unexpected API response');
 }
 
 export const queryClient = new QueryClient({
@@ -68,8 +98,32 @@ export function useSession() {
     () => session?.user ?? (session === undefined ? undefined : null),
   );
 }
+const logoutKey = 'jobpilot:logout';
+function logoutState() {
+  try {
+    return localStorage.getItem(logoutKey);
+  } catch {
+    return null;
+  }
+}
+function rememberLogout(state: string | null) {
+  try {
+    if (state) localStorage.setItem(logoutKey, state);
+    else localStorage.removeItem(logoutKey);
+  } catch {
+    /* Storage unavailable */
+  }
+}
+export function logoutUnconfirmed() {
+  return logoutState() === 'pending';
+}
+if (typeof window !== 'undefined')
+  window.addEventListener('storage', (e) => {
+    if (e.key === logoutKey && e.newValue) setSession(null);
+  });
 export function setSession(value: AuthSessionResponse | null) {
   if (session?.user.id !== value?.user.id) queryClient.clear();
+  if (value && !session) rememberLogout(null);
   session = value;
   listeners.forEach((fn) => fn());
 }
@@ -93,9 +147,14 @@ function refresh() {
     const before = session;
     const run = async () => {
       if (before !== session) return;
+      if (logoutState()) {
+        setSession(null);
+        return;
+      }
       try {
         const next = AuthSessionSchema.parse(await publicPost('refresh'));
-        if (before === session) setSession(before && before.user.id !== next.user.id ? null : next);
+        if (before === session && !logoutState())
+          setSession(before && before.user.id !== next.user.id ? null : next);
       } catch (error) {
         if (!(error instanceof ApiClientError && error.status === 401)) throw error;
         if (before === session) setSession(null);
@@ -113,8 +172,18 @@ export async function restore() {
   if (session === undefined) await refresh();
 }
 export async function logout() {
-  await publicPost('logout');
+  rememberLogout('pending');
   setSession(null);
+  const revoke = async () => {
+    if (logoutState() === 'done' || session) return;
+    await publicPost('logout');
+    if (!session) rememberLogout('done');
+  };
+  try {
+    await (navigator.locks ? navigator.locks.request('jobpilot-session', revoke) : revoke());
+  } catch {
+    /* Keep local logout even when the server cannot be reached. */
+  }
 }
 export async function authorized(
   path: string,
@@ -125,8 +194,10 @@ export async function authorized(
 ): Promise<unknown> {
   const current = session;
   if (!current) throw new Error('Please sign in');
-  const operationId = method === 'POST' && (path === '/coach' || path === '/matches/score')
-    ? globalThis.crypto?.randomUUID?.() : undefined;
+  const operationId =
+    method === 'POST' && (path === '/coach' || path === '/matches/score')
+      ? globalThis.crypto?.randomUUID?.()
+      : undefined;
   const run = (token: string) =>
     apiFetch<unknown>(
       path,

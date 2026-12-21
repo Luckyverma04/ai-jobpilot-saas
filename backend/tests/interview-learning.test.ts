@@ -530,7 +530,7 @@ it.runIf(process.env.INTERVIEW_BROWSER === "1")(
       try {
         env.ADMIN_EMAILS = [account.user.email];
         account.user.isAdmin = true;
-        await checkDrawers(page, origin, db, account.user.id);
+        await checkDrawers(page, origin, db, account.user.id,account.user.email,password);
         expect(errors).toEqual([]);
       } finally {
         env.ADMIN_EMAILS = previous;

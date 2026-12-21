@@ -109,8 +109,8 @@ it('keeps access restricted when mail fails and exposes delivery status', async 
         .get(auth + 'verification')
         .set('Authorization', header)
         .expect(200)
-    ).body.data.available,
-  ).toBe(false);
+    ).body.data,
+  ).toMatchObject({available:false,delivery:'FAILED'});
 });
 
 it('issues a replacement on login for an expired pending account only once', async () => {

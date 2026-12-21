@@ -1,4 +1,4 @@
-import { discardAll } from '../automation/screenshots.js';
+import { afterCommit } from '../../services/storage/cleanup.js';
 import { eraseFiles } from '../../services/storage/index.js';
 import bcrypt from 'bcrypt';
 import { randomUUID } from 'node:crypto';
@@ -80,16 +80,46 @@ export async function remove(userId: string) {
     async (tx) => {
       await lock(tx, userId);
       const where = { userId };
+      // The user is anonymized, not physically deleted. Account cascades do not run.
+      // Remove evaluations before their referenced turns, sessions and question sets.
+      await tx.matchSchedule.deleteMany({where});
+      await tx.interviewEvaluation.deleteMany({ where });
+      await tx.interviewSession.deleteMany({ where }); // cascades to turns
+      await tx.interviewQuestionSet.deleteMany({ where }); // cascades to questions
+      await tx.interviewProjectGuide.deleteMany({ where });
+      await tx.interviewProfile.deleteMany({ where }); // cascades to learning plans
+      await tx.interviewPracticeAttempt.deleteMany({ where });
+      await tx.interviewFailure.deleteMany({ where });
+      await tx.interviewOperation.deleteMany({ where });
+      await tx.interviewResourceSave.deleteMany({ where });
+      await tx.knowledgeDocument.deleteMany({ where }); // cascades to chunks and dependent saves
+      await tx.aiTaskCheckpoint.deleteMany({ where });
+      await tx.aiOperationLedger.deleteMany({ where });
+      await tx.aiRequestLog.updateMany({ where, data: { userId: null } });
+      await tx.aiProviderUsage.deleteMany({
+        where: {
+          pool: 'JOB_API',
+          vendor: {
+            in: ['job_api:interview_ai_batch:' + userId, 'job_api:interview_ai_eval:' + userId],
+          },
+        },
+      });
+      await tx.geminiQuotaNoticeLog.deleteMany({ where });
+      await tx.workspaceActivity.deleteMany({ where });
+      await tx.curatedBoard.deleteMany({ where });
       await tx.jobPreference.deleteMany({ where });
       await tx.application.deleteMany({ where });
       await tx.jobMatch.deleteMany({ where });
       await tx.savedJob.deleteMany({ where });
       await tx.automationLog.deleteMany({ where });
       await tx.automationTask.deleteMany({ where });
+      await tx.job.deleteMany({ where: { importedById: userId } });
       await tx.notification.deleteMany({ where });
+      // Preserve billing receipts and immutable admin audit history under the tombstone ID.
       await tx.subscription.deleteMany({ where });
       await tx.usageCredit.deleteMany({ where });
       await eraseFiles(tx, userId);
+      await tx.storageDeletionTask.create({ data: { userId } });
       await tx.refreshToken.deleteMany({ where });
       await tx.verificationToken.deleteMany({ where });
       await tx.userSkill.deleteMany({ where });
@@ -111,5 +141,5 @@ export async function remove(userId: string) {
     },
     { timeout: 20000 },
   );
-  await discardAll(userId);
+  await afterCommit(db(), userId);
 }

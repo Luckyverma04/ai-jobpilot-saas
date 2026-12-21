@@ -18,7 +18,14 @@ import {
   VerifyEmailSchema,
   ResetPasswordSchema,
 } from '@jobpilot/shared';
-import { setSession, publicPost, useSession, updateUser, authorized } from '@/api/client';
+import {
+  logoutUnconfirmed,
+  setSession,
+  publicPost,
+  useSession,
+  updateUser,
+  authorized,
+} from '@/api/client';
 import { Button } from '@/components/ui/button';
 
 const actions = {
@@ -110,6 +117,12 @@ function AuthForm({ mode, hash }: { mode: Mode; hash: string }) {
             </p>
           ) : (
             <form className="space-y-4" onSubmit={handleSubmit((data) => action.mutate(data))}>
+              {mode === 'login' && logoutUnconfirmed() && (
+                <p role="status">
+                  Signed out on this device. Server sign-out is unconfirmed. If offline, clear site
+                  cookies before sharing this device.
+                </p>
+              )}
               {fields.map((name) => (
                 <label key={name} className="block text-sm font-medium">
                   {name === 'fullName' ? 'Full name' : name === 'email' ? 'Email' : 'Password'}

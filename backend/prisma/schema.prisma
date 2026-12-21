@@ -150,6 +150,7 @@ model RefreshToken {
 }
 
 model VerificationToken {
+  delivery String?
   id        String           @id @default(uuid()) @db.Uuid
   userId    String           @db.Uuid
   user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -445,6 +446,10 @@ model JobSource {
 }
 
 model Job {
+  searchRank Int?
+  searchIndia Boolean?
+  searchBand String?
+  searchTags String[] @default([])
   importedById    String? @db.Uuid
   importedBy      User?   @relation(fields: [importedById], references: [id], onDelete: Cascade)
   importedCompany String?
@@ -482,6 +487,9 @@ model Job {
   interviewSessions     InterviewSession[]
 
   @@unique([sourceId, externalId])
+  @@index([isExpired, searchIndia, searchBand, postedAt, id])
+  @@index([searchRank, id])
+  @@index([searchTags], type: Gin)
   @@index([importedById])
   @@index([companyId, postedAt])
   @@index([isExpired, postedAt])
@@ -635,6 +643,8 @@ model Notification {
 }
 
 model Subscription {
+  /// Access only inside serialized payment mutations so older schemas can still read entitlements.
+  providerEventAt DateTime? @ignore
   complimentary          Boolean @default(false)
   dailyOverride          Int?
   entitlementOverrides   Json?
@@ -1274,4 +1284,48 @@ model InterviewEvaluation {
   @@index([userId, interviewTurnId, attemptNumber])
   @@index([userId, interviewSessionId, createdAt])
   @@index([userId, questionId, createdAt])
+}
+
+// Independent of the removed resume. NULL storageKey represents the account screenshot directory.
+model StorageDeletionTask {
+  id         String          @id @default(uuid()) @db.Uuid
+  userId     String          @db.Uuid
+  resumeId   String?         @db.Uuid
+  versionId  String?         @db.Uuid
+  fileType   ResumeFileType?
+  storageKey String?         @unique
+  attempts   Int             @default(0)
+  dueAt      DateTime        @default(now())
+  createdAt  DateTime        @default(now())
+
+  @@index([dueAt])
+  @@index([userId])
+}
+
+model AiCostHold {
+  id String @id @db.Uuid
+  vendor String
+  monthKey String
+  amountUsd Float
+  state String @default("RESERVED")
+  createdAt DateTime @default(now())
+  @@index([vendor, monthKey])
+}
+
+model MaintenanceRun {
+  id String @id @default(uuid()) @db.Uuid
+  startedAt DateTime @default(now())
+  finishedAt DateTime?
+  status String
+  summary Json?
+  @@index([startedAt])
+}
+
+model MatchSchedule {
+  userId String @id @db.Uuid
+  lastAttemptAt DateTime
+  lastSuccessAt DateTime?
+  nextRunAt DateTime
+  failures Int @default(0)
+  @@index([nextRunAt])
 }

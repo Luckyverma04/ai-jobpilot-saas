@@ -59,7 +59,9 @@ function missingCredentialFor(type: string, baseUrl: string): string | null {
     return 'Jooble requires JOOBLE_IN_API_KEY (India) or JOOBLE_API_KEY.';
   }
   if (
-    (type === 'JSEARCH' || (type === 'PUBLIC_FEED' && /(?:jsearch\.p\.rapidapi\.com|api\.openwebninja\.com\/jsearch)/i.test(baseUrl))) &&
+    (type === 'JSEARCH' ||
+      (type === 'PUBLIC_FEED' &&
+        /(?:jsearch\.p\.rapidapi\.com|api\.openwebninja\.com\/jsearch)/i.test(baseUrl))) &&
     !env.OPENWEBNINJA_API_KEY &&
     !env.JSEARCH_API_KEY
   ) {
@@ -210,7 +212,10 @@ export async function syncOne(id: string): Promise<JobSyncSummaryDto> {
     const baseUrl = canonical(type, { baseUrl: row.baseUrl });
     const missingCred = missingCredentialFor(type, baseUrl);
     if (missingCred && ['PUBLIC_FEED', 'JOOBLE', 'JSEARCH', 'REMOTIVE'].includes(type)) {
-      logger.info({ sourceId: id, name: row.name }, 'Optional API key or compliance gate inactive; skipping sync');
+      logger.info(
+        { sourceId: id, name: row.name },
+        'Optional API key or compliance gate inactive; skipping sync',
+      );
       await db().jobSource.updateMany({
         where: { id, updatedAt: row.updatedAt },
         data: { missingCredentialState: missingCred },
@@ -232,7 +237,11 @@ export async function syncOne(id: string): Promise<JobSyncSummaryDto> {
       const quota = await reserveExternalApiQuota({
         sourceKey: isJSearch ? 'jsearch' : isAdzuna ? 'adzuna_in' : 'jooble_in',
         units: 1,
-        dailyLimit: isJSearch ? env.JSEARCH_DAILY_BUDGET : isAdzuna ? env.ADZUNA_DAILY_BUDGET : env.JOOBLE_DAILY_BUDGET,
+        dailyLimit: isJSearch
+          ? env.JSEARCH_DAILY_BUDGET
+          : isAdzuna
+            ? env.ADZUNA_DAILY_BUDGET
+            : env.JOOBLE_DAILY_BUDGET,
         monthlyLimit: isJSearch ? env.JSEARCH_MONTHLY_BUDGET : null,
         now,
       });
@@ -246,7 +255,9 @@ export async function syncOne(id: string): Promise<JobSyncSummaryDto> {
         where: { id, updatedAt: row.updatedAt, isActive: true },
         data: {
           quotaUsedToday: quota.dailyUsed,
-          quotaResetAt: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)),
+          quotaResetAt: new Date(
+            Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1),
+          ),
           updatedAt: row.updatedAt,
         },
       });
@@ -368,7 +379,8 @@ const SCHEDULE_MS: Record<string, number> = {
 
 export async function runScheduledUserMatching(now = new Date()) {
   let cursor: string | undefined;
-  let processed = 0;
+  let processed = 0,
+    failed = 0;
   while (true) {
     const prefs: { userId: string; searchSchedule: string }[] = await db().jobPreference.findMany({
       orderBy: { userId: 'asc' },
@@ -384,31 +396,79 @@ export async function runScheduledUserMatching(now = new Date()) {
     for (const pref of prefs) {
       const interval = SCHEDULE_MS[pref.searchSchedule];
       if (!interval) continue;
-      const latest = await db().jobMatch.findFirst({
-        where: { userId: pref.userId },
-        orderBy: { updatedAt: 'desc' },
-        select: { updatedAt: true },
-      });
-      if (latest && now.getTime() - latest.updatedAt.getTime() < interval) continue;
+      const { userId } = pref;
+      const lease = new Date(now.getTime() + 30 * 60000);
+      const claimed = await db()
+        .$executeRaw`INSERT INTO "MatchSchedule" ("userId","lastAttemptAt","nextRunAt") SELECT ${userId}::uuid,${now},${lease}
+WHERE EXISTS(SELECT 1 FROM "User" WHERE id=${userId}::uuid AND "deletedAt" IS NULL)
+ON CONFLICT ("userId") DO UPDATE SET "lastAttemptAt"=EXCLUDED."lastAttemptAt","nextRunAt"=EXCLUDED."nextRunAt"
+WHERE "MatchSchedule"."nextRunAt"<=${now} OR ("MatchSchedule"."lastSuccessAt"="MatchSchedule"."lastAttemptAt" AND "MatchSchedule"."lastSuccessAt"<=${new Date(now.getTime() - interval)})`;
+      if (!claimed) continue;
+      const where = { userId, lastAttemptAt: now };
       try {
-        await score(pref.userId, { limit: 500, forceRecalculate: false }, { skipRunCount: true, requireScheduled: true });
+        await score(
+          pref.userId,
+          { limit: 500, forceRecalculate: false },
+          { skipRunCount: true, requireScheduled: true },
+        );
+        await db().matchSchedule.updateMany({
+          where,
+          data: { lastSuccessAt: now, nextRunAt: new Date(now.getTime() + interval), failures: 0 },
+        });
         processed++;
-      } catch {
+      } catch (error) {
+        const denied = error instanceof AppError && error.code === 'PLAN_LIMIT';
+        if (!denied) failed++;
+        await db().matchSchedule.updateMany({
+          where,
+          data: {
+            nextRunAt: denied ? now : new Date(now.getTime() + Math.min(interval, 900000)),
+            failures: denied ? 0 : { increment: 1 },
+          },
+        });
+        if (denied) continue;
         logger.warn({ userId: pref.userId }, 'Scheduled user match skipped or failed');
       }
     }
     if (prefs.length < 25) break;
     cursor = prefs.at(-1)!.userId;
   }
-  return { processed };
+  return { processed, failed };
 }
 
 export async function runMaintenanceCycle() {
   return withDistributedLock('jobpilot:maintenance', 300_000, async () => {
-    const syncResults = batchRunning ? [] : await syncAll(true);
-    const cleanup = await cleanupStaleJobs();
-    const rematch = await runScheduledUserMatching();
-    return { syncCount: syncResults.length, cleanup, rematch };
+    const history = db().maintenanceRun;
+    const now = new Date();
+    await history.updateMany({
+      where: { status: 'RUNNING', startedAt: { lt: new Date(+now - 3600000) } },
+      data: { status: 'INTERRUPTED', finishedAt: now },
+    });
+    await history.deleteMany({ where: { startedAt: { lt: new Date(+now - 30 * 86400000) } } });
+    const { id } = await history.create({ data: { status: 'RUNNING' } });
+    try {
+      const syncResults = batchRunning ? [] : await syncAll(true);
+      const cleanup = await cleanupStaleJobs();
+      const rematch = await runScheduledUserMatching();
+      const summary = {
+        syncCount: syncResults.length,
+        syncErrors: syncResults.filter((r) => r.errors.length > 0).length,
+        cleanup,
+        rematch,
+      };
+      await history.update({
+        where: { id },
+        data: {
+          finishedAt: new Date(),
+          status: rematch.failed || summary.syncErrors ? 'PARTIAL' : 'SUCCESS',
+          summary,
+        },
+      });
+      return summary;
+    } catch (error) {
+      await history.update({ where: { id }, data: { finishedAt: new Date(), status: 'FAILED' } });
+      throw error;
+    }
   });
 }
 

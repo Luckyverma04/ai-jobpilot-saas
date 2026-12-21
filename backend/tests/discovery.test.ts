@@ -326,7 +326,7 @@ it('syncs complete snapshots, preserves bookmarks, and applies only the current 
   try {
     const userA = (await signup('jobs-a@example.org')).body.data;
     const userB = (await signup('jobs-b@example.org')).body.data;
-    await db.user.update({where:{email:'jobs-b@example.org'},data:{emailVerified:true}});
+    await db.user.update({ where: { email: 'jobs-b@example.org' }, data: { emailVerified: true } });
     await db.user.update({ where: { id: userA.user.id }, data: { emailVerified: true } });
     const a = 'Bearer ' + userA.accessToken;
     const b = 'Bearer ' + userB.accessToken;
@@ -545,3 +545,42 @@ it('continues a sequential batch after failure and preserves source-specific hea
     env.ADMIN_EMAILS = prevAdmins;
   }
 }, 30000);
+
+import { JobSearchQuerySchema } from '@jobpilot/shared';
+import { rankedPage, candidateIds } from '../src/modules/jobs/search.js';
+if (process.env.CATALOG_BENCH === '1')
+  it('benchmark bounded catalog pages', async () => {
+    const source = await db.jobSource.create({
+      data: { name: 'Benchmark', type: 'LEVER', baseUrl: 'https://jobs.lever.co/benchmark' },
+    });
+    const user = '11111111-1111-4111-8111-111111111111';
+    let start = 1;
+    for (const size of [10000, 50000, 100000]) {
+      await db.$executeRaw`INSERT INTO "Job"(id,"sourceId","updatedAt","externalId",title,description,"jobUrl","applyUrl","sourcePlatform",fingerprint,"searchRank","searchIndia","searchBand","searchTags")
+SELECT md5('bench'||n)::uuid,${source.id}::uuid,now(),n::text,'Backend Engineer','Engineering','https://example.org','https://example.org','LEVER','bench'||n,4,true,'JUNIOR',ARRAY['backend'] FROM generate_series(${start}::int,${size}::int)n`;
+      start = size + 1;
+      const page = (page: number) =>
+        rankedPage(user, ['Backend Engineer'], {
+          kind: 'jobs',
+          query: JobSearchQuerySchema.parse({ page, limit: 20 }),
+        });
+      const before = Date.now(),
+        first = await page(1),
+        mid = Date.now(),
+        second = await page(1),
+        end = Date.now();
+      expect(second.ids).toEqual(first.ids);
+      expect(first.total).toBe(size);
+      expect(new Set([...first.ids, ...(await page(2)).ids]).size).toBe(40);
+      const time = Date.now();
+      expect(await candidateIds(user, ['Backend Engineer'])).toHaveLength(500);
+      process.stdout.write(
+        JSON.stringify({
+          size,
+          firstMs: mid - before,
+          repeatMs: end - mid,
+          poolMs: Date.now() - time,
+        }) + '\n',
+      );
+    }
+  }, 180000);

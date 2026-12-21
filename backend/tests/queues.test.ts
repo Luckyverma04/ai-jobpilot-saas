@@ -267,7 +267,20 @@ it('cleans up stale jobs, runs scheduled matching, and enforces fallback locks',
   });
   const matched = await sources.runScheduledUserMatching(now);
   expect(matched.processed).toBeGreaterThanOrEqual(1);
+  expect((await sources.runScheduledUserMatching(now)).processed).toBe(0);
+  expect(
+    (await db.matchSchedule.findUniqueOrThrow({ where: { userId: other } })).lastSuccessAt,
+  ).toEqual(now);
   expect(await db.jobMatch.count({ where: { userId: other } })).toBeGreaterThanOrEqual(1);
+}, 30000);
+it('records a bounded maintenance summary without queue workers', async () => {
+  await db.jobSource.updateMany({ data: { lastSyncedAt: new Date() } });
+  const run = await sources.runMaintenanceCycle();
+  expect(run.acquired).toBe(true);
+  const entry = await db.maintenanceRun.findFirstOrThrow({ orderBy: { startedAt: 'desc' } });
+  expect(entry.finishedAt).toBeInstanceOf(Date);
+  expect(entry.summary).toMatchObject({ syncCount: 0, syncErrors: 0 });
+  expect(entry.status).toBe('SUCCESS');
 }, 30000);
 if (process.env.QUEUE_TEST_PORT)
   it('delivers through an isolated Redis queue and drains workers', async () => {

@@ -275,6 +275,22 @@ it('verifies Stripe and Razorpay webhook signatures and applies plan updates ide
           .expect(200)
       ).body.data.duplicate,
     ).toBe(true);
+    const staleFailure = JSON.stringify({
+      type: 'invoice.payment_failed',
+      created: ts - 3600,
+      id: 'evt_late',
+      data: { object: { id: 'in_prev', subscription: 'sub_test_1' } },
+    });
+    const staleSig = createHmac('sha256', env.STRIPE_WEBHOOK_SECRET)
+      .update(ts + '.' + staleFailure)
+      .digest('hex');
+    await api
+      .post(path + 'webhooks/stripe')
+      .set('Stripe-Signature', 't=' + ts + ',v1=' + staleSig)
+      .set('Content-Type', 'application/json')
+      .send(staleFailure)
+      .expect(200);
+    expect((await db.subscription.findUniqueOrThrow({ where: { userId } })).status).toBe('ACTIVE');
     const rpBody = JSON.stringify({
       event: 'payment.captured',
       payload: {
@@ -465,7 +481,9 @@ if (process.env.ROUTE_SMOKE === '1')
     } finally {
       env.ADMIN_EMAILS = adminEmails;
       env.corsOrigins.pop();
-      try { await browser?.close(); } finally {
+      try {
+        await browser?.close();
+      } finally {
         http.close();
         http.closeAllConnections();
       }

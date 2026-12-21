@@ -10,6 +10,7 @@ import { VENDOR_SPECS, estimateCostUsd } from './catalog.js';
 export type BudgetPool = 'FREE' | 'PREMIUM';
 
 export interface ReservationResult {
+  holdId?: string;
   allowed: boolean;
   reason?: 'DAILY_BUDGET_EXHAUSTED' | 'POOL_BUDGET_EXHAUSTED' | 'MONTHLY_SPEND_EXHAUSTED';
   dateKey: string;
@@ -95,12 +96,15 @@ export async function reserveProviderBudget(
     dailyBudget: number;
     poolBudget: number | null;
     monthlySpendLimitUsd: number;
+    estimatedMaxUsd?: number;
     now?: Date;
   },
   transaction?: Prisma.TransactionClient,
 ): Promise<ReservationResult> {
   const { vendor, pool, dailyBudget, poolBudget, monthlySpendLimitUsd } = params;
   const now = params.now ?? new Date();
+  const amountUsd = params.estimatedMaxUsd ?? 0;
+  if (!Number.isFinite(amountUsd) || amountUsd < 0) throw Error('Invalid cost estimate');
   const dateKey = getDateKeyForVendor(vendor, now);
   const monthKey = dateKey.slice(0, 7);
 
@@ -117,7 +121,8 @@ export async function reserveProviderBudget(
   }
 
   const prisma = getPrismaClient();
-  if (!prisma && env.NODE_ENV === 'production') throw new Error('AI budget database unavailable');
+  if (!prisma && (env.NODE_ENV === 'production' || (env.NODE_ENV !== 'test' && amountUsd > 0)))
+    throw new Error('AI budget database unavailable');
   if (!prisma) {
     // Memory-only fallback when no DB client is attached (unit tests without DB)
     const allKey = memKey(vendor, dateKey, 'ALL');
@@ -198,11 +203,17 @@ export async function reserveProviderBudget(
   // PostgreSQL atomic transaction ensures strict concurrency safety across all replicas, even when Redis is offline.
   const reserve = async (tx: Prisma.TransactionClient) => {
     if (monthlySpendLimitUsd > 0) {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${vendor + monthKey}))::text`;
+      const pending = await tx.aiCostHold.aggregate({
+        where: { vendor, monthKey },
+        _sum: { amountUsd: true },
+      });
       const agg = await tx.aiProviderUsage.aggregate({
         where: { vendor, monthKey, pool: 'ALL' },
         _sum: { estimatedCostUsd: true },
       });
-      if ((agg._sum.estimatedCostUsd ?? 0) >= monthlySpendLimitUsd) {
+      const spent = (agg._sum.estimatedCostUsd ?? 0) + (pending._sum.amountUsd ?? 0);
+      if (spent >= monthlySpendLimitUsd || spent + amountUsd > monthlySpendLimitUsd) {
         return {
           allowed: false as const,
           reason: 'MONTHLY_SPEND_EXHAUSTED' as const,
@@ -259,10 +270,12 @@ export async function reserveProviderBudget(
       }
     }
 
-    return {
-      allowed: true as const,
-      reservedAll: updatedAll[0]!.reservedCount,
-    };
+    const holdId =
+      amountUsd > 0
+        ? (await tx.aiCostHold.create({ data: { id: randomUUID(), vendor, monthKey, amountUsd } }))
+            .id
+        : undefined;
+    return { holdId, allowed: true as const, reservedAll: updatedAll[0]!.reservedCount };
   };
   const outcome = transaction
     ? await reserve(transaction)
@@ -349,6 +362,7 @@ async function checkAndEmitBudgetThresholds(
 }
 
 export async function recordProviderAttempt(params: {
+  holdId?: string;
   userId?: string;
   operation: string;
   vendor: AiVendor;
@@ -364,7 +378,7 @@ export async function recordProviderAttempt(params: {
   outputTokens?: number;
   fallbackUsed?: boolean;
 }) {
-  const cost = estimateCostUsd(params.vendor, params.inputTokens, params.outputTokens);
+  let cost = estimateCostUsd(params.vendor, params.inputTokens, params.outputTokens);
   const prisma = getPrismaClient();
   if (!prisma) {
     for (const p of ['ALL', params.pool]) {
@@ -384,6 +398,24 @@ export async function recordProviderAttempt(params: {
   }
 
   await prisma.$transaction(async (tx) => {
+    if (params.holdId) {
+      const { vendor, monthKey } = params;
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${vendor + monthKey}))::text`;
+      const where = { id: params.holdId, vendor, monthKey, state: 'RESERVED' };
+      const measured =
+        Number.isSafeInteger(params.inputTokens) &&
+        Number.isSafeInteger(params.outputTokens) &&
+        params.inputTokens! > 0 &&
+        params.outputTokens! >= 0;
+      const rejected =
+        !params.success && [400, 401, 403, 404, 429].includes(params.httpStatus ?? 0);
+      if (!measured) cost = 0;
+      const change =
+        measured || rejected
+          ? await tx.aiCostHold.deleteMany({ where })
+          : await tx.aiCostHold.updateMany({ where, data: { state: 'UNCERTAIN' } });
+      if (!change.count) return;
+    }
     for (const p of ['ALL', params.pool]) {
       await tx.aiProviderUsage.upsert({
         where: { vendor_dateKey_pool: { vendor: params.vendor, dateKey: params.dateKey, pool: p } },
@@ -572,6 +604,15 @@ export async function releaseUnusedReservation(
   }
   await db
     .$transaction(async (tx) => {
+      if (
+        reservation.holdId &&
+        !(
+          await tx.aiCostHold.deleteMany({
+            where: { id: reservation.holdId, vendor, state: 'RESERVED' },
+          })
+        ).count
+      )
+        return;
       // Match the lock order used during reservation and never debit a rotated credential.
       if (key)
         await tx.geminiApiKey.updateMany({

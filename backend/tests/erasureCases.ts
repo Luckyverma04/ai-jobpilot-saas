@@ -1,0 +1,230 @@
+import { randomUUID } from 'node:crypto';
+import type { PrismaClient } from '@prisma/client';
+import { remove as eraseAccount } from '../src/modules/profiles/profile.service.js';
+import { expect, it, vi } from 'vitest';
+import { storage, eraseFiles } from '../src/services/storage/index.js';
+import { drainStorage } from '../src/services/storage/cleanup.js';
+import { remove as deleteResume } from '../src/modules/resumes/resume.service.js';
+
+export function erasureTests(database: () => PrismaClient) {
+  it('erases only the authenticated workspace and preserves financial receipts', async () => {
+    const db = database();
+    const { id: userId } = await db.user.create({
+      data: {
+        email: 'erase@example.org',
+        passwordHash: '!',
+        emailVerified: true,
+      },
+    });
+    const where = { userId };
+    const other = await db.user.create({
+      data: { email: 'keep@example.org', passwordHash: '!' },
+    });
+    const source = await db.jobSource.create({
+      data: {
+        type: 'OTHER',
+        name: 'Erasure',
+        baseUrl: 'https://erasure.invalid',
+      },
+    });
+    for (const id of [userId, other.id]) {
+      await db.job.create({
+        data: {
+          importedById: id,
+          fingerprint: id,
+          externalId: id,
+          sourceId: source.id,
+          title: 'Private job',
+          description: 'Private notes',
+          jobUrl: source.baseUrl + '/' + id,
+          applyUrl: source.baseUrl,
+          sourcePlatform: 'OTHER',
+        },
+      });
+      const resume = await db.resume.create({
+        data: { userId: id, title: 'Private CV' },
+      });
+      const profile = await db.interviewProfile.create({
+        data: {
+          userId: id,
+          resumeId: resume.id,
+          sourceInputHash: 'a'.repeat(64),
+          targetRole: 'Engineer',
+        },
+      });
+      const session = await db.interviewSession.create({
+        data: {
+          userId: id,
+          interviewProfileId: profile.id,
+          resumeId: resume.id,
+        },
+      });
+      const turn = await db.interviewTurn.create({
+        data: {
+          userId: id,
+          interviewSessionId: session.id,
+          turnNumber: 1,
+          candidateAnswer: 'Private answer',
+        },
+      });
+      await db.interviewEvaluation.create({
+        data: {
+          userId: id,
+          interviewSessionId: session.id,
+          interviewTurnId: turn.id,
+          questionText: 'Question',
+          answerSnapshot: 'Private answer',
+          score: 50,
+          dimensionScores: {},
+          improvedAnswer: 'Feedback',
+        },
+      });
+      await db.knowledgeDocument.create({
+        data: {
+          userId: id,
+          title: 'Notes',
+          topic: 'SQL',
+          sha256: 'b'.repeat(64),
+          chunks: {
+            create: { content: 'Private study material', chunkIndex: 0 },
+          },
+        },
+      });
+      await db.workspaceActivity.create({
+        data: {
+          userId: id,
+          route: '/jobs',
+          action: 'visit',
+          device: 'desktop',
+        },
+      });
+      await db.aiTaskCheckpoint.create({
+        data: {
+          userId: id,
+          operation: 'test',
+          targetId: 'test',
+          status: 'FAILED_RECOVERABLE',
+          failedStep: 'review',
+          errorKind: 'QUOTA',
+          context: { answer: 'private' },
+        },
+      });
+    }
+    const receipt = await db.billingEvent.create({
+      data: {
+        userId,
+        kind: 'TEST',
+        description: 'Receipt',
+        delta: 0,
+        balance: 0,
+      },
+    });
+    const usage = {
+      userId,
+      operation: 'test',
+      vendor: 'local',
+      model: 'local',
+      success: true,
+      latencyMs: 1,
+    };
+    const before = await db.aiRequestLog.create({ data: usage });
+    await eraseAccount(userId);
+    const late = await db.aiRequestLog.create({ data: usage });
+    expect(late.userId).toBeNull();
+    expect(await db.aiRequestLog.findUnique({ where: { id: before.id } })).toMatchObject({
+      userId: null,
+    });
+    await expect(
+      db.notification.create({ data: { userId, title: 'late', body: 'private' } }),
+    ).rejects.toMatchObject({ code: 'P2003' });
+    expect(await db.user.findUnique({ where: { id: userId } })).toMatchObject({
+      email: expect.stringMatching(/@deleted[.]invalid$/),
+      fullName: null,
+      accountStatus: 'SUSPENDED',
+    });
+    expect(await db.billingEvent.findUnique({ where: { id: receipt.id } })).not.toBeNull();
+    for (const id of [userId, other.id]) {
+      const expected = id === userId ? 0 : 1;
+      const filter = { where: { userId: id } };
+      for (const count of await Promise.all([
+        db.interviewEvaluation.count(filter),
+        db.interviewSession.count(filter),
+        db.interviewTurn.count(filter),
+        db.interviewProfile.count(filter),
+        db.knowledgeDocument.count(filter),
+        db.knowledgeChunk.count({ where: { ownerId: id } }),
+        db.workspaceActivity.count(filter),
+        db.aiTaskCheckpoint.count(filter),
+        db.job.count({ where: { importedById: id } }),
+        db.resume.count(filter),
+      ]))
+        expect(count).toBe(expected);
+    }
+    expect(await db.storageDeletionTask.count({ where })).toBe(0);
+  }, 30000);
+
+  it('rolls back without removing files and retries only committed storage work', async () => {
+    const db = database();
+    const { id: userId } = await db.user.create({
+      data: { email: 'retry-files@example.org', passwordHash: '!' },
+    });
+    const { id: resumeId } = await db.resume.create({
+      data: { userId, title: 'Sample' },
+    });
+    const id = randomUUID();
+    const storageKey = 'local:' + userId + '/' + resumeId + '/' + id + '.pdf';
+    await db.resumeVersion.create({
+      data: {
+        id,
+        userId,
+        resumeId,
+        storageKey,
+        fileType: 'PDF',
+        versionNumber: 1,
+        originalFileName: 'test.pdf',
+        mimeType: 'application/pdf',
+        fileSizeBytes: 1,
+        extractedText: 'Text',
+      },
+    });
+    const session = await db.interviewSession.create({
+      data: { userId, resumeId },
+    });
+    const remove = vi
+      .spyOn(storage, 'remove')
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(undefined);
+    try {
+      await expect(
+        db.$transaction(async (tx) => {
+          await eraseFiles(tx, userId, resumeId);
+          throw Error('rollback');
+        }),
+      ).rejects.toThrow('rollback');
+      expect(remove).not.toHaveBeenCalled();
+      expect(await db.storageDeletionTask.count({ where: { userId } })).toBe(0);
+      expect(await db.resumeVersion.count({ where: { id } })).toBe(1);
+      await deleteResume(userId, resumeId);
+      expect(await db.resumeVersion.count({ where: { id } })).toBe(0);
+      expect(await db.interviewSession.findUnique({ where: { id: session.id } })).toMatchObject({
+        resumeId: null,
+      });
+      const task = await db.storageDeletionTask.findUniqueOrThrow({
+        where: { storageKey },
+      });
+      expect(task.attempts).toBe(1);
+      await drainStorage(db, userId);
+      expect(remove).toHaveBeenCalledTimes(1);
+      await db.storageDeletionTask.update({
+        where: { id: task.id },
+        data: { dueAt: new Date(0) },
+      });
+      await Promise.all([drainStorage(db, userId), drainStorage(db, userId)]);
+      expect(remove).toHaveBeenCalledTimes(2);
+      expect(remove).toHaveBeenLastCalledWith(userId, expect.objectContaining({ storageKey }));
+      expect(await db.storageDeletionTask.count({ where: { userId } })).toBe(0);
+    } finally {
+      remove.mockRestore();
+    }
+  }, 30000);
+}

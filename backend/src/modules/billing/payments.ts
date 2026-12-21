@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import {
@@ -12,7 +13,7 @@ import { assertOwnership } from '../../utils/assertOwnership.js';
 import { db } from '../auth/session.js';
 import { serial } from '../applications/applications.service.js';
 import { initialize } from '../job-preferences/preferences.service.js';
-import { event, plans, tier } from './ledger.js';
+import { event, getConfiguredPlans, resolvePlanTier } from './ledger.js';
 
 export const livePaymentsEnabled = () => env.ENABLE_LIVE_PAYMENTS;
 export const stripeConfigured = () => Boolean(env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET);
@@ -36,10 +37,26 @@ function assertPaymentModeSafe(provider: 'STRIPE' | 'RAZORPAY') {
   }
 }
 
-const INR_AMOUNTS_PAISE: Record<'PRO' | 'SCALE', number> = {
-  PRO: 149900,
-  SCALE: 399900,
-};
+import { INR_AMOUNTS_PAISE } from '@jobpilot/shared';
+// Caller holds the user's billing lock. Write the clock and the state in the same transaction.
+async function stale(tx: Prisma.TransactionClient, userId: string, at?: Date, terminal = false) {
+  if (!at) return false;
+  const [row] = await tx.$queryRaw<
+    { providerEventAt: Date | null }[]
+  >`SELECT "providerEventAt" FROM "Subscription" WHERE "userId"=${userId}::uuid`;
+  return !!(
+    row?.providerEventAt && (terminal ? row.providerEventAt >= at : row.providerEventAt > at)
+  );
+}
+async function advance(tx: Prisma.TransactionClient, userId: string, at?: Date) {
+  if (at)
+    await tx.$executeRaw`UPDATE "Subscription" SET "providerEventAt"=${at} WHERE "userId"=${userId}::uuid`;
+}
+function fullyRefunded(total: unknown, refunded: unknown) {
+  return (
+    typeof total === 'number' && Number.isSafeInteger(total) && total > 0 && refunded === total
+  );
+}
 
 function safeHexEqual(actualHex: string, expectedHex: string): boolean {
   if (actualHex.length !== 64 || expectedHex.length !== 64) return false;
@@ -80,7 +97,7 @@ export function verifyRazorpaySignature(
 
 export async function createCheckout(userId: string, input: CheckoutRequestDto) {
   await serial(userId, (tx) => initialize(tx, userId));
-  const tierInfo = plans[input.planCode];
+  const tierInfo = (await getConfiguredPlans())[input.planCode];
 
   if (input.provider === 'STRIPE') {
     if (!stripeConfigured()) {
@@ -196,9 +213,9 @@ async function activatePaidPlan(params: {
   orderId?: string | null;
   paymentId?: string | null;
   periodEnd?: Date;
+  eventAt?: Date;
   description: string;
 }) {
-  const target = plans[params.planCode];
   return serial(params.userId, async (tx) => {
     const existingEvent = await tx.billingEvent.findUnique({
       where: { externalEventId: params.externalEventId },
@@ -223,6 +240,20 @@ async function activatePaidPlan(params: {
     const pref = await initialize(tx, params.userId);
     const previous = await tx.subscription.findUniqueOrThrow({ where: { userId: params.userId } });
     assertOwnership(params.userId, previous);
+    if (
+      await stale(
+        tx,
+        params.userId,
+        params.eventAt,
+        previous.status === 'CANCELED' &&
+          previous.provider === params.provider &&
+          !!params.subscriptionId &&
+          params.subscriptionId === previous.providerSubscriptionId,
+      )
+    )
+      return { applied: false, ignored: true };
+    const catalog = await getConfiguredPlans(tx),
+      target = catalog[params.planCode];
     const usage = await tx.usageCredit.findUniqueOrThrow({ where: { userId: params.userId } });
     assertOwnership(params.userId, pref);
     assertOwnership(params.userId, usage);
@@ -231,6 +262,7 @@ async function activatePaidPlan(params: {
     const balance = target.monthlyAiCredits + usage.bonusRemaining;
     const periodEnd = params.periodEnd ?? new Date(Date.now() + 30 * 86400000);
 
+    await advance(tx, params.userId, params.eventAt ?? new Date());
     await tx.subscription.update({
       where: { userId: params.userId },
       data: {
@@ -239,6 +271,8 @@ async function activatePaidPlan(params: {
         complimentary: false,
         dailyOverride: null,
         provider: params.provider,
+
+        entitlementOverrides: Prisma.DbNull,
         providerCustomerId: params.customerId ?? null,
         providerSubscriptionId: params.subscriptionId ?? null,
         providerOrderId: params.orderId ?? null,
@@ -250,7 +284,7 @@ async function activatePaidPlan(params: {
       where: { userId: params.userId },
       data: {
         maxApplicationsPerDay:
-          pref.maxApplicationsPerDay === tier(previous).maxDailyApplications
+          pref.maxApplicationsPerDay === resolvePlanTier(previous, catalog).maxDailyApplications
             ? target.maxDailyApplications
             : Math.min(pref.maxApplicationsPerDay, target.maxDailyApplications),
       },
@@ -285,6 +319,7 @@ async function cancelPaidPlan(
   provider: 'STRIPE' | 'RAZORPAY',
   description: string,
   subscriptionId: string | null,
+  eventAt?: Date,
 ) {
   return serial(userId, async (tx) => {
     const existingEvent = await tx.billingEvent.findUnique({
@@ -299,6 +334,7 @@ async function cancelPaidPlan(
     if (
       !subscriptionId ||
       current?.provider !== provider ||
+      (await stale(tx, userId, eventAt)) ||
       current.providerSubscriptionId !== subscriptionId ||
       current.complimentary
     )
@@ -308,12 +344,19 @@ async function cancelPaidPlan(
     assertOwnership(userId, pref);
     assertOwnership(userId, usage);
 
-    const free = plans.FREE;
+    const free = (await getConfiguredPlans(tx)).FREE;
     const before = usage.aiCreditsRemaining;
     const balance = Math.max(0, free.monthlyAiCredits - usage.monthlyUsed) + usage.bonusRemaining;
+    await advance(tx, userId, eventAt);
     await tx.subscription.update({
       where: { userId },
-      data: { planCode: PlanCode.FREE, status: 'CANCELED', provider, dailyOverride: null },
+      data: {
+        planCode: PlanCode.FREE,
+        status: 'CANCELED',
+
+        provider,
+        dailyOverride: null,
+      },
     });
     await tx.jobPreference.update({
       where: { userId },
@@ -411,6 +454,7 @@ export async function handleStripeWebhook(
   const payload = z
     .object({
       id: z.string().min(1),
+      created: z.number().int().nonnegative().max(8640000000000).optional(),
       livemode: z.boolean().optional(),
       type: z.string().min(1),
       data: z.object({ object: z.record(z.string(), z.unknown()) }),
@@ -419,6 +463,7 @@ export async function handleStripeWebhook(
 
   if (payload.livemode && !env.ENABLE_LIVE_PAYMENTS) return { received: true, ignored: true };
   const obj = payload.data.object;
+  const eventAt = payload.created === undefined ? undefined : new Date(payload.created * 1000);
   const details = (
     obj.parent as
       | { subscription_details?: { subscription?: string; metadata?: Record<string, unknown> } }
@@ -443,7 +488,8 @@ export async function handleStripeWebhook(
 
   let userId = userIdFromMeta;
   if (payload.type === 'charge.refunded') {
-    if (typeof obj.payment_intent !== 'string' || !obj.payment_intent) return { received: true, ignored: true };
+    if (typeof obj.payment_intent !== 'string' || !obj.payment_intent)
+      return { received: true, ignored: true };
     const owner = await paymentOwner('STRIPE', obj.payment_intent);
     if (!owner || (userId && userId !== owner)) return { received: true, ignored: true };
     userId = owner;
@@ -480,6 +526,7 @@ export async function handleStripeWebhook(
     const end = (obj.lines as { data?: { period?: { end?: number } }[] } | undefined)?.data?.[0]
       ?.period?.end;
     const res = await activatePaidPlan({
+      eventAt,
       userId,
       provider: 'STRIPE',
       planCode,
@@ -500,6 +547,7 @@ export async function handleStripeWebhook(
       'STRIPE',
       'Stripe subscription canceled',
       subscriptionId,
+      eventAt,
     );
     return { received: true, ...res };
   }
@@ -514,8 +562,19 @@ export async function handleStripeWebhook(
         return { applied: false, duplicate: true };
       }
       const current = await tx.subscription.findUnique({ where: { userId } });
-      if (current?.provider === 'STRIPE' && current.providerSubscriptionId === subscriptionId && !current.complimentary) {
-        await tx.subscription.update({ where: { userId }, data: { status: 'PAST_DUE' } });
+      if (
+        current?.provider === 'STRIPE' &&
+        current.providerSubscriptionId === subscriptionId &&
+        subscriptionId &&
+        current.status !== 'CANCELED' &&
+        !(await stale(tx, userId, eventAt)) &&
+        !current.complimentary
+      ) {
+        await advance(tx, userId, eventAt);
+        await tx.subscription.update({
+          where: { userId },
+          data: { status: 'PAST_DUE' },
+        });
       }
       const credit = await tx.usageCredit.findUniqueOrThrow({ where: { userId } });
       await event(
@@ -544,17 +603,26 @@ export async function handleStripeWebhook(
       }
       const current = await tx.subscription.findUnique({ where: { userId } });
       const usage = await tx.usageCredit.findUniqueOrThrow({ where: { userId } });
-      const free = plans.FREE;
+      const free = (await getConfiguredPlans(tx)).FREE;
       let balance = usage.aiCreditsRemaining;
       if (
         current?.provider === 'STRIPE' &&
         !current.complimentary &&
-        paymentIntent && current.providerPaymentId === paymentIntent
+        !(await stale(tx, userId, eventAt)) &&
+        (obj.refunded === true || fullyRefunded(obj.amount, obj.amount_refunded)) &&
+        paymentIntent &&
+        current.providerPaymentId === paymentIntent
       ) {
         balance = Math.max(0, free.monthlyAiCredits - usage.monthlyUsed) + usage.bonusRemaining;
+        await advance(tx, userId, eventAt);
         await tx.subscription.update({
           where: { userId },
-          data: { planCode: PlanCode.FREE, status: 'CANCELED', dailyOverride: null },
+          data: {
+            planCode: PlanCode.FREE,
+            status: 'CANCELED',
+
+            dailyOverride: null,
+          },
         });
         await tx.usageCredit.update({ where: { userId }, data: { aiCreditsRemaining: balance } });
       }
@@ -587,11 +655,13 @@ export async function handleRazorpayWebhook(
   }
   const parsed = z
     .object({
+      created_at: z.number().int().nonnegative().max(8640000000000).optional(),
       event: z.string().min(1),
       payload: z.record(z.string(), z.unknown()),
     })
     .parse(JSON.parse(rawBody.toString('utf8')));
 
+  const eventAt = parsed.created_at === undefined ? undefined : new Date(parsed.created_at * 1000);
   const paymentEntity = (parsed.payload.payment as { entity?: Record<string, unknown> } | undefined)
     ?.entity;
   const orderEntity = (parsed.payload.order as { entity?: Record<string, unknown> } | undefined)
@@ -605,9 +675,14 @@ export async function handleRazorpayWebhook(
     ...(subEntity?.notes as Record<string, unknown>),
   };
   const refund = parsed.event === 'refund.processed' || parsed.event === 'payment.refunded';
-  const refundEntity = (parsed.payload.refund as { entity?: Record<string, unknown> } | undefined)?.entity;
-  const paymentId = typeof paymentEntity?.id === 'string' ? paymentEntity.id
-    : refund && typeof refundEntity?.payment_id === 'string' ? refundEntity.payment_id : null;
+  const refundEntity = (parsed.payload.refund as { entity?: Record<string, unknown> } | undefined)
+    ?.entity;
+  const paymentId =
+    typeof paymentEntity?.id === 'string'
+      ? paymentEntity.id
+      : refund && typeof refundEntity?.payment_id === 'string'
+        ? refundEntity.payment_id
+        : null;
   if (refund && refundEntity?.payment_id && refundEntity.payment_id !== paymentId)
     return { received: true, ignored: true };
   const orderId =
@@ -628,11 +703,13 @@ export async function handleRazorpayWebhook(
         },
       })
     : null;
-  const userId = refund && paymentId ? await paymentOwner('RAZORPAY', paymentId)
-    : receipt?.userId ?? z.string().uuid().safeParse(notes.userId).data;
+  const userId =
+    refund && paymentId
+      ? await paymentOwner('RAZORPAY', paymentId)
+      : (receipt?.userId ?? z.string().uuid().safeParse(notes.userId).data);
   if (!userId) return { received: true, ignored: true };
-  const dedupKey = paid || refund || parsed.event === 'payment.failed'
-    ? paymentId : subId && 'cancel:' + subId;
+  const dedupKey =
+    paid || refund || parsed.event === 'payment.failed' ? paymentId : subId && 'cancel:' + subId;
   if (!dedupKey) return { received: true, ignored: true };
   const externalEventId = `razorpay:${dedupKey}`;
 
@@ -653,6 +730,7 @@ export async function handleRazorpayWebhook(
     const planCode = rawPlan === PlanCode.SCALE ? PlanCode.SCALE : PlanCode.PRO;
     const isRecurringSub = parsed.event === 'subscription.charged' && !!subId;
     const res = await activatePaidPlan({
+      eventAt,
       userId,
       provider: 'RAZORPAY',
       planCode,
@@ -707,17 +785,30 @@ export async function handleRazorpayWebhook(
       }
       const current = await tx.subscription.findUnique({ where: { userId } });
       const usage = await tx.usageCredit.findUniqueOrThrow({ where: { userId } });
-      const free = plans.FREE;
+      const free = (await getConfiguredPlans(tx)).FREE;
       let balance = usage.aiCreditsRemaining;
       if (
         current?.provider === 'RAZORPAY' &&
         !current.complimentary &&
-        paymentId && current.providerPaymentId === paymentId
+        !(await stale(tx, userId, eventAt)) &&
+        (paymentEntity?.status === 'refunded' ||
+          fullyRefunded(paymentEntity?.amount, paymentEntity?.amount_refunded) ||
+          ((current.planCode === 'PRO' || current.planCode === 'SCALE') &&
+            refundEntity?.currency === 'INR' &&
+            fullyRefunded(INR_AMOUNTS_PAISE[current.planCode], refundEntity.amount))) &&
+        paymentId &&
+        current.providerPaymentId === paymentId
       ) {
         balance = Math.max(0, free.monthlyAiCredits - usage.monthlyUsed) + usage.bonusRemaining;
+        await advance(tx, userId, eventAt);
         await tx.subscription.update({
           where: { userId },
-          data: { planCode: PlanCode.FREE, status: 'CANCELED', dailyOverride: null },
+          data: {
+            planCode: PlanCode.FREE,
+            status: 'CANCELED',
+
+            dailyOverride: null,
+          },
         });
         await tx.usageCredit.update({ where: { userId }, data: { aiCreditsRemaining: balance } });
       }
@@ -741,6 +832,7 @@ export async function handleRazorpayWebhook(
       'RAZORPAY',
       'Razorpay subscription canceled',
       subId,
+      eventAt,
     );
     return { received: true, ...res };
   }

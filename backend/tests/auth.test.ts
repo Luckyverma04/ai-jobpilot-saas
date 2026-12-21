@@ -320,6 +320,9 @@ it('isolates private resumes, versions, edits, defaults, sync and signed downloa
   expect(await db.resumeVersion.count({ where: { resumeId: first.id } })).toBe(0);
 }, 30000);
 
+import { erasureTests } from './erasureCases.js';
+erasureTests(() => db);
+
 import { preferenceTests } from './preferenceCases.js';
 preferenceTests(() => db);
 

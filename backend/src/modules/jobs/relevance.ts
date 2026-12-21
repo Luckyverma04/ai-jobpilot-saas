@@ -250,7 +250,7 @@ const ROLE_TOKEN_SYNONYMS: Record<string, string[]> = {
   sre: ['devops'],
   sdet: ['qa'],
 };
-function expandRoleTokens(s: string) {
+export function expandRoleTokens(s: string) {
   const raw = normalize(s)
     .replace(/\bfull[- ]?stack\b/g, 'full stack')
     .replace(/\bfront[- ]?end\b/g, 'front end')

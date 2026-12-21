@@ -15,19 +15,12 @@ import { AppError } from '../../utils/AppError.js';
 import { db, lock } from '../auth/session.js';
 import {
   catalog,
-  candidateIds,
-  priorityFields,
-  rankJobs,
-  contains,
-  remote,
-  keyword,
-  company,
-  location,
   include,
   present,
 } from '../jobs/jobs.service.js';
 import { ranking } from '../jobs/priority.js';
-import { evaluateRoleRelevance, roleSearchWhere } from '../jobs/relevance.js';
+import {candidateIds,rankedPage} from '../jobs/search.js';
+import { evaluateRoleRelevance } from '../jobs/relevance.js';
 import { preferences } from '../job-preferences/preferences.service.js';
 import {
   markCheckpointCompleted,
@@ -145,43 +138,9 @@ function dto(userId: string, row: Prisma.JobMatchGetPayload<{ include: ReturnTyp
 export async function feed(userId: string, q: MatchFeedQuery) {
   const pref = await preferences(userId);
   const minScore = q.minScore ?? 0;
-  const filters: Prisma.JobWhereInput[] = [activeJobs(userId)];
-  if (q.remoteOnly) filters.push(remote);
-  if (q.savedOnly) filters.push({ saves: { some: { userId } } });
-  if (q.search) filters.push({ OR: [keyword(q.search), company(q.search), location(q.search)] });
-  const where: Prisma.JobMatchWhereInput = {
-    userId,
-    job: { AND: filters },
-    score: { gte: minScore },
-    ...(q.recommendation ? { recommendation: q.recommendation } : {}),
-  };
-  const desc = { sort: 'desc', nulls: 'last' } as const;
-  const orderBy: Prisma.JobMatchOrderByWithRelationInput[] = [];
-  if (q.sort === 'NEWEST') orderBy.push({ job: { postedAt: desc } });
-  if (q.sort === 'SALARY_DESC')
-    orderBy.push({ job: { salaryMax: desc } }, { job: { salaryMin: desc } });
-  orderBy.push({ score: 'desc' }, { id: 'asc' });
-  const pool = await db().jobMatch.findMany({
-    where,
-    orderBy,
-    select: { score: true, job: { select: priorityFields } },
-  });
-  const ids = await rankJobs(
-    userId,
-    pool.map((m) => m.job),
-    pref.jobTitles,
-    { ...q, includeAllRanks: true },
-    q.sort === 'RELEVANCE',
-  );
-  if (q.sort === 'RELEVANCE') {
-    // Preserve role and India priority within each score tier.
-    const tiers = new Map(pool.map((m) => [m.job.id, Math.floor(m.score / 10)]));
-    ids.sort((a, b) => tiers.get(b)! - tiers.get(a)!);
-  }
-  const total = ids.length,
-    slice = ids.slice((q.page - 1) * q.limit, q.page * q.limit);
+  const {ids:slice,total}=await rankedPage(userId,pref.jobTitles,{kind:'matches',query:q});
   const rows = await db().jobMatch.findMany({
-    where: { ...where, jobId: { in: slice } },
+    where: {userId,job:activeJobs(userId),jobId:{in:slice}},
     include: join(userId),
   });
   rows.sort((a, b) => slice.indexOf(a.jobId) - slice.indexOf(b.jobId));
@@ -299,12 +258,8 @@ async function run(
     : candidate.titles.filter((t) => t.trim());
   const rank = ranking(targetTitles);
   if (q.roleQuery && !q.jobIds) {
-    const scope = {
-      ...activeJobs(userId),
-      OR: roleSearchWhere(q.roleQuery, (t) => ({ title: contains(t) }), keyword),
-    };
     const candidates = await db().job.findMany({
-      where: { ...activeJobs(userId), id: { in: await candidateIds(userId, scope, targetTitles) } },
+      where: { ...activeJobs(userId), id: { in: await candidateIds(userId,targetTitles,q.roleQuery) } },
       take: 500,
       orderBy: [
         { postedAt: { sort: 'desc', nulls: 'last' } },
@@ -322,7 +277,7 @@ async function run(
     const pool = await db().job.findMany({
       where: {
         ...activeJobs(userId),
-        id: { in: await candidateIds(userId, activeJobs(userId), targetTitles) },
+        id: { in: await candidateIds(userId,targetTitles) },
       },
       take: 500,
       orderBy: [

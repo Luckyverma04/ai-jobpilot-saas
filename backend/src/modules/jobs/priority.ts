@@ -1,4 +1,10 @@
-import { isTechTitle, isOffDomainTitle, roleAligned, parseRoleQuery } from './relevance.js';
+import {
+  expandRoleTokens,
+  isTechTitle,
+  isOffDomainTitle,
+  roleAligned,
+  parseRoleQuery,
+} from './relevance.js';
 
 type Listing = {
   title: string;
@@ -108,4 +114,31 @@ export function experienceInfo(job: Listing) {
   }[band];
   const label = best ? name + ' · ' + best.literal : name;
   return { min, max: best?.max, band, label };
+}
+
+export function familyTag(role: string) {
+  const index = families.findIndex((pattern) => pattern.test(role));
+  return index < 0 ? null : 'family:' + index;
+}
+export function searchFacts(job: Listing) {
+  const tags = expandRoleTokens(job.title);
+  families.forEach((pattern, index) => {
+    if (pattern.test(job.title)) tags.push('family:' + index);
+  });
+  return {
+    rank: spam.test(job.title.trim())
+      ? -2
+      : hiddenTitle(job.title)
+        ? -1
+        : isTechTitle(job.title)
+          ? 4
+          : 0,
+    india: indiaBased(job.location),
+    band: experienceInfo(job)?.band ?? null,
+    tags,
+  };
+}
+export function indexedFields(job: Listing) {
+  const { rank, india, band, tags } = searchFacts(job);
+  return { searchRank: rank, searchIndia: india, searchBand: band, searchTags: tags };
 }
