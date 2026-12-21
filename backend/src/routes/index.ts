@@ -51,6 +51,7 @@ apiV1Router.use(
   },
 );
 import { adminRouter } from '../modules/admin/admin.routes.js';
+import { maintenanceRouter } from '../modules/internal/maintenance.routes.js';
 import { aiRouter } from '../modules/ai/ai.routes.js';
 import { recordActivity, activityReport } from '../modules/admin/activity.js';
 import { coach } from '../modules/ai/coach.js';
@@ -66,6 +67,7 @@ apiV1Router.post(
   limit(10),
   endpoint((req) => coach(actor(req).id, CoachRequest.parse(req.body), req.get('Idempotency-Key'))),
 );
+apiV1Router.use('/internal/maintenance', maintenanceRouter);
 apiV1Router.use('/admin', adminRouter);
 apiV1Router.use('/ai', aiRouter);
 apiV1Router.use('/auth', authRouter);

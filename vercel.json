@@ -24,6 +24,12 @@
       "destination": "/index.html"
     }
   ],
+  "crons": [
+    {
+      "path": "/api/v1/internal/maintenance/run",
+      "schedule": "30 2 * * *"
+    }
+  ],
   "buildCommand": "npm run prisma:generate && npm run build",
   "outputDirectory": "frontend/dist"
 }

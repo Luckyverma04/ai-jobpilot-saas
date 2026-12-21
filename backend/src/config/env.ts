@@ -182,6 +182,9 @@ const envSchema = z
     REDIS_TLS: boolFlag('false'),
     ENABLE_BULLMQ_WORKERS: boolFlag('false'),
     ENABLE_JOB_SYNC_SCHEDULER: boolFlag('false'),
+    CRON_SECRET: optionalString.refine((v) => v === undefined || v.length >= 32, {
+      message: 'CRON_SECRET must be at least 32 characters',
+    }),
     ENABLE_JOB_SYNC_WORKER: boolFlag('false'),
     JOB_SYNC_INTERVAL_MINUTES: intFlag(1, 10080, 60),
     S3_REGION: z.string().trim().min(1).default('auto'),

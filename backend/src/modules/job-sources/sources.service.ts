@@ -18,6 +18,7 @@ import { destination, FeedError, publicUrl } from './http.js';
 import { ingest } from './ingest.js';
 import { withDistributedLock } from '../../queues/locks.js';
 import { score } from '../matching/matching.service.js';
+import { drainStorage } from '../../services/storage/cleanup.js';
 
 const supported = { type: { in: DiscoveryPlatform.options } };
 const counts = { _count: { select: { jobs: { where: { isExpired: false } } } } };
@@ -297,7 +298,7 @@ export async function syncOne(id: string): Promise<JobSyncSummaryDto> {
   summary.durationMs = Date.now() - start;
   return summary;
 }
-export async function syncAll(dueOnly = false) {
+export async function syncAll(dueOnly = false, deadline?: number) {
   if (batchRunning) throw new AppError(409, 'SYNC_BUSY', 'A batch is already running');
   batchRunning = true;
   try {
@@ -313,6 +314,7 @@ export async function syncAll(dueOnly = false) {
     });
     const results: JobSyncSummaryDto[] = [];
     for (const { id } of rows) {
+      if (deadline !== undefined && Date.now() >= deadline) break;
       if (results.length) await wait(750);
       try {
         results.push(await syncOne(id));
@@ -377,11 +379,12 @@ const SCHEDULE_MS: Record<string, number> = {
   DAILY: 24 * 3600 * 1000,
 };
 
-export async function runScheduledUserMatching(now = new Date()) {
+export async function runScheduledUserMatching(now = new Date(), deadline?: number) {
   let cursor: string | undefined;
   let processed = 0,
     failed = 0;
-  while (true) {
+  const expired = () => deadline !== undefined && Date.now() >= deadline;
+  while (!expired()) {
     const prefs: { userId: string; searchSchedule: string }[] = await db().jobPreference.findMany({
       orderBy: { userId: 'asc' },
       ...(cursor ? { cursor: { userId: cursor }, skip: 1 } : {}),
@@ -394,6 +397,7 @@ export async function runScheduledUserMatching(now = new Date()) {
       take: 25,
     });
     for (const pref of prefs) {
+      if (expired()) break;
       const interval = SCHEDULE_MS[pref.searchSchedule];
       if (!interval) continue;
       const { userId } = pref;
@@ -436,40 +440,96 @@ WHERE "MatchSchedule"."nextRunAt"<=${now} OR ("MatchSchedule"."lastSuccessAt"="M
   return { processed, failed };
 }
 
-export async function runMaintenanceCycle() {
-  return withDistributedLock('jobpilot:maintenance', 300_000, async () => {
-    const history = db().maintenanceRun;
+const MAINTENANCE_DEFAULT_LEASE_MS = 30 * 60_000;
+
+/**
+ * Database-backed single-runner claim. A transaction-scoped advisory lock serialises claimants
+ * (safe behind pooled connections); a RUNNING row with a live lease blocks everyone else.
+ */
+export async function claimMaintenanceRun(trigger: string, leaseMs: number) {
+  return db().$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('jobpilot:maintenance:claim'))`;
     const now = new Date();
-    await history.updateMany({
-      where: { status: 'RUNNING', startedAt: { lt: new Date(+now - 3600000) } },
+    const stale = new Date(+now - 3600000);
+    await tx.maintenanceRun.updateMany({
+      where: {
+        status: 'RUNNING',
+        OR: [
+          { leaseUntil: { lt: now } },
+          { leaseUntil: null, startedAt: { lt: stale } },
+        ],
+      },
       data: { status: 'INTERRUPTED', finishedAt: now },
     });
-    await history.deleteMany({ where: { startedAt: { lt: new Date(+now - 30 * 86400000) } } });
-    const { id } = await history.create({ data: { status: 'RUNNING' } });
+    const live = await tx.maintenanceRun.count({
+      where: {
+        status: 'RUNNING',
+        OR: [{ leaseUntil: { gt: now } }, { leaseUntil: null }],
+      },
+    });
+    if (live) return null;
+    await tx.maintenanceRun.deleteMany({ where: { startedAt: { lt: new Date(+now - 30 * 86400000) } } });
+    const row = await tx.maintenanceRun.create({
+      data: { status: 'RUNNING', trigger, leaseUntil: new Date(+now + leaseMs) },
+      select: { id: true },
+    });
+    return row.id;
+  });
+}
+
+export async function runMaintenanceCycle(
+  options: { trigger?: string; deadlineMs?: number; leaseMs?: number } = {},
+) {
+  const started = Date.now();
+  const deadline = options.deadlineMs === undefined ? undefined : started + options.deadlineMs;
+  const lock = await withDistributedLock('jobpilot:maintenance', 300_000, async () => {
+    const history = db().maintenanceRun;
+    const id = await claimMaintenanceRun(
+      options.trigger ?? 'cli',
+      options.leaseMs ?? MAINTENANCE_DEFAULT_LEASE_MS,
+    );
+    if (!id) return null;
+    const passed = () => deadline !== undefined && Date.now() >= deadline;
     try {
-      const syncResults = batchRunning ? [] : await syncAll(true);
-      const cleanup = await cleanupStaleJobs();
-      const rematch = await runScheduledUserMatching();
+      let stoppedEarly = false;
+      let syncResults: JobSyncSummaryDto[] = [];
+      if (passed()) stoppedEarly = true;
+      else if (!batchRunning) syncResults = await syncAll(true, deadline);
+      let cleanup = { expiredCount: 0, prunedCount: 0 };
+      if (passed()) stoppedEarly = true;
+      else cleanup = await cleanupStaleJobs();
+      let rematch = { processed: 0, failed: 0 };
+      if (passed()) stoppedEarly = true;
+      else rematch = await runScheduledUserMatching(new Date(), deadline);
+      let storage = { removed: 0, failed: 0 };
+      if (passed()) stoppedEarly = true;
+      else {
+        const drained = await drainStorage(db());
+        storage = { removed: drained.removed, failed: drained.failed };
+      }
+      if (passed()) stoppedEarly = true;
       const summary = {
         syncCount: syncResults.length,
         syncErrors: syncResults.filter((r) => r.errors.length > 0).length,
         cleanup,
         rematch,
+        storage,
+        stoppedEarly,
       };
+      const status =
+        rematch.failed || summary.syncErrors || storage.failed ? 'PARTIAL' : 'SUCCESS';
       await history.update({
         where: { id },
-        data: {
-          finishedAt: new Date(),
-          status: rematch.failed || summary.syncErrors ? 'PARTIAL' : 'SUCCESS',
-          summary,
-        },
+        data: { finishedAt: new Date(), status, summary },
       });
-      return summary;
+      return { ...summary, runId: id, status };
     } catch (error) {
       await history.update({ where: { id }, data: { finishedAt: new Date(), status: 'FAILED' } });
       throw error;
     }
   });
+  if (lock.result === null) return { acquired: false as const, mode: lock.mode, result: undefined };
+  return lock;
 }
 
 export function startScheduler() {

@@ -1318,6 +1318,8 @@ model MaintenanceRun {
   finishedAt DateTime?
   status String
   summary Json?
+  leaseUntil DateTime?
+  trigger String?
   @@index([startedAt])
 }
 

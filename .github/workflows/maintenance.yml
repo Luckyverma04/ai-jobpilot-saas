@@ -1,0 +1,21 @@
+name: Scheduled maintenance
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  maintenance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Trigger maintenance endpoint
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          MAINTENANCE_URL: ${{ secrets.MAINTENANCE_URL }}
+        run: |
+          if [ -z "$MAINTENANCE_URL" ]; then
+            echo "::notice::MAINTENANCE_URL secret is not set; skipping."
+            exit 0
+          fi
+          curl -fsS --max-time 100 -X POST -H "Authorization: Bearer $CRON_SECRET" "$MAINTENANCE_URL"
