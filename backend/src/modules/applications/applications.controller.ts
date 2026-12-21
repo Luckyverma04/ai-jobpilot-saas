@@ -7,12 +7,14 @@ import {
   LogQuerySchema,
   ApplicationListQuerySchema,
   TriggerBrowserApplySchema,
+  ApplicationTrackingSchema,
 } from '@jobpilot/shared';
 import { actor } from '../auth/session.js';
 import { endpoint } from '../../utils/endpoint.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { AppError } from '../../utils/AppError.js';
 import * as service from './applications.service.js';
+import { interviewCalendar } from './calendar.js';
 import { run, logs } from '../automation/automation.service.js';
 import { readShot, validPreview } from '../automation/screenshots.js';
 import { resumeApplicationFromCheckpoint } from '../ai/checkpoints.js';
@@ -31,6 +33,22 @@ export const update = endpoint(async (req) =>
 export const status = endpoint(async (req) =>
   service.status(uid(req), id(req), ManualStatusSchema.parse(req.body).status),
 );
+export const track = endpoint(async (req) =>
+  service.track(uid(req), id(req), ApplicationTrackingSchema.parse(req.body)),
+);
+const sendCalendar = (single: boolean) =>
+  asyncHandler(async (req, res) => {
+    const body = await interviewCalendar(uid(req), single ? id(req) : undefined);
+    res
+      .set({
+        'Content-Type': 'text/calendar; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="interviews.ics"',
+        'Cache-Control': 'no-store',
+      })
+      .send(body);
+  });
+export const calendar = sendCalendar(false);
+export const calendarOne = sendCalendar(true);
 export const remove = endpoint(async (req) => service.remove(uid(req), id(req)));
 export const automate = endpoint(async (req) => {
   const body = TriggerBrowserApplySchema.partial({ applicationId: true }).parse(req.body ?? {});

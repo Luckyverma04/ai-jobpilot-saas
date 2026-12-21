@@ -37,6 +37,11 @@ model User {
   usageCredit          UsageCredit?
   geminiQuotaNoticeLog GeminiQuotaNoticeLog?
   aiTaskCheckpoints    AiTaskCheckpoint[]
+  jobFeedback          JobFeedback[]
+  hiddenCompanies      HiddenCompany[]
+  savedSearches        SavedSearch[]
+  notificationPreference NotificationPreference?
+  digestDeliveries     DigestDelivery[]
 
   resumes            Resume[]
   resumeVersions     ResumeVersion[]
@@ -450,6 +455,9 @@ model Job {
   searchIndia Boolean?
   searchBand String?
   searchTags String[] @default([])
+  applicationDeadline DateTime?
+  deadlineSource String?
+  feedback JobFeedback[]
   importedById    String? @db.Uuid
   importedBy      User?   @relation(fields: [importedById], references: [id], onDelete: Cascade)
   importedCompany String?
@@ -495,6 +503,8 @@ model Job {
   @@index([isExpired, postedAt])
   @@index([expiresAt])
   @@index([sourcePlatform, atsIdentifier])
+  @@index([applicationDeadline])
+  @@index([createdAt])
 }
 
 enum MatchEngineMode {
@@ -536,6 +546,7 @@ model SavedJob {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   notes     String?
+  deadlineRemindedAt DateTime?
 
   @@unique([userId, jobId])
   @@index([jobId])
@@ -566,9 +577,16 @@ model Application {
   confirmationCode String?
   errorMessage     String?
   answers          ApplicationAnswer[]
+  notes              String?   @db.Text
+  nextFollowUpAt     DateTime?
+  interviewAt        DateTime?
+  stageUpdatedAt     DateTime?
+  followUpNotifiedAt DateTime?
 
   @@unique([userId, jobId])
   @@unique([id, userId])
+  @@index([userId, nextFollowUpAt])
+  @@index([userId, interviewAt])
   @@index([jobId])
   @@index([userId, status, createdAt])
   @@index([resumeId, userId])
@@ -1335,4 +1353,78 @@ model MatchSchedule {
   nextRunAt DateTime
   failures Int @default(0)
   @@index([nextRunAt])
+}
+
+enum JobFeedbackKind {
+  INTERESTED
+  NOT_INTERESTED
+}
+
+enum SavedSearchFrequency {
+  NONE
+  DAILY
+  WEEKLY
+}
+
+model JobFeedback {
+  id        String          @id @default(uuid()) @db.Uuid
+  userId    String          @db.Uuid
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobId     String          @db.Uuid
+  job       Job             @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  kind      JobFeedbackKind
+  reason    String?
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  @@unique([userId, jobId])
+  @@index([userId, kind])
+  @@index([jobId])
+}
+
+model HiddenCompany {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyKey String
+  label      String
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, companyKey])
+}
+
+model SavedSearch {
+  id             String               @id @default(uuid()) @db.Uuid
+  userId         String               @db.Uuid
+  user           User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name           String
+  query          Json
+  frequency      SavedSearchFrequency @default(NONE)
+  lastRunAt      DateTime?
+  lastNotifiedAt DateTime?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  @@index([userId])
+  @@index([frequency, lastRunAt])
+}
+
+model NotificationPreference {
+  userId           String   @id @db.Uuid
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  digestEmail      Boolean  @default(true)
+  followUpEmail    Boolean  @default(true)
+  unsubscribeToken String   @unique
+  updatedAt        DateTime @updatedAt
+}
+
+model DigestDelivery {
+  id       String   @id @default(uuid()) @db.Uuid
+  userId   String   @db.Uuid
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sentAt   DateTime @default(now())
+  jobCount Int      @default(0)
+
+  @@index([sentAt])
+  @@index([userId])
 }

@@ -8,6 +8,7 @@ import type {
   ApplicationListQuery,
   GenerateApplicationPackage,
   UpdateApplicationDraft,
+  ApplicationTracking,
 } from '@jobpilot/shared';
 import { db, lock } from '../auth/session.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
@@ -89,6 +90,10 @@ function dto(userId: string, row: Row, checkpoint?: CheckpointSummary | null) {
     answers,
     screenshotKey,
     submissionResult,
+    notes,
+    nextFollowUpAt,
+    interviewAt,
+    stageUpdatedAt,
   } = row;
   if (resume) assertOwnership(userId, resume);
   const canResumeFromCheckpoint = isApplicationEligibleForAiResume({
@@ -133,6 +138,12 @@ function dto(userId: string, row: Row, checkpoint?: CheckpointSummary | null) {
       return { id, question, answer, editedByUser };
     }),
     automationLogs: [],
+    notes,
+    nextFollowUpAt: nextFollowUpAt?.toISOString() ?? null,
+    interviewAt: interviewAt?.toISOString() ?? null,
+    stageUpdatedAt: stageUpdatedAt?.toISOString() ?? null,
+    applicationDeadline: job.applicationDeadline?.toISOString() ?? null,
+    deadlineSource: job.deadlineSource as 'SOURCE' | 'PARSED' | null,
   };
 }
 async function loadAppCheckpoints(
@@ -423,6 +434,7 @@ export async function status(
       where: { id, userId },
       data: {
         status,
+        ...(row.status !== status ? { stageUpdatedAt: new Date() } : {}),
         errorMessage: null,
         submissionResult: Prisma.DbNull,
         appliedAt: status === 'SAVED' ? null : (row.appliedAt ?? new Date()),
@@ -433,6 +445,25 @@ export async function status(
   if (submitted) notify(userId, 'Application submitted', submitted + ' was marked as submitted.');
   return detail(userId, id);
 }
+export async function track(userId: string, id: string, q: ApplicationTracking) {
+  await serial(userId, async (tx) => {
+    const row = await find(userId, id, tx);
+    const follow = q.nextFollowUpAt === undefined ? undefined : toDate(q.nextFollowUpAt);
+    await tx.application.update({
+      where: { id, userId },
+      data: {
+        ...(q.notes !== undefined ? { notes: q.notes?.trim() || null } : {}),
+        ...(q.interviewAt !== undefined ? { interviewAt: toDate(q.interviewAt) } : {}),
+        // A new follow-up date re-arms the reminder.
+        ...(follow !== undefined && follow?.getTime() !== row.nextFollowUpAt?.getTime()
+          ? { nextFollowUpAt: follow, followUpNotifiedAt: null }
+          : {}),
+      },
+    });
+  });
+  return detail(userId, id);
+}
+const toDate = (v: string | null) => (v ? new Date(v) : null);
 export async function remove(userId: string, id: string) {
   const key = await serial(userId, async (tx) => {
     const row = await find(userId, id, tx);

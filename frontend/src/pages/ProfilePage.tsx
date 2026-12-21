@@ -23,6 +23,7 @@ import { ApiClientError, authorized, useSession, setSession, updateUser } from '
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Sheet } from '@/components/ResultTools';
+import { DiscoverySettings } from '@/components/discovery/DiscoverySettings';
 import {
   CheckCircle2,
   AlertTriangle,
@@ -775,6 +776,8 @@ export function SettingsPage() {
               </div>
             </div>
           </Section>
+
+          <DiscoverySettings />
 
           <Section
             title="Session & danger zone"

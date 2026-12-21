@@ -23,7 +23,16 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { display } from './SourcesPanel';
 import { Timeline, useActivity } from './AutomationPage';
+import { ApplicationBoard, TrackingPanel, downloadPrivate, type BoardStatus } from './ApplicationBoard';
 const base = '/applications';
+const viewKey = 'jobpilot:applications:view';
+const readView = (): 'list' | 'board' => {
+  try {
+    return localStorage.getItem(viewKey) === 'board' ? 'board' : 'list';
+  } catch {
+    return 'list';
+  }
+};
 type Command = { path: string; method?: string; body?: unknown };
 function Preview({ url, onReady }: { url: string; onReady: () => void }) {
   const [src, set] = useState('');
@@ -347,6 +356,11 @@ function Studio({
           </Button>
         )}
       </div>
+      <TrackingPanel
+        row={row}
+        busy={busy}
+        save={(body) => send({ path: path + '/tracking', method: 'PATCH', body })}
+      />
       <h3 className="font-semibold">Execution timeline</h3>
       <Timeline items={row.automationLogs} />
     </div>
@@ -365,10 +379,21 @@ export default function ApplicationsPage() {
   const [tone, setTone] = useState('PROFESSIONAL'),
     [questions, setQuestions] = useState(''),
     [resume, setResume] = useState('');
+  const [view, setViewState] = useState(readView);
+  const board = view === 'board';
+  const setView = (next: 'list' | 'board') => {
+    setViewState(next);
+    setPage(1);
+    try {
+      localStorage.setItem(viewKey, next);
+    } catch {
+      /* Storage unavailable: the choice lasts for this visit. */
+    }
+  };
   const key = ['applications', user?.id];
   const query = new URLSearchParams({
     page: String(page),
-    limit: String(applicationPageSize),
+    limit: board ? '50' : String(applicationPageSize),
     search,
     ...(status ? { status } : {}),
   });
@@ -400,6 +425,18 @@ export default function ApplicationsPage() {
       ]);
     },
   });
+  // Board moves reuse the status endpoint but must not open the draft studio.
+  const move = useMutation({
+    mutationFn: async ({ row, status }: { row: ApplicationDto; status: BoardStatus }) =>
+      authorized(base + '/' + row.id + '/status', 'PATCH', { status }),
+    onSettled: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: key }),
+        client.invalidateQueries({ queryKey: ['matches', user?.id] }),
+      ]);
+    },
+  });
+  const [calendarError, setCalendarError] = useState(false);
   const data = list.data;
   const error = action.error ?? detail.error ?? list.error ?? resumes.error;
   return (
@@ -409,6 +446,32 @@ export default function ApplicationsPage() {
         subtitle="Check your resume, answers and cover letter before applying."
         icon={Send}
         actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <div role="group" aria-label="Applications view" className="flex gap-1">
+              {(['list', 'board'] as const).map((v) => (
+                <Button
+                  key={v}
+                  size="sm"
+                  variant={view === v ? 'default' : 'outline'}
+                  aria-pressed={view === v}
+                  onClick={() => setView(v)}
+                >
+                  {v === 'list' ? 'List' : 'Board'}
+                </Button>
+              ))}
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setCalendarError(false);
+                downloadPrivate(base + '/calendar.ics', 'interviews.ics').catch(() =>
+                  setCalendarError(true),
+                );
+              }}
+            >
+              Interview calendar
+            </Button>
           <Button
             size="sm"
             variant="secondary"
@@ -420,6 +483,7 @@ export default function ApplicationsPage() {
             Search & filters {status ? ' · ' + display(status) : ''}{' '}
             {search ? ' · ' + search.slice(0, 16) : ''}
           </Button>
+          </div>
         }
       />
       {statusSheetOpen && (
@@ -558,6 +622,8 @@ export default function ApplicationsPage() {
         </section>
       )}
       {!id && error && <p role="alert">{error.message}</p>}
+      {move.error && <p role="alert">{move.error.message}</p>}
+      {calendarError && <p role="status">Calendar download failed. Try again.</p>}
       {list.isLoading && <Loader label="Loading applications…" />}
       {data && !data.total && (
         <p>
@@ -567,6 +633,26 @@ export default function ApplicationsPage() {
           </Link>
         </p>
       )}
+      {board && data && (
+        <>
+          <ApplicationBoard
+            items={data.items}
+            busy={move.isPending}
+            onMove={(row, status) => move.mutate({ row, status })}
+            onOpen={(row) => {
+              action.reset();
+              setParams({ id: row.id });
+            }}
+          />
+          {data.total > data.items.length && (
+            <p className="text-xs text-muted-foreground">
+              Showing your {data.items.length} most recently updated of {data.total}. Use search to
+              narrow the board.
+            </p>
+          )}
+        </>
+      )}
+      {!board && (
       <Results
         key={JSON.stringify(data?.items.map((x) => x.id))}
         name="applications"
@@ -600,7 +686,8 @@ export default function ApplicationsPage() {
           </div>
         ))}
       </Results>
-      {data && (page > 1 || data.total > applicationPageSize) && (
+      )}
+      {!board && data && (page > 1 || data.total > applicationPageSize) && (
         <div className="flex gap-3">
           <Button disabled={page === 1} onClick={() => setPage(page - 1)}>
             Previous

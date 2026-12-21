@@ -52,6 +52,7 @@ export const remote: Filter = {
 export const include = (userId: string) => ({
   company: { select: { name: true, website: true } },
   saves: { where: { userId }, select: { userId: true } },
+  feedback: { where: { userId }, select: { userId: true, kind: true } },
 });
 export function present(
   userId: string,
@@ -60,6 +61,7 @@ export function present(
   const {
     company,
     saves,
+    feedback,
     sourceId,
     companyId,
     fingerprint,
@@ -76,6 +78,7 @@ export function present(
   } = row;
   if (importedById) assertOwnership(userId, { userId: importedById });
   for (const save of saves) assertOwnership(userId, save);
+  for (const item of feedback) assertOwnership(userId, item);
   return {
     ...item,
     experienceLabel: experienceInfo(item)?.label,
@@ -84,9 +87,12 @@ export function present(
     companySlug: company ? slug(company.name) : null,
     companyWebsite: company?.website ?? null,
     isSaved: saves.length > 0,
+    applicationDeadline: item.applicationDeadline?.toISOString() ?? null,
+    deadlineSource: item.deadlineSource as 'SOURCE' | 'PARSED' | null,
+    ...(feedback[0] ? { feedback: feedback[0].kind } : {}),
   };
 }
-export async function search(userId: string, query: JobSearchQuery) {
+export async function search(userId: string, query: JobSearchQuery, options: { since?: Date; until?: Date } = {}) {
   const { page, limit, q } = query;
   const pref = await preferences(userId);
   const roles = q && parseRoleQuery(q).isTech ? [q] : pref.jobTitles;
@@ -94,6 +100,8 @@ export async function search(userId: string, query: JobSearchQuery) {
     kind: 'jobs',
     query,
     preferences: query.useMyPreferences ? pref : undefined,
+    since: options.since,
+    until: options.until,
   });
   const rows = await db().job.findMany({
     where: {

@@ -121,6 +121,11 @@ export async function remove(userId: string) {
       await tx.workspaceActivity.deleteMany({ where });
       await tx.curatedBoard.deleteMany({ where });
       await tx.jobPreference.deleteMany({ where });
+      await tx.jobFeedback.deleteMany({ where });
+      await tx.hiddenCompany.deleteMany({ where });
+      await tx.savedSearch.deleteMany({ where });
+      await tx.notificationPreference.deleteMany({ where });
+      await tx.digestDelivery.deleteMany({ where });
       await tx.application.deleteMany({ where });
       await tx.jobMatch.deleteMany({ where });
       await tx.savedJob.deleteMany({ where });

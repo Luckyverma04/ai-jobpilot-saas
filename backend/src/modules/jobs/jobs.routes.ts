@@ -1,9 +1,16 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { JobSearchQuerySchema } from '@jobpilot/shared';
+import { HiddenCompanyInputSchema, JobFeedbackSchema, JobSearchQuerySchema } from '@jobpilot/shared';
 import { actor, requireAuth, requireVerified } from '../auth/session.js';
 import { endpoint, limit } from '../../utils/endpoint.js';
 import { search, detail, bookmark } from './jobs.service.js';
+import {
+  clearFeedback,
+  hideCompany,
+  listHiddenCompanies,
+  setFeedback,
+  unhideCompany,
+} from './feedback.js';
 export const jobsRouter = Router();
 jobsRouter.use(requireAuth);
 import {
@@ -42,6 +49,34 @@ const id = z.string().uuid();
 jobsRouter.get(
   '/',
   endpoint(async (req) => search(actor(req).id, JobSearchQuerySchema.parse(req.query))),
+);
+jobsRouter.get(
+  '/hidden-companies',
+  endpoint(async (req) => listHiddenCompanies(actor(req).id)),
+);
+jobsRouter.post(
+  '/hidden-companies',
+  limit(60),
+  endpoint(async (req) => hideCompany(actor(req).id, HiddenCompanyInputSchema.parse(req.body).company)),
+);
+jobsRouter.delete(
+  '/hidden-companies',
+  limit(60),
+  endpoint(async (req) =>
+    unhideCompany(actor(req).id, HiddenCompanyInputSchema.parse(req.body).company),
+  ),
+);
+jobsRouter.put(
+  '/:jobId/feedback',
+  limit(300),
+  endpoint(async (req) =>
+    setFeedback(actor(req).id, id.parse(req.params.jobId), JobFeedbackSchema.parse(req.body)),
+  ),
+);
+jobsRouter.delete(
+  '/:jobId/feedback',
+  limit(300),
+  endpoint(async (req) => clearFeedback(actor(req).id, id.parse(req.params.jobId))),
 );
 jobsRouter.get(
   '/:jobId',

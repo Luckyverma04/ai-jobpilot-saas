@@ -1,3 +1,4 @@
+import { OnboardingCard } from '@/components/OnboardingCard';
 import { ToolDrawer } from '@/components/ToolDrawer';
 import { useInterviewFeatures } from '@/components/interview/useInterview';
 import { Distribution } from '@/components/WorkspaceTools';
@@ -750,6 +751,7 @@ export function DashboardPage() {
         </p>
       )}
 
+      <OnboardingCard />
       {query.data && <Overview data={query.data} />}
       <AdvancedAnalyticsSection />
       {health.data && (

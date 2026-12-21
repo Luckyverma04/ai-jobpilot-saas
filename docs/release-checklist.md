@@ -17,7 +17,7 @@ Run this list for every production release. Migrations in this repository are ad
 
 1. **Run migrations first**, before the new code receives traffic: `npx prisma migrate deploy` from `backend/` against `DIRECT_URL`.
 2. Deploy the application (Vercel).
-3. Rebuild the job search index: `npm run jobs:index --workspace=@jobpilot/backend`.
+3. Rebuild the job search index: `npm run jobs:index --workspace=@jobpilot/backend`. After the Phase 22 migration this also fills `applicationDeadline` for existing listings; run it before relying on deadline badges or expiry.
 
 ## 3. Smoke checks
 
@@ -29,6 +29,8 @@ Run this list for every production release. Migrations in this repository are ad
 - [ ] Trigger the maintenance workflow with **Run workflow** (`workflow_dispatch`) and confirm it succeeds.
 - [ ] Admin → maintenance history shows the new run with status `SUCCESS` (or an explained `PARTIAL`) and a `reservations.released` count.
 - [ ] Billing page loads; credits balance matches the previous release.
+- [ ] Phase 22: maintenance history summary contains `digests` with `failed: 0`; `DIGEST_MAX_EMAILS_PER_RUN` / `DIGEST_MAX_EMAILS_PER_DAY` fit the mail provider's daily allowance.
+- [ ] Phase 22: open an unsubscribe link from a test digest (`/api/v1/notifications/unsubscribe?t=…`) and confirm the confirmation page and that Settings shows both email toggles off.
 
 ## 4. After release
 

@@ -20,6 +20,7 @@ import { ingest } from './ingest.js';
 import { withDistributedLock } from '../../queues/locks.js';
 import { score } from '../matching/matching.service.js';
 import { drainStorage } from '../../services/storage/cleanup.js';
+import { runDigests, type DigestSummary } from '../notifications/digest.js';
 
 const supported = { type: { in: DiscoveryPlatform.options } };
 const counts = { _count: { select: { jobs: { where: { isExpired: false } } } } };
@@ -362,6 +363,11 @@ export async function cleanupStaleJobs(now = new Date()) {
     },
     data: { isExpired: true, expiresAt: now },
   });
+  // A passed closing date always ends the listing, whatever the source still reports.
+  const closed = await db().job.updateMany({
+    where: { isExpired: false, applicationDeadline: { lt: now } },
+    data: { isExpired: true, expiresAt: now },
+  });
   const pruned = await db().job.deleteMany({
     where: {
       isExpired: true,
@@ -371,7 +377,7 @@ export async function cleanupStaleJobs(now = new Date()) {
       applications: { none: {} },
     },
   });
-  return { expiredCount: expired.count, prunedCount: pruned.count };
+  return { expiredCount: expired.count + closed.count, prunedCount: pruned.count };
 }
 
 const SCHEDULE_MS: Record<string, number> = {
@@ -502,6 +508,9 @@ export async function runMaintenanceCycle(
       let rematch = { processed: 0, failed: 0 };
       if (passed()) stoppedEarly = true;
       else rematch = await runScheduledUserMatching(new Date(), deadline);
+      let digests: DigestSummary = { users: 0, emails: 0, notifications: 0, skipped: 0, failed: 0 };
+      if (passed()) stoppedEarly = true;
+      else digests = await runDigests({ deadline });
       let storage = { removed: 0, failed: 0 };
       if (passed()) stoppedEarly = true;
       else {
@@ -517,12 +526,13 @@ export async function runMaintenanceCycle(
         syncErrors: syncResults.filter((r) => r.errors.length > 0).length,
         cleanup,
         rematch,
+        digests,
         storage,
         reservations,
         stoppedEarly,
       };
       const status =
-        rematch.failed || summary.syncErrors || storage.failed ? 'PARTIAL' : 'SUCCESS';
+        rematch.failed || digests.failed || summary.syncErrors || storage.failed ? 'PARTIAL' : 'SUCCESS';
       await history.update({
         where: { id },
         data: { finishedAt: new Date(), status, summary },

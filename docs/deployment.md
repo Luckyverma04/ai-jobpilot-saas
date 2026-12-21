@@ -146,3 +146,26 @@ Vercel only runs the Express app, so maintenance (job sync, stale-job cleanup, s
 - `vercel.json` registers a daily Vercel Cron (Hobby plans allow daily only). For hourly runs, `.github/workflows/maintenance.yml` calls the endpoint. Add GitHub repository secrets `CRON_SECRET` (same value) and `MAINTENANCE_URL` (`https://<domain>/api/v1/internal/maintenance/run`). The job skips with a notice if `MAINTENANCE_URL` is empty.
 - The route does not depend on `ENABLE_JOB_SYNC_SCHEDULER` or Redis. A database lease (single `RUNNING` row, 90 s lease for HTTP, 30 min for the CLI) guarantees one run at a time; overlapping calls return `SKIPPED`. Each HTTP run stops starting new work after 45 s.
 - Deploy order: apply migrations (including `MaintenanceRun.leaseUntil`/`trigger`) before the new code. Run `npm run jobs:index -w backend` once after the Phase 18 migration.
+
+## Phase 22 — discovery alerts, deadlines and tracker
+
+Migration `20261223090000_phase22_retention` is additive (new tables `JobFeedback`, `HiddenCompany`, `SavedSearch`, `NotificationPreference`, `DigestDelivery`; new nullable columns on `Job`, `SavedJob` and `Application`). Apply it before the new code, then run `npm run jobs:index -w backend` once so existing listings get a parsed application deadline. Account erasure removes every new user-owned table.
+
+New environment variables (both optional):
+
+| Variable | Default | Range | Purpose |
+| --- | --- | --- | --- |
+| `DIGEST_MAX_EMAILS_PER_RUN` | `50` | 1–500 | Most digest/reminder emails one maintenance run sends. |
+| `DIGEST_MAX_EMAILS_PER_DAY` | `250` | 1–5000 | Rolling 24-hour ceiling, counted from the persisted `DigestDelivery` log. |
+
+Digest behaviour (maintenance step `digests`, after scheduled matching and before storage cleanup):
+
+- Runs inside the normal maintenance cycle and stops when the cycle deadline passes. Nothing extra needs scheduling; on Vercel Hobby the daily cron is enough for DAILY and WEEKLY searches.
+- Only verified, active, non-deleted users are processed. A DAILY search is due 23 hours after its last run, a WEEKLY search after 6 days 23 hours. Users are served oldest-run first; when a cap is reached the remaining users are picked up by the next run.
+- Each user gets at most one email per run, combining new jobs from their due saved searches (first seen since the last notification, hidden jobs and companies excluded), saved jobs closing within 48 hours, and application follow-ups that are due. Every digest also creates one in-app notification (plus one per due follow-up). Users who switched off `digestEmail` or `followUpEmail` keep the in-app notifications.
+- Idempotency: timestamps and in-app notifications are claimed in one transaction before the email is sent, so a crash cannot resend the same jobs. If the email is not delivered (provider error, or no mail transport configured) the claim is rolled back and the user is retried next run; the maintenance summary reports it under `digests.failed`.
+- Each email links to `/api/v1/notifications/unsubscribe?t=<token>`, a public, rate-limited, token-only opt-out that switches both email types off and answers identically for unknown tokens. The link uses `t` because system mail redacts values after `token=`. This relies on `/api` being served from `APP_BASE_URL` (true for the Vercel rewrite in `vercel.json`).
+- Brevo free tier: about 300 emails per day. Keep `DIGEST_MAX_EMAILS_PER_DAY` below the remaining allowance after verification and reset emails (the default 250 leaves a small margin; lower it if signups are busy). Digests are plain text.
+- The maintenance summary gains `digests: { users, emails, notifications, skipped, failed }`; a non-zero `failed` makes the run `PARTIAL`.
+
+Deadlines: connectors may supply an explicit `applicationDeadline` (stored as `SOURCE`); otherwise a conservative parser reads dates written right after phrases such as "last date", "apply by" or "deadline" (stored as `PARSED`, day-first for numeric dates, at most 183 days ahead). Maintenance marks listings expired once their deadline has passed.

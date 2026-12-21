@@ -9,6 +9,7 @@ import { AppError } from '../../utils/AppError.js';
 import { db } from '../auth/session.js';
 import { locationAliases, parseRoleQuery, roleSearchWhere, expandRoleTokens } from './relevance.js';
 import { familyTag, searchFacts } from './priority.js';
+import { deadlineFields } from './deadline.js';
 
 // One bounded repair batch for legacy rows. Run the backfill before promoting a release.
 export async function backfillBatch(userId?: string) {
@@ -30,12 +31,37 @@ export async function backfillBatch(userId?: string) {
     },
   });
   if (!rows.length) return 0;
-  const facts = rows.map((row) => ({ id: row.id, updatedAt: row.updatedAt, ...searchFacts(row) }));
+  const now = new Date();
+  const facts = rows.map((row) => ({
+    id: row.id,
+    updatedAt: row.updatedAt,
+    ...searchFacts(row),
+    ...deadlineFields(row, now),
+  }));
   await db()
-    .$executeRaw`UPDATE "Job" j SET "searchRank"=r.rank,"searchIndia"=r.india,"searchBand"=r.band,"searchTags"=r.tags
- FROM jsonb_to_recordset(${JSON.stringify(facts)}::jsonb) AS r(id uuid, "updatedAt" timestamp, rank integer,india boolean,band text,tags text[])
+    .$executeRaw`UPDATE "Job" j SET "searchRank"=r.rank,"searchIndia"=r.india,"searchBand"=r.band,"searchTags"=r.tags,
+ "applicationDeadline"=coalesce(j."applicationDeadline",r."applicationDeadline"::timestamp),
+ "deadlineSource"=CASE WHEN j."applicationDeadline" IS NULL THEN r."deadlineSource" ELSE j."deadlineSource" END
+ FROM jsonb_to_recordset(${JSON.stringify(facts)}::jsonb) AS r(id uuid, "updatedAt" timestamp, rank integer,india boolean,band text,tags text[],"applicationDeadline" text,"deadlineSource" text)
  WHERE j.id=r.id AND j."searchRank" IS NULL AND j."updatedAt"=r."updatedAt"`;
   return rows.length;
+}
+// Cursor pass for rows indexed before deadlines existed. Only rows mentioning a cue word are read.
+export async function backfillDeadlineBatch(after: string | null) {
+  const rows = await db().$queryRaw<{ id: string; description: string }[]>`SELECT id, description FROM "Job"
+ WHERE "applicationDeadline" IS NULL AND (${after}::uuid IS NULL OR id>${after}::uuid)
+ AND description ~* '(last date|apply (by|before)|deadline|closing date|applications? close)'
+ ORDER BY id LIMIT 200`;
+  const now = new Date();
+  for (const row of rows) {
+    const found = deadlineFields(row, now);
+    if (!found.applicationDeadline) continue;
+    await db().job.updateMany({
+      where: { id: row.id, applicationDeadline: null },
+      data: found,
+    });
+  }
+  return { count: rows.length, last: rows.at(-1)?.id ?? null };
 }
 const sql = Prisma.sql;
 const any = (clauses: Prisma.Sql[]) =>
@@ -57,6 +83,8 @@ function location(terms: string[]) {
   ].map((t) => '(^|[^[:alnum:]])' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^[:alnum:]])');
   return sql`j.location ~* ANY(${patterns}::text[])`;
 }
+// Mirrors normalizeKey() for the displayed company: manual imports first, then the catalog company.
+const companyKeySql = sql`coalesce(nullif(lower(regexp_replace(btrim(j."importedCompany"),'\\s+',' ','g')),''),(SELECT c."normalizedName" FROM "Company" c WHERE c.id=j."companyId"),'')`;
 const remote = sql`(j.location ILIKE '%remote%' AND j.location !~* 'hybrid|on-?site|not remote|non-remote')`;
 function roleFit(roles: string[]) {
   const tags = [...new Set(roles.map(familyTag).filter((x): x is string => !!x))];
@@ -103,7 +131,7 @@ function preferenceFilters(p: JobPreferenceDto) {
   return conditions;
 }
 type Mode =
-  | { kind: 'jobs'; query: JobSearchQuery; preferences?: JobPreferenceDto }
+  | { kind: 'jobs'; query: JobSearchQuery; preferences?: JobPreferenceDto; since?: Date; until?: Date }
   | { kind: 'matches'; query: MatchFeedQuery }
   | { kind: 'candidates'; roleQuery?: string; place?: string };
 export async function rankedPage(userId: string, roles: string[], mode: Mode) {
@@ -122,6 +150,11 @@ export async function rankedPage(userId: string, roles: string[], mode: Mode) {
     sql`((j."importedById" IS NULL AND j."sourcePlatform"::text=ANY(${DiscoveryPlatform.options}::text[])) OR (j."importedById"=${userId}::uuid AND j."sourcePlatform"='MANUAL_IMPORT'))`,
   ];
   if (mode.kind !== 'jobs' || !mode.query.includeExpired) filters.push(sql`NOT j."isExpired"`);
+  // Per-user feedback: both lookups are single index probes (JobFeedback userId/jobId, HiddenCompany userId/companyKey).
+  filters.push(
+    sql`NOT EXISTS (SELECT 1 FROM "JobFeedback" f WHERE f."userId"=${userId}::uuid AND f."jobId"=j.id AND f.kind='NOT_INTERESTED')`,
+    sql`NOT EXISTS (SELECT 1 FROM "HiddenCompany" h WHERE h."userId"=${userId}::uuid AND h."companyKey"=${companyKeySql})`,
+  );
   if (mode.kind !== 'matches' && !q?.savedOnly) filters.push(sql`j."searchRank">=${tech ? 0 : -1}`);
   if (q?.savedOnly)
     filters.push(
@@ -157,6 +190,8 @@ export async function rankedPage(userId: string, roles: string[], mode: Mode) {
         );
     }
     if (mode.preferences) filters.push(...preferenceFilters(mode.preferences));
+    if (mode.since) filters.push(sql`j."createdAt">${mode.since}`);
+    if (mode.until) filters.push(sql`j."createdAt"<=${mode.until}`);
   } else if (mode.kind === 'matches') {
     const f = mode.query;
     join = sql`JOIN "JobMatch" m ON m."jobId"=j.id AND m."userId"=${userId}::uuid`;
@@ -174,7 +209,8 @@ export async function rankedPage(userId: string, roles: string[], mode: Mode) {
   if (!q || q.sort === 'RELEVANCE') {
     if (mode.kind === 'matches') order.push(sql`floor(m.score/10.0) DESC`);
     order.push(sql`CASE WHEN j."searchRank"<${tech ? 0 : -1} THEN -1 ELSE
- (CASE WHEN ${fit} THEN 8 ELSE greatest(0,j."searchRank") END)+ (CASE WHEN j."searchIndia" THEN 2 ELSE 0 END) END DESC`);
+ (CASE WHEN ${fit} THEN 8 ELSE greatest(0,j."searchRank") END)+ (CASE WHEN j."searchIndia" THEN 2 ELSE 0 END)
+ +(CASE WHEN EXISTS (SELECT 1 FROM "JobFeedback" i WHERE i."userId"=${userId}::uuid AND i."jobId"=j.id AND i.kind='INTERESTED') THEN 2 ELSE 0 END) END DESC`);
   }
   if (q?.sort === 'TITLE_ASC') order.push(sql`j.title ASC`);
   if (q?.sort === 'SALARY_HIGH' || q?.sort === 'SALARY_DESC')

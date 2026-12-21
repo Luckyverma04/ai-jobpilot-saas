@@ -155,6 +155,8 @@ const listing = z
     applyUrl: https,
     sourcePlatform: JobPlatform,
     atsIdentifier: text.nullable(),
+    // Explicit closing date supplied by the source feed (optional; otherwise parsed from the text).
+    applicationDeadline: timestamp.nullable().optional(),
   })
   .strict();
 export const NormalizedJobInputSchema = listing.refine(
@@ -197,6 +199,8 @@ export const JobListingSchema = listing
     isExpired: z.boolean(),
     isSaved: z.boolean(),
     companyWebsite: https.nullable(),
+    deadlineSource: z.enum(['SOURCE', 'PARSED']).nullable().optional(),
+    feedback: z.enum(['INTERESTED', 'NOT_INTERESTED']).optional(),
   })
   .strict();
 export type JobListingDto = z.infer<typeof JobListingSchema>;

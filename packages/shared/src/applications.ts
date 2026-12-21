@@ -59,6 +59,14 @@ export const TriggerBrowserApplySchema = z.strictObject({
 export const ManualStatusSchema = z.strictObject({
   status: z.enum(['SAVED', 'SUBMITTED', 'INTERVIEW', 'REJECTED', 'OFFER']),
 });
+export const ApplicationTrackingSchema = z
+  .strictObject({
+    notes: str.max(5000).nullable().optional(),
+    nextFollowUpAt: time.nullable().optional(),
+    interviewAt: time.nullable().optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, 'Nothing to update');
+export type ApplicationTracking = z.infer<typeof ApplicationTrackingSchema>;
 export const LogQuerySchema = z.strictObject({
   page: z.coerce.number().int().min(1).max(100000).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(applicationPageSize),
@@ -129,6 +137,12 @@ export const ApplicationSchema = z.strictObject({
   resume: z.strictObject({ id, title: str }).nullable(),
   answers: z.array(ApplicationAnswerSchema),
   automationLogs: z.array(AutomationLogSchema),
+  notes: maybe.optional(),
+  nextFollowUpAt: time.nullable().optional(),
+  interviewAt: time.nullable().optional(),
+  stageUpdatedAt: time.nullable().optional(),
+  applicationDeadline: time.nullable().optional(),
+  deadlineSource: z.enum(['SOURCE', 'PARSED']).nullable().optional(),
 });
 export const ApplicationDetailSchema = ApplicationSchema;
 export const ApplicationPageSchema = z.strictObject({

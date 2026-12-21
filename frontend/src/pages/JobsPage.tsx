@@ -23,6 +23,7 @@ import {
   JobSourceSchema,
   JobSortOption,
   type JobListingDto,
+  type SavedSearchQuery,
 } from '@jobpilot/shared';
 import { authorized, useSession } from '@/api/client';
 import { useInterviewFeatures } from '@/components/interview/useInterview';
@@ -32,6 +33,9 @@ import { Loader, LoadingCards } from '@/components/ui/Loader';
 import { ImportJobs } from './ImportJobs';
 import { SourcesPanel, display } from './SourcesPanel';
 import { PageHeader, Section } from '@/components/ui/PagePrimitives';
+import { DeadlineBadge } from '@/components/discovery/deadline';
+import { JobFeedback } from '@/components/discovery/JobFeedback';
+import { SavedSearches } from '@/components/discovery/SavedSearches';
 
 function compensation(job: JobListingDto) {
   const { salaryMin: min, salaryMax: max, salaryCurrency: currency } = job;
@@ -90,6 +94,9 @@ export function JobInfo({ job }: { job: JobListingDto }) {
           {job.experienceLabel ||
             (job.experienceLevel ? display(job.experienceLevel) : 'Not listed')}
         </Badge>
+        {!job.isExpired && (
+          <DeadlineBadge deadline={job.applicationDeadline} source={job.deadlineSource} />
+        )}
         {job.postedAt && (
           <time className="text-xs text-muted-foreground" dateTime={job.postedAt}>
             {new Date(job.postedAt).toLocaleDateString()}
@@ -284,6 +291,38 @@ export function JobsPage() {
     else params.delete('savedOnly');
     if (nextExtra.includeExpired) params.set('includeExpired', 'true');
     else params.delete('includeExpired');
+    setPage(1);
+    setFilters(params.toString());
+  }
+
+  // Load a saved search into the filter form and run it.
+  function applySaved(query: SavedSearchQuery) {
+    const fields = form.current?.elements;
+    form.current?.reset();
+    const set = (name: string, value: string | boolean | undefined) => {
+      const el = fields?.namedItem(name);
+      if (el instanceof HTMLInputElement) {
+        if (el.type === 'checkbox') el.checked = value === true;
+        else el.value = typeof value === 'string' ? value : '';
+      } else if (el instanceof HTMLSelectElement) el.value = typeof value === 'string' ? value : '';
+    };
+    for (const name of ['q', 'location', 'role', 'experienceBand'] as const) set(name, query[name]);
+    for (const name of ['remoteOnly', 'useMyPreferences', 'indiaOnly'] as const)
+      set(name, query[name] === true);
+    const next = {
+      employmentType: query.employmentType ?? '',
+      experienceLevel: query.experienceLevel ?? '',
+      sourcePlatform: query.sourcePlatform ?? '',
+      sort: query.sort,
+      savedOnly: query.savedOnly,
+      includeExpired: query.includeExpired,
+    };
+    setExtra(next);
+    const params = new URLSearchParams();
+    for (const [name, value] of Object.entries(query))
+      if (value !== undefined && value !== false && value !== '' && !(name === 'sort' && value === 'RELEVANCE'))
+        params.set(name, String(value));
+    track('filter');
     setPage(1);
     setFilters(params.toString());
   }
@@ -540,6 +579,8 @@ export function JobsPage() {
           </Section>
         )}
 
+        <SavedSearches filters={filters} apply={applySaved} />
+
         {data && data.total > 0 && (
           <p className="text-sm font-medium text-muted-foreground">
             {data.total} {data.total === 1 ? 'job' : 'jobs'} · Page {page} of {pages}
@@ -609,6 +650,7 @@ export function JobsPage() {
                     />
                     {job.isSaved ? 'Saved' : 'Save'}
                   </Button>
+                  <JobFeedback jobId={job.id} company={job.companyName} feedback={job.feedback} />
                   <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
                     {prepEnabled && !job.isExpired && (
                       <Button asChild variant="outline" size="sm">

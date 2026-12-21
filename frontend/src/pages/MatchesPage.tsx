@@ -35,6 +35,8 @@ import { Button } from '@/components/ui/button';
 import { Loader, LoadingCards } from '@/components/ui/Loader';
 import { Field, FieldGroup, PageHeader, Section, StatCard } from '@/components/ui/PagePrimitives';
 import { Apply } from './JobsPage';
+import { JobFeedback } from '@/components/discovery/JobFeedback';
+import { DeadlineBadge } from '@/components/discovery/deadline';
 import { display } from './SourcesPanel';
 
 const tones: Record<MatchRecommendation, string> = {
@@ -1109,6 +1111,12 @@ export function MatchesPage() {
                       <span className="text-xs text-muted-foreground">
                         {m.matchedSkills.length} matched · {m.missingSkills.length} skill gaps
                       </span>
+                      {!m.job.isExpired && (
+                        <DeadlineBadge
+                          deadline={m.job.applicationDeadline}
+                          source={m.job.deadlineSource}
+                        />
+                      )}
                     </div>
 
                     {(m.matchedSkills.length > 0 || m.missingSkills.length > 0) && (
@@ -1159,6 +1167,11 @@ export function MatchesPage() {
                       />
                       {m.isSaved ? 'Unsave' : 'Save'}
                     </Button>
+                    <JobFeedback
+                      jobId={m.jobId}
+                      company={m.job.companyName}
+                      feedback={m.job.feedback}
+                    />
                     <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
                       {prepEnabled && (
                         <Button asChild variant="secondary" size="sm">

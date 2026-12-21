@@ -1,4 +1,4 @@
-import { backfillBatch } from './search.js';
+import { backfillBatch, backfillDeadlineBatch } from './search.js';
 import { disconnectPrisma } from '../../config/prisma.js';
 try {
   let total = 0;
@@ -8,6 +8,12 @@ try {
     if (n < 200) break;
   }
   console.log('Indexed jobs', total);
+  let cursor: string | null = null;
+  for (;;) {
+    const page: { count: number; last: string | null } = await backfillDeadlineBatch(cursor);
+    if (page.count < 200 || !page.last) break;
+    cursor = page.last;
+  }
 } finally {
   await disconnectPrisma();
 }

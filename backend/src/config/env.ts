@@ -187,6 +187,8 @@ const envSchema = z
     }),
     ENABLE_JOB_SYNC_WORKER: boolFlag('false'),
     JOB_SYNC_INTERVAL_MINUTES: intFlag(1, 10080, 60),
+    DIGEST_MAX_EMAILS_PER_RUN: intFlag(1, 500, 50),
+    DIGEST_MAX_EMAILS_PER_DAY: intFlag(1, 5000, 250),
     S3_REGION: z.string().trim().min(1).default('auto'),
     S3_BUCKET: z.string().trim().optional(),
     S3_ACCESS_KEY_ID: z.string().trim().optional(),

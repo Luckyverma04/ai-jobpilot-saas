@@ -16,3 +16,4 @@ export * from './aiControl.js';
 export * from './interview.js';
 export * from './preparation.js';
 export * from './exercises.js';
+export * from './retention.js';

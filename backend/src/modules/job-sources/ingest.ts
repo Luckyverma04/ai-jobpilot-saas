@@ -1,4 +1,5 @@
 import { indexedFields } from '../jobs/priority.js';
+import { deadlineFields } from '../jobs/deadline.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { JobSource } from '@prisma/client';
 import type { NormalizedJobInput } from '@jobpilot/shared';
@@ -112,10 +113,11 @@ export async function ingest(
         keep.add(id);
         if (row) updatedCount++;
         else createdCount++;
-        const { companyName, companySlug, ...fields } = job;
+        const { companyName, companySlug, applicationDeadline: _explicit, ...fields } = job;
         rows.push({
           ...fields,
           ...indexedFields(fields),
+          ...deadlineFields(job, now),
           id,
           sourceId,
           companyId: companyName ? ids.get(normalizeKey(companyName)) : null,
@@ -134,6 +136,8 @@ export async function ingest(
  ON CONFLICT ("id") DO UPDATE SET
  "searchRank"=EXCLUDED."searchRank","searchIndia"=EXCLUDED."searchIndia",
  "searchBand"=EXCLUDED."searchBand","searchTags"=EXCLUDED."searchTags",
+ "applicationDeadline"=coalesce(EXCLUDED."applicationDeadline","Job"."applicationDeadline"),
+ "deadlineSource"=CASE WHEN EXCLUDED."applicationDeadline" IS NULL THEN "Job"."deadlineSource" ELSE EXCLUDED."deadlineSource" END,
  "sourceId"=EXCLUDED."sourceId","externalId"=EXCLUDED."externalId","companyId"=EXCLUDED."companyId",
  "title"=EXCLUDED."title","location"=EXCLUDED."location","salaryMin"=EXCLUDED."salaryMin",
  "salaryMax"=EXCLUDED."salaryMax","salaryCurrency"=EXCLUDED."salaryCurrency",

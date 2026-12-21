@@ -28,7 +28,7 @@ export function erasureTests(database: () => PrismaClient) {
       },
     });
     for (const id of [userId, other.id]) {
-      await db.job.create({
+      const privateJob = await db.job.create({
         data: {
           importedById: id,
           fingerprint: id,
@@ -39,6 +39,29 @@ export function erasureTests(database: () => PrismaClient) {
           jobUrl: source.baseUrl + '/' + id,
           applyUrl: source.baseUrl,
           sourcePlatform: 'OTHER',
+        },
+      });
+      await db.jobFeedback.create({
+        data: { userId: id, jobId: privateJob.id, kind: 'NOT_INTERESTED', reason: 'Private reason' },
+      });
+      await db.hiddenCompany.create({
+        data: { userId: id, companyKey: 'private co', label: 'Private Co' },
+      });
+      await db.savedSearch.create({
+        data: { userId: id, name: 'Private search', query: { q: 'secret' }, frequency: 'DAILY' },
+      });
+      await db.notificationPreference.create({
+        data: { userId: id, unsubscribeToken: id.replace(/-/g, '') + id.replace(/-/g, '') },
+      });
+      await db.digestDelivery.create({ data: { userId: id, jobCount: 3 } });
+      await db.application.create({
+        data: {
+          userId: id,
+          jobId: privateJob.id,
+          applyUrl: source.baseUrl,
+          notes: 'Private tracker notes',
+          nextFollowUpAt: new Date(),
+          interviewAt: new Date(),
         },
       });
       const resume = await db.resume.create({
@@ -157,6 +180,12 @@ export function erasureTests(database: () => PrismaClient) {
         db.aiTaskCheckpoint.count(filter),
         db.job.count({ where: { importedById: id } }),
         db.resume.count(filter),
+        db.jobFeedback.count(filter),
+        db.hiddenCompany.count(filter),
+        db.savedSearch.count(filter),
+        db.notificationPreference.count(filter),
+        db.digestDelivery.count(filter),
+        db.application.count(filter),
       ]))
         expect(count).toBe(expected);
     }

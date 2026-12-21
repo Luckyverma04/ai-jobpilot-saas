@@ -11,6 +11,8 @@ import { jobsRouter } from '../modules/jobs/jobs.routes.js';
 import { sourceRouter } from '../modules/job-sources/sources.routes.js';
 import { preferenceRouter } from '../modules/job-preferences/preferences.routes.js';
 import { resumeRouter } from '../modules/resumes/resume.routes.js';
+import { savedSearchRouter } from '../modules/saved-searches/savedSearches.routes.js';
+import { onboardingRouter } from '../modules/onboarding/onboarding.routes.js';
 import { Router } from 'express';
 import { healthRouter } from '../modules/health/health.routes.js';
 
@@ -32,6 +34,8 @@ apiV1Router.use(
     '/activity',
     '/coach',
     '/notifications',
+    '/saved-searches',
+    '/onboarding',
     '/applications',
     '/automation',
     '/matches',
@@ -83,3 +87,5 @@ apiV1Router.use('/billing', billingRouter);
 apiV1Router.use('/interview', interviewRouter);
 apiV1Router.use('/analytics', analyticsRouter);
 apiV1Router.use('/notifications', notificationsRouter);
+apiV1Router.use('/saved-searches', savedSearchRouter);
+apiV1Router.use('/onboarding', onboardingRouter);
