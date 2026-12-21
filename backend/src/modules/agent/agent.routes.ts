@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { AppError } from '../../utils/AppError.js';
 import { limit, ResilientRateLimitStore } from '../../utils/endpoint.js';
-import { actor, requireAuth } from '../auth/session.js';
+import { actor, requireAuth, requireVerified } from '../auth/session.js';
 import * as controller from './agent.controller.js';
 
 const messageRateLimit = rateLimit({
@@ -24,9 +24,9 @@ agentRouter.post('/conversations', limit(30), controller.postConversation);
 agentRouter.patch('/conversations/:id', limit(30), controller.patchConversation);
 agentRouter.delete('/conversations/:id', limit(30), controller.deleteConversation);
 agentRouter.get('/conversations/:id/messages', limit(60), controller.getMessages);
-agentRouter.post('/conversations/:id/messages', messageRateLimit, controller.postMessage);
+agentRouter.post('/conversations/:id/messages', requireVerified, messageRateLimit, controller.postMessage);
 
-agentRouter.post('/actions/:id/confirm', limit(30), controller.postConfirmAction);
+agentRouter.post('/actions/:id/confirm', requireVerified, limit(30), controller.postConfirmAction);
 agentRouter.post('/actions/:id/cancel', limit(30), controller.postCancelAction);
 
 agentRouter.get('/memory', limit(60), controller.getMemory);

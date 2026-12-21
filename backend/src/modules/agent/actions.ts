@@ -341,21 +341,40 @@ export async function confirmPendingAction(userId: string, actionId: string) {
     throw new AppError(409, 'ACTION_EXPIRED', 'This pending action expired. Ask again for a fresh confirmation.');
   }
 
-  const execution = await executeAction(userId, row.type, row.payload);
-  const updated = await db().agentPendingAction.updateMany({
-    where: { id: row.id, userId, status: 'PENDING' },
-    data: {
-      status: 'CONFIRMED',
-      confirmedAt: new Date(),
-      result: execution.result as Prisma.InputJsonValue,
-    },
+  // Claim before executing: only one confirmer can move PENDING -> CONFIRMED, so double clicks,
+  // parallel tabs or a racing cancel can never run the action twice or after cancellation.
+  const claimedAt = new Date();
+  const claim = await db().agentPendingAction.updateMany({
+    where: { id: row.id, userId, status: 'PENDING', expiresAt: { gt: claimedAt } },
+    data: { status: 'CONFIRMED', confirmedAt: claimedAt },
   });
+  if (claim.count !== 1) {
+    const current = await db().agentPendingAction.findFirstOrThrow({ where: { id: row.id, userId } });
+    if (current.status === 'CONFIRMED')
+      return { action: presentPendingAction(userId, current), message: 'Action was already confirmed.' };
+    if (current.status === 'CANCELLED')
+      throw new AppError(409, 'ACTION_CANCELLED', 'Cancelled actions cannot be confirmed.');
+    throw new AppError(409, 'ACTION_EXPIRED', 'This pending action expired. Ask again for a fresh confirmation.');
+  }
 
-  const latest = await db().agentPendingAction.findFirstOrThrow({ where: { id: row.id, userId } });
-  return {
-    action: presentPendingAction(userId, latest),
-    message: updated.count === 1 ? execution.summary : 'Action was already confirmed.',
-  };
+  let execution: Awaited<ReturnType<typeof executeAction>>;
+  try {
+    execution = await executeAction(userId, row.type, row.payload);
+  } catch (error) {
+    // The action did not happen: release the claim so the user can retry or cancel.
+    await db()
+      .agentPendingAction.updateMany({
+        where: { id: row.id, userId, status: 'CONFIRMED', confirmedAt: claimedAt },
+        data: { status: 'PENDING', confirmedAt: null },
+      })
+      .catch(() => undefined);
+    throw error;
+  }
+  const latest = await db().agentPendingAction.update({
+    where: { id: row.id },
+    data: { result: execution.result as Prisma.InputJsonValue },
+  });
+  return { action: presentPendingAction(userId, latest), message: execution.summary };
 }
 
 export async function cancelPendingAction(userId: string, actionId: string) {

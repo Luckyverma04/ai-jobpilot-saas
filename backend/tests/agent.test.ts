@@ -1,3 +1,4 @@
+import { SavedSearchQuerySchema } from '@jobpilot/shared';
 import { randomInt, randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
@@ -459,6 +460,51 @@ describe('Phase 26 — Personal AI Career Agent', () => {
     } finally {
       env.WATCHLIST_FREE = prevWatchLimit;
     }
+
+    // A failed execution leaves the action PENDING so the user can retry or cancel.
+    const failed = await db.agentPendingAction.findFirstOrThrow({
+      where: { userId: user.userId, title: 'Follow Limit Co' },
+    });
+    expect(failed).toMatchObject({ status: 'PENDING', confirmedAt: null });
+
+    // Parallel confirms (double click / two tabs) execute the action exactly once.
+    const { computeActionPayloadHash } = await import('../src/modules/agent/actions.js');
+    const racePayload = {
+      name: 'Race search',
+      query: SavedSearchQuerySchema.parse({ q: 'golang', useMyPreferences: true }),
+      frequency: 'WEEKLY',
+    };
+    const raceAction = await db.agentPendingAction.create({
+      data: {
+        id: randomUUID(),
+        userId: user.userId,
+        conversationId: convId,
+        type: 'CREATE_SAVED_SEARCH',
+        title: 'Race search',
+        description: 'Race search',
+        payload: racePayload,
+        payloadHash: computeActionPayloadHash('CREATE_SAVED_SEARCH', racePayload),
+        status: 'PENDING',
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+    const before = await db.savedSearch.count({ where: { userId: user.userId, name: 'Race search' } });
+    const raced = await Promise.all(
+      [0, 1, 2].map(() =>
+        api
+          .post(`/api/v1/agent/actions/${raceAction.id}/confirm`)
+          .set('Authorization', user.authHeader)
+          .send({}),
+      ),
+    );
+    expect(raced.map((r) => r.status)).toEqual([200, 200, 200]);
+    expect(await db.savedSearch.count({ where: { userId: user.userId, name: 'Race search' } })).toBe(before + 1);
+    // A cancel after the claim cannot undo or block the confirmed action.
+    await api
+      .post(`/api/v1/agent/actions/${raceAction.id}/cancel`)
+      .set('Authorization', user.authHeader)
+      .send({})
+      .expect(409);
 
     // 2. Match score explanation, Skills to learn, Interview tomorrow, Project Ask, Application reminder
     const lowRes = await api
