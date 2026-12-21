@@ -22,6 +22,7 @@ import { ApiClientError, useSession } from '@/api/client';
 import { InterviewSubNav } from '@/components/interview/InterviewSubNav';
 import { PageHeader } from '@/components/ui/PagePrimitives';
 import {
+  useCompanyPrep,
   useCreateManualJobPrep,
   useGenerateJobPrep,
   useInterviewDashboard,
@@ -118,6 +119,7 @@ export default function InterviewJobPrepPage() {
   const generatePrep = useGenerateJobPrep(jobId);
   const createManual = useCreateManualJobPrep();
   const questionState = useUpdateInterviewQuestionState();
+  const companyPrep = useCompanyPrep(jobId, canLoad && Boolean(jobId));
 
   const [difficulty, setDifficulty] = useState<InterviewDifficulty>('INTERMEDIATE');
   const [count, setCount] = useState<number>(5);
@@ -867,6 +869,59 @@ export default function InterviewJobPrepPage() {
                 </CardContent>
               </Card>
             </div>
+          )}
+
+          {companyPrep.data && (
+            <Card className="border-border">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <BriefcaseBusiness className="h-4 w-4 text-primary" />
+                  Company-Specific Prep Pack · {companyPrep.data.job.companyName ?? 'Target Role'}
+                </CardTitle>
+                <CardDescription>{companyPrep.data.groundingNotice}</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4 text-xs">
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="space-y-1.5 rounded-xl border border-border bg-muted/35 p-3">
+                    <p className="font-semibold text-foreground">
+                      Verified Evidence ({companyPrep.data.matchedEvidence.length})
+                    </p>
+                    {companyPrep.data.matchedEvidence.length === 0 ? (
+                      <p className="text-muted-foreground">
+                        Analyze your resume or connect a public repository to link direct evidence.
+                      </p>
+                    ) : (
+                      <ul className="space-y-1 text-muted-foreground">
+                        {companyPrep.data.matchedEvidence.slice(0, 6).map((item, idx) => (
+                          <li key={idx}>
+                            <strong className="text-foreground">{item.skill}:</strong> {item.evidence}
+                            {item.citation ? ` (${item.citation})` : ''}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                  <div className="space-y-1.5 rounded-xl border border-border bg-muted/35 p-3">
+                    <p className="font-semibold text-foreground">Your Saved Notes &amp; Gaps</p>
+                    {companyPrep.data.userNotes.map((n, idx) => (
+                      <p key={idx} className="text-foreground">
+                        <strong>{n.label}:</strong> {n.note}
+                      </p>
+                    ))}
+                    {companyPrep.data.missingEvidence.length > 0 && (
+                      <p className="text-muted-foreground">
+                        Unmatched job keywords: {companyPrep.data.missingEvidence.join(', ')}
+                      </p>
+                    )}
+                    <ul className="list-disc space-y-0.5 pl-4 text-muted-foreground">
+                      {companyPrep.data.generalAdvice.map((tip, idx) => (
+                        <li key={idx}>{tip}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
           )}
 
           {/* Targeted Practice Questions */}

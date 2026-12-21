@@ -444,6 +444,83 @@ export const RecommendedEvaluationResourceSchema = z.strictObject({
 });
 export type RecommendedEvaluationResourceDto = z.infer<typeof RecommendedEvaluationResourceSchema>;
 
+export const InterviewPersonaSchema = z.enum(['friendly', 'neutral', 'tough']);
+export type InterviewPersona = z.infer<typeof InterviewPersonaSchema>;
+
+export const StarPartSchema = z.strictObject({
+  present: z.boolean(),
+  quality: z.enum(['MISSING', 'WEAK', 'CLEAR']),
+  excerpt: z.string().max(240).nullable(),
+  note: z.string().max(240),
+});
+export type StarPartDto = z.infer<typeof StarPartSchema>;
+
+export const StarAnalysisSchema = z.strictObject({
+  score: z.number().int().min(0).max(100),
+  situation: StarPartSchema,
+  task: StarPartSchema,
+  action: StarPartSchema,
+  result: StarPartSchema,
+  ownershipPronoun: z.enum(['I_OWNED', 'BALANCED', 'WE_HEAVY', 'NONE']),
+  iCount: z.number().int().min(0),
+  weCount: z.number().int().min(0),
+  wordCount: z.number().int().min(0),
+  lengthAssessment: z.enum(['TOO_SHORT', 'OPTIMAL', 'TOO_LONG']),
+  vagueResult: z.boolean(),
+  missingParts: z.array(z.enum(['Situation', 'Task', 'Action', 'Result'])),
+  placeholders: z.array(z.string().max(200)).max(6),
+  feedback: z.array(z.string().max(320)).max(8),
+  aiRewriteTip: z.string().max(1500).nullable().optional(),
+  aiAssisted: z.boolean().optional(),
+  creditCharged: z.number().int().min(0).optional(),
+  fallbackReason: z.string().max(320).nullable().optional(),
+});
+export type StarAnalysisDto = z.infer<typeof StarAnalysisSchema>;
+
+export const TechnicalDepthLevelSchema = z.enum([
+  'DEFINITION',
+  'HOW_IT_WORKS',
+  'TRADE_OFFS',
+  'REAL_USAGE',
+]);
+export type TechnicalDepthLevel = z.infer<typeof TechnicalDepthLevelSchema>;
+
+export const ProjectConnectionHintSchema = z.strictObject({
+  repositoryId: z.uuid(),
+  repositoryName: z.string().max(160),
+  technology: z.string().max(80),
+  fileCitation: z.string().max(300),
+  suggestion: z.string().max(400),
+});
+export type ProjectConnectionHintDto = z.infer<typeof ProjectConnectionHintSchema>;
+
+export const TechnicalDepthAnalysisSchema = z.strictObject({
+  levelReached: TechnicalDepthLevelSchema,
+  levelIndex: z.number().int().min(1).max(4),
+  levels: z
+    .array(
+      z.strictObject({
+        level: TechnicalDepthLevelSchema,
+        label: z.string().max(60),
+        reached: z.boolean(),
+        evidence: z.string().max(240),
+      }),
+    )
+    .length(4),
+  nextStepPrompt: z.string().max(320),
+  projectConnections: z.array(ProjectConnectionHintSchema).max(4),
+});
+export type TechnicalDepthAnalysisDto = z.infer<typeof TechnicalDepthAnalysisSchema>;
+
+export const InterviewDifficultyStepSchema = z.strictObject({
+  turnNumber: z.number().int().min(1),
+  from: InterviewDifficultySchema,
+  to: InterviewDifficultySchema,
+  score: z.number().int().min(0).max(100),
+  reason: z.string().max(200),
+});
+export type InterviewDifficultyStepDto = z.infer<typeof InterviewDifficultyStepSchema>;
+
 export const InterviewEvaluationDtoSchema = z.strictObject({
   id: z.uuid(),
   interviewSessionId: z.uuid().nullable(),
@@ -466,6 +543,8 @@ export const InterviewEvaluationDtoSchema = z.strictObject({
   recommendedResources: z.array(RecommendedEvaluationResourceSchema).max(6),
   isUncertain: z.boolean(),
   uncertaintyNote: z.string().max(400).nullable(),
+  starAnalysis: StarAnalysisSchema.nullable().optional(),
+  depthAnalysis: TechnicalDepthAnalysisSchema.nullable().optional(),
   creditCharged: z.number().int().min(0),
   previousAttemptScore: z.number().int().min(0).max(100).nullable().optional(),
   scoreDelta: z.number().int().min(-100).max(100).nullable().optional(),
@@ -479,6 +558,7 @@ export const InterviewTurnDtoSchema = z.strictObject({
   questionId: z.uuid().nullable(),
   turnNumber: z.number().int().min(1),
   turnKind: z.enum(['PRIMARY', 'FOLLOW_UP']).default('PRIMARY'),
+  difficulty: InterviewDifficultySchema.nullable().optional(),
   questionText: z.string().nullable(),
   topic: z.string().nullable(),
   expectedConcepts: z.array(z.string()).optional(),
@@ -511,6 +591,9 @@ export const InterviewSessionSummarySchema = z.strictObject({
   sessionVersion: z.number().int().min(1),
   turnCount: z.number().int().min(0),
   summaryFeedback: z.string().nullable().optional(),
+  difficultyPath: z.array(InterviewDifficultyStepSchema).optional(),
+  missedConceptsSummary: z.array(z.string().max(120)).optional(),
+  persona: InterviewPersonaSchema.optional(),
   startedAt: z.string().nullable(),
   completedAt: z.string().nullable(),
   createdAt: z.string(),
@@ -966,6 +1049,7 @@ export const CreateInterviewSessionSchema = z.strictObject({
   language: InterviewLanguageSchema.default('ENGLISH'),
   questionCount: z.coerce.number().int().min(1).max(15).default(5),
   durationMinutes: z.coerce.number().int().min(5).max(120).default(20),
+  persona: InterviewPersonaSchema.default('neutral').optional(),
   useAi: z.boolean().default(false),
 });
 export type CreateInterviewSessionDto = z.infer<typeof CreateInterviewSessionSchema>;
@@ -1024,3 +1108,229 @@ export const EvaluateTurnResponseSchema = z.strictObject({
   fallbackReason: z.string().nullable(),
 });
 export type EvaluateTurnResponseDto = z.infer<typeof EvaluateTurnResponseSchema>;
+
+export const AnalyzeStarRequestSchema = z.strictObject({
+  answer: z.string().trim().min(3).max(12000),
+  questionText: z.string().trim().max(2000).optional(),
+  topic: z.string().trim().max(120).optional(),
+  useAi: z.boolean().default(false),
+  idempotencyKey: z.string().trim().min(4).max(128).optional(),
+});
+export type AnalyzeStarRequestDto = z.infer<typeof AnalyzeStarRequestSchema>;
+
+export const InterviewReviewItemDtoSchema = z.strictObject({
+  id: z.uuid(),
+  questionId: z.uuid().nullable(),
+  conceptKey: z.string().max(160),
+  promptText: z.string().max(2000),
+  topic: z.string().max(120),
+  expectedConcepts: z.array(z.string().max(120)).max(20),
+  ease: z.number().min(1.3).max(5),
+  intervalDays: z.number().int().min(0),
+  repetitions: z.number().int().min(0),
+  lapses: z.number().int().min(0),
+  lastScore: z.number().int().min(0).max(100).nullable(),
+  dueAt: z.string(),
+  lastReviewedAt: z.string().nullable(),
+  isDue: z.boolean(),
+});
+export type InterviewReviewItemDto = z.infer<typeof InterviewReviewItemDtoSchema>;
+
+export const DueReviewsResponseSchema = z.strictObject({
+  items: z.array(InterviewReviewItemDtoSchema),
+  dueCount: z.number().int().min(0),
+  totalCount: z.number().int().min(0),
+});
+export type DueReviewsResponseDto = z.infer<typeof DueReviewsResponseSchema>;
+
+export const GradeReviewRequestSchema = z.strictObject({
+  score: z.coerce.number().int().min(0).max(100),
+  answer: z.string().trim().max(12000).optional(),
+});
+export type GradeReviewRequestDto = z.infer<typeof GradeReviewRequestSchema>;
+
+export const GradeReviewResponseSchema = z.strictObject({
+  item: InterviewReviewItemDtoSchema,
+  nextDueInDays: z.number().int().min(0),
+});
+export type GradeReviewResponseDto = z.infer<typeof GradeReviewResponseSchema>;
+
+export const InterviewEventTypeSchema = z.enum([
+  'PHONE',
+  'TECHNICAL',
+  'BEHAVIORAL',
+  'SYSTEM_DESIGN',
+  'HR',
+  'OTHER',
+]);
+export type InterviewEventType = z.infer<typeof InterviewEventTypeSchema>;
+
+export const InterviewEventDtoSchema = z.strictObject({
+  id: z.uuid(),
+  applicationId: z.uuid().nullable(),
+  jobId: z.uuid().nullable(),
+  companyName: z.string().max(160),
+  role: z.string().max(160),
+  scheduledAt: z.string(),
+  type: InterviewEventTypeSchema,
+  notes: z.string().max(2000).nullable(),
+  daysUntil: z.number().int(),
+  isTomorrowChecklist: z.boolean(),
+  source: z.enum(['EVENT', 'APPLICATION_LINKED']),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type InterviewEventDto = z.infer<typeof InterviewEventDtoSchema>;
+
+export const InterviewEventsListResponseSchema = z.strictObject({
+  events: z.array(InterviewEventDtoSchema),
+});
+export type InterviewEventsListResponseDto = z.infer<typeof InterviewEventsListResponseSchema>;
+
+export const CreateInterviewEventSchema = z.strictObject({
+  applicationId: z.uuid().optional(),
+  jobId: z.uuid().optional(),
+  companyName: z.string().trim().min(1).max(160),
+  role: z.string().trim().min(1).max(160),
+  scheduledAt: z.string().datetime({ offset: true }),
+  type: InterviewEventTypeSchema.default('TECHNICAL'),
+  notes: z.string().trim().max(2000).optional(),
+});
+export type CreateInterviewEventDto = z.infer<typeof CreateInterviewEventSchema>;
+
+export const UpdateInterviewEventSchema = z
+  .strictObject({
+    companyName: z.string().trim().min(1).max(160).optional(),
+    role: z.string().trim().min(1).max(160).optional(),
+    scheduledAt: z.string().datetime({ offset: true }).optional(),
+    type: InterviewEventTypeSchema.optional(),
+    notes: z.string().trim().max(2000).nullable().optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, {
+    message: 'Provide at least one field to update.',
+  });
+export type UpdateInterviewEventDto = z.infer<typeof UpdateInterviewEventSchema>;
+
+export const InterviewEventDayPlanSchema = z.strictObject({
+  dayNumber: z.number().int().min(1),
+  date: z.string(),
+  label: z.string().max(120),
+  focus: z.string().max(200),
+  tasks: z.array(
+    z.strictObject({
+      kind: z.enum(['MOCK_SESSION', 'DUE_REVIEW', 'STAR_STORY', 'PROJECT_EXPLANATION', 'JOB_TOPIC']),
+      title: z.string().max(220),
+      detail: z.string().max(320),
+      route: z.string().max(160).optional(),
+    }),
+  ),
+});
+export type InterviewEventDayPlanDto = z.infer<typeof InterviewEventDayPlanSchema>;
+
+export const InterviewEventPlanResponseSchema = z.strictObject({
+  event: InterviewEventDtoSchema,
+  compressedMode: z.boolean(),
+  checklist: z.array(z.string().max(260)).max(12),
+  days: z.array(InterviewEventDayPlanSchema),
+});
+export type InterviewEventPlanResponseDto = z.infer<typeof InterviewEventPlanResponseSchema>;
+
+export const ReadinessTrendPointSchema = z.strictObject({
+  date: z.string(),
+  overall: z.number().int().min(0).max(100),
+  byCategory: z.record(z.string(), z.number().int().min(0).max(100)),
+  assessmentCount: z.number().int().min(0),
+});
+export type ReadinessTrendPointDto = z.infer<typeof ReadinessTrendPointSchema>;
+
+export const ReadinessTrendResponseSchema = z.strictObject({
+  days: z.number().int().min(7).max(90),
+  currentOverall: z.number().int().min(0).max(100).nullable(),
+  delta: z.number().int().min(-100).max(100).nullable(),
+  points: z.array(ReadinessTrendPointSchema),
+  weakestAreas: z
+    .array(
+      z.strictObject({
+        topic: z.string().max(120),
+        score: z.number().int().min(0).max(100),
+        attempts: z.number().int().min(1),
+      }),
+    )
+    .max(3),
+});
+export type ReadinessTrendResponseDto = z.infer<typeof ReadinessTrendResponseSchema>;
+
+export const CompanyPrepResponseSchema = z.strictObject({
+  job: z.strictObject({
+    id: z.uuid(),
+    title: z.string(),
+    companyName: z.string().nullable(),
+    location: z.string().nullable(),
+    sourcePlatform: z.string(),
+  }),
+  groundingNotice: z.string(),
+  requirements: z.array(z.string().max(240)),
+  matchedEvidence: z.array(
+    z.strictObject({
+      skill: z.string().max(120),
+      evidence: z.string().max(320),
+      source: z.enum(['RESUME', 'REPOSITORY']),
+      citation: z.string().max(240).nullable(),
+    }),
+  ),
+  missingEvidence: z.array(z.string().max(120)),
+  relevantQuestionSets: z.array(
+    z.strictObject({
+      id: z.uuid(),
+      title: z.string(),
+      questionCount: z.number().int().min(0),
+    }),
+  ),
+  sampleQuestions: z.array(
+    z.strictObject({
+      id: z.uuid(),
+      questionText: z.string(),
+      topic: z.string(),
+      difficulty: InterviewDifficultySchema,
+    }),
+  ),
+  userNotes: z.array(
+    z.strictObject({
+      source: z.enum(['APPLICATION', 'INTERVIEW_EVENT']),
+      label: z.string(),
+      note: z.string(),
+    }),
+  ),
+  generalAdvice: z.array(z.string().max(320)),
+});
+export type CompanyPrepResponseDto = z.infer<typeof CompanyPrepResponseSchema>;
+
+export const RevisionScheduleDaySchema = z.strictObject({
+  date: z.string(),
+  dueReviewsCount: z.number().int().min(0),
+  weakTopics: z.array(z.string().max(120)),
+  events: z.array(
+    z.strictObject({
+      id: z.uuid(),
+      companyName: z.string(),
+      role: z.string(),
+      type: InterviewEventTypeSchema,
+    }),
+  ),
+  recommendedActions: z.array(
+    z.strictObject({
+      kind: z.enum(['REVIEW', 'WEAK_TOPIC', 'EVENT_PREP']),
+      title: z.string().max(220),
+      route: z.string().max(160),
+    }),
+  ),
+});
+export type RevisionScheduleDayDto = z.infer<typeof RevisionScheduleDaySchema>;
+
+export const RevisionScheduleResponseSchema = z.strictObject({
+  dueNowCount: z.number().int().min(0),
+  weakestTopics: z.array(z.string().max(120)).max(5),
+  upcomingEventsCount: z.number().int().min(0),
+  days: z.array(RevisionScheduleDaySchema).length(7),
+});
+export type RevisionScheduleResponseDto = z.infer<typeof RevisionScheduleResponseSchema>;

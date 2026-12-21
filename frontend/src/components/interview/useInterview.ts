@@ -1,11 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  AnalyzeStarRequestDto,
+  CompanyPrepResponseSchema,
+  CreateInterviewEventSchema,
   CreateInterviewSessionResponseSchema,
   CreateKnowledgeDocumentSchema,
+  DueReviewsResponseSchema,
   EvaluateTurnResponseSchema,
   GenerateJobPrepResponseSchema,
   GenerateProjectDeepDiveResponseSchema,
+  GradeReviewResponseSchema,
   InterviewDashboardResponseSchema,
+  InterviewEventDtoSchema,
+  InterviewEventPlanResponseSchema,
+  InterviewEventsListResponseSchema,
   InterviewFeaturesSchema,
   InterviewJobPrepReportSchema,
   InterviewPaginatedQuestionsSchema,
@@ -19,14 +27,19 @@ import {
   KnowledgeSearchResponseSchema,
   ManualJobPrepResponseSchema,
   ProjectDeepDiveListResponseSchema,
+  ReadinessTrendResponseSchema,
+  RevisionScheduleResponseSchema,
+  StarAnalysisSchema,
   SubmitInterviewAnswerResponseSchema,
   type AnalyzeInterviewProfileRequestDto,
+  type CreateInterviewEventDto,
   type CreateInterviewSessionDto,
   type CreateKnowledgeDocumentDto,
   type EvaluateTurnRequestDto,
   type GenerateInterviewQuestionsDto,
   type GenerateJobPrepRequestDto,
   type GenerateProjectDeepDiveRequestDto,
+  type GradeReviewRequestDto,
   type InterviewDashboardResponseDto,
   type InterviewFeaturesDto,
   type InterviewJobPrepReportDto,
@@ -39,6 +52,7 @@ import {
   type KnowledgeSearchRequestDto,
   type ManualJobPrepRequestDto,
   type ProjectDeepDiveListResponseDto,
+  type UpdateInterviewEventDto,
   type UpdateInterviewQuestionStateDto,
 } from '@jobpilot/shared';
 import { z } from 'zod';
@@ -54,6 +68,12 @@ export const interviewKeys = {
   projects: ['interview', 'projects'] as const,
   sessions: ['interview', 'sessions'] as const,
   sessionDetail: (sessionId: string) => ['interview', 'session', sessionId] as const,
+  reviewsDue: ['interview', 'reviews', 'due'] as const,
+  events: ['interview', 'events'] as const,
+  eventPlan: (eventId: string) => ['interview', 'events', eventId, 'plan'] as const,
+  readinessTrend: (days: number) => ['interview', 'readiness', 'trend', days] as const,
+  companyPrep: (jobId: string) => ['interview', 'company-prep', jobId] as const,
+  revisionSchedule: ['interview', 'revision-schedule'] as const,
 };
 
 export function useInterviewFeatures() {
@@ -510,6 +530,133 @@ export function useEvaluateMockTurn(sessionId: string) {
         void qc.invalidateQueries({ queryKey: interviewKeys.sessionDetail(sessionId) });
       }
       void qc.invalidateQueries({ queryKey: interviewKeys.sessions });
+      void qc.invalidateQueries({ queryKey: interviewKeys.reviewsDue });
+      void qc.invalidateQueries({ queryKey: interviewKeys.revisionSchedule });
     },
+  });
+}
+
+export function useDueReviews(enabled: boolean) {
+  return useQuery({
+    queryKey: interviewKeys.reviewsDue,
+    enabled,
+    queryFn: async ({ signal }) =>
+      DueReviewsResponseSchema.parse(
+        await authorized('/interview/reviews/due', 'GET', undefined, signal),
+      ),
+  });
+}
+
+export function useGradeReview() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ reviewId, payload }: { reviewId: string; payload: GradeReviewRequestDto }) =>
+      GradeReviewResponseSchema.parse(
+        await authorized(`/interview/reviews/${reviewId}/grade`, 'POST', payload),
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: interviewKeys.reviewsDue });
+      void qc.invalidateQueries({ queryKey: interviewKeys.revisionSchedule });
+    },
+  });
+}
+
+export function useInterviewEvents(enabled: boolean) {
+  return useQuery({
+    queryKey: interviewKeys.events,
+    enabled,
+    queryFn: async ({ signal }) =>
+      InterviewEventsListResponseSchema.parse(
+        await authorized('/interview/events', 'GET', undefined, signal),
+      ),
+  });
+}
+
+export function useCreateInterviewEvent() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: CreateInterviewEventDto) =>
+      InterviewEventDtoSchema.parse(
+        await authorized('/interview/events', 'POST', CreateInterviewEventSchema.parse(payload)),
+      ),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: interviewKeys.events });
+      void qc.invalidateQueries({ queryKey: interviewKeys.revisionSchedule });
+    },
+  });
+}
+
+export function useUpdateInterviewEvent() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ eventId, payload }: { eventId: string; payload: UpdateInterviewEventDto }) =>
+      InterviewEventDtoSchema.parse(await authorized(`/interview/events/${eventId}`, 'PATCH', payload)),
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries({ queryKey: interviewKeys.events });
+      void qc.invalidateQueries({ queryKey: interviewKeys.eventPlan(vars.eventId) });
+      void qc.invalidateQueries({ queryKey: interviewKeys.revisionSchedule });
+    },
+  });
+}
+
+export function useDeleteInterviewEvent() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (eventId: string) => authorized(`/interview/events/${eventId}`, 'DELETE'),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: interviewKeys.events });
+      void qc.invalidateQueries({ queryKey: interviewKeys.revisionSchedule });
+    },
+  });
+}
+
+export function useInterviewEventPlan(eventId: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: interviewKeys.eventPlan(eventId ?? ''),
+    enabled: enabled && Boolean(eventId),
+    queryFn: async ({ signal }) =>
+      InterviewEventPlanResponseSchema.parse(
+        await authorized(`/interview/events/${eventId}/plan`, 'GET', undefined, signal),
+      ),
+  });
+}
+
+export function useReadinessTrend(days: number, enabled: boolean) {
+  return useQuery({
+    queryKey: interviewKeys.readinessTrend(days),
+    enabled,
+    queryFn: async ({ signal }) =>
+      ReadinessTrendResponseSchema.parse(
+        await authorized(`/interview/readiness/trend?days=${days}`, 'GET', undefined, signal),
+      ),
+  });
+}
+
+export function useCompanyPrep(jobId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: interviewKeys.companyPrep(jobId ?? ''),
+    enabled: enabled && Boolean(jobId),
+    queryFn: async ({ signal }) =>
+      CompanyPrepResponseSchema.parse(
+        await authorized(`/interview/company-prep?jobId=${encodeURIComponent(jobId ?? '')}`, 'GET', undefined, signal),
+      ),
+  });
+}
+
+export function useRevisionSchedule(enabled: boolean) {
+  return useQuery({
+    queryKey: interviewKeys.revisionSchedule,
+    enabled,
+    queryFn: async ({ signal }) =>
+      RevisionScheduleResponseSchema.parse(
+        await authorized('/interview/revision-schedule', 'GET', undefined, signal),
+      ),
+  });
+}
+
+export function useAnalyzeStar() {
+  return useMutation({
+    mutationFn: async (payload: AnalyzeStarRequestDto) =>
+      StarAnalysisSchema.parse(await authorized('/interview/star/analyze', 'POST', payload)),
   });
 }

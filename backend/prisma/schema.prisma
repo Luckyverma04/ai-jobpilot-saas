@@ -72,6 +72,9 @@ model User {
   resourceSaves      InterviewResourceSave[]
   projectGuides      InterviewProjectGuide[]
   interviewEvaluations InterviewEvaluation[]
+  interviewReviewItems InterviewReviewItem[]
+  interviewEvents      InterviewEvent[]
+  interviewReadinessSnapshots InterviewReadinessSnapshot[]
   id              String              @id @default(uuid()) @db.Uuid
   email           String              @unique
   passwordHash    String
@@ -526,6 +529,7 @@ model Job {
   applications          Application[]
   interviewQuestionSets InterviewQuestionSet[]
   interviewSessions     InterviewSession[]
+  interviewEvents       InterviewEvent[]
 
   @@unique([sourceId, externalId])
   @@index([isExpired, searchIndia, searchBand, postedAt, id])
@@ -622,6 +626,7 @@ model Application {
   interviewAt        DateTime?
   stageUpdatedAt     DateTime?
   followUpNotifiedAt DateTime?
+  interviewEvents    InterviewEvent[]
 
   @@unique([userId, jobId])
   @@unique([id, userId])
@@ -1122,6 +1127,7 @@ model InterviewQuestion {
   createdAt              DateTime                  @default(now())
   turns                  InterviewTurn[]
   evaluations            InterviewEvaluation[]
+  reviewItems            InterviewReviewItem[]
 
   @@unique([id, userId])
   @@unique([questionSetId, questionOrder])
@@ -1153,6 +1159,8 @@ model InterviewSession {
   currentQuestionPosition Int                    @default(0)
   sessionVersion          Int                    @default(1)
   summaryFeedback         String?                @db.Text
+  difficultyPath          Json                   @default("[]")
+  persona                 String                 @default("neutral") @db.VarChar(24)
   startedAt               DateTime?
   completedAt             DateTime?
   createdAt               DateTime               @default(now())
@@ -1179,6 +1187,7 @@ model InterviewTurn {
   question                 InterviewQuestion? @relation(fields: [questionId, userId], references: [id, userId], onDelete: NoAction, onUpdate: NoAction)
   turnNumber               Int
   turnKind                 String             @default("PRIMARY") @db.VarChar(24)
+  difficulty               InterviewDifficulty?
   promptText               String?            @db.Text
   topic                    String?            @db.VarChar(120)
   expectedConcepts         String[]           @default([])
@@ -1338,6 +1347,8 @@ model InterviewEvaluation {
   improvedAnswer        String                  @db.Text
   followUpQuestions     String[]                @default([])
   recommendedResources  Json                    @default("[]")
+  starAnalysis            Json?
+  depthAnalysis           Json?
   isUncertain           Boolean                 @default(false)
   uncertaintyNote       String?                 @db.Text
   aiVendor              String?                 @db.VarChar(32)
@@ -1754,4 +1765,76 @@ model AgentSettings {
   dailyAiCount   Int      @default(0)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
+}
+
+enum InterviewEventType {
+  PHONE
+  TECHNICAL
+  BEHAVIORAL
+  SYSTEM_DESIGN
+  HR
+  OTHER
+}
+
+model InterviewReviewItem {
+  id               String             @id @default(uuid()) @db.Uuid
+  userId           String             @db.Uuid
+  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  questionId       String?            @db.Uuid
+  question         InterviewQuestion? @relation(fields: [questionId], references: [id], onDelete: SetNull)
+  conceptKey       String             @db.VarChar(160)
+  promptText       String             @db.Text
+  topic            String             @db.VarChar(120)
+  expectedConcepts String[]           @default([])
+  ease             Float              @default(2.5)
+  intervalDays     Int                @default(1)
+  repetitions      Int                @default(0)
+  lapses           Int                @default(0)
+  lastScore        Int?
+  dueAt            DateTime           @default(now())
+  lastReviewedAt   DateTime?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  @@unique([userId, conceptKey])
+  @@unique([id, userId])
+  @@index([userId, dueAt])
+  @@index([questionId, userId])
+}
+
+model InterviewEvent {
+  id            String             @id @default(uuid()) @db.Uuid
+  userId        String             @db.Uuid
+  user          User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  applicationId String?            @db.Uuid
+  application   Application?       @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+  jobId         String?            @db.Uuid
+  job           Job?               @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  companyName   String             @db.VarChar(160)
+  role          String             @db.VarChar(160)
+  scheduledAt   DateTime
+  type          InterviewEventType @default(TECHNICAL)
+  notes         String?            @db.Text
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  @@unique([id, userId])
+  @@index([userId, scheduledAt])
+  @@index([applicationId, userId])
+  @@index([jobId])
+}
+
+model InterviewReadinessSnapshot {
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String   @db.Uuid
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date            String   @db.VarChar(10)
+  overall         Int
+  byCategory      Json
+  assessmentCount Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([userId, date])
+  @@index([userId, date])
 }

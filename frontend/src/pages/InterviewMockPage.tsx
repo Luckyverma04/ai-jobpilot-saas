@@ -4,7 +4,9 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type {
   InterviewDifficulty,
+  InterviewEvaluationDto,
   InterviewLanguage,
+  InterviewPersona,
   InterviewTurnDto,
   InterviewType,
 } from '@jobpilot/shared';
@@ -127,6 +129,7 @@ export function InterviewMockPage() {
     searchParams.get('jobId') ? 'JOB_SPECIFIC' : 'MIXED',
   );
   const [difficulty, setDifficulty] = useState<InterviewDifficulty>('INTERMEDIATE');
+  const [persona, setPersona] = useState<InterviewPersona>('neutral');
   const [language, setLanguage] = useState<InterviewLanguage>('ENGLISH');
   const [questionCount, setQuestionCount] = useState<number>(5);
   const [durationMinutes, setDurationMinutes] = useState<number>(20);
@@ -193,6 +196,7 @@ export function InterviewMockPage() {
         companyName: companyName.trim() || undefined,
         interviewType,
         difficulty,
+        persona,
         language,
         questionCount,
         durationMinutes,
@@ -512,6 +516,29 @@ export function InterviewMockPage() {
                         {activeSession.summaryFeedback ??
                           'Session finished. Review your recorded answers below.'}
                       </CardDescription>
+                      {activeSession.difficultyPath && activeSession.difficultyPath.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-2 text-xs">
+                          <span className="font-semibold text-foreground">Difficulty path:</span>
+                          {activeSession.difficultyPath.map((step) => (
+                            <Badge key={step.turnNumber} variant="outline">
+                              Turn #{step.turnNumber}: {step.from} → {step.to} ({step.score}/100)
+                            </Badge>
+                          ))}
+                        </div>
+                      )}
+                      {activeSession.missedConceptsSummary &&
+                        activeSession.missedConceptsSummary.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-2 text-xs">
+                            <span className="font-semibold text-amber-800 dark:text-amber-300">
+                              Missed concepts:
+                            </span>
+                            {activeSession.missedConceptsSummary.map((concept) => (
+                              <Badge key={concept} variant="secondary">
+                                {concept}
+                              </Badge>
+                            ))}
+                          </div>
+                        )}
                     </CardHeader>
                     <CardContent className="flex flex-wrap gap-3">
                       <Button asChild size="sm">
@@ -540,6 +567,9 @@ export function InterviewMockPage() {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <Badge>Turn #{activeTurn.turnNumber}</Badge>
+                          {activeTurn.difficulty ? (
+                            <Badge variant="outline">{activeTurn.difficulty}</Badge>
+                          ) : null}
                           {activeTurn.turnKind === 'FOLLOW_UP' ? (
                             <Badge variant="warning">Adaptive Follow-up</Badge>
                           ) : null}
@@ -787,6 +817,7 @@ export function InterviewMockPage() {
                           </ul>
                         </div>
                       )}
+                      <CoachingInsightsBlock evaluation={latestRubricEval} />
                     </div>
                   ) : (
                     <div className="space-y-3 text-xs text-muted-foreground">
@@ -922,7 +953,7 @@ export function InterviewMockPage() {
                 </label>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-3">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <label className="space-y-1 text-xs font-medium text-muted-foreground">
                   <span>Interview Type</span>
                   <select
@@ -940,7 +971,7 @@ export function InterviewMockPage() {
                 </label>
 
                 <label className="space-y-1 text-xs font-medium text-muted-foreground">
-                  <span>Difficulty</span>
+                  <span>Starting Difficulty</span>
                   <select
                     aria-label="Difficulty"
                     value={difficulty}
@@ -952,6 +983,20 @@ export function InterviewMockPage() {
                         {d.label}
                       </option>
                     ))}
+                  </select>
+                </label>
+
+                <label className="space-y-1 text-xs font-medium text-muted-foreground">
+                  <span>Interviewer Persona</span>
+                  <select
+                    aria-label="Interviewer Persona"
+                    value={persona}
+                    onChange={(e) => setPersona(e.target.value as InterviewPersona)}
+                    className="field"
+                  >
+                    <option value="neutral">Neutral (Standard)</option>
+                    <option value="friendly">Friendly (Supportive)</option>
+                    <option value="tough">Tough (Probing)</option>
                   </select>
                 </label>
 
@@ -1340,6 +1385,8 @@ function TurnEvaluationBlock({
             <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{latest.improvedAnswer}</p>
           </div>
 
+          <CoachingInsightsBlock evaluation={latest} />
+
           {latest.recommendedResources.length > 0 ? (
             <div>
               <p className="flex items-center gap-1 font-semibold text-foreground">
@@ -1372,6 +1419,87 @@ function TurnEvaluationBlock({
           ) : null}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function CoachingInsightsBlock({ evaluation }: { evaluation: InterviewEvaluationDto }) {
+  const star = evaluation.starAnalysis;
+  const depth = evaluation.depthAnalysis;
+  if (!star && !depth) return null;
+
+  return (
+    <div className="space-y-2.5">
+      {star && (
+        <div className="space-y-2 rounded-lg border border-border bg-muted/35 p-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-foreground">
+              STAR Behavioral Coaching · {star.score}/100
+            </span>
+            <Badge variant="outline">
+              Ownership: {star.ownershipPronoun.replace('_', ' ')} (I:{star.iCount} / We:{star.weCount})
+            </Badge>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+            {(
+              [
+                ['Situation', star.situation],
+                ['Task', star.task],
+                ['Action', star.action],
+                ['Result', star.result],
+              ] as const
+            ).map(([label, part]) => (
+              <div key={label} className="rounded border border-border bg-card p-1.5">
+                <p className="font-medium text-foreground">{label}</p>
+                <p className="text-[11px] text-muted-foreground">{part.quality}</p>
+              </div>
+            ))}
+          </div>
+          {star.placeholders.length > 0 && (
+            <ul className="list-disc space-y-0.5 pl-4 text-amber-800 dark:text-amber-300">
+              {star.placeholders.map((p) => (
+                <li key={p}>{p}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {depth && (
+        <div className="space-y-2 rounded-lg border border-border bg-muted/35 p-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-foreground">
+              Technical Depth · Level {depth.levelIndex}/4 ({depth.levelReached.replace('_', ' ')})
+            </span>
+          </div>
+          <div className="grid gap-1.5 sm:grid-cols-2">
+            {depth.levels.map((lvl) => (
+              <div
+                key={lvl.level}
+                className={`rounded border p-1.5 ${
+                  lvl.reached
+                    ? 'border-emerald-500/35 bg-emerald-500/10'
+                    : 'border-border bg-card'
+                }`}
+              >
+                <p className="font-medium text-foreground">
+                  {lvl.reached ? '✓ ' : '○ '}
+                  {lvl.label}
+                </p>
+                <p className="text-[11px] text-muted-foreground">{lvl.evidence}</p>
+              </div>
+            ))}
+          </div>
+          <p className="text-[11px] text-primary">{depth.nextStepPrompt}</p>
+          {depth.projectConnections.length > 0 && (
+            <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-muted-foreground">
+              {depth.projectConnections.map((conn, i) => (
+                <li key={i}>{conn.suggestion}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </div>
   );
 }

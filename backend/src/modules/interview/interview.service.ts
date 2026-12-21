@@ -1,9 +1,13 @@
 import { z } from 'zod';
 import {
   AnalyzeInterviewProfileRequestSchema,
+  AnalyzeStarRequestSchema,
+  CompanyPrepResponseSchema,
+  CreateInterviewEventSchema,
   CreateInterviewSessionResponseSchema,
   CreateInterviewSessionSchema,
   CreateKnowledgeDocumentSchema,
+  DueReviewsResponseSchema,
   EvaluateQuestionRequestSchema,
   EvaluateTurnRequestSchema,
   EvaluateTurnResponseSchema,
@@ -11,7 +15,12 @@ import {
   GenerateJobPrepResponseSchema,
   GenerateProjectDeepDiveRequestSchema,
   GenerateProjectDeepDiveResponseSchema,
+  GradeReviewRequestSchema,
+  GradeReviewResponseSchema,
   InterviewDashboardResponseSchema,
+  InterviewEventDtoSchema,
+  InterviewEventPlanResponseSchema,
+  InterviewEventsListResponseSchema,
   InterviewJobPrepReportSchema,
   InterviewPaginatedQuestionsSchema,
   InterviewPaginatedQuestionSetsSchema,
@@ -25,9 +34,15 @@ import {
   KnowledgeSearchResponseSchema,
   ManualJobPrepResponseSchema,
   ProjectDeepDiveListResponseSchema,
+  ReadinessTrendResponseSchema,
+  RevisionScheduleResponseSchema,
+  StarAnalysisSchema,
   SubmitInterviewAnswerResponseSchema,
   SubmitInterviewAnswerSchema,
+  UpdateInterviewEventSchema,
   type AnalyzeInterviewProfileRequestDto,
+  type AnalyzeStarRequestDto,
+  type CreateInterviewEventDto,
   type CreateInterviewSessionDto,
   type CreateKnowledgeDocumentDto,
   type EvaluateQuestionRequestDto,
@@ -35,6 +50,7 @@ import {
   type GenerateInterviewQuestionsDto,
   type GenerateJobPrepRequestDto,
   type GenerateProjectDeepDiveRequestDto,
+  type GradeReviewRequestDto,
   type InterviewProfileCreateDto,
   type InterviewProfileUpdateDto,
   type InterviewQuestionsListQueryDto,
@@ -43,6 +59,7 @@ import {
   type KnowledgeVisibility,
   type ManualJobPrepRequestDto,
   type SubmitInterviewAnswerDto,
+  type UpdateInterviewEventDto,
   type UpdateInterviewQuestionStateDto,
 } from '@jobpilot/shared';
 import { getPublicInterviewFeatures } from './interview.policy.js';
@@ -51,6 +68,10 @@ import * as knowledgeRepo from './knowledge.repository.js';
 import * as projectRepo from './project.repository.js';
 import * as sessionRepo from './session.repository.js';
 import * as evaluationRepo from './evaluation.repository.js';
+import * as coaching from './coaching.js';
+import * as reviewsRepo from './spaced-repetition.js';
+import * as eventsRepo from './events.js';
+import * as readinessRepo from './readiness.js';
 
 export const uuidParam = z.uuid('Invalid resource identifier.');
 
@@ -517,4 +538,70 @@ export async function evaluateQuestionAnswer(
     );
   }
   return EvaluateTurnResponseSchema.parse(res);
+}
+
+export async function analyzeStar(userId: string, input: AnalyzeStarRequestDto) {
+  const validated = AnalyzeStarRequestSchema.parse(input);
+  const result = await coaching.analyzeStarWithOptionalAi({
+    userId,
+    answer: validated.answer,
+    questionText: validated.questionText,
+    topic: validated.topic,
+    useAi: validated.useAi,
+    idempotencyKey: validated.idempotencyKey,
+  });
+  return StarAnalysisSchema.parse(result);
+}
+
+export async function dueReviews(userId: string, limit?: number) {
+  return DueReviewsResponseSchema.parse(await reviewsRepo.listDueReviews(userId, limit));
+}
+
+export async function gradeReview(userId: string, reviewId: string, input: GradeReviewRequestDto) {
+  const validated = GradeReviewRequestSchema.parse(input);
+  return GradeReviewResponseSchema.parse(
+    await reviewsRepo.gradeReviewItem(userId, reviewId, validated),
+  );
+}
+
+export async function listEvents(userId: string) {
+  return InterviewEventsListResponseSchema.parse(await eventsRepo.listInterviewEvents(userId));
+}
+
+export async function createEvent(userId: string, input: CreateInterviewEventDto) {
+  const validated = CreateInterviewEventSchema.parse(input);
+  return InterviewEventDtoSchema.parse(await eventsRepo.createInterviewEvent(userId, validated));
+}
+
+export async function updateEvent(
+  userId: string,
+  eventId: string,
+  input: UpdateInterviewEventDto,
+) {
+  const validated = UpdateInterviewEventSchema.parse(input);
+  return InterviewEventDtoSchema.parse(
+    await eventsRepo.updateInterviewEvent(userId, eventId, validated),
+  );
+}
+
+export async function deleteEvent(userId: string, eventId: string) {
+  return eventsRepo.deleteInterviewEvent(userId, eventId);
+}
+
+export async function eventPlan(userId: string, eventId: string) {
+  return InterviewEventPlanResponseSchema.parse(
+    await eventsRepo.buildInterviewEventPlan(userId, eventId),
+  );
+}
+
+export async function readinessTrend(userId: string, days?: number) {
+  return ReadinessTrendResponseSchema.parse(await readinessRepo.getReadinessTrend(userId, days));
+}
+
+export async function companyPrep(userId: string, jobId: string) {
+  return CompanyPrepResponseSchema.parse(await eventsRepo.buildCompanyPrepPack(userId, jobId));
+}
+
+export async function revisionSchedule(userId: string) {
+  return RevisionScheduleResponseSchema.parse(await eventsRepo.getWeeklyRevisionSchedule(userId));
 }

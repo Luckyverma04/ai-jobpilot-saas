@@ -1,8 +1,10 @@
-import { effective, allowance, reserve, exhausted, usage, settings, fence } from './controls.js';
+import { effective, allowance, exhausted, usage, settings, fence, reserveInterviewAi } from './controls.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import {
   EvidenceReferenceSchema,
+  InterviewDifficultyStepSchema,
+  InterviewPersonaSchema,
   InterviewQuestionGroupSchema,
   InterviewUserCorrectionsSchema,
   ParsedResumeContentSchema,
@@ -31,7 +33,7 @@ import {
 import { AppError } from '../../utils/AppError.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { db, hash, lock } from '../auth/session.js';
-import { AI_CREDIT_COSTS, debit } from '../billing/ledger.js';
+import { AI_CREDIT_COSTS } from '../billing/ledger.js';
 import { normalize as normalizeConnectorJob } from '../job-sources/connectors.js';
 import { manual as importManualJob } from '../jobs/imports.js';
 import { catalog, contains } from '../jobs/jobs.service.js';
@@ -330,12 +332,19 @@ export function mapSessionSummary(row: {
   currentQuestionPosition: number;
   sessionVersion: number;
   summaryFeedback?: string | null;
+  difficultyPath?: unknown;
+  persona?: string;
   startedAt: Date | null;
   completedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
   _count: { turns: number };
-}): InterviewSessionSummaryDto {
+}, missedConceptsSummary?: string[]): InterviewSessionSummaryDto {
+  const parsedPath = Array.isArray(row.difficultyPath)
+    ? row.difficultyPath
+        .map((item) => InterviewDifficultyStepSchema.safeParse(item).data)
+        .filter((item): item is NonNullable<typeof item> => Boolean(item))
+    : [];
   return {
     id: row.id,
     questionSetId: row.questionSetId,
@@ -354,6 +363,9 @@ export function mapSessionSummary(row: {
     sessionVersion: row.sessionVersion,
     turnCount: row._count.turns,
     summaryFeedback: row.summaryFeedback ?? null,
+    difficultyPath: parsedPath.length > 0 ? parsedPath : undefined,
+    missedConceptsSummary: missedConceptsSummary?.length ? missedConceptsSummary : undefined,
+    persona: row.persona ? InterviewPersonaSchema.catch('neutral').parse(row.persona) : undefined,
     startedAt: row.startedAt ? row.startedAt.toISOString() : null,
     completedAt: row.completedAt ? row.completedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
@@ -736,6 +748,7 @@ export async function getSessionDetail(
       turnNumber: turn.turnNumber,
       turnKind: (turn.turnKind === 'FOLLOW_UP' ? 'FOLLOW_UP' : 'PRIMARY') as
         'PRIMARY' | 'FOLLOW_UP',
+      difficulty: turn.difficulty ?? row.difficulty,
       questionText: turn.promptText ?? turn.question?.questionText ?? null,
       topic: turn.topic ?? turn.question?.topic ?? null,
       expectedConcepts: turn.expectedConcepts ?? [],
@@ -755,8 +768,20 @@ export async function getSessionDetail(
       ? (turns.find((t) => t.submittedAt === null) ?? null)
       : null;
 
+  const missedConcepts = [
+    ...new Set(
+      turns.flatMap((t) =>
+        t.latestEvaluation
+          ? t.latestEvaluation.missingConcepts
+          : t.isSkipped
+            ? t.expectedConcepts
+            : [],
+      ),
+    ),
+  ].slice(0, 12);
+
   return {
-    ...mapSessionSummary(row),
+    ...mapSessionSummary(row, missedConcepts),
     turns,
     activeTurn,
   };
@@ -1124,37 +1149,16 @@ export async function generateQuestionSet(
     missingSkills = fit.missingSkills;
   }
 
-  // Check tier & daily free AI batch eligibility without wasting quota before execution
-  const { pool, limits } = await allowance(userId);
-  const dailyBatchLimit = limits.batches;
-  const dateKey = new Date().toISOString().slice(0, 10);
-  const batchVendorKey = `job_api:interview_ai_batch:${userId}`;
-  const todayBatchUsage = await db().aiProviderUsage.findUnique({
-    where: {
-      vendor_dateKey_pool: { vendor: batchVendorKey, dateKey, pool: 'JOB_API' },
-    },
-    select: { reservedCount: true },
-  });
-  const creditRow = await db().usageCredit.findUnique({ where: { userId } });
-
-  let fallbackPrecheck: string | null = null;
-  let canAttemptAi = false;
-  if (input.useAi) {
-    if (!effective().ENABLE_INTERVIEW_AI) {
-      fallbackPrecheck =
-        'Interview AI personalization is disabled; generated deterministic questions.';
-    } else if ((todayBatchUsage?.reservedCount ?? 0) >= dailyBatchLimit) {
-      fallbackPrecheck = `Daily AI question batch limit reached (${dailyBatchLimit}/day); used deterministic bank.`;
-    } else if (
-      !creditRow ||
-      creditRow.aiCreditsRemaining < AI_CREDIT_COSTS.AI_INTERVIEW_QUESTION_BATCH
-    ) {
-      fallbackPrecheck =
-        'Insufficient AI credits for AI personalization; used deterministic question bank.';
-    } else {
-      canAttemptAi = true;
-    }
-  }
+  const { limits } = await allowance(userId);
+  const creditRow = input.useAi
+    ? await db().usageCredit.findUnique({ where: { userId }, select: { aiCreditsRemaining: true } })
+    : null;
+  const cacheAttemptAi = Boolean(
+    input.useAi &&
+      effective().ENABLE_INTERVIEW_AI &&
+      creditRow &&
+      creditRow.aiCreditsRemaining >= AI_CREDIT_COSTS.AI_INTERVIEW_QUESTION_BATCH,
+  );
 
   const targetRole =
     requestedRole || profileRow?.targetRole || jobRow?.title || 'Software Engineer';
@@ -1180,7 +1184,7 @@ export async function generateQuestionSet(
       count: cappedCount,
       useAi,
     });
-  const inputHash = hashFor(canAttemptAi);
+  const inputHash = hashFor(cacheAttemptAi);
 
   // Return cached set cleanly when unchanged & not force-regenerating
   if (!input.forceRegenerate) {
@@ -1222,148 +1226,145 @@ export async function generateQuestionSet(
     select: { questionText: true, topic: true, practicedAt: true },
   });
 
-  const meter = await usage(userId);
-  if (!canAttemptAi && meter.used.questions + cappedCount > limits.questions)
-    throw exhausted('Daily question');
-  if (
-    canAttemptAi &&
-    idempotencyKey &&
-    (await db().aiOperationLedger.findUnique({
+  if (input.useAi && idempotencyKey) {
+    const existingLedger = await db().aiOperationLedger.findUnique({
       where: { userId_idempotencyKey: { userId, idempotencyKey: 'qbatch:' + idempotencyKey } },
-    }))
-  )
-    throw new AppError(409, 'KEY_REUSED', 'This generation key was already billed.');
-  const release = canAttemptAi ? await reserve(userId, 'batch', dailyBatchLimit) : null;
-  if (canAttemptAi && !release)
-    fallbackPrecheck = 'AI budget reached. Using deterministic practice.';
-  canAttemptAi = !!release;
-  const generated = await generateQuestionBatch({
-    context: {
-      targetRole,
-      experienceLevel: profileRow?.experienceLevel ?? null,
-      difficulty: input.difficulty,
-      category: input.category,
-      questionGroups,
-      count: cappedCount,
-      intelligence: mappedProfile?.intelligence ?? null,
-      userCorrections: mappedProfile?.userCorrections ?? null,
-      selectedProject,
-      jobTitle: jobRow?.title ?? null,
-      matchedSkills,
-      missingSkills,
-      priorTopics: recentQuestions.filter((q) => q.practicedAt != null).map((q) => q.topic),
-      existingQuestions: input.forceRegenerate ? recentQuestions.map((q) => q.questionText) : [],
-    },
-    allowAi: canAttemptAi,
+    });
+    if (existingLedger && existingLedger.status !== 'RELEASED') {
+      throw new AppError(409, 'KEY_REUSED', 'This generation key was already billed.');
+    }
+  }
+
+  const opKey = idempotencyKey ? `qbatch:${idempotencyKey}` : `qbatch:${hashFor(input.useAi)}:${randomUUID()}`;
+  const reservation = await reserveInterviewAi({
     userId,
-    pool,
+    useAi: input.useAi,
+    quotaKind: 'batch',
+    cost: AI_CREDIT_COSTS.AI_INTERVIEW_QUESTION_BATCH,
+    idempotencyKey: opKey,
+    operation: 'INTERVIEW_QUESTIONS',
+    description: 'Personalized interview questions batch',
+    disabledMessage:
+      'Interview AI personalization is disabled; generated deterministic questions.',
+    insufficientMessage:
+      'Insufficient AI credits for AI personalization; used deterministic question bank.',
+    dailyLimitReachedMessage: (dailyBatchLimit) =>
+      `Daily AI batch limit reached (${dailyBatchLimit}/day); used deterministic bank.`,
   });
 
-  if (!generated.aiPersonalized) await release?.();
-  if (
-    !generated.aiPersonalized &&
-    meter.used.questions + generated.questions.length > limits.questions
-  )
+  const meter = await usage(userId);
+  if (!reservation.allowed && meter.used.questions + cappedCount > limits.questions) {
+    await reservation.release();
     throw exhausted('Daily question');
-  const effectiveFallback = fallbackPrecheck ?? generated.fallbackReason;
-  const setTitle =
-    input.title?.trim() ||
-    (jobRow
-      ? `${jobRow.title} Prep`
-      : selectedProject
-        ? `${selectedProject.title} Deep Questions`
-        : `${targetRole} · ${input.category}`);
+  }
 
-  // Reserve user daily batch quota BEFORE opening the serialized transaction to avoid nested DB transactions
-  const batchReservationAllowed = !!release;
-
-  const saved = await serializedInterview(userId, async (tx) => {
-    let chargedCredits = 0;
-    const finalMode: 'DETERMINISTIC' | 'AI_BATCHED' = generated.aiPersonalized
-      ? 'AI_BATCHED'
-      : 'DETERMINISTIC';
-
-    if (generated.aiPersonalized) {
-      const opKey = idempotencyKey
-        ? `qbatch:${idempotencyKey}`
-        : `qbatch:${inputHash}:${randomUUID()}`;
-      const debited = batchReservationAllowed
-        ? await debit(
-            tx,
-            userId,
-            AI_CREDIT_COSTS.AI_INTERVIEW_QUESTION_BATCH,
-            'Personalized interview questions batch',
-            {
-              idempotencyKey: opKey,
-              operation: 'INTERVIEW_QUESTIONS',
-              vendor: generated.vendor ?? 'ai',
-              model: generated.model ?? 'unknown',
-            },
-          )
-        : false;
-      if (debited) {
-        chargedCredits = AI_CREDIT_COSTS.AI_INTERVIEW_QUESTION_BATCH;
-      } else {
-        throw exhausted('AI credit');
-      }
-    }
-
-    const createdSet = await tx.interviewQuestionSet.create({
-      data: {
-        userId,
-        interviewProfileId: profileRow?.id ?? null,
-        jobId: jobRow?.id ?? null,
-        resumeId,
-        resumeVersionId,
-        focusGroup: questionGroups[0] ?? null,
-        projectId: selectedProject?.id ?? null,
-        title: setTitle.slice(0, 180),
-        category: input.category,
+  try {
+    const generated = await generateQuestionBatch({
+      context: {
+        targetRole,
+        experienceLevel: profileRow?.experienceLevel ?? null,
         difficulty: input.difficulty,
-        generationMode: finalMode,
-        inputHash: hashFor(generated.aiPersonalized),
-        questions: {
-          create: generated.questions.map((q, idx) => ({
-            questionText: q.questionText,
-            category: q.category,
-            questionGroup: q.questionGroup,
-            topic: q.topic.slice(0, 120),
-            difficulty: q.difficulty,
-            expectedConcepts: q.expectedConcepts.slice(0, 20),
-            followUpQuestions: q.followUpQuestions.slice(0, 8),
-            evidenceReferences: q.evidenceReferences as unknown as Prisma.InputJsonValue,
-            answerGuidance: q.answerGuidance.slice(0, 10),
-            estimatedAnswerSeconds: q.estimatedAnswerSeconds,
-            questionOrder: idx + 1,
-          })),
-        },
+        category: input.category,
+        questionGroups,
+        count: cappedCount,
+        intelligence: mappedProfile?.intelligence ?? null,
+        userCorrections: mappedProfile?.userCorrections ?? null,
+        selectedProject,
+        jobTitle: jobRow?.title ?? null,
+        matchedSkills,
+        missingSkills,
+        priorTopics: recentQuestions.filter((q) => q.practicedAt != null).map((q) => q.topic),
+        existingQuestions: input.forceRegenerate ? recentQuestions.map((q) => q.questionText) : [],
       },
-      include: {
-        _count: { select: { questions: { where: { userId } } } },
-        questions: {
-          where: { userId },
-          orderBy: { questionOrder: 'asc' },
-          include: {
-            questionSet: { select: { resumeId: true, resume: { select: { title: true } } } },
+      allowAi: reservation.allowed,
+      userId,
+      pool: reservation.quotaPool,
+    });
+
+    const usedAi = generated.aiPersonalized && reservation.allowed;
+    if (!usedAi) await reservation.release();
+    if (!usedAi && meter.used.questions + generated.questions.length > limits.questions) {
+      throw exhausted('Daily question');
+    }
+    const effectiveFallback = reservation.fallbackReason ?? generated.fallbackReason;
+    const setTitle =
+      input.title?.trim() ||
+      (jobRow
+        ? `${jobRow.title} Prep`
+        : selectedProject
+          ? `${selectedProject.title} Deep Questions`
+          : `${targetRole} · ${input.category}`);
+
+    const chargedCredits = usedAi ? AI_CREDIT_COSTS.AI_INTERVIEW_QUESTION_BATCH : 0;
+    const finalMode: 'DETERMINISTIC' | 'AI_BATCHED' = usedAi ? 'AI_BATCHED' : 'DETERMINISTIC';
+
+    const saved = await serializedInterview(userId, async (tx) => {
+      const createdSet = await tx.interviewQuestionSet.create({
+        data: {
+          userId,
+          interviewProfileId: profileRow?.id ?? null,
+          jobId: jobRow?.id ?? null,
+          resumeId,
+          resumeVersionId,
+          focusGroup: questionGroups[0] ?? null,
+          projectId: selectedProject?.id ?? null,
+          title: setTitle.slice(0, 180),
+          category: input.category,
+          difficulty: input.difficulty,
+          generationMode: finalMode,
+          inputHash: hashFor(usedAi),
+          questions: {
+            create: generated.questions.map((q, idx) => ({
+              questionText: q.questionText,
+              category: q.category,
+              questionGroup: q.questionGroup,
+              topic: q.topic.slice(0, 120),
+              difficulty: q.difficulty,
+              expectedConcepts: q.expectedConcepts.slice(0, 20),
+              followUpQuestions: q.followUpQuestions.slice(0, 8),
+              evidenceReferences: q.evidenceReferences as unknown as Prisma.InputJsonValue,
+              answerGuidance: q.answerGuidance.slice(0, 10),
+              estimatedAnswerSeconds: q.estimatedAnswerSeconds,
+              questionOrder: idx + 1,
+            })),
           },
         },
-      },
+        include: {
+          _count: { select: { questions: { where: { userId } } } },
+          questions: {
+            where: { userId },
+            orderBy: { questionOrder: 'asc' },
+            include: {
+              questionSet: { select: { resumeId: true, resume: { select: { title: true } } } },
+            },
+          },
+        },
+      });
+      assertOwnership(userId, createdSet);
+      return {
+        questionSet: mapQuestionSet(createdSet),
+        questions: createdSet.questions.map((q) => {
+          assertOwnership(userId, q);
+          return mapQuestion(q);
+        }),
+        cached: false,
+        aiPersonalized: finalMode === 'AI_BATCHED',
+        creditCharged: chargedCredits,
+        fallbackReason: effectiveFallback,
+      };
     });
-    assertOwnership(userId, createdSet);
-    return {
-      questionSet: mapQuestionSet(createdSet),
-      questions: createdSet.questions.map((q) => {
-        assertOwnership(userId, q);
-        return mapQuestion(q);
-      }),
-      cached: false,
-      aiPersonalized: finalMode === 'AI_BATCHED',
-      creditCharged: chargedCredits,
-      fallbackReason: effectiveFallback,
-    };
-  });
 
-  return saved;
+    if (usedAi) {
+      await reservation.settle({
+        vendor: generated.vendor ?? 'ai',
+        model: generated.model ?? 'unknown',
+      });
+    }
+
+    return saved;
+  } finally {
+    await reservation.release();
+  }
 }
 
 export async function listQuestions(userId: string, query: InterviewQuestionsListQueryDto) {

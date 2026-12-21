@@ -1,11 +1,15 @@
 import { effective, usage, exhausted } from './controls.js';
-import type {
-  CreateInterviewSessionDto,
-  CreateInterviewSessionResponseDto,
-  InterviewSessionDetailDto,
-  SubmitInterviewAnswerDto,
-  SubmitInterviewAnswerResponseDto,
+import {
+  InterviewDifficultyStepSchema,
+  InterviewPersonaSchema,
+  type CreateInterviewSessionDto,
+  type CreateInterviewSessionResponseDto,
+  type InterviewDifficultyStepDto,
+  type InterviewSessionDetailDto,
+  type SubmitInterviewAnswerDto,
+  type SubmitInterviewAnswerResponseDto,
 } from '@jobpilot/shared';
+import type { Prisma } from '@prisma/client';
 import { AppError } from '../../utils/AppError.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { db } from '../auth/session.js';
@@ -13,6 +17,7 @@ import { catalog } from '../jobs/jobs.service.js';
 import {
   buildSessionSummary,
   evaluateTurnForInterviewFlow,
+  nextAdaptiveDifficulty,
   questionSetConfigForSessionType,
 } from './interview-engine.js';
 import {
@@ -117,6 +122,7 @@ export async function createMockSession(
         interviewType: input.interviewType,
         language: input.language,
         difficulty: input.difficulty,
+        persona: input.persona ?? 'neutral',
         targetRole: targetRole.slice(0, 120),
         companyName: input.companyName?.trim() ? input.companyName.trim().slice(0, 160) : null,
         targetQuestionCount: Math.min(cappedQuestions, generated.questions.length),
@@ -129,6 +135,7 @@ export async function createMockSession(
             questionId: firstQuestion.id,
             turnNumber: 1,
             turnKind: 'PRIMARY',
+            difficulty: input.difficulty,
             promptText: firstQuestion.questionText,
             topic: firstQuestion.topic.slice(0, 120),
             expectedConcepts: firstQuestion.expectedConcepts,
@@ -236,11 +243,15 @@ export async function submitMockTurnAnswer(
       ? setQuestions.find((q) => q.id === activeTurn.questionId)
       : undefined;
 
-    const alreadyFollowedUp = activeTurn.questionId
-      ? sessionRow.turns.some(
+    const followUpCount = activeTurn.questionId
+      ? sessionRow.turns.filter(
           (t) => t.questionId === activeTurn.questionId && t.turnKind === 'FOLLOW_UP',
-        )
-      : false;
+        ).length
+      : activeTurn.turnKind === 'FOLLOW_UP'
+        ? 1
+        : 0;
+    const persona = InterviewPersonaSchema.catch('neutral').parse(sessionRow.persona);
+    const currentTurnDifficulty = activeTurn.difficulty ?? sessionRow.difficulty;
 
     const assessment = evaluateTurnForInterviewFlow({
       turnKind: activeTurn.turnKind === 'FOLLOW_UP' ? 'FOLLOW_UP' : 'PRIMARY',
@@ -252,9 +263,28 @@ export async function submitMockTurnAnswer(
       answer: input.skip ? null : (input.answer?.trim() ?? null),
       isSkipped: input.skip,
       language: sessionRow.language,
-      difficulty: sessionRow.difficulty,
-      alreadyFollowedUp,
+      difficulty: currentTurnDifficulty,
+      followUpCount,
+      persona,
     });
+
+    const existingPath: InterviewDifficultyStepDto[] = Array.isArray(sessionRow.difficultyPath)
+      ? sessionRow.difficultyPath
+          .map((item) => InterviewDifficultyStepSchema.safeParse(item).data)
+          .filter((item): item is InterviewDifficultyStepDto => Boolean(item))
+      : [];
+    const adaptation = nextAdaptiveDifficulty(currentTurnDifficulty, assessment.estimatedScore);
+    const nextDifficulty = adaptation.nextDifficulty;
+    const nextDifficultyPath: InterviewDifficultyStepDto[] = [
+      ...existingPath,
+      {
+        turnNumber: activeTurn.turnNumber,
+        from: currentTurnDifficulty,
+        to: nextDifficulty,
+        score: assessment.estimatedScore,
+        reason: adaptation.reason.slice(0, 200),
+      },
+    ];
 
     const now = new Date();
     const cleanedAnswer = input.skip ? null : (input.answer?.trim() ?? null);
@@ -262,6 +292,7 @@ export async function submitMockTurnAnswer(
     await tx.interviewTurn.update({
       where: { id: activeTurn.id, userId },
       data: {
+        difficulty: currentTurnDifficulty,
         candidateAnswer: cleanedAnswer,
         isSkipped: input.skip,
         feedbackSummary: assessment.feedbackSummary,
@@ -277,7 +308,7 @@ export async function submitMockTurnAnswer(
       });
     }
 
-    const maxHistoryTurns = sessionRow.targetQuestionCount * 2;
+    const maxHistoryTurns = sessionRow.targetQuestionCount * 3;
     const nextTurnNumber = (sessionRow.turns[sessionRow.turns.length - 1]?.turnNumber ?? 0) + 1;
 
     if (
@@ -292,6 +323,7 @@ export async function submitMockTurnAnswer(
           questionId: activeTurn.questionId,
           turnNumber: nextTurnNumber,
           turnKind: 'FOLLOW_UP',
+          difficulty: currentTurnDifficulty,
           promptText: assessment.followUpPrompt,
           topic: (assessment.followUpTopic ?? activeTurn.topic ?? 'Follow-up').slice(0, 120),
           expectedConcepts: assessment.followUpConcepts,
@@ -299,7 +331,10 @@ export async function submitMockTurnAnswer(
       });
       await tx.interviewSession.update({
         where: { id: sessionRow.id, userId },
-        data: { sessionVersion: { increment: 1 } },
+        data: {
+          difficultyPath: nextDifficultyPath as unknown as Prisma.InputJsonValue,
+          sessionVersion: { increment: 1 },
+        },
       });
       return {
         submittedTurnId: activeTurn.id,
@@ -320,8 +355,15 @@ export async function submitMockTurnAnswer(
     let nextPrimary =
       primaryCount < sessionRow.targetQuestionCount
         ? (setQuestions.find(
+            (q) =>
+              !askedQuestionIds.has(q.id) &&
+              q.difficulty === nextDifficulty &&
+              !coveredTopics.has(q.topic.toLowerCase()),
+          ) ??
+          setQuestions.find(
             (q) => !askedQuestionIds.has(q.id) && !coveredTopics.has(q.topic.toLowerCase()),
-          ) ?? setQuestions.find((q) => !askedQuestionIds.has(q.id)))
+          ) ??
+          setQuestions.find((q) => !askedQuestionIds.has(q.id)))
         : undefined;
 
     if (nextPrimary && sessionRow.turns.length < maxHistoryTurns) {
@@ -332,6 +374,7 @@ export async function submitMockTurnAnswer(
           questionId: nextPrimary.id,
           turnNumber: nextTurnNumber,
           turnKind: 'PRIMARY',
+          difficulty: nextDifficulty,
           promptText: nextPrimary.questionText,
           topic: nextPrimary.topic.slice(0, 120),
           expectedConcepts: nextPrimary.expectedConcepts,
@@ -340,6 +383,7 @@ export async function submitMockTurnAnswer(
       await tx.interviewSession.update({
         where: { id: sessionRow.id, userId },
         data: {
+          difficultyPath: nextDifficultyPath as unknown as Prisma.InputJsonValue,
           currentQuestionPosition: { increment: 1 },
           sessionVersion: { increment: 1 },
         },
@@ -361,11 +405,24 @@ export async function submitMockTurnAnswer(
         isSkipped: input.skip,
       },
     ];
+    const priorEvalRows = await tx.interviewEvaluation.findMany({
+      where: { userId, interviewSessionId: sessionRow.id },
+      select: { missingConcepts: true },
+    });
+    const missedConcepts = [
+      ...new Set([
+        ...assessment.missingConcepts,
+        ...priorEvalRows.flatMap((e) => e.missingConcepts),
+        ...sessionRow.turns.filter((t) => t.isSkipped).flatMap((t) => t.expectedConcepts),
+      ]),
+    ].slice(0, 12);
     const summaryFeedback = buildSessionSummary({
       targetRole: sessionRow.targetRole,
       companyName: sessionRow.companyName,
       status: 'COMPLETED',
       turns: updatedTurns,
+      difficultyPath: nextDifficultyPath,
+      missedConcepts,
     });
 
     await tx.interviewSession.update({
@@ -374,6 +431,7 @@ export async function submitMockTurnAnswer(
         status: 'COMPLETED',
         completedAt: now,
         summaryFeedback,
+        difficultyPath: nextDifficultyPath as unknown as Prisma.InputJsonValue,
         sessionVersion: { increment: 1 },
       },
     });

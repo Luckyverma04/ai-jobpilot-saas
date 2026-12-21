@@ -277,3 +277,13 @@ Migration `20261227090000_phase26_career_agent` is additive only: new enums (`Ag
 - Private GitHub repositories (`topic: 'private-github'`, `visibility: 'PRIVATE'`) are excluded from all external AI prompt payloads.
 - Write actions (`SAVE_JOB`, `HIDE_JOB`, `CREATE_APPLICATION`, `ADD_NOTE`, `CREATE_SAVED_SEARCH`, `FOLLOW_COMPANY`, `CREATE_REMINDER`) require explicit confirmation via `/api/v1/agent/actions/:id/confirm` and never touch Auto-Apply.
 - Account erasure deletes `AgentPendingAction`, `AgentMessage`, `AgentConversation`, `AgentMemory`, and `AgentSettings` rows of the erased user.
+
+## Phase 27 — Advanced Interview Preparation
+
+Migration `20261228090000_phase27_interview_prep` is additive only: new enum `InterviewEventType`, new tables (`InterviewReviewItem`, `InterviewEvent`, `InterviewReadinessSnapshot`), and nullable/defaulted columns on `InterviewSession` (`difficultyPath`, `persona`), `InterviewTurn` (`difficulty`), and `InterviewEvaluation` (`starAnalysis`, `depthAnalysis`). Apply it (`prisma migrate deploy`) and regenerate Prisma before serving the extended interview endpoints.
+
+- All interview AI endpoints (`generateQuestionSet`, `createOrUpdateProjectDeepDive`, `evaluateSessionTurn`, `evaluateQuestionBankAnswer`, `analyzeStar`) reserve credits upfront via `reserveCredits` / `settleCredits` / `releaseCredits` (`controls.ts#reserveInterviewAi`), skipping external AI calls when credits are exhausted and refunding credits on failures or invalid AI JSON.
+- Adaptive mock interviews adjust per-turn difficulty deterministically (`>= 80` harder, `<= 40` easier), allow up to 2 follow-ups per primary question when concepts are missed, and support optional `friendly | neutral | tough` follow-up phrasing.
+- Behavioral STAR coaching, 4-level technical depth analysis with public/ready repository file citations, SM-2 spaced repetition (`/api/v1/interview/reviews/due`, `/reviews/:id/grade`), upcoming interview events & countdown plans (`/api/v1/interview/events`), daily readiness snapshots (`/api/v1/interview/readiness/trend`), company-specific prep packs (`/api/v1/interview/company-prep?jobId=`), and 7-day revision schedules (`/api/v1/interview/revision-schedule`) operate with deterministic zero-cost fallbacks and never fabricate metrics or insider facts.
+- Voice practice (`VoicePractice.tsx`) runs solely in the browser via `SpeechRecognition` / `speechSynthesis` with local WPM, filler-word, and pause tracking — no audio is ever uploaded or stored.
+- Account erasure deletes `InterviewReadinessSnapshot`, `InterviewEvent`, and `InterviewReviewItem` rows of the erased user.

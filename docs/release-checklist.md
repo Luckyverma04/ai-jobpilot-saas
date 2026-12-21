@@ -80,3 +80,11 @@ Run this list for every production release. Migrations in this repository are ad
 - [ ] Confirm one proposed action card (`SAVE_JOB` or `CREATE_SAVED_SEARCH`) and verify it executes once cleanly without triggering Auto-Apply.
 - [ ] Save a suggested memory (or add a memory manually), edit it, and delete/clear it under Memory & Settings.
 - [ ] Verify Today / This Week Plan and Career Roadmap tabs load without errors or console warnings.
+
+## Phase 27 — Advanced Interview Preparation smoke test
+
+- [ ] Apply migration `20261228090000_phase27_interview_prep` (`cd backend && node check-migrations.mjs` prints `No difference detected.`).
+- [ ] Start a Mock Interview with `friendly` / `neutral` / `tough` persona and answer briefly; confirm adaptive difficulty badge on turns, up to 2 follow-ups, and session summary difficulty path + missed concepts.
+- [ ] Evaluate a Behavioral answer (check STAR breakdown + `[add result]` placeholder) and a Technical answer (check 4-level depth meter + public project file citation if connected).
+- [ ] Confirm Due Spaced Repetition Reviews (`/interview`) queue populates after evaluations and grading updates the next interval.
+- [ ] Add an interview event for tomorrow and verify compressed "Interview Tomorrow — Final Checklist" + 7-day Weekly Revision Schedule + Readiness Trend chart (`30d` / `90d`) on `/interview/analytics` + Company-Specific Prep Pack on `/interview/jobs/:jobId`.

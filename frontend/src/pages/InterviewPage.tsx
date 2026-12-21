@@ -18,6 +18,11 @@ import { ApiClientError, useSession } from '@/api/client';
 import { InterviewProfileForm } from '@/components/interview/InterviewProfileForm';
 import { InterviewProfileList } from '@/components/interview/InterviewProfileList';
 import { InterviewIntelligencePanel } from '@/components/interview/InterviewIntelligencePanel';
+import {
+  DueReviewsCard,
+  InterviewEventsCard,
+  WeeklyRevisionScheduleCard,
+} from '@/components/interview/InterviewPrepWorkspacePanels';
 import { InterviewSubNav } from '@/components/interview/InterviewSubNav';
 import { PageHeader, StatCard } from '@/components/ui/PagePrimitives';
 import {
@@ -378,6 +383,12 @@ export default function InterviewPage() {
           }}
         />
       )}
+
+      <div className="grid gap-6">
+        <DueReviewsCard enabled={canLoadDashboard} />
+        <InterviewEventsCard enabled={canLoadDashboard} />
+        <WeeklyRevisionScheduleCard enabled={canLoadDashboard} />
+      </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>

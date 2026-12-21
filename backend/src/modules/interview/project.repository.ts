@@ -1,4 +1,4 @@
-import { effective, allowance, reserve, exhausted } from './controls.js';
+import { effective, reserveInterviewAi } from './controls.js';
 import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import {
@@ -16,7 +16,7 @@ import { z } from 'zod';
 import { AppError } from '../../utils/AppError.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { db } from '../auth/session.js';
-import { AI_CREDIT_COSTS, debit } from '../billing/ledger.js';
+import { AI_CREDIT_COSTS } from '../billing/ledger.js';
 import { serializedInterview } from './interview.repository.js';
 import {
   buildProjectDeepDiveInputHash,
@@ -168,36 +168,17 @@ export async function createOrUpdateProjectDeepDive(
     );
   }
 
-  const { pool, limits } = await allowance(userId);
-  const dailyBatchLimit = limits.batches;
-  const dateKey = new Date().toISOString().slice(0, 10);
-  const batchVendorKey = `job_api:interview_ai_batch:${userId}`;
-  const todayBatchUsage = await db().aiProviderUsage.findUnique({
-    where: {
-      vendor_dateKey_pool: { vendor: batchVendorKey, dateKey, pool: 'JOB_API' },
-    },
-    select: { reservedCount: true },
-  });
-  const creditRow = await db().usageCredit.findUnique({ where: { userId } });
+  const creditRow = input.useAi
+    ? await db().usageCredit.findUnique({ where: { userId }, select: { aiCreditsRemaining: true } })
+    : null;
+  const cacheAttemptAi = Boolean(
+    input.useAi &&
+      effective().ENABLE_INTERVIEW_AI &&
+      creditRow &&
+      creditRow.aiCreditsRemaining >= AI_CREDIT_COSTS.AI_INTERVIEW_PROJECT_GUIDE,
+  );
 
-  let fallbackPrecheck: string | null = null;
-  let canAttemptAi = false;
-  if (input.useAi) {
-    if (!effective().ENABLE_INTERVIEW_AI) {
-      fallbackPrecheck = 'Interview AI personalization is disabled; generated deterministic guide.';
-    } else if ((todayBatchUsage?.reservedCount ?? 0) >= dailyBatchLimit) {
-      fallbackPrecheck = `Daily AI batch limit reached (${dailyBatchLimit}/day); generated deterministic guide.`;
-    } else if (
-      !creditRow ||
-      creditRow.aiCreditsRemaining < AI_CREDIT_COSTS.AI_INTERVIEW_PROJECT_GUIDE
-    ) {
-      fallbackPrecheck = 'Insufficient AI credits; generated deterministic project deep dive.';
-    } else {
-      canAttemptAi = true;
-    }
-  }
-
-  const inputHash = buildProjectDeepDiveInputHash(userId, source, canAttemptAi);
+  const inputHash = buildProjectDeepDiveInputHash(userId, source, cacheAttemptAi);
   if (!input.forceRegenerate) {
     const existing = await db().interviewProjectGuide.findFirst({
       where: { userId, projectKey: source.projectKey },
@@ -213,55 +194,45 @@ export async function createOrUpdateProjectDeepDive(
     }
   }
 
-  if (
-    canAttemptAi &&
-    idempotencyKey &&
-    (await db().aiOperationLedger.findUnique({
+  if (input.useAi && idempotencyKey) {
+    const existingLedger = await db().aiOperationLedger.findUnique({
       where: { userId_idempotencyKey: { userId, idempotencyKey: 'pdd:' + idempotencyKey } },
-    }))
-  )
-    throw new AppError(409, 'KEY_REUSED', 'This generation key was already billed.');
-  const release = canAttemptAi ? await reserve(userId, 'batch', dailyBatchLimit) : null;
-  if (canAttemptAi && !release)
-    fallbackPrecheck = 'AI budget reached. Using deterministic practice.';
-  canAttemptAi = !!release;
-  const generated = await generateProjectDeepDive({
-    source,
-    allowAi: canAttemptAi,
-    userId,
-    pool,
-  });
-  if (!generated.aiPersonalized) await release?.();
-  const effectiveFallback = fallbackPrecheck ?? generated.fallbackReason;
-
-  const batchAllowed = !!release;
-
-  return serializedInterview(userId, async (tx) => {
-    let creditCharged = 0;
-    const finalMode = generated.generationMode;
-
-    if (generated.aiPersonalized) {
-      const opKey = idempotencyKey ? `pdd:${idempotencyKey}` : `pdd:${inputHash}:${randomUUID()}`;
-      const debited = batchAllowed
-        ? await debit(
-            tx,
-            userId,
-            AI_CREDIT_COSTS.AI_INTERVIEW_PROJECT_GUIDE,
-            'Interview Project Deep Dive enrichment',
-            {
-              idempotencyKey: opKey,
-              operation: 'INTERVIEW_PROJECT_DEEP_DIVE',
-              vendor: generated.vendor ?? 'ai',
-              model: generated.model ?? 'unknown',
-            },
-          )
-        : false;
-      if (debited) {
-        creditCharged = AI_CREDIT_COSTS.AI_INTERVIEW_PROJECT_GUIDE;
-      } else {
-        throw exhausted('AI credit');
-      }
+    });
+    if (existingLedger && existingLedger.status !== 'RELEASED') {
+      throw new AppError(409, 'KEY_REUSED', 'This generation key was already billed.');
     }
+  }
+
+  const opKey = idempotencyKey
+    ? `pdd:${idempotencyKey}`
+    : `pdd:${buildProjectDeepDiveInputHash(userId, source, input.useAi)}:${randomUUID()}`;
+  const reservation = await reserveInterviewAi({
+    userId,
+    useAi: input.useAi,
+    quotaKind: 'batch',
+    cost: AI_CREDIT_COSTS.AI_INTERVIEW_PROJECT_GUIDE,
+    idempotencyKey: opKey,
+    operation: 'INTERVIEW_PROJECT_DEEP_DIVE',
+    description: 'Interview Project Deep Dive enrichment',
+    disabledMessage: 'Interview AI personalization is disabled; generated deterministic guide.',
+    insufficientMessage: 'Insufficient AI credits; generated deterministic project deep dive.',
+    dailyLimitReachedMessage: (dailyBatchLimit) =>
+      `Daily AI batch limit reached (${dailyBatchLimit}/day); generated deterministic guide.`,
+  });
+
+  try {
+    const generated = await generateProjectDeepDive({
+      source,
+      allowAi: reservation.allowed,
+      userId,
+      pool: reservation.quotaPool,
+    });
+    const usedAi = generated.aiPersonalized && reservation.allowed;
+    if (!usedAi) await reservation.release();
+    const effectiveFallback = reservation.fallbackReason ?? generated.fallbackReason;
+    const creditCharged = usedAi ? AI_CREDIT_COSTS.AI_INTERVIEW_PROJECT_GUIDE : 0;
+    const finalMode: 'DETERMINISTIC' | 'AI_BATCHED' = usedAi ? 'AI_BATCHED' : 'DETERMINISTIC';
+    const effectiveHash = buildProjectDeepDiveInputHash(userId, source, usedAi);
 
     const payloadJson: Prisma.InputJsonObject = {
       technicalStack: source.technicalStack,
@@ -281,41 +252,54 @@ export async function createOrUpdateProjectDeepDive(
       repositoryUrl: source.repositoryUrl,
     };
 
-    const saved = await tx.interviewProjectGuide.upsert({
-      where: { userId_projectKey: { userId, projectKey: source.projectKey } },
-      create: {
-        userId,
-        interviewProfileId: source.interviewProfileId,
-        projectKey: source.projectKey,
-        projectTitle: source.title.slice(0, 180),
-        isManual: source.isManual,
-        repositoryUrl: source.repositoryUrl,
-        sourceSnapshot: sourceSnapshotJson,
-        deepDivePayload: payloadJson,
-        generationMode: finalMode,
-        inputHash,
-      },
-      update: {
-        interviewProfileId: source.interviewProfileId,
-        projectTitle: source.title.slice(0, 180),
-        isManual: source.isManual,
-        repositoryUrl: source.repositoryUrl,
-        sourceSnapshot: sourceSnapshotJson,
-        deepDivePayload: payloadJson,
-        generationMode: finalMode,
-        inputHash,
-      },
+    const result = await serializedInterview(userId, async (tx) => {
+      const saved = await tx.interviewProjectGuide.upsert({
+        where: { userId_projectKey: { userId, projectKey: source.projectKey } },
+        create: {
+          userId,
+          interviewProfileId: source.interviewProfileId,
+          projectKey: source.projectKey,
+          projectTitle: source.title.slice(0, 180),
+          isManual: source.isManual,
+          repositoryUrl: source.repositoryUrl,
+          sourceSnapshot: sourceSnapshotJson,
+          deepDivePayload: payloadJson,
+          generationMode: finalMode,
+          inputHash: effectiveHash,
+        },
+        update: {
+          interviewProfileId: source.interviewProfileId,
+          projectTitle: source.title.slice(0, 180),
+          isManual: source.isManual,
+          repositoryUrl: source.repositoryUrl,
+          sourceSnapshot: sourceSnapshotJson,
+          deepDivePayload: payloadJson,
+          generationMode: finalMode,
+          inputHash: effectiveHash,
+        },
+      });
+
+      assertOwnership(userId, saved);
+      return {
+        guide: mapProjectGuide(saved, userId),
+        cached: false,
+        aiPersonalized: finalMode === 'AI_BATCHED',
+        creditCharged,
+        fallbackReason: effectiveFallback,
+      };
     });
 
-    assertOwnership(userId, saved);
-    return {
-      guide: mapProjectGuide(saved, userId),
-      cached: false,
-      aiPersonalized: finalMode === 'AI_BATCHED',
-      creditCharged,
-      fallbackReason: effectiveFallback,
-    };
-  });
+    if (usedAi) {
+      await reservation.settle({
+        vendor: generated.vendor ?? 'ai',
+        model: generated.model ?? 'unknown',
+      });
+    }
+
+    return result;
+  } finally {
+    await reservation.release();
+  }
 }
 
 export async function deleteProjectDeepDive(

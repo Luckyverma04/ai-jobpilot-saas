@@ -1,13 +1,17 @@
-import { effective, allowance, reserve, digest, retryWrite } from './controls.js';
+import { effective, reserveInterviewAi, digest, retryWrite } from './controls.js';
 import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import {
   EvaluationDimensionScoreSchema,
+  InterviewDifficultyStepSchema,
   InterviewRubricTypeSchema,
   RecommendedEvaluationResourceSchema,
+  StarAnalysisSchema,
+  TechnicalDepthAnalysisSchema,
   type EvaluateQuestionRequestDto,
   type EvaluateTurnRequestDto,
   type EvaluateTurnResponseDto,
+  type InterviewDifficultyStepDto,
   type InterviewEvaluationDto,
   type RecommendedEvaluationResourceDto,
   ResumeIntelligenceDtoSchema,
@@ -15,9 +19,17 @@ import {
 import { AppError } from '../../utils/AppError.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { db } from '../auth/session.js';
-import { AI_CREDIT_COSTS, debit } from '../billing/ledger.js';
+import { AI_CREDIT_COSTS } from '../billing/ledger.js';
 import { buildDeterministicEvaluation, evaluateAnswerHybrid } from './answer-evaluator.js';
+import {
+  analyzeStarAnswer,
+  evaluateTechnicalDepth,
+  loadUserProjectConnections,
+} from './coaching.js';
+import { nextAdaptiveDifficulty } from './interview-engine.js';
 import { getSessionDetail, serializedInterview } from './interview.repository.js';
+import { refreshDailyReadinessSnapshot } from './readiness.js';
+import { recordEvaluationIntoReviewQueue } from './spaced-repetition.js';
 
 type EvaluationDbRow = {
   id: string;
@@ -42,6 +54,8 @@ type EvaluationDbRow = {
   recommendedResources: unknown;
   isUncertain: boolean;
   uncertaintyNote: string | null;
+  starAnalysis?: unknown;
+  depthAnalysis?: unknown;
   creditCharged: number;
   createdAt: Date;
 };
@@ -92,6 +106,8 @@ export function mapEvaluationRow(
     recommendedResources: resParsed,
     isUncertain: row.isUncertain,
     uncertaintyNote: row.uncertaintyNote,
+    starAnalysis: StarAnalysisSchema.safeParse(row.starAnalysis).data ?? null,
+    depthAnalysis: TechnicalDepthAnalysisSchema.safeParse(row.depthAnalysis).data ?? null,
     creditCharged: row.creditCharged,
     previousAttemptScore,
     scoreDelta: previousAttemptScore === null ? null : row.score - previousAttemptScore,
@@ -190,40 +206,22 @@ async function extractGroundedProfileFacts(
   return facts;
 }
 
-async function precheckAiEvaluationQuota(userId: string, useAi: boolean) {
-  const { pool, limits } = await allowance(userId);
-  const dailyEvalLimit = limits.evaluations;
-  const dateKey = new Date().toISOString().slice(0, 10);
-  const vendorKey = `job_api:interview_ai_eval:${userId}`;
-  const todayUsage = await db().aiProviderUsage.findUnique({
-    where: { vendor_dateKey_pool: { vendor: vendorKey, dateKey, pool: 'JOB_API' } },
-    select: { reservedCount: true },
+async function reserveEvaluationCredits(userId: string, useAi: boolean, idempotencyKey: string, description: string) {
+  return reserveInterviewAi({
+    userId,
+    useAi,
+    quotaKind: 'eval',
+    cost: AI_CREDIT_COSTS.AI_INTERVIEW_ANSWER_EVAL,
+    idempotencyKey,
+    operation: 'INTERVIEW_EVALUATION',
+    description,
+    disabledMessage:
+      'External AI evaluation is disabled; generated limited deterministic feedback.',
+    insufficientMessage:
+      'Insufficient AI credits for AI evaluation; generated limited deterministic feedback.',
+    dailyLimitReachedMessage: (dailyEvalLimit) =>
+      `Daily AI evaluation limit reached (${dailyEvalLimit}/day); generated limited deterministic feedback.`,
   });
-  const creditRow = await db().usageCredit.findUnique({ where: { userId } });
-
-  let canAttemptAi = false;
-  let fallbackPrecheck: string | null = null;
-  if (useAi) {
-    if (!effective().ENABLE_INTERVIEW_AI) {
-      fallbackPrecheck =
-        'External AI evaluation is disabled; generated limited deterministic feedback.';
-    } else if ((todayUsage?.reservedCount ?? 0) >= dailyEvalLimit) {
-      fallbackPrecheck = `Daily AI evaluation limit reached (${dailyEvalLimit}/day); generated limited deterministic feedback.`;
-    } else if (
-      !creditRow ||
-      creditRow.aiCreditsRemaining < AI_CREDIT_COSTS.AI_INTERVIEW_ANSWER_EVAL
-    ) {
-      fallbackPrecheck =
-        'Insufficient AI credits for AI evaluation; generated limited deterministic feedback.';
-    } else {
-      canAttemptAi = true;
-    }
-  }
-
-  const release = canAttemptAi ? await reserve(userId, 'eval', dailyEvalLimit) : null;
-  if (canAttemptAi && !release)
-    fallbackPrecheck = 'AI evaluation budget reached. Using limited feedback.';
-  return { pool, canAttemptAi: !!release, release, fallbackPrecheck };
 }
 
 export async function evaluateSessionTurn(
@@ -337,83 +335,52 @@ export async function evaluateSessionTurn(
     : (turn.question?.expectedConcepts ?? []);
   const topic = turn.topic ?? turn.question?.topic ?? null;
 
-  const [ragResources, groundedResumeFacts, quota] = await Promise.all([
+  const opKey = input.idempotencyKey
+    ? `eval:${input.idempotencyKey}`
+    : `eval:${turn.id}:${randomUUID()}`;
+
+  const [ragResources, groundedResumeFacts, projectConnections, reservation] = await Promise.all([
     loadRagResources(userId, topic, expectedConcepts),
     extractGroundedProfileFacts(userId, sessionRow.interviewProfileId),
-    precheckAiEvaluationQuota(userId, input.useAi),
+    loadUserProjectConnections(userId, topic, expectedConcepts, true),
+    reserveEvaluationCredits(userId, input.useAi, opKey, 'AI interview answer evaluation'),
   ]);
 
-  const hybrid = await evaluateAnswerHybrid({
-    input: {
-      questionText,
-      questionCategory: turn.question?.category ?? null,
-      interviewType: sessionRow.interviewType,
-      topic,
-      expectedConcepts,
-      answer: effectiveAnswer,
-      difficulty: sessionRow.difficulty,
-      language: sessionRow.language,
-      targetRole: sessionRow.targetRole,
-      groundedResumeFacts,
-      ragResources,
-    },
-    allowAi: quota.canAttemptAi,
-    userId,
-    pool: quota.pool,
-  });
+  let hybrid: Awaited<ReturnType<typeof evaluateAnswerHybrid>>;
+  let persistedResult: {
+    created: EvaluationDbRow;
+    previousRow: EvaluationDbRow | null;
+    chargedCredits: number;
+    isRetry: boolean;
+  };
+  let usedAi = false;
 
-  const usedAi = hybrid.evaluation.evaluationMode === 'AI_ASSISTED';
-  const quotaAllowed = !!quota.release;
-  if (!usedAi) await quota.release?.();
+  try {
+    hybrid = await evaluateAnswerHybrid({
+      input: {
+        questionText,
+        questionCategory: turn.question?.category ?? null,
+        interviewType: sessionRow.interviewType,
+        topic,
+        expectedConcepts,
+        answer: effectiveAnswer,
+        difficulty: sessionRow.difficulty,
+        language: sessionRow.language,
+        targetRole: sessionRow.targetRole,
+        groundedResumeFacts,
+        ragResources,
+      },
+      allowAi: reservation.allowed,
+      userId,
+      pool: reservation.quotaPool,
+    });
 
-  const fallbackIfDowngraded =
-    !quotaAllowed && usedAi
-      ? buildDeterministicEvaluation({
-          questionText,
-          questionCategory: turn.question?.category ?? null,
-          interviewType: sessionRow.interviewType,
-          topic,
-          expectedConcepts,
-          answer: effectiveAnswer,
-          difficulty: sessionRow.difficulty,
-          language: sessionRow.language,
-          targetRole: sessionRow.targetRole,
-          groundedResumeFacts,
-          ragResources,
-        })
-      : null;
+    usedAi = hybrid.evaluation.evaluationMode === 'AI_ASSISTED' && reservation.allowed;
+    if (!usedAi) await reservation.release();
 
-  const persistedResult = await retryWrite(() =>
-    serializedInterview(userId, async (tx) => {
-      const latestRow = await tx.interviewEvaluation.findFirst({
-        where: { userId, interviewTurnId: turn.id },
-        orderBy: [{ attemptNumber: 'desc' }],
-      });
-      const nextAttempt = (latestRow?.attemptNumber ?? 0) + 1;
-
-      let finalEval = fallbackIfDowngraded ?? hybrid.evaluation;
-      let chargedCredits = 0;
-
-      if (usedAi && quotaAllowed && !fallbackIfDowngraded) {
-        const opKey = input.idempotencyKey
-          ? `eval:${input.idempotencyKey}`
-          : `eval:${turn.id}:a${nextAttempt}:${randomUUID()}`;
-        const debited = await debit(
-          tx,
-          userId,
-          AI_CREDIT_COSTS.AI_INTERVIEW_ANSWER_EVAL,
-          'AI interview answer evaluation',
-          {
-            idempotencyKey: opKey,
-            operation: 'INTERVIEW_EVALUATION',
-            vendor: finalEval.aiVendor ?? 'ai',
-            model: finalEval.aiModel ?? 'unknown',
-          },
-        );
-        if (debited) {
-          chargedCredits = AI_CREDIT_COSTS.AI_INTERVIEW_ANSWER_EVAL;
-        } else {
-          finalEval = buildDeterministicEvaluation({
+    const finalEval =
+      !reservation.allowed && hybrid.evaluation.evaluationMode === 'AI_ASSISTED'
+        ? buildDeterministicEvaluation({
             questionText,
             questionCategory: turn.question?.category ?? null,
             interviewType: sessionRow.interviewType,
@@ -425,78 +392,169 @@ export async function evaluateSessionTurn(
             targetRole: sessionRow.targetRole,
             groundedResumeFacts,
             ragResources,
-          });
-        }
-      }
-
-      const created = await tx.interviewEvaluation.create({
-        data: {
-          userId,
-          interviewSessionId: sessionId,
-          interviewTurnId: turn.id,
-          questionId: turn.questionId,
-          attemptNumber: nextAttempt,
-          questionText,
-          answerSnapshot: effectiveAnswer,
-          rubricType: finalEval.rubricType,
-          evaluationMode: finalEval.evaluationMode,
-          score: finalEval.score,
-          dimensionScores: finalEval.dimensionScores as unknown as Prisma.InputJsonValue,
-          strengths: finalEval.strengths,
-          missingConcepts: finalEval.missingConcepts,
-          incorrectClaims: finalEval.incorrectClaims,
-          suggestedImprovements: finalEval.suggestedImprovements,
-          deductionReasons: finalEval.deductionReasons,
-          improvedAnswer: finalEval.improvedAnswer,
-          followUpQuestions: finalEval.followUpQuestions,
-          recommendedResources: finalEval.recommendedResources as unknown as Prisma.InputJsonValue,
-          isUncertain: finalEval.isUncertain,
-          uncertaintyNote: finalEval.uncertaintyNote,
-          aiVendor: finalEval.aiVendor ?? null,
-          aiModel: finalEval.aiModel ?? null,
-          creditCharged: chargedCredits,
-          idempotencyKey: input.idempotencyKey ?? null,
-        },
-      });
-
-      if (
-        (
-          await tx.interviewLearningPlan.findUnique({
-            where: { userId },
-            select: { reminders: true },
           })
-        )?.reminders
-      )
-        await tx.notification.create({
+        : hybrid.evaluation;
+
+    const chargedCredits = usedAi ? AI_CREDIT_COSTS.AI_INTERVIEW_ANSWER_EVAL : 0;
+    const isBehavioral = finalEval.rubricType === 'BEHAVIORAL' || finalEval.rubricType === 'HR';
+    const starAnalysis = isBehavioral
+      ? analyzeStarAnswer({
+          answer: effectiveAnswer,
+          questionText,
+          topic: topic ?? undefined,
+        })
+      : null;
+    const depthAnalysis = !isBehavioral
+      ? evaluateTechnicalDepth({
+          answer: effectiveAnswer,
+          topic,
+          expectedConcepts,
+          projectConnections,
+        })
+      : null;
+
+    persistedResult = await retryWrite(() =>
+      serializedInterview(userId, async (tx) => {
+        const latestRow = await tx.interviewEvaluation.findFirst({
+          where: { userId, interviewTurnId: turn.id },
+          orderBy: [{ attemptNumber: 'desc' }],
+        });
+        const nextAttempt = (latestRow?.attemptNumber ?? 0) + 1;
+
+        const created = await tx.interviewEvaluation.create({
           data: {
             userId,
-            title: 'Review interview feedback',
-            body: 'Your latest mock feedback is ready in practice history.',
+            interviewSessionId: sessionId,
+            interviewTurnId: turn.id,
+            questionId: turn.questionId,
+            attemptNumber: nextAttempt,
+            questionText,
+            answerSnapshot: effectiveAnswer,
+            rubricType: finalEval.rubricType,
+            evaluationMode: finalEval.evaluationMode,
+            score: finalEval.score,
+            dimensionScores: finalEval.dimensionScores as unknown as Prisma.InputJsonValue,
+            strengths: finalEval.strengths,
+            missingConcepts: finalEval.missingConcepts,
+            incorrectClaims: finalEval.incorrectClaims,
+            suggestedImprovements: finalEval.suggestedImprovements,
+            deductionReasons: finalEval.deductionReasons,
+            improvedAnswer: finalEval.improvedAnswer,
+            followUpQuestions: finalEval.followUpQuestions,
+            recommendedResources: finalEval.recommendedResources as unknown as Prisma.InputJsonValue,
+            starAnalysis: starAnalysis
+              ? (starAnalysis as unknown as Prisma.InputJsonValue)
+              : undefined,
+            depthAnalysis: depthAnalysis
+              ? (depthAnalysis as unknown as Prisma.InputJsonValue)
+              : undefined,
+            isUncertain: finalEval.isUncertain,
+            uncertaintyNote: finalEval.uncertaintyNote,
+            aiVendor: finalEval.aiVendor ?? null,
+            aiModel: finalEval.aiModel ?? null,
+            creditCharged: chargedCredits,
+            idempotencyKey: input.idempotencyKey ?? null,
           },
         });
-      const summaryLine = `Evaluated (Attempt #${nextAttempt}): ${finalEval.score}/100 · ${finalEval.rubricType.replace('_', ' ')}`;
-      await tx.interviewTurn.update({
-        where: { id: turn.id, userId },
-        data: {
-          ...(retryText
-            ? {
-                candidateAnswer: retryText,
-                isSkipped: false,
-                submittedAt: turn.submittedAt ?? new Date(),
-              }
-            : {}),
-          feedbackSummary: summaryLine,
-        },
-      });
 
-      return {
-        created,
-        previousRow: latestRow,
-        chargedCredits,
-        isRetry: Boolean(retryText && latestRow),
-      };
-    }),
-  );
+        await recordEvaluationIntoReviewQueue(tx, userId, {
+          questionId: turn.questionId,
+          promptText: questionText,
+          topic: topic ?? finalEval.rubricType,
+          expectedConcepts: expectedConcepts.length ? expectedConcepts : finalEval.missingConcepts,
+          score: finalEval.score,
+        });
+
+        // Adapt difficulty on any unsubmitted subsequent turn inside the session when score triggers a step
+        const baseDifficulty = turn.difficulty ?? sessionRow.difficulty;
+        const adaptation = nextAdaptiveDifficulty(baseDifficulty, finalEval.score);
+        const openNextTurn = await tx.interviewTurn.findFirst({
+          where: {
+            userId,
+            interviewSessionId: sessionId,
+            submittedAt: null,
+            turnNumber: { gt: turn.turnNumber },
+          },
+          orderBy: [{ turnNumber: 'asc' }],
+          select: { id: true, difficulty: true },
+        });
+        if (openNextTurn && adaptation.changed && openNextTurn.difficulty !== adaptation.nextDifficulty) {
+          await tx.interviewTurn.update({
+            where: { id: openNextTurn.id, userId },
+            data: { difficulty: adaptation.nextDifficulty },
+          });
+          const existingPath: InterviewDifficultyStepDto[] = Array.isArray(sessionRow.difficultyPath)
+            ? sessionRow.difficultyPath
+                .map((item) => InterviewDifficultyStepSchema.safeParse(item).data)
+                .filter((item): item is InterviewDifficultyStepDto => Boolean(item))
+            : [];
+          await tx.interviewSession.update({
+            where: { id: sessionId, userId },
+            data: {
+              difficultyPath: [
+                ...existingPath,
+                {
+                  turnNumber: turn.turnNumber,
+                  from: baseDifficulty,
+                  to: adaptation.nextDifficulty,
+                  score: finalEval.score,
+                  reason: adaptation.reason.slice(0, 200),
+                },
+              ] as unknown as Prisma.InputJsonValue,
+            },
+          });
+        }
+
+        if (
+          (
+            await tx.interviewLearningPlan.findUnique({
+              where: { userId },
+              select: { reminders: true },
+            })
+          )?.reminders
+        )
+          await tx.notification.create({
+            data: {
+              userId,
+              title: 'Review interview feedback',
+              body: 'Your latest mock feedback is ready in practice history.',
+            },
+          });
+        const summaryLine = `Evaluated (Attempt #${nextAttempt}): ${finalEval.score}/100 · ${finalEval.rubricType.replace('_', ' ')}`;
+        await tx.interviewTurn.update({
+          where: { id: turn.id, userId },
+          data: {
+            ...(retryText
+              ? {
+                  candidateAnswer: retryText,
+                  isSkipped: false,
+                  submittedAt: turn.submittedAt ?? new Date(),
+                }
+              : {}),
+            feedbackSummary: summaryLine,
+          },
+        });
+
+        return {
+          created,
+          previousRow: latestRow,
+          chargedCredits,
+          isRetry: Boolean(retryText && latestRow),
+        };
+      }),
+    );
+
+    if (usedAi) {
+      await reservation.settle({
+        vendor: finalEval.aiVendor ?? 'ai',
+        model: finalEval.aiModel ?? 'unknown',
+      });
+    }
+  } finally {
+    await reservation.release();
+  }
+
+  await refreshDailyReadinessSnapshot(userId).catch(() => {});
 
   const updatedSession = await getSessionDetail(userId, sessionId);
   const previousEvalDto = persistedResult.previousRow
@@ -507,12 +565,7 @@ export async function evaluateSessionTurn(
     persistedResult.previousRow?.score ?? null,
   );
 
-  const fallbackReason =
-    quota.fallbackPrecheck ??
-    hybrid.fallbackReason ??
-    (fallbackIfDowngraded
-      ? 'Daily AI evaluation limit reached; returned limited deterministic feedback.'
-      : null);
+  const fallbackReason = reservation.fallbackReason ?? hybrid.fallbackReason ?? null;
 
   return {
     evaluation: evaluationDto,
@@ -595,81 +648,51 @@ export async function evaluateQuestionBankAnswer(
     );
   }
 
-  const [ragResources, groundedResumeFacts, quota] = await Promise.all([
+  const opKey = input.idempotencyKey
+    ? `qeval:${input.idempotencyKey}`
+    : `qeval:${questionRow.id}:${randomUUID()}`;
+
+  const [ragResources, groundedResumeFacts, projectConnections, reservation] = await Promise.all([
     loadRagResources(userId, questionRow.topic, questionRow.expectedConcepts),
     extractGroundedProfileFacts(userId, questionRow.questionSet.interviewProfileId),
-    precheckAiEvaluationQuota(userId, input.useAi),
+    loadUserProjectConnections(userId, questionRow.topic, questionRow.expectedConcepts, true),
+    reserveEvaluationCredits(userId, input.useAi, opKey, 'AI question-bank answer evaluation'),
   ]);
 
-  const hybrid = await evaluateAnswerHybrid({
-    input: {
-      questionText: questionRow.questionText,
-      questionCategory: questionRow.category,
-      interviewType: null,
-      topic: questionRow.topic,
-      expectedConcepts: questionRow.expectedConcepts,
-      answer: answerText,
-      difficulty: questionRow.difficulty,
-      language: questionRow.questionSet.interviewProfile?.preferredLanguage ?? 'ENGLISH',
-      targetRole: questionRow.questionSet.interviewProfile?.targetRole ?? 'Software Engineer',
-      groundedResumeFacts,
-      ragResources,
-    },
-    allowAi: quota.canAttemptAi,
-    userId,
-    pool: quota.pool,
-  });
+  let hybrid: Awaited<ReturnType<typeof evaluateAnswerHybrid>>;
+  let persisted: {
+    created: EvaluationDbRow;
+    previousRow: EvaluationDbRow | null;
+    chargedCredits: number;
+  };
+  let usedAi = false;
 
-  const usedAi = hybrid.evaluation.evaluationMode === 'AI_ASSISTED';
-  const quotaAllowed = !!quota.release;
-  if (!usedAi) await quota.release?.();
+  try {
+    hybrid = await evaluateAnswerHybrid({
+      input: {
+        questionText: questionRow.questionText,
+        questionCategory: questionRow.category,
+        interviewType: null,
+        topic: questionRow.topic,
+        expectedConcepts: questionRow.expectedConcepts,
+        answer: answerText,
+        difficulty: questionRow.difficulty,
+        language: questionRow.questionSet.interviewProfile?.preferredLanguage ?? 'ENGLISH',
+        targetRole: questionRow.questionSet.interviewProfile?.targetRole ?? 'Software Engineer',
+        groundedResumeFacts,
+        ragResources,
+      },
+      allowAi: reservation.allowed,
+      userId,
+      pool: reservation.quotaPool,
+    });
 
-  const persisted = await retryWrite(() =>
-    serializedInterview(userId, async (tx) => {
-      const latestRow = await tx.interviewEvaluation.findFirst({
-        where: { userId, questionId: questionRow.id, interviewTurnId: null },
-        orderBy: [{ attemptNumber: 'desc' }],
-      });
-      const nextAttempt = (latestRow?.attemptNumber ?? 0) + 1;
+    usedAi = hybrid.evaluation.evaluationMode === 'AI_ASSISTED' && reservation.allowed;
+    if (!usedAi) await reservation.release();
 
-      let finalEval =
-        !quotaAllowed && usedAi
-          ? buildDeterministicEvaluation({
-              questionText: questionRow.questionText,
-              questionCategory: questionRow.category,
-              interviewType: null,
-              topic: questionRow.topic,
-              expectedConcepts: questionRow.expectedConcepts,
-              answer: answerText,
-              difficulty: questionRow.difficulty,
-              language: questionRow.questionSet.interviewProfile?.preferredLanguage ?? 'ENGLISH',
-              targetRole:
-                questionRow.questionSet.interviewProfile?.targetRole ?? 'Software Engineer',
-              groundedResumeFacts,
-              ragResources,
-            })
-          : hybrid.evaluation;
-
-      let chargedCredits = 0;
-      if (finalEval.evaluationMode === 'AI_ASSISTED') {
-        const opKey = input.idempotencyKey
-          ? `qeval:${input.idempotencyKey}`
-          : `qeval:${questionRow.id}:a${nextAttempt}:${randomUUID()}`;
-        const debited = await debit(
-          tx,
-          userId,
-          AI_CREDIT_COSTS.AI_INTERVIEW_ANSWER_EVAL,
-          'AI question-bank answer evaluation',
-          {
-            idempotencyKey: opKey,
-            operation: 'INTERVIEW_EVALUATION',
-            vendor: finalEval.aiVendor ?? 'ai',
-            model: finalEval.aiModel ?? 'unknown',
-          },
-        );
-        if (debited) chargedCredits = AI_CREDIT_COSTS.AI_INTERVIEW_ANSWER_EVAL;
-        else {
-          finalEval = buildDeterministicEvaluation({
+    const finalEval =
+      !reservation.allowed && hybrid.evaluation.evaluationMode === 'AI_ASSISTED'
+        ? buildDeterministicEvaluation({
             questionText: questionRow.questionText,
             questionCategory: questionRow.category,
             interviewType: null,
@@ -678,52 +701,105 @@ export async function evaluateQuestionBankAnswer(
             answer: answerText,
             difficulty: questionRow.difficulty,
             language: questionRow.questionSet.interviewProfile?.preferredLanguage ?? 'ENGLISH',
-            targetRole: questionRow.questionSet.interviewProfile?.targetRole ?? 'Software Engineer',
+            targetRole:
+              questionRow.questionSet.interviewProfile?.targetRole ?? 'Software Engineer',
             groundedResumeFacts,
             ragResources,
-          });
-        }
-      }
+          })
+        : hybrid.evaluation;
 
-      const now = new Date();
-      await tx.interviewQuestion.update({
-        where: { id: questionRow.id, userId },
-        data: { practicedAt: now, practiceCount: { increment: 1 } },
-      });
-
-      const created = await tx.interviewEvaluation.create({
-        data: {
-          userId,
-          interviewSessionId: null,
-          interviewTurnId: null,
-          questionId: questionRow.id,
-          attemptNumber: nextAttempt,
+    const chargedCredits = usedAi ? AI_CREDIT_COSTS.AI_INTERVIEW_ANSWER_EVAL : 0;
+    const isBehavioral = finalEval.rubricType === 'BEHAVIORAL' || finalEval.rubricType === 'HR';
+    const starAnalysis = isBehavioral
+      ? analyzeStarAnswer({
+          answer: answerText,
           questionText: questionRow.questionText,
-          answerSnapshot: answerText,
-          rubricType: finalEval.rubricType,
-          evaluationMode: finalEval.evaluationMode,
-          score: finalEval.score,
-          dimensionScores: finalEval.dimensionScores as unknown as Prisma.InputJsonValue,
-          strengths: finalEval.strengths,
-          missingConcepts: finalEval.missingConcepts,
-          incorrectClaims: finalEval.incorrectClaims,
-          suggestedImprovements: finalEval.suggestedImprovements,
-          deductionReasons: finalEval.deductionReasons,
-          improvedAnswer: finalEval.improvedAnswer,
-          followUpQuestions: finalEval.followUpQuestions,
-          recommendedResources: finalEval.recommendedResources as unknown as Prisma.InputJsonValue,
-          isUncertain: finalEval.isUncertain,
-          uncertaintyNote: finalEval.uncertaintyNote,
-          aiVendor: finalEval.aiVendor ?? null,
-          aiModel: finalEval.aiModel ?? null,
-          creditCharged: chargedCredits,
-          idempotencyKey: input.idempotencyKey ?? null,
-        },
-      });
+          topic: questionRow.topic,
+        })
+      : null;
+    const depthAnalysis = !isBehavioral
+      ? evaluateTechnicalDepth({
+          answer: answerText,
+          topic: questionRow.topic,
+          expectedConcepts: questionRow.expectedConcepts,
+          projectConnections,
+        })
+      : null;
 
-      return { created, previousRow: latestRow, chargedCredits };
-    }),
-  );
+    persisted = await retryWrite(() =>
+      serializedInterview(userId, async (tx) => {
+        const latestRow = await tx.interviewEvaluation.findFirst({
+          where: { userId, questionId: questionRow.id, interviewTurnId: null },
+          orderBy: [{ attemptNumber: 'desc' }],
+        });
+        const nextAttempt = (latestRow?.attemptNumber ?? 0) + 1;
+
+        const now = new Date();
+        await tx.interviewQuestion.update({
+          where: { id: questionRow.id, userId },
+          data: { practicedAt: now, practiceCount: { increment: 1 } },
+        });
+
+        const created = await tx.interviewEvaluation.create({
+          data: {
+            userId,
+            interviewSessionId: null,
+            interviewTurnId: null,
+            questionId: questionRow.id,
+            attemptNumber: nextAttempt,
+            questionText: questionRow.questionText,
+            answerSnapshot: answerText,
+            rubricType: finalEval.rubricType,
+            evaluationMode: finalEval.evaluationMode,
+            score: finalEval.score,
+            dimensionScores: finalEval.dimensionScores as unknown as Prisma.InputJsonValue,
+            strengths: finalEval.strengths,
+            missingConcepts: finalEval.missingConcepts,
+            incorrectClaims: finalEval.incorrectClaims,
+            suggestedImprovements: finalEval.suggestedImprovements,
+            deductionReasons: finalEval.deductionReasons,
+            improvedAnswer: finalEval.improvedAnswer,
+            followUpQuestions: finalEval.followUpQuestions,
+            recommendedResources: finalEval.recommendedResources as unknown as Prisma.InputJsonValue,
+            starAnalysis: starAnalysis
+              ? (starAnalysis as unknown as Prisma.InputJsonValue)
+              : undefined,
+            depthAnalysis: depthAnalysis
+              ? (depthAnalysis as unknown as Prisma.InputJsonValue)
+              : undefined,
+            isUncertain: finalEval.isUncertain,
+            uncertaintyNote: finalEval.uncertaintyNote,
+            aiVendor: finalEval.aiVendor ?? null,
+            aiModel: finalEval.aiModel ?? null,
+            creditCharged: chargedCredits,
+            idempotencyKey: input.idempotencyKey ?? null,
+          },
+        });
+
+        await recordEvaluationIntoReviewQueue(tx, userId, {
+          questionId: questionRow.id,
+          promptText: questionRow.questionText,
+          topic: questionRow.topic,
+          expectedConcepts: questionRow.expectedConcepts,
+          score: finalEval.score,
+          now,
+        });
+
+        return { created, previousRow: latestRow, chargedCredits };
+      }),
+    );
+
+    if (usedAi) {
+      await reservation.settle({
+        vendor: finalEval.aiVendor ?? 'ai',
+        model: finalEval.aiModel ?? 'unknown',
+      });
+    }
+  } finally {
+    await reservation.release();
+  }
+
+  await refreshDailyReadinessSnapshot(userId).catch(() => {});
 
   return {
     evaluation: mapEvaluationRow(persisted.created, persisted.previousRow?.score ?? null),
@@ -734,6 +810,6 @@ export async function evaluateQuestionBankAnswer(
     idempotentReplay: false,
     aiAssisted: persisted.created.evaluationMode === 'AI_ASSISTED',
     creditCharged: persisted.chargedCredits,
-    fallbackReason: quota.fallbackPrecheck ?? hybrid.fallbackReason,
+    fallbackReason: reservation.fallbackReason ?? hybrid.fallbackReason,
   };
 }

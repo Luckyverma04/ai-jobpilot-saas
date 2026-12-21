@@ -215,6 +215,32 @@ export function erasureTests(database: () => PrismaClient) {
       await db.agentSettings.create({
         data: { userId: id, memoryEnabled: false },
       });
+      await db.interviewReviewItem.create({
+        data: {
+          userId: id,
+          conceptKey: 'c:redis',
+          promptText: 'Explain Redis eviction policies.',
+          topic: 'Redis',
+        },
+      });
+      await db.interviewEvent.create({
+        data: {
+          userId: id,
+          companyName: 'Private Co',
+          role: 'Backend Engineer',
+          scheduledAt: new Date(Date.now() + 86_400_000),
+          type: 'TECHNICAL',
+        },
+      });
+      await db.interviewReadinessSnapshot.create({
+        data: {
+          userId: id,
+          date: '2026-12-21',
+          overall: 70,
+          byCategory: { TECHNICAL: 70 },
+          assessmentCount: 2,
+        },
+      });
     }
     const receipt = await db.billingEvent.create({
       data: {
@@ -270,6 +296,9 @@ export function erasureTests(database: () => PrismaClient) {
         db.agentPendingAction.count(filter),
         db.agentMemory.count(filter),
         db.agentSettings.count(filter),
+        db.interviewReviewItem.count(filter),
+        db.interviewEvent.count(filter),
+        db.interviewReadinessSnapshot.count(filter),
         db.job.count({ where: { importedById: id } }),
         db.resume.count(filter),
         db.resumeAnalysis.count(filter),

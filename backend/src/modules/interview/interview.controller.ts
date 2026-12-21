@@ -2,6 +2,8 @@ import type { Request } from 'express';
 import { z } from 'zod';
 import {
   AnalyzeInterviewProfileRequestSchema,
+  AnalyzeStarRequestSchema,
+  CreateInterviewEventSchema,
   CreateInterviewSessionSchema,
   CreateKnowledgeDocumentSchema,
   EvaluateQuestionRequestSchema,
@@ -9,6 +11,7 @@ import {
   GenerateInterviewQuestionsSchema,
   GenerateJobPrepRequestSchema,
   GenerateProjectDeepDiveRequestSchema,
+  GradeReviewRequestSchema,
   InterviewJobPrepQuerySchema,
   InterviewPaginationQuerySchema,
   InterviewProfileCreateSchema,
@@ -19,6 +22,7 @@ import {
   KnowledgeVisibilitySchema,
   ManualJobPrepRequestSchema,
   SubmitInterviewAnswerSchema,
+  UpdateInterviewEventSchema,
   UpdateInterviewQuestionStateSchema,
 } from '@jobpilot/shared';
 import { AppError } from '../../utils/AppError.js';
@@ -290,3 +294,58 @@ export const postEvaluateQuestion = (req: Request) =>
     }),
     req.get('user-agent'),
   );
+
+export const postAnalyzeStar = (req: Request) =>
+  service.analyzeStar(
+    actor(req).id,
+    AnalyzeStarRequestSchema.parse({
+      ...(req.body ?? {}),
+      ...(req.get('Idempotency-Key') && !req.body?.idempotencyKey
+        ? { idempotencyKey: req.get('Idempotency-Key') }
+        : {}),
+    }),
+  );
+
+export const getDueReviews = (req: Request) => {
+  const { limit } = z.strictObject({ limit: z.coerce.number().int().min(1).max(20).optional() }).parse(req.query);
+  return service.dueReviews(actor(req).id, limit);
+};
+
+export const postGradeReview = (req: Request) =>
+  service.gradeReview(
+    actor(req).id,
+    service.uuidParam.parse(req.params.reviewId),
+    GradeReviewRequestSchema.parse(req.body ?? {}),
+  );
+
+export const getInterviewEvents = (req: Request) => service.listEvents(actor(req).id);
+
+export const postInterviewEvent = (req: Request) =>
+  service.createEvent(actor(req).id, CreateInterviewEventSchema.parse(req.body ?? {}));
+
+export const patchInterviewEvent = (req: Request) =>
+  service.updateEvent(
+    actor(req).id,
+    service.uuidParam.parse(req.params.eventId),
+    UpdateInterviewEventSchema.parse(req.body ?? {}),
+  );
+
+export const deleteInterviewEvent = (req: Request) =>
+  service.deleteEvent(actor(req).id, service.uuidParam.parse(req.params.eventId));
+
+export const getInterviewEventPlan = (req: Request) =>
+  service.eventPlan(actor(req).id, service.uuidParam.parse(req.params.eventId));
+
+export const getReadinessTrend = (req: Request) => {
+  const { days } = z
+    .strictObject({ days: z.coerce.number().int().min(7).max(90).optional() })
+    .parse(req.query);
+  return service.readinessTrend(actor(req).id, days);
+};
+
+export const getCompanyPrep = (req: Request) => {
+  const { jobId } = z.strictObject({ jobId: z.uuid() }).parse(req.query);
+  return service.companyPrep(actor(req).id, jobId);
+};
+
+export const getRevisionSchedule = (req: Request) => service.revisionSchedule(actor(req).id);

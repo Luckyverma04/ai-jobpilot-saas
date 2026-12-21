@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { env } from '../../config/env.js';
 import { actor, db, lock, requireAdmin, requireVerified } from '../auth/session.js';
 import { getUserEntitlementsAndPool } from '../billing/entitlements.js';
+import { reserveCredits, settleCredits, releaseCredits } from '../billing/ledger.js';
 import { AppError } from '../../utils/AppError.js';
 import { endpoint, limit } from '../../utils/endpoint.js';
 import { Router } from 'express';
@@ -204,6 +205,125 @@ export async function reserve(userId: string, kind: 'batch' | 'eval', dailyLimit
         data: { reservedCount: { decrement: 1 } },
       })
       .then(() => {}));
+}
+
+export type InterviewCreditReservation = {
+  allowed: boolean;
+  fallbackReason: string | null;
+  quotaPool: 'FREE' | 'PREMIUM';
+  dailyLimit: number;
+  settle: (meta?: { vendor?: string | null; model?: string | null }) => Promise<number>;
+  release: () => Promise<void>;
+};
+
+export async function reserveInterviewAi(params: {
+  userId: string;
+  useAi: boolean;
+  quotaKind: 'batch' | 'eval';
+  cost: number;
+  idempotencyKey: string;
+  operation: string;
+  description: string;
+  disabledMessage: string;
+  insufficientMessage: string;
+  dailyLimitReachedMessage: (dailyLimit: number) => string;
+}): Promise<InterviewCreditReservation> {
+  const { pool, limits } = await allowance(params.userId);
+  const dailyLimit = params.quotaKind === 'eval' ? limits.evaluations : limits.batches;
+  const noopSettle = async () => 0;
+  const noopRelease = async () => {};
+
+  if (!params.useAi) {
+    return {
+      allowed: false,
+      fallbackReason: null,
+      quotaPool: pool,
+      dailyLimit,
+      settle: noopSettle,
+      release: noopRelease,
+    };
+  }
+
+  if (!effective().ENABLE_INTERVIEW_AI) {
+    return {
+      allowed: false,
+      fallbackReason: params.disabledMessage,
+      quotaPool: pool,
+      dailyLimit,
+      settle: noopSettle,
+      release: noopRelease,
+    };
+  }
+
+  const releaseQuota = await reserve(params.userId, params.quotaKind, dailyLimit);
+  if (!releaseQuota) {
+    const dateKey = today().toISOString().slice(0, 10);
+    const vendorKey = `job_api:interview_ai_${params.quotaKind}:${params.userId}`;
+    const todayUsage = await db().aiProviderUsage.findUnique({
+      where: { vendor_dateKey_pool: { vendor: vendorKey, dateKey, pool: 'JOB_API' } },
+      select: { reservedCount: true },
+    });
+    const fallbackReason =
+      (todayUsage?.reservedCount ?? 0) >= dailyLimit
+        ? params.dailyLimitReachedMessage(dailyLimit)
+        : 'AI budget reached. Using limited deterministic practice.';
+    return {
+      allowed: false,
+      fallbackReason,
+      quotaPool: pool,
+      dailyLimit,
+      settle: noopSettle,
+      release: noopRelease,
+    };
+  }
+
+  let creditRes: { reserved: boolean; existing?: boolean };
+  try {
+    creditRes = await reserveCredits(params.userId, params.cost, {
+      idempotencyKey: params.idempotencyKey,
+      operation: params.operation,
+      description: params.description,
+    });
+  } catch (err) {
+    await releaseQuota().catch(() => {});
+    throw err;
+  }
+
+  if (!creditRes.reserved || creditRes.existing) {
+    await releaseQuota().catch(() => {});
+    return {
+      allowed: false,
+      fallbackReason: creditRes.existing
+        ? 'An AI operation with this key is already in progress; used deterministic fallback.'
+        : params.insufficientMessage,
+      quotaPool: pool,
+      dailyLimit,
+      settle: noopSettle,
+      release: noopRelease,
+    };
+  }
+
+  let finalized = false;
+  return {
+    allowed: true,
+    fallbackReason: null,
+    quotaPool: pool,
+    dailyLimit,
+    settle: async (meta = {}) => {
+      if (finalized) return 0;
+      finalized = true;
+      const settled = await settleCredits(params.userId, params.idempotencyKey, meta);
+      return settled ? params.cost : 0;
+    },
+    release: async () => {
+      if (finalized) return;
+      finalized = true;
+      await Promise.allSettled([
+        releaseCredits(params.userId, params.idempotencyKey),
+        releaseQuota(),
+      ]);
+    },
+  };
 }
 export const digest = (s: string) => createHash('sha256').update(s).digest('hex');
 export async function retryWrite<T>(fn: () => Promise<T>): Promise<T> {

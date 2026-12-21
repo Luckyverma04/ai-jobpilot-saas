@@ -149,3 +149,15 @@ interviewRouter.patch(
   ),
 );
 interviewRouter.delete('/projects/:guideId', limit(20), endpoint(controller.deleteProjectGuide));
+
+interviewRouter.post('/star/analyze', limit(30), endpoint(controller.postAnalyzeStar));
+interviewRouter.get('/reviews/due', limit(60), endpoint(controller.getDueReviews));
+interviewRouter.post('/reviews/:reviewId/grade', limit(60), endpoint(controller.postGradeReview));
+interviewRouter.get('/events', limit(60), endpoint(controller.getInterviewEvents));
+interviewRouter.post('/events', limit(20), endpoint(controller.postInterviewEvent, 201));
+interviewRouter.patch('/events/:eventId', limit(30), endpoint(controller.patchInterviewEvent));
+interviewRouter.delete('/events/:eventId', limit(20), endpoint(controller.deleteInterviewEvent));
+interviewRouter.get('/events/:eventId/plan', limit(60), endpoint(controller.getInterviewEventPlan));
+interviewRouter.get('/readiness/trend', limit(60), endpoint(controller.getReadinessTrend));
+interviewRouter.get('/company-prep', limit(60), endpoint(controller.getCompanyPrep));
+interviewRouter.get('/revision-schedule', limit(60), endpoint(controller.getRevisionSchedule));

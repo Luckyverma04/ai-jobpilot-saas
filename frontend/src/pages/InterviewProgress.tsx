@@ -1,4 +1,5 @@
 import { Quotas } from '@/components/WorkspaceTools';
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router-dom';
 import { z } from 'zod';
@@ -16,7 +17,7 @@ import {
 } from 'lucide-react';
 import { authorized, useSession } from '@/api/client';
 import { InterviewSubNav } from '@/components/interview/InterviewSubNav';
-import { useInterviewFeatures } from '@/components/interview/useInterview';
+import { useInterviewFeatures, useReadinessTrend } from '@/components/interview/useInterview';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -112,9 +113,11 @@ function Bars({ items }: { items: z.infer<typeof points> }) {
 }
 export default function InterviewProgress({ compact = false }: { compact?: boolean }) {
   const history = useLocation().pathname.endsWith('/history');
+  const [trendDays, setTrendDays] = useState<30 | 90>(30);
   const user = useSession(),
     features = useInterviewFeatures();
   const enabled = !!(user?.emailVerified && features.data?.prepEnabled);
+  const trendQuery = useReadinessTrend(trendDays, enabled && !compact && !history);
   const query = useQuery({
     queryKey: ['practice-progress', user?.id],
     enabled,
@@ -390,6 +393,111 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
                     ))}
                   </div>
                 </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card className="border-border shadow-sm">
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Activity className="h-4 w-4 text-primary" />
+                    Readiness score trend ({trendDays}d)
+                  </CardTitle>
+                  <CardDescription>
+                    Daily readiness snapshots with category breakdown and your weakest 3 areas.
+                  </CardDescription>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {trendQuery.data?.delta !== null && trendQuery.data?.delta !== undefined && (
+                    <Badge variant={trendQuery.data.delta >= 0 ? 'outline' : 'warning'}>
+                      {trendQuery.data.delta >= 0 ? `+${trendQuery.data.delta}` : trendQuery.data.delta} pts
+                    </Badge>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={trendDays === 30 ? 'default' : 'outline'}
+                    onClick={() => setTrendDays(30)}
+                  >
+                    30d
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={trendDays === 90 ? 'default' : 'outline'}
+                    onClick={() => setTrendDays(90)}
+                  >
+                    90d
+                  </Button>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {trendQuery.data && trendQuery.data.points.length > 0 ? (
+                <div className="space-y-3">
+                  <svg
+                    viewBox="0 0 420 120"
+                    className="h-32 w-full overflow-visible rounded-lg border border-border bg-muted/25 p-2"
+                    role="img"
+                    aria-label="Readiness score trend chart"
+                  >
+                    {trendQuery.data.points.length >= 2 ? (
+                      <polyline
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.5"
+                        className="text-primary"
+                        points={trendQuery.data.points
+                          .map((pt, idx) => {
+                            const x =
+                              20 +
+                              (idx / Math.max(1, trendQuery.data!.points.length - 1)) * 380;
+                            const y = 100 - (pt.overall / 100) * 80;
+                            return `${x.toFixed(1)},${y.toFixed(1)}`;
+                          })
+                          .join(' ')}
+                      />
+                    ) : null}
+                    {trendQuery.data.points.map((pt, idx) => {
+                      const x =
+                        trendQuery.data!.points.length === 1
+                          ? 210
+                          : 20 + (idx / Math.max(1, trendQuery.data!.points.length - 1)) * 380;
+                      const y = 100 - (pt.overall / 100) * 80;
+                      return (
+                        <g key={pt.date}>
+                          <circle cx={x} cy={y} r="4" className="fill-primary" />
+                          <text
+                            x={x}
+                            y={114}
+                            textAnchor="middle"
+                            className="fill-muted-foreground text-[9px]"
+                          >
+                            {pt.date.slice(5)}
+                          </text>
+                        </g>
+                      );
+                    })}
+                  </svg>
+                  {trendQuery.data.weakestAreas.length > 0 && (
+                    <div className="space-y-1.5">
+                      <p className="text-xs font-semibold text-foreground">Top 3 weakest areas</p>
+                      <div className="flex flex-wrap gap-2">
+                        {trendQuery.data.weakestAreas.map((w) => (
+                          <Badge key={w.topic} variant="outline">
+                            {w.topic}: {w.score}% ({w.attempts} attempts)
+                          </Badge>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="rounded-xl border border-dashed border-border bg-muted/40 p-4 text-xs text-muted-foreground">
+                  Complete practice evaluations to start recording daily readiness trend snapshots.
+                </p>
               )}
             </CardContent>
           </Card>
