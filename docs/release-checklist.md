@@ -66,3 +66,17 @@ Run this list for every production release. Migrations in this repository are ad
 - [ ] Mark a job Interested, then check Settings → Recommendations → Reset recommendations clears the learning.
 - [ ] Report a job: it disappears for the reporter only; Admin → System shows the report in "Job reports"; Confirm on a SCAM report makes the job HIGH risk, Dismiss leaves it unchanged.
 - [ ] Account erasure with test accounts removes the follows, reports and discovery profile.
+
+## Phase 26 — Personal AI Career Agent smoke test
+
+- [ ] Apply migration `20261227090000_phase26_career_agent` (`cd backend && node check-migrations.mjs` prints `No difference detected.`).
+- [ ] Open `/agent` with AI off (built-in deterministic mode) and run the six core prompts:
+  - "Find the best backend jobs for my profile"
+  - "Why am I getting low match scores?"
+  - "Which skills should I learn next?"
+  - "Prepare me for a React interview tomorrow"
+  - "Explain Redis and BullMQ using my actual project"
+  - "What should I focus on this week?"
+- [ ] Confirm one proposed action card (`SAVE_JOB` or `CREATE_SAVED_SEARCH`) and verify it executes once cleanly without triggering Auto-Apply.
+- [ ] Save a suggested memory (or add a memory manually), edit it, and delete/clear it under Memory & Settings.
+- [ ] Verify Today / This Week Plan and Career Roadmap tabs load without errors or console warnings.

@@ -321,6 +321,8 @@ const envSchema = z
     GITHUB_ANALYSIS_BUDGET_MS: intFlag(1000, 55000, 25000),
     RESUME_DERIVED_FREE: intFlag(0, 100, 3),
     RESUME_DERIVED_PAID: intFlag(0, 10000, 0),
+    AGENT_AI_DAILY_FREE: intFlag(0, 500, 5),
+    AGENT_AI_DAILY_PAID: intFlag(0, 5000, 50),
     PROJECT_REPOS_FREE: intFlag(0, 100, 3),
     PROJECT_REPOS_PAID: intFlag(0, 100, 10),
     PROJECT_ANALYSES_PER_DAY: intFlag(1, 100, 5),

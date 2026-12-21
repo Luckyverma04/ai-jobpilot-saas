@@ -51,6 +51,11 @@ model User {
   digestDeliveries     DigestDelivery[]
   projectRepositories  ProjectRepository[]
   projectAnalysisRuns  ProjectAnalysisRun[]
+  agentConversations   AgentConversation[]
+  agentMessages        AgentMessage[]
+  agentPendingActions  AgentPendingAction[]
+  agentMemories        AgentMemory[]
+  agentSettings        AgentSettings?
 
   resumes            Resume[]
   resumeVersions     ResumeVersion[]
@@ -1618,4 +1623,135 @@ model JobReport {
   @@unique([userId, jobId])
   @@index([status, createdAt])
   @@index([jobId, reason])
+}
+
+// Phase 26: Personal AI Career Agent
+enum AgentMessageRole {
+  USER
+  ASSISTANT
+  TOOL
+}
+
+enum AgentEngine {
+  DETERMINISTIC
+  AI
+}
+
+enum AgentActionType {
+  SAVE_JOB
+  HIDE_JOB
+  CREATE_APPLICATION
+  ADD_NOTE
+  CREATE_SAVED_SEARCH
+  FOLLOW_COMPANY
+  CREATE_REMINDER
+}
+
+enum AgentActionStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  EXPIRED
+}
+
+enum AgentMemoryKind {
+  PREFERENCE
+  GOAL
+  FACT
+  CONSTRAINT
+}
+
+enum AgentMemorySource {
+  USER
+  AGENT_SUGGESTED
+}
+
+model AgentConversation {
+  id             String               @id @default(uuid()) @db.Uuid
+  userId         String               @db.Uuid
+  user           User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title          String               @db.VarChar(120)
+  summary        String?              @db.Text
+  archivedAt     DateTime?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  messages       AgentMessage[]
+  pendingActions AgentPendingAction[]
+
+  @@unique([id, userId])
+  @@index([userId, updatedAt])
+  @@index([userId, archivedAt, updatedAt])
+}
+
+model AgentMessage {
+  id                String            @id @default(uuid()) @db.Uuid
+  conversationId    String            @db.Uuid
+  userId            String            @db.Uuid
+  conversation      AgentConversation @relation(fields: [conversationId, userId], references: [id, userId], onDelete: Cascade)
+  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role              AgentMessageRole
+  content           String            @db.Text
+  dataSummary       String?           @db.Text
+  suggestion        String?           @db.Text
+  citations         Json              @default("[]")
+  actions           Json              @default("[]")
+  suggestedMemories Json              @default("[]")
+  intent            String?           @db.VarChar(48)
+  engine            AgentEngine       @default(DETERMINISTIC)
+  tokens            Int?
+  createdAt         DateTime          @default(now())
+
+  @@index([conversationId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model AgentPendingAction {
+  id             String            @id @default(uuid()) @db.Uuid
+  userId         String            @db.Uuid
+  conversationId String            @db.Uuid
+  user           User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversation   AgentConversation @relation(fields: [conversationId, userId], references: [id, userId], onDelete: Cascade)
+  type           AgentActionType
+  title          String            @db.VarChar(160)
+  description    String            @db.VarChar(400)
+  payload        Json
+  payloadHash    String            @db.VarChar(64)
+  status         AgentActionStatus @default(PENDING)
+  result         Json?
+  expiresAt      DateTime
+  confirmedAt    DateTime?
+  cancelledAt    DateTime?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@unique([id, userId])
+  @@index([userId, conversationId, createdAt])
+  @@index([userId, status, expiresAt])
+}
+
+model AgentMemory {
+  id        String            @id @default(uuid()) @db.Uuid
+  userId    String            @db.Uuid
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      AgentMemoryKind
+  text      String            @db.VarChar(300)
+  source    AgentMemorySource @default(USER)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  @@unique([id, userId])
+  @@index([userId, updatedAt])
+}
+
+model AgentSettings {
+  userId         String   @id @db.Uuid
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  memoryEnabled  Boolean  @default(true)
+  cachedPlanDate String?  @db.VarChar(16)
+  cachedDayPlan  Json?
+  cachedWeekPlan Json?
+  dailyAiDate    String?  @db.VarChar(16)
+  dailyAiCount   Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 }

@@ -17,6 +17,7 @@ import { Router } from 'express';
 import { healthRouter } from '../modules/health/health.routes.js';
 
 import { authRouter } from '../modules/auth/auth.routes.js';
+import { agentRouter } from '../modules/agent/agent.routes.js';
 import { depthRouter, projectsRouter } from '../modules/projects/projects.routes.js';
 import { profileRouter } from '../modules/profiles/profile.routes.js';
 import { env } from '../config/env.js';
@@ -40,6 +41,7 @@ apiV1Router.use(
     '/onboarding',
     '/applications',
     '/automation',
+    '/agent',
     '/matches',
     '/auth',
     '/profile',
@@ -85,6 +87,7 @@ apiV1Router.use('/job-sources', sourceRouter);
 apiV1Router.use('/matches', matchingRouter);
 apiV1Router.use('/applications', applicationsRouter);
 apiV1Router.use('/automation', automationRouter);
+apiV1Router.use('/agent', agentRouter);
 apiV1Router.use('/billing', billingRouter);
 apiV1Router.use('/interview', interviewRouter);
 apiV1Router.use('/projects/repositories', projectsRouter);

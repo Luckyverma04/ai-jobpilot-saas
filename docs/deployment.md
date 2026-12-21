@@ -263,3 +263,17 @@ Personalization and community features:
 - `CompanyWatch`: `GET /api/v1/jobs/companies/watched`, `POST`/`DELETE /api/v1/jobs/companies/:key/watch`, the `watchedOnly` search filter, and a "New at companies you follow" section in the digest, collected with one batched query per user.
 - `JobReport`: `POST /api/v1/jobs/:jobId/report` (rate limited) hides the job for the reporter at once. Admins review the queue with `GET /api/v1/admin/job-reports` and `PATCH /api/v1/admin/job-reports/:id` (`{"action":"CONFIRM"|"DISMISS"}`; confirming a SCAM report makes the job HIGH risk, confirming EXPIRED expires it). Jobs are never deleted by reports.
 - Account erasure removes `DiscoveryProfile`, `CompanyWatch` and `JobReport` rows of the erased user.
+
+## Phase 26 — Personal AI Career Agent
+
+Migration `20261227090000_phase26_career_agent` is additive only: new enums (`AgentMessageRole`, `AgentEngine`, `AgentActionType`, `AgentActionStatus`, `AgentMemoryKind`, `AgentMemorySource`) and tables (`AgentConversation`, `AgentMessage`, `AgentPendingAction`, `AgentMemory`, `AgentSettings`). Apply it (`prisma migrate deploy`) and regenerate Prisma before serving `/api/v1/agent` routes.
+
+| Variable | Default | Range | Purpose |
+| --- | --- | --- | --- |
+| `AGENT_AI_DAILY_FREE` | `5` | `0–500` | Daily AI-enhanced Career Agent messages for FREE plan users (built-in deterministic mode stays unlimited). |
+| `AGENT_AI_DAILY_PAID` | `50` | `0–5000` | Daily AI-enhanced Career Agent messages for paid plan users (`PRO` / `SCALE`). |
+
+- AI-enhanced responses use `structuredWithMeta` with `freeOnly: true` / `pool: FREE`, wrapped in `reserveCredits` / `settleCredits` / `releaseCredits` (`AI_CAREER_AGENT: 1` credit). Failed AI responses release credits and fall back to deterministic answers.
+- Private GitHub repositories (`topic: 'private-github'`, `visibility: 'PRIVATE'`) are excluded from all external AI prompt payloads.
+- Write actions (`SAVE_JOB`, `HIDE_JOB`, `CREATE_APPLICATION`, `ADD_NOTE`, `CREATE_SAVED_SEARCH`, `FOLLOW_COMPANY`, `CREATE_REMINDER`) require explicit confirmation via `/api/v1/agent/actions/:id/confirm` and never touch Auto-Apply.
+- Account erasure deletes `AgentPendingAction`, `AgentMessage`, `AgentConversation`, `AgentMemory`, and `AgentSettings` rows of the erased user.

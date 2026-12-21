@@ -19,3 +19,4 @@ export * from './exercises.js';
 export * from './retention.js';
 export * from './projects.js';
 export * from './resumeStudio.js';
+export * from './agent.js';

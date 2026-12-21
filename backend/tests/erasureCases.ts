@@ -186,6 +186,35 @@ export function erasureTests(database: () => PrismaClient) {
           context: { answer: 'private' },
         },
       });
+      const agentConv = await db.agentConversation.create({
+        data: { userId: id, title: 'Private conversation' },
+      });
+      await db.agentMessage.create({
+        data: {
+          conversationId: agentConv.id,
+          userId: id,
+          role: 'USER',
+          content: 'Private career message',
+        },
+      });
+      await db.agentPendingAction.create({
+        data: {
+          userId: id,
+          conversationId: agentConv.id,
+          type: 'FOLLOW_COMPANY',
+          title: 'Follow Private Co',
+          description: 'Follow',
+          payload: { companyKey: 'private co' },
+          payloadHash: 'c'.repeat(64),
+          expiresAt: new Date(Date.now() + 60_000),
+        },
+      });
+      await db.agentMemory.create({
+        data: { userId: id, kind: 'GOAL', text: 'Private career goal', source: 'USER' },
+      });
+      await db.agentSettings.create({
+        data: { userId: id, memoryEnabled: false },
+      });
     }
     const receipt = await db.billingEvent.create({
       data: {
@@ -236,6 +265,11 @@ export function erasureTests(database: () => PrismaClient) {
         db.projectAnalysisRun.count(filter),
         db.workspaceActivity.count(filter),
         db.aiTaskCheckpoint.count(filter),
+        db.agentConversation.count(filter),
+        db.agentMessage.count(filter),
+        db.agentPendingAction.count(filter),
+        db.agentMemory.count(filter),
+        db.agentSettings.count(filter),
         db.job.count({ where: { importedById: id } }),
         db.resume.count(filter),
         db.resumeAnalysis.count(filter),

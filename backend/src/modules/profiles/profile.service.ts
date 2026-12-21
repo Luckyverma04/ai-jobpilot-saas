@@ -113,6 +113,11 @@ export async function remove(userId: string) {
       await tx.interviewResourceSave.deleteMany({ where });
       await tx.knowledgeDocument.deleteMany({ where }); // cascades to chunks and dependent saves
       await tx.aiTaskCheckpoint.deleteMany({ where });
+      await tx.agentPendingAction.deleteMany({ where });
+      await tx.agentMessage.deleteMany({ where });
+      await tx.agentConversation.deleteMany({ where });
+      await tx.agentMemory.deleteMany({ where });
+      await tx.agentSettings.deleteMany({ where });
       await tx.aiOperationLedger.deleteMany({ where });
       await tx.aiRequestLog.updateMany({ where, data: { userId: null } });
       await tx.aiProviderUsage.deleteMany({

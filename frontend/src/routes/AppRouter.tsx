@@ -30,6 +30,7 @@ const InterviewLibraryPage = lazy(() => import('@/pages/InterviewLibraryPage'));
 const InterviewProjectsPage = lazy(() => import('@/pages/InterviewProjectsPage'));
 const RepositoryPage = lazy(() => import('@/pages/RepositoryPage'));
 const InterviewMockPage = lazy(() => import('@/pages/InterviewMockPage'));
+const CareerAgentPage = lazy(() => import('@/pages/CareerAgentPage'));
 import Automation from '@/pages/AutomationPage';
 
 export function ProtectedRoute() {
@@ -86,6 +87,7 @@ export function AppRouter() {
         <Route element={<ProtectedRoute />}>
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/agent" element={<CareerAgentPage />} />
           <Route path="/jobs" element={<JobsPage />} />
           <Route path="/preferences" element={<PreferencesPage />} />
           <Route path="/matching" element={<Navigate to="/matches" replace />} />

@@ -12,6 +12,7 @@ export const ActivityInput = z.strictObject({
     '/billing',
     '/admin',
     '/automation',
+    '/agent',
     '/interview',
     '/interview/questions',
     '/interview/jobs',

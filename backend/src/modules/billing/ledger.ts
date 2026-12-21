@@ -29,6 +29,7 @@ export const AI_CREDIT_COSTS = {
   AI_INTERVIEW_PROJECT_GUIDE: 1,
   AI_INTERVIEW_MOCK_SESSION: 1,
   AI_INTERVIEW_ANSWER_EVAL: 1,
+  AI_CAREER_AGENT: 1,
 } as const;
 
 export const DEFAULT_PLAN_ENTITLEMENTS: Record<PlanCode, PlanEntitlementsDto> = {
