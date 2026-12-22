@@ -62,7 +62,7 @@ export function ThemeToggle({ className }: { className?: string }) {
         <div
           role="menu"
           aria-label="Choose color theme"
-          className="absolute right-0 z-50 mt-2 w-56 rounded-xl border border-border bg-card/95 p-1.5 text-card-foreground shadow-lg backdrop-blur-md"
+          className="absolute right-0 z-50 mt-2 w-56 rounded-xl border border-border bg-card/95 p-1.5 text-card-foreground shadow-lg"
         >
           {OPTIONS.map((opt) => {
             const Icon = opt.icon;

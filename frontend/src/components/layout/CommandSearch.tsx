@@ -135,7 +135,7 @@ export function CommandSearch({
             if (e.target === e.currentTarget) setOpen(false);
           }}
         >
-          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-border bg-card/95 text-card-foreground shadow-2xl backdrop-blur-xl">
+          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-border bg-card/95 text-card-foreground shadow-2xl">
             <div className="flex items-center gap-2 border-b border-border px-3.5 py-2.5">
               <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               <input

@@ -454,7 +454,7 @@ function PreferencesForm({
           </CardContent>
         </Card>
       </fieldset>
-      <div className="save-strip sticky bottom-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4 shadow-md backdrop-blur-md">
+      <div className="save-strip sticky bottom-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4 shadow-md">
         <div className="text-sm">
           {save.error ? (
             <p role="alert" className="text-destructive">

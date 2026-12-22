@@ -246,7 +246,7 @@ function Cover() {
     <>
       <section className="grid items-center gap-16 pb-10 pt-4 lg:grid-cols-[1.1fr_1fr] lg:gap-10 lg:pt-10">
         <div className="fd-enter">
-          <p className="inline-flex items-center gap-2 rounded-full border border-border bg-card/70 px-3 py-1 text-sm font-medium text-muted-foreground backdrop-blur">
+          <p className="inline-flex items-center gap-2 rounded-full border border-border bg-card/70 px-3 py-1 text-sm font-medium text-muted-foreground">
             <Sparkles className="h-3.5 w-3.5 text-aurora" aria-hidden="true" />
             AI career workspace
           </p>
@@ -352,7 +352,7 @@ export default function Public({ page }: { page: 'landing' | 'help' | 'demo' }) 
       <a href="#content" className="sr-only focus:not-sr-only">
         Skip to content
       </a>
-      <header className="sticky top-0 z-30 border-b border-border/60 bg-background/70 backdrop-blur-xl">
+      <header className="sticky top-0 z-30 border-b border-border/60 bg-background/70">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
           <Link to="/" className="rounded-lg">
             <Brand />

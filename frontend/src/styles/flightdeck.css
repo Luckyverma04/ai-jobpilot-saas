@@ -6,19 +6,44 @@
  * prefers-reduced-motion.
  */
 
-/* ---------- Backdrop ---------- */
-.fd-dot-grid {
-  background-image: radial-gradient(
-    color-mix(in srgb, var(--primary) 22%, transparent) 1px,
-    transparent 1.2px
-  );
-  background-size: 22px 22px;
-  mask-image: radial-gradient(ellipse 80% 70% at 70% 20%, #000 10%, transparent 75%);
-  -webkit-mask-image: radial-gradient(ellipse 80% 70% at 70% 20%, #000 10%, transparent 75%);
-  opacity: 0.55;
+/* ---------- Backdrop: one mood per feature ----------
+ * Layers (all static, painted once; the fixed layer is isolated so scrolling never repaints it):
+ *   .fd-mesh     two soft colour washes in the feature's own hues
+ *   .fd-texture  a feature-specific pattern adapted from 21st.dev "BG Patterns"
+ *   .fd-scene    the feature's SVG chart scene, recoloured with the feature hues
+ *   .fd-veil     calms the centre so content stays readable
+ */
+.fd-backdrop {
+  contain: strict;
+  transform: translateZ(0);
 }
-.dark .fd-dot-grid {
-  opacity: 0.4;
+:where([data-feature]) {
+  --hue-a: var(--primary);
+  --hue-b: var(--aurora);
+  --mesh: 22%;
+  --ink: color-mix(in srgb, var(--hue-a) 20%, transparent);
+  --tex: radial-gradient(var(--ink) 1px, transparent 1.2px);
+  --tex-size: 22px 22px;
+  --tex-mask: radial-gradient(ellipse 80% 70% at 70% 15%, #000 15%, transparent 75%);
+}
+.dark :where([data-feature]) {
+  --mesh: 26%;
+}
+/* Recolour the SVG scene to the feature hues (scoped to the backdrop only). */
+.fd-backdrop .fd-scene {
+  --primary: var(--hue-a);
+  --aurora: var(--hue-b);
+}
+.fd-mesh {
+  background:
+    radial-gradient(60% 55% at 88% 0%, color-mix(in srgb, var(--hue-a) var(--mesh), transparent), transparent 70%),
+    radial-gradient(50% 50% at 0% 100%, color-mix(in srgb, var(--hue-b) var(--mesh), transparent), transparent 70%);
+}
+.fd-texture {
+  background-image: var(--tex);
+  background-size: var(--tex-size);
+  mask-image: var(--tex-mask);
+  -webkit-mask-image: var(--tex-mask);
 }
 .fd-veil {
   background: radial-gradient(
@@ -27,37 +52,136 @@
     transparent 85%
   );
 }
-@media (prefers-reduced-motion: no-preference) {
-  .fd-route {
-    animation: fd-dash 18s linear infinite;
-  }
-  .fd-pulse {
-    animation: fd-pulse 4.5s ease-in-out infinite;
-    transform-box: fill-box;
-    transform-origin: center;
-  }
+/* Landing hero reuses the dot texture on its own. */
+.fd-dot-grid {
+  background-image: radial-gradient(color-mix(in srgb, var(--primary) 22%, transparent) 1px, transparent 1.2px);
+  background-size: 22px 22px;
+  mask-image: radial-gradient(ellipse 80% 70% at 70% 20%, #000 10%, transparent 75%);
+  -webkit-mask-image: radial-gradient(ellipse 80% 70% at 70% 20%, #000 10%, transparent 75%);
+  opacity: 0.55;
 }
-@keyframes fd-dash {
-  to {
-    stroke-dashoffset: -220;
-  }
+
+/* Dashboard: cockpit. Pilot blue + violet, fine square grid. */
+[data-feature='dashboard'],
+[data-feature='app'] {
+  --tex: linear-gradient(to right, var(--ink) 1px, transparent 1px), linear-gradient(to bottom, var(--ink) 1px, transparent 1px);
+  --tex-size: 40px 40px;
+  --ink: color-mix(in srgb, var(--hue-a) 9%, transparent);
 }
-@keyframes fd-pulse {
-  0%,
-  100% {
-    opacity: 0.35;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.9;
-    transform: scale(1.6);
-  }
+/* Jobs: world map. Sky blue + teal, map dots. */
+[data-feature='jobs'] {
+  --hue-a: #0ea5e9;
+  --tile-fg: #fff;
+  --hue-b: #14b8a6;
+  --tex: radial-gradient(var(--ink) 1.3px, transparent 1.5px);
+  --tex-size: 16px 16px;
+  --tex-mask: radial-gradient(ellipse 70% 80% at 80% 40%, #000 10%, transparent 72%);
+}
+/* Matches: targeting. Violet + fuchsia, crosshair plus marks. */
+[data-feature='matches'] {
+  --hue-a: #7c3aed;
+  --tile-fg: #fff;
+  --hue-b: #db2777;
+  --ink: color-mix(in srgb, var(--hue-a) 32%, transparent);
+}
+[data-feature='matches'] .fd-texture {
+  background-image:
+    linear-gradient(to right, transparent 15.5px, var(--ink) 15.5px 16.5px, transparent 16.5px),
+    linear-gradient(to bottom, transparent 15.5px, var(--ink) 15.5px 16.5px, transparent 16.5px);
+  background-size: 32px 32px;
+  mask-image: radial-gradient(circle at 16px 16px, #000 4.5px, transparent 5px), var(--tex-mask);
+  mask-size: 32px 32px, 100% 100%;
+  mask-repeat: repeat, no-repeat;
+  mask-composite: intersect;
+  -webkit-mask-image: radial-gradient(circle at 16px 16px, #000 4.5px, transparent 5px), var(--tex-mask);
+  -webkit-mask-size: 32px 32px, 100% 100%;
+  -webkit-mask-repeat: repeat, no-repeat;
+  -webkit-mask-composite: source-in;
+}
+/* Resume: paper. Warm amber + rose, ruled notebook lines. */
+[data-feature='resume'] {
+  --hue-a: #d97706;
+  --tile-fg: #fff;
+  --hue-b: #e11d48;
+  --tex: linear-gradient(to bottom, var(--ink) 1px, transparent 1px);
+  --tex-size: 100% 30px;
+  --ink: color-mix(in srgb, var(--hue-a) 14%, transparent);
+  --tex-mask: linear-gradient(to right, transparent 5%, #000 45%, transparent 98%);
+}
+/* Interview: sound. Coral + indigo, vertical waveform bars. */
+[data-feature='interview'] {
+  --hue-a: #f43f5e;
+  --tile-fg: #fff;
+  --hue-b: #6366f1;
+  --tex: linear-gradient(to right, var(--ink) 2px, transparent 2px);
+  --tex-size: 14px 100%;
+  --ink: color-mix(in srgb, var(--hue-a) 12%, transparent);
+  --tex-mask: radial-gradient(ellipse 55% 30% at 75% 30%, #000 0%, transparent 100%);
+}
+/* Career Agent: thinking. Aurora violet + cyan, large soft dots. */
+[data-feature='agent'] {
+  --hue-a: #8b5cf6;
+  --tile-fg: #fff;
+  --hue-b: #06b6d4;
+  --tex: radial-gradient(var(--ink) 2px, transparent 2.4px);
+  --tex-size: 34px 34px;
+  --tex-mask: radial-gradient(circle at 50% 35%, #000 0%, transparent 60%);
+}
+/* Applications: pipeline. Runway green + blue, diagonal lane stripes. */
+[data-feature='applications'] {
+  --hue-a: #059669;
+  --tile-fg: #fff;
+  --hue-b: #2563eb;
+  --tex: repeating-linear-gradient(45deg, var(--ink) 0 1px, transparent 1px 18px);
+  --tex-size: auto;
+  --ink: color-mix(in srgb, var(--hue-a) 16%, transparent);
+  --tex-mask: linear-gradient(to bottom, #000, transparent 70%);
+}
+/* Billing: ledger. Gold + emerald, soft checkerboard. */
+[data-feature='billing'] {
+  --hue-a: #ca8a04;
+  --tile-fg: #fff;
+  --hue-b: #059669;
+  --tex:
+    linear-gradient(45deg, var(--ink) 25%, transparent 25%), linear-gradient(-45deg, var(--ink) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--ink) 75%), linear-gradient(-45deg, transparent 75%, var(--ink) 75%);
+  --tex-size: 28px 28px;
+  --ink: color-mix(in srgb, var(--hue-a) 6%, transparent);
+  --tex-mask: linear-gradient(to left, #000, transparent 75%);
+}
+/* Admin: telemetry. Cyan + slate blue, tight technical grid. */
+[data-feature='admin'] {
+  --hue-a: #0891b2;
+  --tile-fg: #fff;
+  --hue-b: #475569;
+  --tex: linear-gradient(to right, var(--ink) 1px, transparent 1px), linear-gradient(to bottom, var(--ink) 1px, transparent 1px);
+  --tex-size: 16px 16px;
+  --ink: color-mix(in srgb, var(--hue-a) 10%, transparent);
+  --tex-mask: linear-gradient(to bottom, #000 10%, transparent 80%);
+}
+/* Profile: identity. Rose + violet, concentric rings. */
+[data-feature='profile'] {
+  --hue-a: #db2777;
+  --tile-fg: #fff;
+  --hue-b: #7c3aed;
+  --tex: repeating-radial-gradient(circle at 85% 20%, var(--ink) 0 1px, transparent 1px 36px);
+  --tex-size: auto;
+  --ink: color-mix(in srgb, var(--hue-a) 16%, transparent);
+  --tex-mask: radial-gradient(circle at 85% 20%, #000 10%, transparent 65%);
+}
+/* Automation: gears. Orange + amber, horizontal scan lines. */
+[data-feature='automation'] {
+  --hue-a: #ea580c;
+  --tile-fg: #fff;
+  --hue-b: #f59e0b;
+  --tex: repeating-linear-gradient(-45deg, var(--ink) 0 1px, transparent 1px 12px);
+  --tex-size: auto;
+  --ink: color-mix(in srgb, var(--hue-a) 14%, transparent);
 }
 
 /* ---------- Surfaces ---------- */
 .pilot-workspace > div > header {
-  background: color-mix(in srgb, var(--background) 82%, transparent);
-  backdrop-filter: saturate(1.4) blur(14px);
+  background: color-mix(in srgb, var(--background) 96%, transparent);
 }
 .pilot-workspace aside {
   background: color-mix(in srgb, var(--card) 92%, var(--background));
@@ -78,8 +202,8 @@
   position: relative;
   overflow: hidden;
   background:
-    radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--primary) 12%, transparent) 0%, transparent 55%),
-    radial-gradient(90% 120% at 0% 100%, color-mix(in srgb, var(--aurora) 9%, transparent) 0%, transparent 60%),
+    radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--hue-a, var(--primary)) 16%, transparent) 0%, transparent 55%),
+    radial-gradient(90% 120% at 0% 100%, color-mix(in srgb, var(--hue-b, var(--aurora)) 12%, transparent) 0%, transparent 60%),
     var(--card);
 }
 .fd-page-header::after {
@@ -87,13 +211,13 @@
   position: absolute;
   inset: auto 0 0 0;
   height: 2px;
-  background: linear-gradient(90deg, var(--primary), var(--aurora) 55%, transparent);
+  background: linear-gradient(90deg, var(--hue-a, var(--primary)), var(--hue-b, var(--aurora)) 55%, transparent);
   opacity: 0.55;
 }
 .fd-icon-tile {
-  background: linear-gradient(140deg, var(--primary), var(--aurora));
-  color: var(--primary-foreground);
-  box-shadow: 0 10px 24px -12px color-mix(in srgb, var(--primary) 80%, transparent);
+  background: linear-gradient(140deg, var(--hue-a, var(--primary)), var(--hue-b, var(--aurora)));
+  color: var(--tile-fg, var(--primary-foreground));
+  box-shadow: 0 10px 24px -12px color-mix(in srgb, var(--hue-a, var(--primary)) 80%, transparent);
 }
 
 /* Interactive cards: one quiet lift, only on hover-capable pointers. */
@@ -354,8 +478,7 @@
   color: transparent;
 }
 .fd-glass {
-  background: color-mix(in srgb, var(--card) 78%, transparent);
-  backdrop-filter: blur(16px) saturate(1.3);
+  background: color-mix(in srgb, var(--card) 94%, transparent);
   border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
 }
 @media (prefers-reduced-motion: no-preference) {

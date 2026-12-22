@@ -124,7 +124,7 @@ export function ImportJobs() {
     },
   });
   return (
-    <section className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
+    <section className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-start gap-3">
           <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">

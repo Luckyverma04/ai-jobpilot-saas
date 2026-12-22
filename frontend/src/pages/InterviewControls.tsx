@@ -97,7 +97,7 @@ export function InterviewControls() {
         </label>
       ));
   return (
-    <section className="space-y-4 rounded-2xl border border-border bg-card p-5 text-sm shadow-sm backdrop-blur-md">
+    <section className="space-y-4 rounded-2xl border border-border bg-card p-5 text-sm shadow-sm">
       <h2 className="text-xl font-bold">Interview controls</h2>
       <p>
         {d.sessions} sessions · {d.evaluations} assessments · {d.failures} failed operations ·{' '}

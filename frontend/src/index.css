@@ -261,7 +261,6 @@
   border: 1px solid var(--border);
   border-radius: 1rem;
   background: var(--card);
-  backdrop-filter: blur(12px);
 }
 .placeholders b,
 .placeholders i {

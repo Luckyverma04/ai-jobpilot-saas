@@ -1,7 +1,11 @@
 import { memo, type ReactNode } from 'react';
 
 /**
- * Flight Deck backgrounds: original, hand-built SVG "chart" scenes, one per feature.
+ * Flight Deck backgrounds, one per feature. Each feature has its own colour mood
+ * (a static mesh wash), its own texture (CSS patterns adapted from the 21st.dev
+ * "BG Patterns" component: dots, grid, ruled lines, crosshairs, stripes, rings) and
+ * its own original SVG chart scene. Everything is static, so scrolling stays smooth;
+ * see styles/flightdeck.css for the per-feature settings.
  * Pure vector, no network or image requests, decorative only (aria-hidden), and kept
  * at low contrast so they never compete with data. Colours come from theme tokens, so
  * every palette and light/dark mode is supported automatically.
@@ -73,7 +77,7 @@ function Contours({ cx, cy, rings = 7, step = 46 }: { cx: number; cy: number; ri
 function Route({ d, points }: { d: string; points: [number, number][] }) {
   return (
     <g>
-      <path d={d} fill="none" stroke="var(--primary)" strokeOpacity="0.32" strokeWidth="1.6" strokeDasharray="2 9" strokeLinecap="round" className="fd-route" />
+      <path d={d} fill="none" stroke="var(--primary)" strokeOpacity="0.32" strokeWidth="1.6" strokeDasharray="2 9" strokeLinecap="round" />
       {points.map(([x, y], i) => (
         <g key={i}>
           <circle cx={x} cy={y} r="9" fill="var(--primary)" fillOpacity="0.08" />
@@ -108,7 +112,7 @@ function Network({ nodes, edges }: { nodes: [number, number][]; edges: [number, 
         ))}
       </g>
       {nodes.map(([x, y], i) => (
-        <circle key={i} cx={x} cy={y} r={i % 4 === 0 ? 4 : 2.4} fill="var(--aurora)" fillOpacity={i % 4 === 0 ? 0.5 : 0.32} className={i % 4 === 0 ? 'fd-pulse' : undefined} style={{ animationDelay: `${(i % 5) * 0.9}s` }} />
+        <circle key={i} cx={x} cy={y} r={i % 4 === 0 ? 4 : 2.4} fill="var(--aurora)" fillOpacity={i % 4 === 0 ? 0.5 : 0.32} />
       ))}
     </g>
   );
@@ -227,8 +231,8 @@ const SCENES: Record<BackgroundVariant, () => ReactNode> = {
         <ellipse cx={1140} cy={320} rx={220} ry={220} strokeDasharray="2 8" />
         <ellipse cx={1140} cy={320} rx={360} ry={130} transform="rotate(24 1140 320)" strokeOpacity="0.12" />
       </g>
-      <circle cx={1435} cy={224} r="4" fill="var(--aurora)" fillOpacity="0.6" className="fd-pulse" />
-      <circle cx={860} cy={400} r="3" fill="var(--primary)" fillOpacity="0.6" className="fd-pulse" style={{ animationDelay: '1.4s' }} />
+      <circle cx={1435} cy={224} r="4" fill="var(--aurora)" fillOpacity="0.6" />
+      <circle cx={860} cy={400} r="3" fill="var(--primary)" fillOpacity="0.6" />
     </>
   ),
   applications: () => (
@@ -278,7 +282,7 @@ const SCENES: Record<BackgroundVariant, () => ReactNode> = {
         strokeOpacity="0.35"
         strokeWidth="1.8"
         strokeLinejoin="round"
-        className="fd-route"
+
       />
     </>
   ),
@@ -346,8 +350,9 @@ export function PageBackground({ variant }: { variant: BackgroundVariant }) {
       data-bg-variant={variant}
       className="fd-backdrop pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-background"
     >
-      <div className="fd-dot-grid absolute inset-0" />
-      <SceneArt variant={variant} className="absolute inset-0 h-full w-full" />
+      <div className="fd-mesh absolute inset-0" />
+      <div className="fd-texture absolute inset-0" />
+      <SceneArt variant={variant} className="fd-scene absolute inset-0 h-full w-full" />
       <div className="fd-veil absolute inset-0" />
     </div>
   );

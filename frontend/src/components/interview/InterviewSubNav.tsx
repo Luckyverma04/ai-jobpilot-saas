@@ -307,7 +307,7 @@ export function InterviewSubNav({
       {!sidebarClose && (
         <nav
           aria-label="Interview Preparation sections"
-          className="flex min-w-0 items-center justify-between gap-2 rounded-2xl border border-border bg-card p-2 shadow-sm backdrop-blur-md"
+          className="flex min-w-0 items-center justify-between gap-2 rounded-2xl border border-border bg-card p-2 shadow-sm"
         >
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pb-0.5">
             {sharedTabs.map((tab) => {

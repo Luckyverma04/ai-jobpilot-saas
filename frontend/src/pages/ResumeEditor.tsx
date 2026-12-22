@@ -137,7 +137,7 @@ export function ResumeEditor({
   }
   return (
     <fieldset disabled={busy} className="min-w-0 space-y-4">
-      <div className="rounded-2xl border border-border bg-card p-5 backdrop-blur-md">
+      <div className="rounded-2xl border border-border bg-card p-5">
         <h3 className="mb-4 font-semibold text-foreground">Personal details</h3>
         <Fields keys={basics} row={draft.basics as Row} onChange={(v) => update('basics', v)} />
         <div className="mt-3">
@@ -151,7 +151,7 @@ export function ResumeEditor({
       {Object.entries(sections).map(([section, keys]) => {
         const rows = draft[section] as Row[];
         return (
-          <section className="space-y-3 rounded-2xl border border-border bg-card p-5 backdrop-blur-md" key={section}>
+          <section className="space-y-3 rounded-2xl border border-border bg-card p-5" key={section}>
             <div className="flex items-center justify-between">
               <h3 className="font-semibold text-foreground">
                 {label(section)} ({rows.length})

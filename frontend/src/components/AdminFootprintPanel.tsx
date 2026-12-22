@@ -285,7 +285,7 @@ export function AdminFootprintPanel({
 
   return (
     <section aria-label="Workspace footprint analytics" className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 shadow-sm backdrop-blur-md">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 shadow-sm">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex rounded-lg border border-border bg-muted/50 p-0.5">
             {([7, 14, 30] as const).map((windowDays) => (
@@ -393,19 +393,19 @@ export function AdminFootprintPanel({
       {d && d.available && (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm backdrop-blur-md">
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
               <span className="text-xs font-medium text-muted-foreground">Tracked events ({d.days}d)</span>
               <strong className="mt-1 block text-2xl font-bold tabular-nums text-foreground">
                 {d.totalEvents.toLocaleString()}
               </strong>
             </div>
-            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm backdrop-blur-md">
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
               <span className="text-xs font-medium text-muted-foreground">Active users</span>
               <strong className="mt-1 block text-2xl font-bold tabular-nums text-primary">
                 {d.activeUsers.toLocaleString()}
               </strong>
             </div>
-            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm backdrop-blur-md">
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
               <span className="text-xs font-medium text-muted-foreground">Top route</span>
               <strong className="mt-1 block truncate text-lg font-bold text-foreground">
                 {d.routes[0] ? d.routes[0].label : '—'}
@@ -414,7 +414,7 @@ export function AdminFootprintPanel({
                 {d.routes[0] ? `${d.routes[0].count} visits/events` : 'No route data'}
               </span>
             </div>
-            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm backdrop-blur-md">
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
               <span className="text-xs font-medium text-muted-foreground">Top action</span>
               <strong className="mt-1 block truncate text-lg font-bold text-foreground">
                 {d.actions[0] ? d.actions[0].label : '—'}
@@ -423,7 +423,7 @@ export function AdminFootprintPanel({
                 {d.actions[0] ? `${d.actions[0].count} occurrences` : 'No action data'}
               </span>
             </div>
-            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm backdrop-blur-md">
+            <div className="rounded-2xl border border-border bg-card p-4 shadow-sm">
               <span className="text-xs font-medium text-muted-foreground">Mobile footprint</span>
               <strong className="mt-1 block text-2xl font-bold tabular-nums text-teal-700 dark:text-teal-300">
                 {mobileShare}%
@@ -439,7 +439,7 @@ export function AdminFootprintPanel({
             </div>
           ) : (
             <div className="grid gap-5 lg:grid-cols-2">
-              <section className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
+              <section className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <PieChart size={18} className="text-primary" />
@@ -473,7 +473,7 @@ export function AdminFootprintPanel({
                 />
               </section>
 
-              <section className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
+              <section className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <TrendingUp size={18} className="text-teal-600 dark:text-teal-400" />

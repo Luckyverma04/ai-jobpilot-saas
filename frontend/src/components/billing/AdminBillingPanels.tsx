@@ -63,7 +63,7 @@ export function AdminBillingPanels() {
 
   return (
     <div className="space-y-6">
-      <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
+      <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-semibold text-foreground">Billing reconciliation report</h3>
@@ -129,7 +129,7 @@ export function AdminBillingPanels() {
         )}
       </section>
 
-      <section className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
+      <section className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-semibold text-foreground">Cost-per-user &amp; plan margins (30d)</h3>
@@ -236,7 +236,7 @@ export function AdminBillingPanels() {
         )}
       </section>
 
-      <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
+      <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm">
         <h3 className="font-semibold text-foreground">Promotional coupons</h3>
         <form
           className="flex flex-wrap items-end gap-2 text-xs"

@@ -463,7 +463,7 @@ export function CareerAgentPage() {
 
       {tab === 'chat' && (
         <div className="grid gap-5 lg:grid-cols-[270px_minmax(0,1fr)]">
-          <aside className="hidden rounded-2xl border border-border bg-card p-4 shadow-sm backdrop-blur-md lg:block">
+          <aside className="hidden rounded-2xl border border-border bg-card p-4 shadow-sm lg:block">
             {conversationsList}
           </aside>
 

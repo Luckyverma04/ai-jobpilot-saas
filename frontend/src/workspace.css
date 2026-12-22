@@ -227,7 +227,6 @@
   border-radius: 14px;
   padding: 0.65rem 0.9rem;
   gap: 0.65rem;
-  backdrop-filter: blur(12px);
 }
 .save-strip {
   position: sticky;
@@ -267,7 +266,6 @@
   color: var(--card-foreground);
   border-radius: 16px;
   border: 1px solid var(--border);
-  backdrop-filter: blur(12px);
 }
 .results .pick {
   position: absolute;
@@ -314,7 +312,6 @@
   overflow-y: auto;
   background: var(--card);
   color: var(--card-foreground);
-  backdrop-filter: blur(18px);
 }
 .dark .pilot-workspace :is(dialog.side-sheet, dialog[aria-label='Job details']),
 .dark .pilot-workspace dialog {
@@ -329,7 +326,6 @@
   top: 0;
   padding: 0.95rem 1.25rem;
   background: var(--card);
-  backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
   z-index: 5;
 }

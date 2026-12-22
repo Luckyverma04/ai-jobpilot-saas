@@ -84,7 +84,7 @@ export function WorkspaceSettings() {
   const { options, change } = useOptions(),
     [failed, setFailed] = useState(false);
   return (
-    <section className="space-y-3 rounded-2xl border border-border bg-card p-5 text-card-foreground backdrop-blur-md">
+    <section className="space-y-3 rounded-2xl border border-border bg-card p-5 text-card-foreground">
       <h2 className="text-lg font-semibold text-foreground">Workspace preferences</h2>
       <p className="text-sm text-muted-foreground">
         Saved for this account in this browser. Feed defaults apply when you reopen Jobs or Matches.

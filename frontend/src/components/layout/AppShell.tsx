@@ -110,7 +110,7 @@ function UserMenu({
           <div
             role="menu"
             aria-label="User menu"
-            className="absolute right-0 z-50 mt-2 w-60 rounded-xl border border-border bg-card/95 p-2 text-card-foreground shadow-lg backdrop-blur-md"
+            className="absolute right-0 z-50 mt-2 w-60 rounded-xl border border-border bg-card/95 p-2 text-card-foreground shadow-lg"
           >
             <div className="border-b border-border px-2.5 pb-2 pt-1">
               <p className="truncate text-sm font-semibold text-foreground">
@@ -404,6 +404,7 @@ function AccountShell({ children }: { children: ReactNode }) {
   return (
     <div
       data-screen={location.pathname.split('/').slice(1, 3).join('-') || 'dashboard'}
+      data-feature={bgVariant}
       className="pilot-workspace relative flex min-h-screen bg-transparent text-foreground"
     >
       <a
@@ -419,7 +420,7 @@ function AccountShell({ children }: { children: ReactNode }) {
       <div className="sticky top-0 z-30 hidden h-dvh w-16 shrink-0 lg:block">
         <aside
           className={cn(
-            'absolute inset-y-0 left-0 flex flex-col overflow-hidden border-r border-border bg-card/85 backdrop-blur-xl motion-safe:transition-[width] motion-safe:duration-200',
+            'absolute inset-y-0 left-0 flex flex-col overflow-hidden border-r border-border bg-card/85 motion-safe:transition-[width] motion-safe:duration-200',
             expanded ? 'w-64 shadow-xl' : 'w-16',
           )}
           onPointerEnter={(e) => {
@@ -484,11 +485,11 @@ function AccountShell({ children }: { children: ReactNode }) {
           aria-label="Mobile navigation"
         >
           <div
-            className="fixed inset-0 bg-background/70 backdrop-blur-sm"
+            className="fixed inset-0 bg-background/70"
             onClick={() => setMobileNavOpen(false)}
             aria-hidden="true"
           />
-          <aside className="relative z-10 flex w-72 max-w-[85vw] flex-col border-r border-border bg-card/95 backdrop-blur-xl">
+          <aside className="relative z-10 flex w-72 max-w-[85vw] flex-col border-r border-border bg-card/95">
             <div className="flex h-16 items-center justify-between border-b border-border px-4">
               <Brand />
               <Button
@@ -540,7 +541,7 @@ function AccountShell({ children }: { children: ReactNode }) {
 
       {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-2 border-b border-border bg-card/80 px-4 backdrop-blur-xl sm:px-6">
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-2 border-b border-border bg-card/80 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
             <Button
               variant="outline"

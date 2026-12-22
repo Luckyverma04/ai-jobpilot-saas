@@ -23,7 +23,7 @@ export function ActivityPanel() {
   });
   const d = report.data;
   return (
-    <section className="min-w-0 space-y-4 rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-sm backdrop-blur-md">
+    <section className="min-w-0 space-y-4 rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-lg font-bold text-foreground">Workspace activity</h2>

@@ -24,7 +24,7 @@ export function InvoicePrintModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="invoice-print-title"
-      className="print-invoice-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+      className="print-invoice-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
     >
       <div className="print-invoice-root max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-card p-6 text-foreground shadow-2xl">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-4">

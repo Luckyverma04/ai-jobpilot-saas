@@ -56,7 +56,7 @@ function Account({ row }: { row: AdminUserDto }) {
   });
   const suspended = row.accountStatus === 'SUSPENDED';
   return (
-    <article className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
+    <article className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm">
       <div className="flex flex-wrap items-center gap-2">
         <strong className="break-all text-foreground">{row.email}</strong>
         <Badge>{row.planCode}</Badge>
@@ -432,7 +432,7 @@ function ProviderCard({
   const busy = saveKey.isPending || updateCfg.isPending || testConn.isPending;
 
   return (
-    <article className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
+    <article className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-card p-5 shadow-sm">
       <div className="space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
@@ -827,7 +827,7 @@ function GeminiKeyPoolSection({
   return (
     <section
       aria-label="Gemini API Keys"
-      className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md"
+      className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -1226,7 +1226,7 @@ function AiControlCenterPanel() {
 
   return (
     <div className="space-y-6">
-      <section className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
+      <section className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-foreground">
@@ -1342,7 +1342,7 @@ function AiControlCenterPanel() {
         onUpdated={invalidate}
       />
 
-      <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
+      <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-semibold text-foreground">Recoverable AI Checkpoints (Last 24h)</h3>
@@ -1433,7 +1433,7 @@ function AiControlCenterPanel() {
         ))}
       </div>
 
-      <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
+      <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold text-foreground">Global Subscription Tier Allowances</h3>
           <select
@@ -1586,7 +1586,7 @@ function AiControlCenterPanel() {
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
+        <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm">
           <h3 className="font-semibold text-foreground">Recent AI Failures</h3>
           {!data.recentFailures.length ? (
             <p className="text-sm text-muted-foreground">No failed AI requests logged.</p>
@@ -1610,7 +1610,7 @@ function AiControlCenterPanel() {
           )}
         </section>
 
-        <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md">
+        <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm">
           <h3 className="font-semibold text-foreground">Sanitized Admin Audit Log</h3>
           {!data.auditEvents.length ? (
             <p className="text-sm text-muted-foreground">No administrative changes recorded yet.</p>
@@ -1852,7 +1852,7 @@ export default function AdminPage() {
               ))}
             </div>
           )}
-          <div className="flex flex-wrap items-end justify-between gap-3 rounded-2xl border border-border bg-card p-4 shadow-sm backdrop-blur-md">
+          <div className="flex flex-wrap items-end justify-between gap-3 rounded-2xl border border-border bg-card p-4 shadow-sm">
             <form
               className="flex flex-1 flex-wrap items-end gap-3"
               onSubmit={(e) => {

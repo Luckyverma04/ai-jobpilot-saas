@@ -9,7 +9,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
     return (
       <main
         role="alert"
-        className="mx-auto mt-20 max-w-md space-y-4 rounded-2xl border border-destructive/30 bg-card p-8 text-foreground shadow-xl backdrop-blur-md"
+        className="mx-auto mt-20 max-w-md space-y-4 rounded-2xl border border-destructive/30 bg-card p-8 text-foreground shadow-xl"
       >
         <h1 className="text-xl font-bold">This page could not load</h1>
         <p className="text-sm text-muted-foreground">

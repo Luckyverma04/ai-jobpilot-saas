@@ -367,7 +367,7 @@ export function ResumePage() {
       {!target && (busy || action.error || action.data) && (
         <div
           className={
-            'sticky top-2 z-10 rounded-xl border border-border bg-card p-3 text-sm shadow-sm backdrop-blur-md ' +
+            'sticky top-2 z-10 rounded-xl border border-border bg-card p-3 text-sm shadow-sm ' +
             (action.error ? 'text-destructive' : 'text-primary')
           }
           role={action.error ? 'alert' : 'status'}
@@ -392,7 +392,7 @@ export function ResumePage() {
       {limits.isLoading && <Loader label="Checking upload limits…" />}
       {list.isLoading && <Loader label="Loading resumes…" />}
       {list.data?.length === 0 && (
-        <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-16 text-center backdrop-blur-md">
+        <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-16 text-center">
           <svg aria-hidden="true" viewBox="0 0 120 96" className="mx-auto mb-5 h-24 w-32">
             <rect x="30" y="10" width="62" height="80" rx="8" fill="var(--card)" stroke="var(--border)" transform="rotate(-8 61 50)" />
             <rect x="34" y="6" width="62" height="80" rx="8" fill="var(--card)" stroke="var(--primary)" strokeOpacity=".35" />
@@ -423,7 +423,7 @@ export function ResumePage() {
               <article
                 key={r.id}
                 className={
-                  'min-w-0 space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md ' +
+                  'min-w-0 space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm ' +
                   (selected === r.id ? 'border-primary ring-1 ring-primary' : '')
                 }
               >

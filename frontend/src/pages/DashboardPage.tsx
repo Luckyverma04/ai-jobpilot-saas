@@ -441,7 +441,7 @@ function Overview({ data }: { data: DashboardAnalyticsDto }) {
         <StatCard label="AI credits remaining" value={k.aiCreditsRemaining} icon={Coins} />
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm text-muted-foreground shadow-sm backdrop-blur-md">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm text-muted-foreground shadow-sm">
         <Link to="/jobs" className="font-medium text-primary hover:underline">
           {k.totalDiscoveredJobs} active catalog {k.totalDiscoveredJobs === 1 ? 'job' : 'jobs'}
         </Link>

@@ -84,7 +84,7 @@ export function SourcesPanel({ sources }: { sources: JobSourceDto[] }) {
     <div className="space-y-5">
       {canManage ? (
         <form
-          className="rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md"
+          className="rounded-2xl border border-border bg-card p-5 shadow-sm"
           onSubmit={(e) => {
             e.preventDefault();
             const parsed = CreateJobSourceSchema.safeParse({
@@ -188,7 +188,7 @@ export function SourcesPanel({ sources }: { sources: JobSourceDto[] }) {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-3.5 shadow-sm backdrop-blur-md">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-3.5 shadow-sm">
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="font-semibold text-foreground">Source health · {sources.length}</h2>
           <Badge variant="success">
@@ -299,7 +299,7 @@ export function SourcesPanel({ sources }: { sources: JobSourceDto[] }) {
           return (
             <article
               key={s.id}
-              className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md transition hover:border-primary/35"
+              className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-card p-5 shadow-sm transition hover:border-primary/35"
             >
               <div className="min-w-0 space-y-2.5">
                 <div className="flex flex-wrap items-start justify-between gap-2">

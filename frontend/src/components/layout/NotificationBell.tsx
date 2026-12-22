@@ -89,7 +89,7 @@ export function NotificationBell() {
       <dialog
         ref={dialog}
         aria-label="Notifications"
-        className="my-0 ml-auto mr-0 h-dvh max-h-dvh w-full max-w-md overflow-auto border-l border-border bg-card text-card-foreground shadow-xl backdrop-blur-xl backdrop:bg-background/60"
+        className="my-0 ml-auto mr-0 h-dvh max-h-dvh w-full max-w-md overflow-auto border-l border-border bg-card text-card-foreground shadow-xl backdrop:bg-background/60"
       >
         <div className="sticky top-0 space-y-4 border-b bg-card p-5">
           <div className="flex items-center justify-between">

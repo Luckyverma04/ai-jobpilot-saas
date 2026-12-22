@@ -17,7 +17,7 @@ import { InterviewSubNav } from '@/components/interview/InterviewSubNav';
 import { useInterviewDashboard, useInterviewFeatures } from '@/components/interview/useInterview';
 import { PageHeader } from '@/components/ui/PagePrimitives';
 
-const panel = 'rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-sm backdrop-blur-md space-y-4';
+const panel = 'rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-sm space-y-4';
 const field = 'field';
 const link = 'font-semibold text-primary hover:underline underline-offset-4';
 function Failure({ error, retry }: { error: Error; retry?: () => void }) {
