@@ -39,7 +39,7 @@ import { env } from '../src/config/env.js';
 import { finishConnection, startConnection } from '../src/modules/ingestion/gmailOAuth.js';
 import { robotsAllow } from '../src/modules/ingestion/jobLinks.js';
 import { runDueIngestion } from '../src/modules/ingestion/scheduled.js';
-import { syncGmail } from '../src/modules/ingestion/sync.js';
+import { lookbackDays, syncGmail } from '../src/modules/ingestion/sync.js';
 import { score } from '../src/modules/matching/matching.service.js';
 
 const api = request(createApp());
@@ -72,7 +72,8 @@ const call = async (
 };
 
 // --- A made-up Google ---------------------------------------------------------------------------
-type Mail = { from: string; subject: string; html?: string; at: string };
+/** `listedAt` lets a test make the listing return an email older than its real date. */
+type Mail = { from: string; subject: string; html?: string; at: string; listedAt?: string };
 const google = {
   mailbox: new Map<string, Mail>(),
   scope: SCOPE,
@@ -116,7 +117,7 @@ async function fakeGoogle(input: string | URL | Request, init: RequestInit = {})
     const after = Number(call.q.match(/after:(\d+)/)![1]) * 1000;
     const from = call.q.match(/ from:(\S+@\S+)$/)?.[1];
     const ids = [...google.mailbox]
-      .filter(([, item]) => Date.parse(item.at) >= after && (!from || item.from.includes(from)))
+      .filter(([, item]) => Date.parse(item.listedAt ?? item.at) >= after && (!from || item.from.includes(from)))
       .map(([id]) => id)
       .sort()
       .reverse();
@@ -241,6 +242,8 @@ afterAll(async () => {
 
 beforeEach(async () => {
   vi.setSystemTime(NOW);
+  // These scenarios cover several weeks of mail. The 7-day default is tested in 'lookback window'.
+  env.EMAIL_SYNC_LOOKBACK_DAYS = 90;
   Object.assign(google, {
     mailbox: new Map(),
     scope: SCOPE,
@@ -779,6 +782,52 @@ describe('scan', () => {
     await syncAll();
     expect((await db.recruitmentSource.findFirstOrThrow()).category).toBe('REGISTRATION');
     expect(await titles()).toEqual(['Web Developer']);
+  });
+});
+
+describe('lookback window', () => {
+  beforeEach(() => {
+    env.EMAIL_SYNC_LOOKBACK_DAYS = 7;
+  });
+
+  it('lists and opens only email from the last 7 days by default', async () => {
+    fill();
+    await connect();
+    const result = await syncAll();
+    expect(result.status).toBe('SUCCEEDED');
+    const since = +NOW - 7 * 86_400_000;
+    const queries = google.calls.filter((item) => item.q).map((item) => item.q!);
+    expect(queries.length).toBeGreaterThan(0);
+    for (const q of queries)
+      expect(Number(q.match(/after:(\d+)/)![1]) * 1000).toBeGreaterThanOrEqual(since - 1000);
+    const recent = [...google.mailbox].filter(([, m]) => Date.parse(m.at) >= since).map(([id]) => id);
+    expect(recent.length).toBeLessThan(google.mailbox.size);
+    expect(opened().length).toBeGreaterThan(0);
+    for (const id of opened()) expect(recent).toContain(id);
+    expect(result.emailsChecked).toBe(recent.length);
+  });
+
+  it('skips an older email the listing still returns, before downloading it', async () => {
+    google.mailbox.set('old', {
+      ...mailOf(shared('wipro'), '2026-11-20T02:00:00Z', wipro(9001, 'Go Developer')),
+      listedAt: '2026-12-20T02:00:00Z',
+    });
+    await connect();
+    expect(await syncAll()).toMatchObject({ status: 'SUCCEEDED', emailsChecked: 0, jobsAdded: 0 });
+    expect(opened()).not.toContain('old');
+    expect(await db.emailMessage.findFirst({ where: { gmailMessageId: 'old' } })).toMatchObject({
+      status: 'IGNORED',
+      errorCode: 'OUTSIDE_WINDOW',
+    });
+    expect(await titles()).toEqual([]);
+  });
+
+  it('caps the admin history setting at the server lookback', () => {
+    expect(lookbackDays(90)).toBe(7);
+    expect(lookbackDays(30)).toBe(7);
+    env.EMAIL_SYNC_LOOKBACK_DAYS = 30;
+    expect(lookbackDays(7)).toBe(7);
+    expect(lookbackDays(90)).toBe(30);
   });
 });
 

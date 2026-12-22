@@ -1,5 +1,5 @@
 import { track } from '@/utils/track';
-import { useEffect, useState } from 'react';
+import { forwardRef, useEffect, useState, type ComponentPropsWithoutRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -14,6 +14,8 @@ import {
 import { INR_AMOUNTS_PAISE } from '@jobpilot/shared';
 import { Brand } from '@/components/Brand';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/Loader';
+import { loadAuthPage } from '@/routes/preload';
 import { SceneArt } from '@/components/layout/PageBackground';
 import { sample } from '@/demo/fixtures';
 import { cn } from '@/utils/cn';
@@ -105,9 +107,9 @@ function Tour() {
       <h1 className="fd-hero-title mt-5 !text-[clamp(2.5rem,6vw,4.5rem)]">Explore JobPilot</h1>
       <p className="mt-3 text-lg text-muted-foreground">
         Demo data –{' '}
-        <Link to="/signup" className="font-semibold text-primary underline-offset-4 hover:underline">
+        <AuthLink to="/signup" className="font-semibold text-primary underline-offset-4 hover:underline">
           sign up to use your own
-        </Link>
+        </AuthLink>
       </p>
       <div className="my-8 flex flex-wrap gap-2" role="group" aria-label="Demo views">
         {sample.map((s, i) => (
@@ -261,9 +263,9 @@ function Cover() {
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Button asChild size="lg" variant="ai" className="h-12 rounded-2xl px-6 text-base">
-              <Link to="/signup">
+              <AuthLink to="/signup">
                 Get started free <ArrowRight size={18} />
-              </Link>
+              </AuthLink>
             </Button>
             <Button asChild variant="outline" size="lg" className="h-12 rounded-2xl px-6 text-base">
               <Link to="/demo">Explore demo</Link>
@@ -340,8 +342,42 @@ function Cover() {
   );
 }
 
+const preloadAuth = () => void loadAuthPage().catch(() => {});
+/** Sign-in / sign-up link: fetches the page on hover or focus and shows a spinner the moment it is
+ * clicked, so the visitor always sees a response even on a slow connection. */
+const AuthLink = forwardRef<HTMLAnchorElement, ComponentPropsWithoutRef<typeof Link>>(
+  function AuthLink({ children, onClick, ...props }, ref) {
+    const [pending, setPending] = useState(false);
+    return (
+      <Link
+        ref={ref}
+        {...props}
+        aria-busy={pending || undefined}
+        onPointerEnter={preloadAuth}
+        onFocus={preloadAuth}
+        onTouchStart={preloadAuth}
+        onClick={(event) => {
+          onClick?.(event);
+          if (!event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey)
+            setPending(true);
+        }}
+      >
+        {pending && <Spinner />}
+        {children}
+      </Link>
+    );
+  },
+);
+
 export default function Public({ page }: { page: 'landing' | 'help' | 'demo' }) {
   useEffect(() => track('view', { page }), [page]);
+  // Fetch the sign-in page while the visitor reads, so the click opens it at once.
+  useEffect(() => {
+    const idle = window.requestIdleCallback ?? ((run: () => void) => window.setTimeout(run, 1200));
+    const cancel = window.cancelIdleCallback ?? window.clearTimeout;
+    const id = idle(preloadAuth);
+    return () => cancel(id);
+  }, []);
   return (
     <div className="fd-public text-foreground">
       <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[56rem] overflow-hidden">
@@ -361,9 +397,9 @@ export default function Public({ page }: { page: 'landing' | 'help' | 'demo' }) 
             <Link to="/help" className="inline-flex min-h-[44px] items-center rounded-lg px-3 hover:bg-accent">
               Help
             </Link>
-            <Link to="/login" className="inline-flex min-h-[44px] items-center rounded-lg px-3 hover:bg-accent">
+            <AuthLink to="/login" className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3 hover:bg-accent">
               Sign in
-            </Link>
+            </AuthLink>
           </nav>
         </div>
       </header>

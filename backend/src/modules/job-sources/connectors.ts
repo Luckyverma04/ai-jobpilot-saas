@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEFAULT_SEARCHES, type SearchQuery } from './searchTargets.js';
 import { convert } from 'html-to-text';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
@@ -14,7 +15,23 @@ import { logger } from '../../config/logger.js';
 import { AppError } from '../../utils/AppError.js';
 import { DEFAULT_MAX_JSON_BYTES, readJson, readText, publicUrl, FeedError } from './http.js';
 
-export type Source = { reserveRequest?: () => Promise<void>; name: string; baseUrl: string; type: DiscoveryPlatform };
+export type Source = {
+  reserveRequest?: () => Promise<void>;
+  name: string;
+  baseUrl: string;
+  type: DiscoveryPlatform;
+  /** Keyword sources search each of these roles (from users' preferences) instead of a fixed one. */
+  queries?: SearchQuery[];
+};
+const searchesFor = (s: Source) => (s.queries?.length ? s.queries : DEFAULT_SEARCHES);
+/** Adds a batch, keeping the first copy of a job that several role searches returned. */
+function addUnique(out: NormalizedJobInput[], seen: Set<string>, batch: NormalizedJobInput[]) {
+  for (const item of batch) {
+    if (seen.has(item.externalId)) continue;
+    seen.add(item.externalId);
+    out.push(item);
+  }
+}
 export interface JobSourceConnector {
   url(board: string): string;
   normalize(payload: unknown, source: Source): NormalizedJobInput[];
@@ -746,11 +763,7 @@ export class PublicJsonFeedConnector extends Connector {
       const budget = { remaining: DEFAULT_MAX_JSON_BYTES };
       const host = inKey ? 'in.jooble.org' : 'jooble.org';
       const endpoint = `https://${host}/api/` + encodeURIComponent(apiKey);
-      const queries = [
-        { keywords: 'software engineer', location: 'India' },
-        { keywords: 'full stack developer', location: 'Bengaluru' },
-        { keywords: 'backend engineer', location: 'Remote' },
-      ];
+      const queries = searchesFor(s).map(({ keywords, location }) => ({ keywords, location }));
       const out: NormalizedJobInput[] = [];
       const seen = new Set<string>();
       let partial = false;
@@ -802,8 +815,28 @@ export class PublicJsonFeedConnector extends Connector {
       const headers: Record<string, string> = directKey
         ? { 'x-api-key': directKey }
         : { 'x-rapidapi-key': rapidKey!, 'x-rapidapi-host': 'jsearch.p.rapidapi.com' };
-      const payload = await readJson(targetUrl, signal, budget, { headers, retries: 0, beforeRequest: s.reserveRequest });
-      return this.normalizeJSearch(payload, s);
+      const out: NormalizedJobInput[] = [];
+      const seen = new Set<string>();
+      let partial = false;
+      let totalInvalid = 0;
+      for (const [i, q] of searchesFor(s).entries()) {
+        if (i > 0) await delay(300, undefined, { signal });
+        const url = new URL(targetUrl);
+        url.searchParams.set('query', `${q.keywords} in ${q.location}`);
+        try {
+          const payload = await readJson(url.href, signal, budget, { headers, retries: 0, beforeRequest: s.reserveRequest });
+          const batch = this.normalizeJSearch(payload, s);
+          totalInvalid += getBatchStats(batch).invalidCount;
+          addUnique(out, seen, batch);
+        } catch (err) {
+          if (out.length > 0) {
+            partial = true;
+            break;
+          }
+          throw err;
+        }
+      }
+      return markBatchMeta(out, totalInvalid, partial);
     }
 
     return super.fetch(s);
@@ -1125,31 +1158,36 @@ export class AdzunaIndiaConnector extends Connector {
     const budget = { remaining: DEFAULT_MAX_JSON_BYTES };
     const out: NormalizedJobInput[] = [];
     const seen = new Set<string>();
-    const maxPages = Math.max(1, Math.min(3, env.ADZUNA_MAX_PAGES));
-    for (let page = 1; page <= maxPages; page++) {
-      if (page > 1) await delay(300, undefined, { signal });
-      const url = new URL('https://api.adzuna.com/v1/api/jobs/in/search/' + page);
-      url.search = new URLSearchParams({
-        app_id: env.ADZUNA_APP_ID,
-        app_key: env.ADZUNA_APP_KEY,
-        what: 'software',
-        results_per_page: '50',
-      }).toString();
-      try {
-        const batch = this.normalize(await readJson(url.href, signal, budget, { retries: 0, beforeRequest: s.reserveRequest }), s);
-        for (const item of batch) {
-          if (!seen.has(item.externalId)) {
-            seen.add(item.externalId);
-            out.push(item);
+    const queries = searchesFor(s);
+    // Several roles share the quota, so each gets one page; a single role may use more.
+    const maxPages = queries.length > 1 ? 1 : Math.max(1, Math.min(3, env.ADZUNA_MAX_PAGES));
+    let partial = false;
+    search: for (const [i, q] of queries.entries()) {
+      for (let page = 1; page <= maxPages; page++) {
+        if (i > 0 || page > 1) await delay(300, undefined, { signal });
+        const url = new URL('https://api.adzuna.com/v1/api/jobs/in/search/' + page);
+        const remote = q.location === 'Remote';
+        url.search = new URLSearchParams({
+          app_id: env.ADZUNA_APP_ID,
+          app_key: env.ADZUNA_APP_KEY,
+          what: remote ? q.keywords + ' remote' : q.keywords,
+          ...(remote || /^india$/i.test(q.location) ? {} : { where: q.location }),
+          results_per_page: '50',
+        }).toString();
+        try {
+          const batch = this.normalize(await readJson(url.href, signal, budget, { retries: 0, beforeRequest: s.reserveRequest }), s);
+          addUnique(out, seen, batch);
+          if (batch.length < 50) break;
+        } catch (err) {
+          if (out.length > 0) {
+            partial = true;
+            break search;
           }
+          throw err;
         }
-        if (batch.length < 50) break;
-      } catch (err) {
-        if (out.length > 0) break;
-        throw err;
       }
     }
-    return out;
+    return partial ? markBatchMeta(out, getBatchStats(out).invalidCount, true) : out;
   }
   normalize(p: unknown, s: Source) {
     const { results } = z.object({ results: z.array(z.unknown()) }).parse(p);
@@ -1654,10 +1692,10 @@ export class CareerjetIndiaConnector extends Connector {
     const signal = AbortSignal.timeout(25000);
     const budget = { remaining: DEFAULT_MAX_JSON_BYTES };
     const auth = Buffer.from(`${env.CAREERJET_API_KEY}:`).toString('base64');
-    const queries = [
-      { keywords: 'software engineer', location: 'India' },
-      { keywords: 'full stack developer', location: 'Bengaluru' },
-    ];
+    // Careerjet has no remote location; the word in the query finds remote listings.
+    const queries = searchesFor(s).map(({ keywords, location }) =>
+      location === 'Remote' ? { keywords: keywords + ' remote', location: 'India' } : { keywords, location },
+    );
     const out: NormalizedJobInput[] = [];
     const seen = new Set<string>();
     let totalInvalid = 0;

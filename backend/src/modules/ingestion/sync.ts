@@ -4,6 +4,7 @@ import type {
   RecruitmentCategory,
   RecruitmentSource,
 } from '@prisma/client';
+import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
 import { AppError } from '../../utils/AppError.js';
 import { serial } from '../applications/applications.service.js';
@@ -110,14 +111,20 @@ type Counters = {
   jobsAdded: number;
   duplicateCount: number;
   failedCount: number;
+  /** Listed by an earlier, wider window but received before the lookback: skipped unread. */
+  skippedOld: number;
 };
+
+/** Gmail sync never reads email older than this many days (EMAIL_SYNC_LOOKBACK_DAYS, default 7). */
+export const lookbackDays = (historyDays: number) =>
+  Math.max(1, Math.min(historyDays, env.EMAIL_SYNC_LOOKBACK_DAYS));
 
 /** Queues every matching email first. The checkpoint moves only once the whole list is saved. */
 async function queueEmails(
   gmail: GmailClient,
   run: Run,
   generation: string,
-  historyDays: number,
+  windowDays: number,
   expired: () => boolean,
 ) {
   const { userId } = run;
@@ -129,7 +136,11 @@ async function queueEmails(
   const { syncedThrough } = connection;
   if (!run.sourceId && syncedThrough && syncedThrough >= run.startedAt) return true;
   const full = run.trigger === 'HISTORICAL' || run.sourceId || !syncedThrough;
-  const since = full ? +run.startedAt - historyDays * DAY : +syncedThrough! - OVERLAP_MS;
+  // Even an incremental run after a long pause never reaches past the lookback window.
+  const since = Math.max(
+    full ? 0 : +syncedThrough! - OVERLAP_MS,
+    +run.startedAt - windowDays * DAY,
+  );
   const source = run.sourceId
     ? await db().recruitmentSource.findFirst({
         where: { id: run.sourceId, userId },
@@ -230,6 +241,7 @@ type Reading = {
   category: RecruitmentCategory | null;
   jobs: ParsedJob[];
   disabled?: boolean;
+  tooOld?: boolean;
 };
 
 /** Reads the headers first and opens the body only when they look like a job alert. */
@@ -238,9 +250,12 @@ async function readEmail(
   userId: string,
   email: Email,
   signal: AbortSignal,
+  cutoff: number,
 ): Promise<Reading> {
   const headers = await gmail.headers(email.gmailMessageId);
   const { receivedAt, subject } = headers;
+  // Outside the lookback window: stop before downloading or parsing the body.
+  if (+receivedAt < cutoff) return { sender: null, receivedAt, category: null, jobs: [], tooOld: true };
   const sender = parseSender(headers);
   if (!sender) return { sender: null, receivedAt, category: null, jobs: [] };
   const kind = triage(sender, subject);
@@ -281,7 +296,15 @@ async function saveEmail(
   reading: Reading,
   counters: Counters,
 ) {
-  const { sender, receivedAt, category, jobs, disabled } = reading;
+  const { sender, receivedAt, category, jobs, disabled, tooOld } = reading;
+  if (tooOld) {
+    await db().emailMessage.updateMany({
+      where: { id: email.id, userId },
+      data: { receivedAt, status: 'IGNORED', errorCode: 'OUTSIDE_WINDOW', nextAttemptAt: null },
+    });
+    counters.skippedOld++;
+    return;
+  }
   const saved = await serial(userId, async (tx) => {
     await assertConnected(tx, userId, generation);
     const source =
@@ -345,6 +368,7 @@ async function readEmails(
   counters: Counters,
   signal: AbortSignal,
   expired: () => boolean,
+  cutoff: number,
 ) {
   while (!expired()) {
     const batch = await db().emailMessage.findMany({
@@ -356,7 +380,7 @@ async function readEmails(
     });
     if (!batch.length) return;
     const read = await Promise.allSettled(
-      batch.map((email) => readEmail(gmail, run.userId, email, signal)),
+      batch.map((email) => readEmail(gmail, run.userId, email, signal, cutoff)),
     );
     let stop: unknown;
     for (const [i, result] of read.entries()) {
@@ -515,6 +539,7 @@ export async function syncGmail(
     jobsAdded: 0,
     duplicateCount: 0,
     failedCount: 0,
+    skippedOld: 0,
   };
   // Leaves a few seconds to save the last results before the request itself is cut off.
   const signal = AbortSignal.timeout(Math.max(1000, until - Date.now() + 5000));
@@ -523,14 +548,17 @@ export async function syncGmail(
   let retryInSeconds = 0;
   let listed = false;
   let matched = false;
+  let windowDays = env.EMAIL_SYNC_LOOKBACK_DAYS;
   try {
     const settings = await settingsOf(userId);
+    windowDays = lookbackDays(settings.historyDays);
+    const cutoff = +run.startedAt - windowDays * DAY;
     const readMailbox = async (renew: boolean) => {
       const access = await credential(userId, renew);
       generation = access.generation;
       const gmail = gmailClient(access.token, signal);
-      listed = await queueEmails(gmail, run, generation, settings.historyDays, expired);
-      await readEmails(gmail, run, generation, counters, signal, expired);
+      listed = await queueEmails(gmail, run, generation, windowDays, expired);
+      await readEmails(gmail, run, generation, counters, signal, expired, cutoff);
     };
     try {
       await readMailbox(false);
@@ -577,6 +605,16 @@ export async function syncGmail(
       failedCount: { increment: counters.failedCount },
     },
   });
+  logger.info(
+    {
+      lookbackDays: windowDays,
+      emailsSynced: counters.emailsChecked,
+      skippedOutsideWindow: counters.skippedOld,
+      jobsAdded: counters.jobsAdded,
+      status,
+    },
+    `Gmail sync: ${counters.emailsChecked} email(s) within the last ${windowDays} day(s)`,
+  );
   if (finished.count && (status === 'SUCCEEDED' || status === 'PARTIAL'))
     await db().recruitmentSource.updateMany({
       where: {

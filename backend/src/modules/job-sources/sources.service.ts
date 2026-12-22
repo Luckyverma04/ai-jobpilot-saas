@@ -1,4 +1,6 @@
 import { setTimeout as wait } from 'node:timers/promises';
+import { checkStorage, housekeep, jobRetentionDays } from '../../services/storage/housekeeping.js';
+import { searchTargets } from './searchTargets.js';
 import { releaseStaleReservations } from '../billing/ledger.js';
 import { processScheduledBillingTransitions } from '../billing/billing.service.js';
 import { settleMaturedReferrals } from '../billing/referrals.js';
@@ -272,7 +274,15 @@ export async function syncOne(id: string): Promise<JobSyncSummaryDto> {
       });
       if (!updated.count) throw new FeedError('Source changed during sync');
     };
-    const jobs = await registry[type].fetch({ ...row, type, baseUrl, reserveRequest });
+    // Keyword APIs search the roles users actually asked for, not one fixed role.
+    const queries =
+      isJSearch || isJooble || isAdzuna || type === 'CAREERJET_IN' ? await searchTargets() : undefined;
+    if (queries)
+      logger.info(
+        { source: row.name, roles: queries.map((q) => `${q.keywords} @ ${q.location} (${q.users})`) },
+        `Job sync searching ${queries.length} role(s)`,
+      );
+    const jobs = await registry[type].fetch({ ...row, type, baseUrl, reserveRequest, queries });
     if (jobs.length > 10000) throw new FeedError('Source exceeds 10,000 job snapshot limit');
     const batchStats = getBatchStats(jobs);
     summary.fetchedCount = jobs.length;
@@ -358,9 +368,10 @@ const MOVING_AGGREGATORS = [
   'HN_HIRING',
 ] as const;
 
-export async function cleanupStaleJobs(now = new Date()) {
+export async function cleanupStaleJobs(now = new Date(), deadline?: number) {
   const staleCutoff = new Date(now.getTime() - 14 * 86400000);
-  const pruneCutoff = new Date(now.getTime() - 60 * 86400000);
+  // JOB_RETENTION_DAYS (default 30), halved while the database is near its storage limit.
+  const pruneCutoff = new Date(now.getTime() - jobRetentionDays() * 86400000);
   const expired = await db().job.updateMany({
     where: {
       isExpired: false,
@@ -385,16 +396,33 @@ export async function cleanupStaleJobs(now = new Date()) {
   });
   // A canonical posting that just closed hands over to the next live duplicate.
   await promoteDuplicates(db());
-  const pruned = await db().job.deleteMany({
-    where: {
-      isExpired: true,
-      expiresAt: { lt: pruneCutoff },
-      matches: { none: {} },
-      saves: { none: {} },
-      applications: { none: {} },
-    },
-  });
-  return { expiredCount: expired.count + channel.count + closed.count, prunedCount: pruned.count };
+  // Listings closed long ago are deleted with their match scores (cascade). A job someone saved
+  // or applied to is kept; tailored resumes and interview prep only lose their link to it.
+  let prunedCount = 0;
+  for (;;) {
+    if (deadline !== undefined && Date.now() >= deadline) break;
+    const batch = await db().job.findMany({
+      where: {
+        isExpired: true,
+        expiresAt: { lt: pruneCutoff },
+        saves: { none: {} },
+        applications: { none: {} },
+      },
+      select: { id: true },
+      take: 500,
+    });
+    if (!batch.length) break;
+    const pruned = await db().job.deleteMany({
+      where: {
+        id: { in: batch.map((job) => job.id) },
+        saves: { none: {} },
+        applications: { none: {} },
+      },
+    });
+    prunedCount += pruned.count;
+    if (batch.length < 500) break;
+  }
+  return { expiredCount: expired.count + channel.count + closed.count, prunedCount };
 }
 
 const SCHEDULE_MS: Record<string, number> = {
@@ -520,8 +548,16 @@ export async function runMaintenanceCycle(
       if (passed()) stoppedEarly = true;
       else if (!batchRunning) syncResults = await syncAll(true, deadline);
       let cleanup = { expiredCount: 0, prunedCount: 0 };
+      let housekeeping: Awaited<ReturnType<typeof housekeep>> & {
+        database?: Awaited<ReturnType<typeof checkStorage>>;
+      } = { removed: 0, deleted: {}, logDays: 0, stoppedEarly: false };
       if (passed()) stoppedEarly = true;
-      else cleanup = await cleanupStaleJobs();
+      else {
+        // Measure first: near the storage limit every retention period below is halved.
+        const database = await checkStorage(db()).catch(() => undefined);
+        cleanup = await cleanupStaleJobs(new Date(), deadline);
+        housekeeping = { ...(await housekeep(db(), deadline)), database };
+      }
       let rematch = { processed: 0, failed: 0 };
       if (passed()) stoppedEarly = true;
       else rematch = await runScheduledUserMatching(new Date(), deadline);
@@ -549,6 +585,7 @@ export async function runMaintenanceCycle(
         syncCount: syncResults.length,
         syncErrors: syncResults.filter((r) => r.errors.length > 0).length,
         cleanup,
+        housekeeping,
         rematch,
         digests,
         storage,

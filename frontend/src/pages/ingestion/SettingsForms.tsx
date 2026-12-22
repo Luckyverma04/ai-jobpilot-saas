@@ -118,7 +118,7 @@ export function ScheduleForm({ data }: { data: IngestionOverviewDto }) {
           <Field
             label="First scan"
             htmlFor="history-days"
-            hint="How far back the first scan looks."
+            hint="How far back the first scan looks. The server never reads email older than its lookback limit (7 days by default)."
           >
             <select className="field" name="historyDays" defaultValue={settings.historyDays}>
               {historyDayOptions.map((value) => (

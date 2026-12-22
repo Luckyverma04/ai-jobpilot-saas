@@ -255,6 +255,14 @@ const envSchema = z
     ADZUNA_APP_KEY: optionalString,
     ADZUNA_DAILY_BUDGET: intFlag(0, 1000, 2),
     ADZUNA_MAX_PAGES: intFlag(1, 3, 1),
+    // Keyword job APIs search each distinct target role set by users; this caps the searches per sync.
+    JOB_SEARCH_MAX_ROLES: intFlag(1, 20, 6),
+    // Gmail ingestion never reads email older than this, whatever the admin history setting says.
+    EMAIL_SYNC_LOOKBACK_DAYS: intFlag(1, 90, 7),
+    // Storage housekeeping run by daily maintenance.
+    JOB_RETENTION_DAYS: intFlag(14, 365, 30),
+    LOG_RETENTION_DAYS: intFlag(31, 365, 45),
+    DB_STORAGE_LIMIT_MB: intFlag(0, 1_000_000, 0),
     JOOBLE_API_KEY: optionalString,
     JOOBLE_IN_API_KEY: optionalString,
     JOOBLE_DAILY_BUDGET: intFlag(0, 1000, 10),

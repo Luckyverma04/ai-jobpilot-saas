@@ -9,8 +9,9 @@ const AppShell = lazy(async () => ({
   default: (await import('@/components/layout/AppShell')).AppShell,
 }));
 import { Button } from '@/components/ui/button';
+import { loadAuthPage } from '@/routes/preload';
 const AuthPage = lazy(async () => ({
-  default: (await import('@/pages/AuthPage')).AuthPage,
+  default: (await loadAuthPage()).AuthPage,
 }));
 const PreferencesPage = lazy(async () => ({
   default: (await import('@/pages/PreferencesPage')).PreferencesPage,
@@ -87,6 +88,7 @@ export function AppRouter() {
     </Suspense>
   );
 }
+const GUEST_PATHS = new Set(['', '/login', '/signup', '/forgot-password']);
 function SessionRoutes() {
   const user = useSession();
   const { pathname } = useLocation();
@@ -113,7 +115,9 @@ function SessionRoutes() {
       alert
     );
   }
-  if (user === undefined)
+  // Visitors see the landing and sign-in pages at once; a restored session redirects as soon as
+  // the check finishes. Only private pages wait for it.
+  if (user === undefined && !GUEST_PATHS.has(pathname.toLowerCase().replace(/\/+$/, '')))
     return (
       <p className="p-8" role="status">
         <Loader label="Checking session…" />
