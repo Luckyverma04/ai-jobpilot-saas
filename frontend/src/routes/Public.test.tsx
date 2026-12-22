@@ -99,3 +99,10 @@ it('respects reduced motion on login', () => {
   }));
   expect(shouldAnimateRocket()).toBe(false);
 });
+it('still shows the landing page to visitors when the session check fails', async () => {
+  setSession(undefined as never);
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('network down')));
+  open('/');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Session check failed.');
+  expect(await screen.findByText(/Find the fit/)).toBeVisible();
+});

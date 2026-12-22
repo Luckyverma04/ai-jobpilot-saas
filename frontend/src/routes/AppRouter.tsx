@@ -88,12 +88,13 @@ export function AppRouter() {
 }
 function SessionRoutes() {
   const user = useSession();
+  const { pathname } = useLocation();
   const [error, setError] = useState(false);
   useEffect(() => {
     void restore().catch(() => setError(true));
   }, []);
-  if (error)
-    return (
+  if (error) {
+    const alert = (
       <div className="flex items-center gap-3 p-8 text-sm" role="alert">
         <span>Session check failed.</span>
         <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
@@ -101,6 +102,16 @@ function SessionRoutes() {
         </Button>
       </div>
     );
+    // Visitors still get the public landing page when the session service is unreachable.
+    return pathname.replace(/\/+$/, '') === '' ? (
+      <>
+        {alert}
+        <Public page="landing" />
+      </>
+    ) : (
+      alert
+    );
+  }
   if (user === undefined)
     return (
       <p className="p-8" role="status">
