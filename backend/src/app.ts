@@ -10,7 +10,9 @@ import { errorHandler } from './middleware/errorHandler.js';
 import { notFoundHandler } from './middleware/notFound.js';
 import { requestIdMiddleware } from './middleware/requestId.js';
 import { healthRouter } from './modules/health/health.routes.js';
+import { recordRequest } from './modules/monitoring/metrics.js';
 import { apiV1Router } from './routes/index.js';
+import { buildErrorResponse } from './utils/apiResponse.js';
 
 export function createApp(): express.Express {
   const app = express();
@@ -51,18 +53,60 @@ export function createApp(): express.Express {
 
   app.use((req, res, next) => {
     const start = performance.now();
+    const isMaintenance = req.path.startsWith('/api/v1/internal/maintenance');
+    const timeoutMs = isMaintenance ? Math.max(env.REQUEST_TIMEOUT_MS, 55_000) : env.REQUEST_TIMEOUT_MS;
+    const deadline = setTimeout(() => {
+      if (!res.headersSent) {
+        res.status(503).json(
+          buildErrorResponse(
+            { code: 'REQUEST_TIMEOUT', message: 'Request timed out' },
+            req.requestId,
+          ),
+        );
+      }
+    }, timeoutMs);
+    deadline.unref();
+
+    const clearDeadline = () => clearTimeout(deadline);
+    res.on('close', clearDeadline);
     res.on('finish', () => {
+      clearDeadline();
       const durationMs = Math.round(performance.now() - start);
+      const route =
+        typeof req.route?.path === 'string'
+          ? `${req.baseUrl || ''}${req.route.path === '/' ? '' : req.route.path}` || '/'
+          : 'unmatched';
+      const slow = durationMs >= env.SLOW_REQUEST_MS;
+      recordRequest({
+        method: req.method,
+        route,
+        statusCode: res.statusCode,
+        durationMs,
+        slow,
+      });
       logger.info(
         {
           requestId: req.requestId,
           method: req.method,
-          route: typeof req.route?.path === 'string' ? req.route.path : 'unmatched',
+          route,
           statusCode: res.statusCode,
           durationMs,
         },
         'HTTP request completed',
       );
+      if (slow) {
+        logger.warn(
+          {
+            requestId: req.requestId,
+            method: req.method,
+            route,
+            statusCode: res.statusCode,
+            durationMs,
+            thresholdMs: env.SLOW_REQUEST_MS,
+          },
+          'Slow HTTP request detected',
+        );
+      }
     });
     next();
   });

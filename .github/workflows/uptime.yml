@@ -1,0 +1,28 @@
+name: Uptime check
+
+on:
+  schedule:
+    - cron: '11 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  uptime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check health and readiness endpoints
+        env:
+          UPTIME_BASE_URL: ${{ vars.JOBPILOT_UPTIME_BASE_URL }}
+        run: |
+          if [ -z "$UPTIME_BASE_URL" ]; then
+            echo "::notice::JOBPILOT_UPTIME_BASE_URL variable is not set; skipping."
+            exit 0
+          fi
+          BASE="${UPTIME_BASE_URL%/}"
+          echo "Checking $BASE/health"
+          curl -fsS --max-time 15 "$BASE/health" >/dev/null
+          echo "Checking $BASE/ready"
+          curl -fsS --max-time 15 "$BASE/ready" >/dev/null
+          echo "Uptime checks passed."

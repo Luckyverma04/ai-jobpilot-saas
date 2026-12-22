@@ -295,3 +295,11 @@ and /help through the SPA fallback. Keep VITE_ANALYTICS_ENABLED unset by default
 Only true enables a local jobpilot:view event for public views, respecting Do Not
 Track. No transport, identifiers or storage. A future self-hosted collector could
 aggregate counts on existing infrastructure after privacy review.
+
+## Phase 30 — Infrastructure & Scaling
+
+- **Structured Monitoring & Metrics:** Pino JSON logging emits `requestId`, Express `route` pattern, `statusCode`, and `durationMs` (zero query params or PII). Configure `SLOW_REQUEST_MS` (default `1000`), `SLOW_QUERY_MS` (default `250`), `REQUEST_TIMEOUT_MS` (default `30000`), and `SHUTDOWN_TIMEOUT_MS` (default `30000`). Admins can inspect bounded in-process latencies, event-loop lag, RSS/heap, and slow-query counts at `GET /api/v1/admin/metrics`.
+- **Optional Uptime Workflow:** `.github/workflows/uptime.yml` checks `/health` and `/ready` hourly using the repository **Variable** `JOBPILOT_UPTIME_BASE_URL` (no-op if unset).
+- **Neon Connection Pooling & Timeouts:** Always configure pooled `DATABASE_URL` (`?pgbouncer=true&connection_limit=1&pool_timeout=20` on Vercel serverless, or `connection_limit=5..10` on long-running Node containers) and unpooled `DIRECT_URL` (for Prisma migrations / `pg_dump`). Production emits a startup warning if `DATABASE_URL` lacks pooling parameters.
+- **Load Smoke & Backups:** `npm run load:smoke` runs local `autocannon` checks against an isolated PGlite database (`--full` via `npm run load:full`). `npm run db:backup` and `npm run db:restore-verify` enforce strict production host guards (`--i-understand` required for non-local targets; `RESTORE_VERIFY_DATABASE_URL` points only to a scratch DB).
+- **Caching & Containers:** `vercel.json` sets 1-year `immutable` caching on `/assets/(.*)` and `no-cache, no-store, must-revalidate` on `/` and `/index.html`. `docker-compose.yml` defines Postgres and Redis healthchecks alongside the `Dockerfile` `/health` probe.

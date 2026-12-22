@@ -105,3 +105,12 @@ Run this list for every production release. Migrations in this repository are ad
 - Check six onboarding milestones and dismissal across reloads and different users.
 - At 360px and 1440px in both themes, check dashboard, matches, resumes and billing.
 - Open mobile navigation and use Escape to return focus. Try reduced motion and Ctrl/Cmd+K.
+
+## Phase 30 — Infrastructure & Scaling
+
+- [ ] Verify `GET /api/v1/admin/metrics` returns `200` for admins (with zero emails, tokens, or query strings) and `403` for standard users.
+- [ ] Confirm production `DATABASE_URL` includes pooling parameters (`pgbouncer=true`, `connection_limit`, `pool_timeout`) and `DIRECT_URL` is kept separate for migrations.
+- [ ] Verify `SIGINT`/`SIGTERM` graceful shutdown drains connections and disconnects Redis and Prisma cleanly on container restarts.
+- [ ] Set optional GitHub Actions repository variable `JOBPILOT_UPTIME_BASE_URL` if automated `/health` + `/ready` alerting is desired.
+- [ ] Confirm `vercel.json` cache headers serve hashed `/assets/*` as `immutable` and `/index.html` with `no-cache, no-store, must-revalidate`.
+- [ ] Perform monthly `npm run db:backup` and `npm run db:restore-verify` drill against a scratch database (never production).

@@ -43,6 +43,7 @@ import { adminRetryFailedAiCheckpoints } from '../ai/checkpoints.js';
 import { checkSystemHealth } from '../health/health.service.js';
 import { health as redisHealth } from '../../queues/redis.js';
 import { footprintReport } from './activity.js';
+import { getMetricsSnapshot } from '../monitoring/metrics.js';
 import { getReconciliationReport } from '../billing/invoices.js';
 import { getAdminCostPerUserAnalytics } from '../billing/analytics.js';
 import { createAdminCoupon, listAdminCoupons } from '../billing/coupons.js';
@@ -542,4 +543,9 @@ adminRouter.post(
   endpoint(async (req) =>
     createAdminCoupon(actor(req).id, AdminCreateCouponSchema.parse(req.body)),
   ),
+);
+
+adminRouter.get(
+  '/metrics',
+  endpoint(async () => getMetricsSnapshot()),
 );

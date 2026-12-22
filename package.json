@@ -19,7 +19,11 @@
     "typecheck": "npm run build --workspace=@jobpilot/shared && npm run typecheck --workspace=@jobpilot/backend && npm run typecheck --workspace=@jobpilot/frontend",
     "test": "npm run build --workspace=@jobpilot/shared && npm run test --workspace=@jobpilot/backend && npm run test --workspace=@jobpilot/frontend",
     "prisma:generate": "npm run prisma:generate --workspace=@jobpilot/backend",
-    "prisma:migrate": "npm run prisma:migrate --workspace=@jobpilot/backend"
+    "prisma:migrate": "npm run prisma:migrate --workspace=@jobpilot/backend",
+    "load:smoke": "node backend/load/run.mjs --smoke",
+    "load:full": "node backend/load/run.mjs --full",
+    "db:backup": "node backend/scripts/backup.mjs",
+    "db:restore-verify": "node backend/scripts/restore-verify.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

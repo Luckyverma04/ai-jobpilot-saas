@@ -59,5 +59,6 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - run: npm run test
+      - run: npm run load:smoke
       - run: docker build -t jobpilot:ci .
       - run: docker run --rm jobpilot:ci node -e "require('fs').accessSync(require('playwright').chromium.executablePath(),1)"
