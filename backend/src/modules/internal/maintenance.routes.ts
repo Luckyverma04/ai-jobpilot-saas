@@ -22,6 +22,11 @@ export function authorizeCron(req: Request, res: Response) {
     throw new AppError(401, 'UNAUTHORIZED', 'Unauthorized');
 }
 
+/** Steps stop starting new work after this (each checks the deadline between units of work). */
+export const MAINTENANCE_BUDGET_MS = 42_000;
+/** The route always answers by now, under Vercel's 60 s function limit. */
+export const MAINTENANCE_WATCHDOG_MS = 52_000;
+
 export const maintenanceRouter = Router();
 
 maintenanceRouter.all(
@@ -32,13 +37,28 @@ maintenanceRouter.all(
     // CRON_SECRET also starts Gmail synchronization, so it must not switch on the job provider sync by itself.
     if (!env.ENABLE_MAINTENANCE_CRON) return { status: 'DISABLED' };
     const started = Date.now();
+    const cycle = runMaintenanceCycle({ trigger: 'http', deadlineMs: MAINTENANCE_BUDGET_MS, leaseMs: 90_000 });
+    // Answer before the platform's hard limit (60 s on Vercel) even if one step overruns, so the
+    // outcome is always logged. Work still in flight is finished by the next run.
+    let timer: NodeJS.Timeout | undefined;
+    const watchdog = new Promise<'TIMEOUT'>((resolve) => {
+      timer = setTimeout(() => resolve('TIMEOUT'), MAINTENANCE_WATCHDOG_MS);
+    });
     try {
-      const out = await runMaintenanceCycle({ trigger: 'http', deadlineMs: 45_000, leaseMs: 90_000 });
+      const out = await Promise.race([cycle, watchdog]);
+      if (out === 'TIMEOUT') {
+        cycle.catch(() => logger.warn('HTTP maintenance run failed after the watchdog answered'));
+        logger.warn({ durationMs: Date.now() - started }, 'Maintenance still running at the watchdog limit');
+        return { status: 'TIMED_OUT', durationMs: Date.now() - started };
+      }
       if (!out.acquired || !out.result) return { status: 'SKIPPED' };
+      logger.info({ ...out.result, durationMs: Date.now() - started }, 'Maintenance run finished');
       return { status: out.result.status, runId: out.result.runId, durationMs: Date.now() - started };
-    } catch {
-      logger.warn('HTTP maintenance run failed');
+    } catch (error) {
+      logger.warn({ code: (error as { code?: string })?.code, message: (error as Error)?.message?.slice(0, 200) }, 'HTTP maintenance run failed');
       throw new AppError(500, 'MAINTENANCE_FAILED', 'Maintenance failed');
+    } finally {
+      clearTimeout(timer);
     }
   }),
 );

@@ -119,6 +119,11 @@ describe('HTTP maintenance trigger', () => {
     expect(res.body.data).toEqual({ status: 'SKIPPED' });
   });
 
+  it('does not start a source that could not finish before the deadline', async () => {
+    const results = await sources.syncAll(true, Date.now() + sources.SOURCE_SYNC_RESERVE_MS - 1000);
+    expect(results).toEqual([]);
+  });
+
   it('stops early when the deadline has passed', async () => {
     const out = await sources.runMaintenanceCycle({ deadlineMs: -1, trigger: 'test' });
     expect(out.acquired).toBe(true);

@@ -317,6 +317,8 @@ export async function syncOne(id: string): Promise<JobSyncSummaryDto> {
   summary.durationMs = Date.now() - start;
   return summary;
 }
+/** A source is only started when at least this much time is left before the deadline. */
+export const SOURCE_SYNC_RESERVE_MS = 20_000;
 export async function syncAll(dueOnly = false, deadline?: number) {
   if (batchRunning) throw new AppError(409, 'SYNC_BUSY', 'A batch is already running');
   batchRunning = true;
@@ -328,15 +330,30 @@ export async function syncAll(dueOnly = false, deadline?: number) {
         isActive: true,
         ...(dueOnly ? { OR: [{ lastSyncedAt: null }, { lastSyncedAt: { lte: cutoff } }] } : {}),
       },
-      select: { id: true },
-      orderBy: { createdAt: 'asc' },
+      select: { id: true, name: true },
+      // Most overdue first, so a run cut short by its time limit is continued by the next one
+      // instead of starting again with the same sources.
+      orderBy: [{ lastSyncedAt: { sort: 'asc', nulls: 'first' } }, { createdAt: 'asc' }],
     });
     const results: JobSyncSummaryDto[] = [];
-    for (const { id } of rows) {
-      if (deadline !== undefined && Date.now() >= deadline) break;
+    for (const { id, name } of rows) {
+      // Fetching and saving one source can take ~20 s, so never start one that cannot finish.
+      if (deadline !== undefined && deadline - Date.now() < SOURCE_SYNC_RESERVE_MS) break;
       if (results.length) await wait(750);
       try {
-        results.push(await syncOne(id));
+        const summary = await syncOne(id);
+        results.push(summary);
+        logger.info(
+          {
+            source: name,
+            ms: summary.durationMs,
+            fetched: summary.fetchedCount,
+            created: summary.createdCount,
+            updated: summary.updatedCount,
+            errors: summary.errors,
+          },
+          `Job sync: ${name} took ${Math.round(summary.durationMs / 1000)}s`,
+        );
       } catch (e) {
         results.push({
           sourceId: id,
