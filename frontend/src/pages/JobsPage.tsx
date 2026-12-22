@@ -721,7 +721,7 @@ export function JobsPage() {
             {data?.items.map((job) => (
               <article
                 key={job.id}
-                className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md transition hover:border-primary/40 hover:shadow-md"
+                className="fd-surface fd-lift space-y-4 p-5"
               >
                 <Pick id={job.id} label={job.title} />
                 <JobInfo job={job} />

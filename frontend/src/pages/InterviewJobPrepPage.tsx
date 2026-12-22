@@ -403,7 +403,7 @@ export default function InterviewJobPrepPage() {
                     </span>
                   </label>
 
-                  <Button
+                  <Button variant="ai"
                     type="submit"
                     disabled={createManual.isPending}
                     className="bg-primary text-primary-foreground hover:bg-primary/90"
@@ -635,7 +635,7 @@ export default function InterviewJobPrepPage() {
                 </label>
 
                 <div className="flex flex-wrap gap-2 sm:ml-auto">
-                  <Button
+                  <Button variant="ai"
                     type="button"
                     disabled={generatePrep.isPending}
                     onClick={() => void handleGenerateJobQuestions(false)}

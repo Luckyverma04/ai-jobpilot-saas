@@ -388,7 +388,7 @@ export function Studio({
             AI reword · {list.data.cost} credit per successful edit. One eligible bullet per action.
           </label>
         )}
-        <Button
+        <Button variant="ai"
           loading={tailor.isPending}
           disabled={!jobId || busy}
           onClick={() => tailor.mutate()}

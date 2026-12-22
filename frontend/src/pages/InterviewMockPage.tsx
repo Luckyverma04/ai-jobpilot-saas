@@ -1080,7 +1080,7 @@ export function InterviewMockPage() {
                 </label>
               ) : null}
 
-              <Button type="submit" disabled={createSession.isPending} className="w-full sm:w-auto">
+              <Button variant="ai" type="submit" disabled={createSession.isPending} className="w-full sm:w-auto">
                 {createSession.isPending ? (
                   <span className="inline-flex items-center gap-2">
                     <Spinner />

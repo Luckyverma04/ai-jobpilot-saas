@@ -266,6 +266,14 @@ export function VoicePractice({
         )}
         {Recognizer ? (
           <button type="button" className={style} onClick={recording ? stop : start}>
+            {recording && (
+              <span className="fd-mic mr-1.5" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+                <span />
+              </span>
+            )}
             {recording ? 'Stop microphone' : 'Start microphone'}
           </button>
         ) : (

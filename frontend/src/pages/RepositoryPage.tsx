@@ -108,7 +108,7 @@ function Overview({ repo }: { repo: Repo }) {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            <Button type="button" disabled={summary.isPending} onClick={() => summary.mutate()}>
+            <Button variant="ai" type="button" disabled={summary.isPending} onClick={() => summary.mutate()}>
               {summary.isPending ? <Spinner /> : <Sparkles className="mr-1.5 h-4 w-4" />}
               Generate AI write-up
             </Button>

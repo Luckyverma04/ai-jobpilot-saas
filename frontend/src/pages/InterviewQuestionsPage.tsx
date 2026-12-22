@@ -393,7 +393,7 @@ export default function InterviewQuestionsPage() {
                 </label>
 
                 <div className="flex flex-wrap gap-2">
-                  <Button
+                  <Button variant="ai"
                     type="submit"
                     disabled={generateMutation.isPending}
                     className="bg-primary text-primary-foreground hover:bg-primary/90"

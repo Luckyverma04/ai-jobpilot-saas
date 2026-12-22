@@ -40,8 +40,8 @@ export function PageHeader({
         className,
       )}
     >
-      <div className="relative flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex min-w-0 items-start gap-3.5">
+      <div className="relative flex flex-wrap items-center justify-between gap-x-8 gap-y-4">
+        <div className="flex min-w-0 flex-[1_1_26rem] items-start gap-3.5">
           {Icon && (
             <span className="fd-icon-tile mt-0.5 grid h-12 w-12 shrink-0 place-items-center rounded-2xl">
               <Icon className="h-5 w-5" aria-hidden="true" />
@@ -68,7 +68,7 @@ export function PageHeader({
           </div>
         </div>
         {(actions || workflowAction) && (
-          <div className="flex flex-wrap items-center gap-2 lg:shrink-0 lg:justify-end">
+          <div className="flex flex-wrap items-center gap-2">
             {actions}
             {workflowAction}
           </div>

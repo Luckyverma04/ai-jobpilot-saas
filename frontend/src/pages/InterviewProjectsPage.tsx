@@ -324,7 +324,7 @@ export default function InterviewProjectsPage() {
               <span>AI polish (1 cr){!features.aiEnabled ? ' — off' : ''}</span>
             </label>
 
-            <Button
+            <Button variant="ai"
               type="submit"
               disabled={generateMutation.isPending || extractedProjects.length === 0}
               className="bg-primary text-primary-foreground hover:bg-primary/90"

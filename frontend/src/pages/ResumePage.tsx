@@ -393,8 +393,17 @@ export function ResumePage() {
       {list.isLoading && <Loader label="Loading resumes…" />}
       {list.data?.length === 0 && (
         <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-16 text-center backdrop-blur-md">
-          <FileText className="mx-auto mb-4 text-primary" size={36} />
-          <h2 className="font-semibold text-foreground">No resumes yet</h2>
+          <svg aria-hidden="true" viewBox="0 0 120 96" className="mx-auto mb-5 h-24 w-32">
+            <rect x="30" y="10" width="62" height="80" rx="8" fill="var(--card)" stroke="var(--border)" transform="rotate(-8 61 50)" />
+            <rect x="34" y="6" width="62" height="80" rx="8" fill="var(--card)" stroke="var(--primary)" strokeOpacity=".35" />
+            <rect x="44" y="18" width="28" height="6" rx="3" fill="var(--primary)" fillOpacity=".5" />
+            {[32, 42, 52, 62].map((y) => (
+              <rect key={y} x="44" y={y} width={y === 62 ? 26 : 42} height="4" rx="2" fill="var(--foreground)" fillOpacity=".12" />
+            ))}
+            <circle cx="92" cy="76" r="13" fill="var(--primary)" />
+            <path d="M92 70v12M86 76l6-6 6 6" stroke="var(--primary-foreground)" strokeWidth="2.2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <h2 className="font-display text-xl font-bold text-foreground">No resumes yet</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Upload your first PDF or DOCX to start a version history.
           </p>

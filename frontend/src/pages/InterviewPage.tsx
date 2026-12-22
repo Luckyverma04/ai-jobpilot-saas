@@ -173,7 +173,7 @@ export default function InterviewPage() {
         badge={<Flight small />}
         actions={
           <div className="flex flex-wrap gap-2">
-            <Button asChild size="sm">
+            <Button variant="ai" asChild size="sm">
               <Link to="/interview/mock">
                 <MessageSquare className="mr-1.5 h-4 w-4" />
                 Start Mock Interview
