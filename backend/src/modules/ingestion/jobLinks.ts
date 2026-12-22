@@ -58,6 +58,24 @@ export async function resolveLink(
   };
 }
 
+/** Matches "*" and a final "$" without a regular expression, so no rule can be slow to test. */
+function robotsMatch(rule: string, path: string) {
+  const exact = rule.endsWith('$');
+  const [first = '', ...rest] = (exact ? rule.slice(0, -1) : rule).split('*');
+  if (!path.startsWith(first)) return false;
+  let at = first.length;
+  const last = exact ? rest.pop() : undefined;
+  for (const part of rest) {
+    const found = path.indexOf(part, at);
+    if (found < 0) return false;
+    at = found + part.length;
+  }
+  if (!exact) return true;
+  return last === undefined
+    ? at === path.length
+    : path.length - last.length >= at && path.endsWith(last);
+}
+
 /** Whether robots.txt lets a general crawler read this path. The most specific rule wins. */
 export function robotsAllow(robots: string, path: string) {
   let applies = false;
@@ -75,19 +93,9 @@ export function robotsAllow(robots: string, path: string) {
     if (!field) continue;
     grouping = false;
     if (!applies || !value || !/^(?:dis)?allow$/i.test(field)) continue;
-    const pattern = new RegExp(
-      '^' +
-        value
-          .replace(/\*+/g, '*')
-          .slice(0, 200)
-          .split('*')
-          .slice(0, 6)
-          .map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\\\$$/, '$'))
-          .join('.*?'),
-    );
     const allow = /^allow$/i.test(field);
     if (
-      pattern.test(path) &&
+      robotsMatch(value, path) &&
       (value.length > best.length || (value.length === best.length && allow))
     )
       best = { length: value.length, allow };

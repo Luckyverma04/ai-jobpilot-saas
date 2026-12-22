@@ -216,4 +216,10 @@ describe('job links', () => {
     expect(direct('https://acme.com/careers/life/culture')).toBe(false);
     expect(direct('https://acme.com/job/settings/50000/')).toBe(false);
   });
+
+  it('ignores a link of absurd length', () => {
+    const sender = parseSender({ from: 'Acme Careers <careers@acme.com>', subject: 'New jobs' })!;
+    const html = `<a href="https://acme.com/job/${'a-'.repeat(2000)}">Java Developer</a>`;
+    expect(extractJobs({ html, text: '' }, sender, new Date())).toEqual([]);
+  });
 });

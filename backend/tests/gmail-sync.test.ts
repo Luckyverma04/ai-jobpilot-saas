@@ -864,6 +864,11 @@ describe('career pages', () => {
     expect(robotsAllow(robots, '/careers/1')).toBe(true);
     expect(robotsAllow(robots, '/careers/1?print=1')).toBe(false);
     expect(robotsAllow('', '/anything')).toBe(true);
+    const end = 'User-agent: *\nDisallow: /*.pdf$\nDisallow: /exact$';
+    expect(robotsAllow(end, '/a/b.pdf')).toBe(false);
+    expect(robotsAllow(end, '/a/b.pdf?x=1')).toBe(true);
+    expect(robotsAllow(end, '/exact')).toBe(false);
+    expect(robotsAllow(end, '/exactly')).toBe(true);
     expect(robotsAllow('User-agent: *\nDisallow:', '/anything')).toBe(true);
   });
 });

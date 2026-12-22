@@ -535,6 +535,7 @@ function read(
       continue;
     }
     const { label, url } = token;
+    if (url.href.length > 2048) continue;
     if (SOCIAL.test(url.hostname) || BLOCKED_URL.test(url.pathname)) continue;
     const button = CTA.test(label);
     if (!button && BLOCKED_TEXT.test(label) && !(isJobUrl(url) && ROLE.test(label))) continue;
