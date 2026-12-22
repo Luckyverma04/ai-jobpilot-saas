@@ -97,7 +97,8 @@ const envSchema = z
     CORS_ALLOW_RENDER_PREVIEWS: boolFlag('false'),
     SLOW_REQUEST_MS: intFlag(50, 60000, 1000),
     SLOW_QUERY_MS: intFlag(10, 60000, 250),
-    REQUEST_TIMEOUT_MS: intFlag(1000, 120000, 30000),
+    // Must stay above the longest AI deadline (resume parsing allows 60s) so work isn't cut off mid-charge.
+    REQUEST_TIMEOUT_MS: intFlag(1000, 300000, 90000),
     SHUTDOWN_TIMEOUT_MS: intFlag(1000, 300000, 30000),
     ENABLE_BILLING_SANDBOX: boolFlag('false'),
     ENABLE_LIVE_PAYMENTS: boolFlag('false'),

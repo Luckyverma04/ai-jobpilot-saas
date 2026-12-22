@@ -197,3 +197,16 @@ it('refuses backup/restore/load scripts against remote or production URLs unless
   expect(() => assertSafeTarget('target', prodUrl, ['--i-understand'])).not.toThrow();
   expect(() => assertSafeTarget('target', localUrl, [])).not.toThrow();
 });
+
+it('request timeout default outlasts every AI deadline, so no request is cut off mid-charge', () => {
+  const root = new URL('../src/', import.meta.url);
+  let longest = 0;
+  for (const file of readdirSync(root, { recursive: true }) as string[]) {
+    if (!file.endsWith('.ts')) continue;
+    const text = readFileSync(new URL(file, root), 'utf8');
+    for (const m of text.matchAll(/maxDeadlineMs:\s*([\d_]+)/g))
+      longest = Math.max(longest, Number(m[1]!.replaceAll('_', '')));
+  }
+  expect(longest).toBeGreaterThanOrEqual(60_000);
+  expect(env.REQUEST_TIMEOUT_MS).toBeGreaterThan(longest + 10_000);
+});
