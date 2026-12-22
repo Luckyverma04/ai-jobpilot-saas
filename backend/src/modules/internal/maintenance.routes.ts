@@ -29,6 +29,8 @@ maintenanceRouter.all(
   limit(30),
   endpoint(async (req, res) => {
     authorizeCron(req, res);
+    // CRON_SECRET also starts Gmail synchronization, so it must not switch on the job provider sync by itself.
+    if (!env.ENABLE_MAINTENANCE_CRON) return { status: 'DISABLED' };
     const started = Date.now();
     try {
       const out = await runMaintenanceCycle({ trigger: 'http', deadlineMs: 45_000, leaseMs: 90_000 });

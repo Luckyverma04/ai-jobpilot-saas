@@ -202,6 +202,7 @@ const envSchema = z
     CRON_SECRET: optionalString.refine((v) => v === undefined || v.length >= 32, {
       message: 'CRON_SECRET must be at least 32 characters',
     }),
+    ENABLE_MAINTENANCE_CRON: boolFlag('false'),
     ENABLE_JOB_SYNC_WORKER: boolFlag('false'),
     JOB_SYNC_INTERVAL_MINUTES: intFlag(1, 10080, 60),
     DIGEST_MAX_EMAILS_PER_RUN: intFlag(1, 500, 50),

@@ -39,10 +39,12 @@ const api = request(createApp());
 const path = '/api/v1/internal/maintenance/run';
 const secret = 's'.repeat(40);
 const bearer = { Authorization: 'Bearer ' + secret };
-const mutableEnv = env as { CRON_SECRET?: string };
+const mutableEnv = env as { CRON_SECRET?: string; ENABLE_MAINTENANCE_CRON: boolean };
+const enabledByDefault = env.ENABLE_MAINTENANCE_CRON;
 
 beforeEach(async () => {
   mutableEnv.CRON_SECRET = secret;
+  mutableEnv.ENABLE_MAINTENANCE_CRON = true;
   await db.maintenanceRun.deleteMany();
 });
 
@@ -56,6 +58,20 @@ describe('HTTP maintenance trigger', () => {
     await api.get(path).set('Authorization', 'Bearer short').expect(401);
     await api.get(path).set('Authorization', 'Basic ' + secret).expect(401);
     await api.put(path).set(bearer).expect(405);
+    expect(await db.maintenanceRun.count()).toBe(0);
+  });
+
+  it('does nothing unless maintenance is switched on', async () => {
+    expect(enabledByDefault).toBe(false);
+    mutableEnv.ENABLE_MAINTENANCE_CRON = false;
+    const cycle = vi.spyOn(sources, 'runMaintenanceCycle');
+    await api.get(path).expect(401);
+    for (const method of ['get', 'post'] as const) {
+      const res = await api[method](path).set(bearer).expect(200);
+      expect(res.body.data).toEqual({ status: 'DISABLED' });
+    }
+    expect(cycle).not.toHaveBeenCalled();
+    cycle.mockRestore();
     expect(await db.maintenanceRun.count()).toBe(0);
   });
 

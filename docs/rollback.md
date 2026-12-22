@@ -32,7 +32,7 @@ Every risky subsystem has an env-level kill switch (changes take effect immediat
 ## 4. Pausing Cron & Dedicated Workers
 
 1. **GitHub Actions Cron:** Open Actions -> `Scheduled maintenance` (`.github/workflows/maintenance.yml`) -> **Disable workflow** during incident triage.
-2. **Vercel Cron:** Temporarily return early or disable scheduled trigger on `/api/v1/internal/maintenance/run` (protected by `CRON_SECRET`), or redeploy prior `vercel.json`.
+2. **Vercel Cron:** Remove `ENABLE_MAINTENANCE_CRON` in Vercel and redeploy. `/api/v1/internal/maintenance/run` then returns `DISABLED` without doing any work.
 3. **Dedicated Worker Containers (Docker/Node):** Send `SIGTERM` (`docker stop --time 35 ...`) so `server.ts` / `queues/runner.ts` drains in-flight tasks, stops schedulers, closes Redis/BullMQ, and disconnects Prisma cleanly before exiting.
 
 ## 5. Database Expand / Contract Migration Rules
