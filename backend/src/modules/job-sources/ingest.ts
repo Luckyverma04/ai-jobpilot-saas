@@ -30,7 +30,12 @@ export function fingerprint(job: NormalizedJobInput) {
 export async function ingest(
   source: JobSource,
   jobs: NormalizedJobInput[],
-  options?: { allowExpiration?: boolean; invalidCount?: number },
+  options?: {
+    allowExpiration?: boolean;
+    invalidCount?: number;
+    /** Admin-reviewed batch for a source that is deliberately never synced. */
+    reviewed?: boolean;
+  },
 ) {
   const sourceId = source.id;
   const unique = new Map<string, NormalizedJobInput>();
@@ -54,7 +59,11 @@ export async function ingest(
       const dedupCount = Math.max(0, jobs.length - unique.size);
       // Abort instead of committing results from an outdated source configuration.
       const claim = await tx.jobSource.updateMany({
-        where: { id: sourceId, isActive: true, updatedAt: source.updatedAt },
+        where: {
+          id: sourceId,
+          ...(options?.reviewed ? {} : { isActive: true }),
+          updatedAt: source.updatedAt,
+        },
         data: {
           healthStatus: 'HEALTHY',
           lastSyncedAt: now,

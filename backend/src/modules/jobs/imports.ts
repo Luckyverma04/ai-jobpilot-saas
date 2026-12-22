@@ -7,7 +7,6 @@ import {
   QuickSearchResultSchema,
   GuideSchema,
 } from '@jobpilot/shared';
-import { convert } from 'html-to-text';
 import { db, hash } from '../auth/session.js';
 import { serial } from '../applications/applications.service.js';
 import { registry, normalize } from '../job-sources/connectors.js';
@@ -22,6 +21,7 @@ import {
 } from './jobs.service.js';
 import { candidateIds } from './search.js';
 import { indexedFields, ranking } from './priority.js';
+import { isLoginWalled, parsePosting } from './postingPage.js';
 import { score } from '../matching/matching.service.js';
 import { consumeQuickSearchQuota } from '../billing/entitlements.js';
 import {
@@ -407,12 +407,10 @@ export async function quickSearch(userId: string, input: QuickSearchJobsDto) {
     syncWarnings,
   });
 }
-const LOGIN_WALLED_HOSTS =
-  /(?:^|\.)(?:linkedin\.com|naukri\.com|wellfound\.com|angel\.co|instahyre\.com|foundit\.in|monsterindia\.com|glassdoor\.com|indeed\.com)$/i;
 export async function previewImportUrl(rawUrl: string) {
   const url = publicUrl(rawUrl);
   url.hash = '';
-  if (LOGIN_WALLED_HOSTS.test(url.hostname.replace(/\.+$/, ''))) {
+  if (isLoginWalled(url)) {
     throw new AppError(
       400,
       'MANUAL_PASTE_REQUIRED',
@@ -426,55 +424,12 @@ export async function previewImportUrl(rawUrl: string) {
       'Page unavailable or redirected. Paste the job description instead.',
     );
   });
-  const titleTag =
-    html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)?.[1] ??
-    html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1] ??
-    '';
-  const siteName =
-    html.match(/<meta[^>]+property=["']og:site_name["'][^>]+content=["']([^"']+)["']/i)?.[1] ??
-    url.hostname.replace(/^www\./, '');
-  let ldTitle = '';
-  let ldCompany = '';
-  let ldLocation: string | null = null;
-  let ldDesc = '';
-  for (const script of html.matchAll(
-    /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi,
-  )) {
-    try {
-      const parsed = JSON.parse(script[1]!) as Record<string, unknown>;
-      const items = Array.isArray(parsed['@graph']) ? parsed['@graph'] : [parsed];
-      const posting = items.find(
-        (item) =>
-          item &&
-          typeof item === 'object' &&
-          (item as Record<string, unknown>)['@type'] === 'JobPosting',
-      ) as Record<string, unknown> | undefined;
-      if (posting) {
-        if (typeof posting.title === 'string') ldTitle = posting.title;
-        if (typeof posting.description === 'string') ldDesc = posting.description;
-        const org = posting.hiringOrganization as Record<string, unknown> | undefined;
-        if (org && typeof org.name === 'string') ldCompany = org.name;
-        const loc = posting.jobLocation as Record<string, unknown> | undefined;
-        const addr = loc?.address as Record<string, unknown> | undefined;
-        if (addr) {
-          const parts = [addr.addressLocality, addr.addressRegion, addr.addressCountry].filter(
-            (v): v is string => typeof v === 'string' && v.trim().length > 0,
-          );
-          if (parts.length) ldLocation = parts.join(', ');
-        }
-        break;
-      }
-    } catch {
-      continue;
-    }
-  }
-  const clean = (s: string) => convert(s, { wordwrap: false }).trim();
-  const description = clean(ldDesc || html).slice(0, 140000);
+  const page = parsePosting(html, url);
   return ImportPreviewResultSchema.parse({
-    title: clean(ldTitle || titleTag).slice(0, 240) || 'Imported Role',
-    companyName: clean(ldCompany || siteName).slice(0, 160) || 'Company',
-    location: ldLocation ? ldLocation.slice(0, 240) : null,
-    description: description || clean(titleTag) || 'See application URL for details.',
+    title: page.title || 'Imported Role',
+    companyName: page.companyName || 'Company',
+    location: page.location,
+    description: page.description || page.title || 'See application URL for details.',
     applyUrl: url.href,
   });
 }

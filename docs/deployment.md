@@ -80,6 +80,10 @@ The root `Dockerfile` builds `@jobpilot/shared`, `@jobpilot/backend`, and `@jobp
 | Adzuna India (`ADZUNA_IN`) | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | Free tier is 14-day evaluation / personal use; commercial requires license | Attribute Adzuna & preserve `redirect_url` | `ADZUNA_MAX_PAGES=1` (50 jobs/call) & `ADZUNA_DAILY_BUDGET=2` to protect low test-call allowances |
 | Careerjet India (`CAREERJET_IN`) | `CAREERJET_API_KEY`, `CAREERJET_REFERER` | Permitted via Careerjet Publisher Program (`en_IN`) | Preserve `url`, send `Referer`, `user_ip`, `user_agent` | Bounded 2 India queries (`page_size=50`) |
 
+### Channel posts (admin paste)
+
+Admins can paste messages from WhatsApp or other channels under Admin > Sources & Billing. The app never connects to a channel. It reads up to 20 public links per paste, follows short links through the same SSRF checks as other sources, and publishes only the jobs an admin approves. Login-walled boards (LinkedIn, Naukri and the others in `postingPage.ts`) are never requested, including through a short link. Approved jobs belong to one inactive `PUBLIC_FEED` source that is never synced, and they expire 30 days after they were last pasted or at their closing date. Each publish is recorded in the admin audit log.
+
 ## Payment Test-Mode Matrix
 
 With `ENABLE_LIVE_PAYMENTS=false` (default):
