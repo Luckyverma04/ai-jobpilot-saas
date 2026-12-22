@@ -972,8 +972,14 @@ describe('schedule', () => {
       .get(run)
       .set('Authorization', 'Bearer ' + env.CRON_SECRET)
       .expect(200);
-    expect(await db.maintenanceRun.count()).toBe(0);
+    // The same secret must not start maintenance, which synchronizes the job providers.
     await api.get('/api/v1/internal/maintenance/run').expect(401);
+    const res = await api
+      .get('/api/v1/internal/maintenance/run')
+      .set('Authorization', 'Bearer ' + env.CRON_SECRET)
+      .expect(200);
+    expect(res.body.data).toEqual({ status: 'DISABLED' });
+    expect(await db.maintenanceRun.count()).toBe(0);
   });
 
   it('synchronizes on Monday and Thursday, then sends one digest on Monday', async () => {

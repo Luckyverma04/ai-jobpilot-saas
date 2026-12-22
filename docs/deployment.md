@@ -147,6 +147,7 @@ Check deletion with two disposable users. Confirm the removed token fails, the s
 Vercel only runs the Express app, so maintenance (job sync, stale-job cleanup, scheduled matching, storage cleanup) is triggered over HTTP at `/api/v1/internal/maintenance/run` (GET or POST).
 
 - Set `CRON_SECRET` (at least 32 random characters) in the Vercel project environment. Without it the route returns 404. Requests must send `Authorization: Bearer <CRON_SECRET>`; Vercel Cron does this automatically.
+- Set `ENABLE_MAINTENANCE_CRON=true` to let the route run maintenance. It is off by default, and an authorized request then returns `DISABLED` without doing any work. `CRON_SECRET` alone starts only the Gmail ingestion schedule.
 - `vercel.json` registers a daily Vercel Cron (Hobby plans allow daily only). For hourly runs, `.github/workflows/maintenance.yml` calls the endpoint. Add GitHub repository secrets `CRON_SECRET` (same value) and `MAINTENANCE_URL` (`https://<domain>/api/v1/internal/maintenance/run`). The job skips with a notice if `MAINTENANCE_URL` is empty.
 - The route does not depend on `ENABLE_JOB_SYNC_SCHEDULER` or Redis. A database lease (single `RUNNING` row, 90 s lease for HTTP, 30 min for the CLI) guarantees one run at a time; overlapping calls return `SKIPPED`. Each HTTP run stops starting new work after 45 s.
 - Deploy order: apply migrations (including `MaintenanceRun.leaseUntil`/`trigger`) before the new code. Run `npm run jobs:index -w backend` once after the Phase 18 migration.
@@ -322,7 +323,7 @@ Two migrations: `20261230090000_gmail_ingestion` adds the tables `GmailConnectio
 |---|---|
 | `GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET` | Google OAuth client. Without them, Connect Gmail stays disabled |
 | `AI_CONFIG_ENCRYPTION_KEY` | Already used for AI keys. Also encrypts the Gmail tokens. Changing it requires reconnecting |
-| `CRON_SECRET` | Already used for maintenance. Also protects the ingestion schedule |
+| `CRON_SECRET` | Already used for maintenance. Also starts the ingestion schedule. It does not start maintenance unless `ENABLE_MAINTENANCE_CRON=true` |
 | `APP_BASE_URL` | The redirect address is this value plus `/admin/ingestion` |
 
 ### Google Cloud
@@ -338,7 +339,7 @@ Two migrations: `20261230090000_gmail_ingestion` adds the tables `GmailConnectio
 
 Six daily Vercel Cron entries call `/api/v1/internal/ingestion/run`, one for each time that can be chosen (`ingestionTimes` in `packages/shared/src/ingestion.ts`; a test keeps both lists equal). A call does nothing unless a chosen day and time has passed, a scan is unfinished, or an email is waiting for a retry. On the Hobby plan an entry can run any time within its hour. It never starts the job provider synchronization.
 
-The maintenance cron and workflow are unchanged. Leave `MAINTENANCE_URL` unset while portal ingestion is on hold: setting it starts hourly maintenance, which also synchronizes the job providers.
+Leave `ENABLE_MAINTENANCE_CRON` and `MAINTENANCE_URL` unset while portal ingestion is on hold. The first allows daily maintenance and the second adds hourly runs, and maintenance also synchronizes the job providers.
 
 ### Behaviour and privacy
 

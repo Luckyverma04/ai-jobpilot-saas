@@ -7,8 +7,8 @@ Run this list for every production release. Migrations in this repository are ad
 - [ ] CI is green on the release commit (`npm run typecheck`, `npm run lint`, backend and frontend tests, `cd backend && node check-migrations.mjs` prints "No difference detected.").
 - [ ] Secrets are set in the Vercel project (and GitHub for the maintenance workflow):
   - `DATABASE_URL`, `DIRECT_URL`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`
-  - `CRON_SECRET` (at least 32 random characters) in Vercel **and** as a GitHub repository secret
-  - `MAINTENANCE_URL` (`https://<domain>/api/v1/internal/maintenance/run`) as a GitHub repository secret
+  - `CRON_SECRET` (at least 32 random characters) in Vercel
+  - Only if maintenance, including the job provider sync, should run: `ENABLE_MAINTENANCE_CRON=true` in Vercel. For hourly runs, also `CRON_SECRET` and `MAINTENANCE_URL` (`https://<domain>/api/v1/internal/maintenance/run`) as GitHub repository secrets
   - Mail, storage (`S3_*`) and provider keys the release depends on
 - [ ] `ENABLE_LIVE_PAYMENTS=false` and `ENABLE_PAID_AI_PROVIDERS=false` unless the release explicitly enables them. Confirm Stripe/Razorpay keys are test-mode while live payments are off.
 - [ ] Stripe webhook includes `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`, `checkout.session.completed` and `charge.refunded`.
