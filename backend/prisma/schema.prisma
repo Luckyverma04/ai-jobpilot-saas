@@ -23,6 +23,14 @@ model User {
   derivedVersions ResumeDerivedVersion[]
  gitHubConnection GitHubConnection?
  gitHubAuthState GitHubAuthState?
+  gmailConnection      GmailConnection?
+  gmailAuthState       GmailAuthState?
+  ingestionSettings    IngestionSettings?
+  recruitmentSources   RecruitmentSource[]
+  emailMessages        EmailMessage[]
+  jobEmailReferences   JobEmailReference[]
+  gmailSyncRuns        GmailSyncRun[]
+  jobAlertDeliveries   JobAlertDelivery[]
   interviewOperation InterviewOperation?
   interviewFailures InterviewFailure[]
   activity WorkspaceActivity[]
@@ -488,6 +496,7 @@ model Job {
   deadlineSource String?
   feedback JobFeedback[]
   reports JobReport[]
+  emailReferences JobEmailReference[]
   // Phase 25: discovery quality, computed at index/ingest time.
   dedupeKey String?
   duplicateOfId String? @db.Uuid
@@ -1971,4 +1980,174 @@ model CouponRedemption {
 
   @@unique([couponId, userId])
   @@index([userId, createdAt])
+}
+
+// Gmail job discovery. Every row belongs to the administrator who connected the mailbox.
+// Email bodies and subjects are never stored.
+model GmailConnection {
+  userId          String    @id @db.Uuid
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  generation      String    @default(uuid()) @db.Uuid
+  emailAddress    String    @db.VarChar(320)
+  access          String    @db.Text // encrypted
+  refresh         String    @db.Text // encrypted
+  expiresAt       DateTime
+  needsReauth     Boolean   @default(false)
+  refreshingUntil DateTime?
+  syncedThrough   DateTime? // moves only after every email before it has been queued
+  connectedAt     DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+}
+
+model GmailAuthState {
+  userId    String   @id @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  digest    String
+  expiresAt DateTime
+}
+
+model IngestionSettings {
+  userId          String   @id @db.Uuid
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  syncPaused      Boolean  @default(false)
+  syncDays        Int[]    @default([1, 4]) // ISO weekdays, IST
+  syncTime        String   @default("08:00") @db.VarChar(5)
+  historyDays     Int      @default(90)
+  retentionDays   Int      @default(90)
+  digestEnabled   Boolean  @default(true)
+  digestDay       Int      @default(1)
+  digestTime      String   @default("08:00") @db.VarChar(5)
+  digestRecipient String?  @db.VarChar(320) // null: the administrator's account email
+  digestRoles     String[] @default([])
+  lastDigestAt    DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+enum RecruitmentCategory {
+  CONFIRMED_ALERTS
+  POSSIBLE
+  REGISTRATION
+  APPLICATION_UPDATES
+}
+
+model RecruitmentSource {
+  id            String              @id @default(uuid()) @db.Uuid
+  userId        String              @db.Uuid
+  user          User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyName   String              @db.VarChar(160)
+  senderEmail   String              @db.VarChar(320)
+  senderDomain  String              @db.VarChar(255)
+  category      RecruitmentCategory @default(POSSIBLE)
+  enabled       Boolean             @default(true)
+  reviewedAt    DateTime? // set once the administrator confirms the category
+  directLinks   Boolean?
+  firstEmailAt  DateTime?
+  lastEmailAt   DateTime?
+  lastSyncedAt  DateTime?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  emails        EmailMessage[]
+  jobReferences JobEmailReference[]
+  runs          GmailSyncRun[]
+
+  // Career sites such as SuccessFactors send for many companies from one address.
+  @@unique([userId, senderEmail, companyName])
+  @@index([userId, category])
+}
+
+enum EmailMessageStatus {
+  PENDING
+  PROCESSED
+  FAILED
+  IGNORED
+}
+
+model EmailMessage {
+  id             String              @id @default(uuid()) @db.Uuid
+  userId         String              @db.Uuid
+  user           User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceId       String?             @db.Uuid
+  source         RecruitmentSource?  @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+  gmailMessageId String              @db.VarChar(64)
+  isJobAlert     Boolean             @default(false)
+  receivedAt     DateTime
+  status         EmailMessageStatus  @default(PENDING)
+  attempts       Int                 @default(0)
+  nextAttemptAt  DateTime?
+  errorCode      String?             @db.VarChar(64)
+  createdAt      DateTime            @default(now())
+  jobReferences  JobEmailReference[]
+
+  @@unique([userId, gmailMessageId])
+  @@index([userId, status, nextAttemptAt])
+  @@index([sourceId, receivedAt])
+  @@index([receivedAt])
+}
+
+model JobEmailReference {
+  id             String            @id @default(uuid()) @db.Uuid
+  userId         String            @db.Uuid
+  user           User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobId          String            @db.Uuid
+  job            Job               @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  sourceId       String            @db.Uuid
+  source         RecruitmentSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  emailMessageId String?           @db.Uuid // cleared when the email reference reaches its retention limit
+  emailMessage   EmailMessage?     @relation(fields: [emailMessageId], references: [id], onDelete: SetNull)
+  externalJobId  String?           @db.VarChar(160)
+  confidence     Int
+  loginRequired  Boolean           @default(false)
+  detailsCheckedAt DateTime? // when the linked career page was read, or skipped for good
+  createdAt      DateTime          @default(now())
+
+  @@unique([jobId, emailMessageId])
+  @@index([userId, createdAt])
+  @@index([sourceId])
+  @@index([emailMessageId])
+}
+
+enum GmailSyncTrigger {
+  MANUAL
+  SCHEDULED
+  HISTORICAL
+}
+
+enum GmailSyncStatus {
+  RUNNING
+  SUCCEEDED
+  PARTIAL
+  FAILED
+}
+
+model GmailSyncRun {
+  id             String             @id @default(uuid()) @db.Uuid
+  userId         String             @db.Uuid
+  user           User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceId       String?            @db.Uuid // set when one company was synchronized
+  source         RecruitmentSource? @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+  trigger        GmailSyncTrigger
+  status         GmailSyncStatus    @default(RUNNING)
+  startedAt      DateTime           @default(now())
+  finishedAt     DateTime?
+  leaseUntil     DateTime?
+  emailsChecked  Int                @default(0)
+  jobsAdded      Int                @default(0)
+  duplicateCount Int                @default(0)
+  failedCount    Int                @default(0)
+  errorCode      String?            @db.VarChar(64)
+
+  @@index([userId, startedAt])
+  @@index([sourceId])
+}
+
+// Keyed by the job's fingerprint, so a job that is pruned and found again is not sent twice.
+model JobAlertDelivery {
+  id     String   @id @default(uuid()) @db.Uuid
+  userId String   @db.Uuid
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobKey String   @db.VarChar(64)
+  sentAt DateTime @default(now())
+
+  @@unique([userId, jobKey])
 }

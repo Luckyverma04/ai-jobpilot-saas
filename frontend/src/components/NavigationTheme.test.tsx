@@ -37,7 +37,7 @@ it('keeps workspace destinations unique and respects feature flags and admin acc
   expect(paths.sort()).toEqual(routes.sort());
   expect(
     getSearchablePages(false, { prepEnabled: false }).some(
-      (i) => i.to === '/admin' || i.to.startsWith('/interview'),
+      (i) => i.to.startsWith('/admin') || i.to.startsWith('/interview'),
     ),
   ).toBe(false);
   expect(
@@ -46,6 +46,7 @@ it('keeps workspace destinations unique and respects feature flags and admin acc
     ),
   ).toBe(false);
   expect(router).toMatch(/user\?\.isAdmin === true && <Route path="\/admin"/);
+  expect(router).toMatch(/user\?\.isAdmin === true && \(\s*<Route path="\/admin\/ingestion"/);
 });
 it('applies the prepaint script when storage is blocked, tracks system changes and cleans up', () => {
   let change: (e: { matches: boolean }) => void = () => {};

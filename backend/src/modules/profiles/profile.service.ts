@@ -105,6 +105,14 @@ export async function remove(userId: string) {
       await tx.interviewProjectGuide.deleteMany({ where });
       await tx.gitHubConnection.deleteMany({ where });
       await tx.gitHubAuthState.deleteMany({ where });
+      await tx.gmailConnection.deleteMany({ where });
+      await tx.gmailAuthState.deleteMany({ where });
+      await tx.jobEmailReference.deleteMany({ where });
+      await tx.emailMessage.deleteMany({ where });
+      await tx.gmailSyncRun.deleteMany({ where });
+      await tx.recruitmentSource.deleteMany({ where });
+      await tx.jobAlertDelivery.deleteMany({ where });
+      await tx.ingestionSettings.deleteMany({ where });
       await tx.resumeAnalysis.deleteMany({ where });
       await tx.resumeDerivedVersion.deleteMany({ where });
       await tx.projectRepository.deleteMany({ where });

@@ -48,6 +48,7 @@ import { getReconciliationReport } from '../billing/invoices.js';
 import { getAdminCostPerUserAnalytics } from '../billing/analytics.js';
 import { createAdminCoupon, listAdminCoupons } from '../billing/coupons.js';
 import { endpoint } from '../../utils/endpoint.js';
+import { ingestionRouter } from '../ingestion/ingestion.routes.js';
 import { listReports, resolveReport } from '../jobs/reports.js';
 import { AppError } from '../../utils/AppError.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
@@ -56,6 +57,7 @@ export { requireAdmin };
 const forbidden = () => new AppError(403, 'ADMIN_ONLY', 'Administrator access required');
 export const adminRouter = Router();
 adminRouter.use(requireAuth, requireAdmin);
+adminRouter.use('/ingestion', ingestionRouter);
 
 adminRouter.get(
   '/overview',

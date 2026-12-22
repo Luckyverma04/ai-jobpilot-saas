@@ -153,6 +153,46 @@ export function erasureTests(database: () => PrismaClient) {
       await db.gitHubAuthState.create({
         data: { userId: id, digest: 'fixture', expiresAt: new Date() },
       });
+      await db.gmailConnection.create({
+        data: {
+          userId: id,
+          emailAddress: 'private@example.org',
+          access: 'encrypted-fixture',
+          refresh: 'encrypted-fixture',
+          expiresAt: new Date(),
+        },
+      });
+      await db.gmailAuthState.create({
+        data: { userId: id, digest: 'fixture', expiresAt: new Date() },
+      });
+      await db.ingestionSettings.create({ data: { userId: id } });
+      const sender = await db.recruitmentSource.create({
+        data: {
+          userId: id,
+          companyName: 'Private Co',
+          senderEmail: 'jobs@private.example',
+          senderDomain: 'private.example',
+        },
+      });
+      const email = await db.emailMessage.create({
+        data: {
+          userId: id,
+          sourceId: sender.id,
+          gmailMessageId: 'fixture',
+          receivedAt: new Date(),
+        },
+      });
+      await db.jobEmailReference.create({
+        data: {
+          userId: id,
+          jobId: privateJob.id,
+          sourceId: sender.id,
+          emailMessageId: email.id,
+          confidence: 90,
+        },
+      });
+      await db.gmailSyncRun.create({ data: { userId: id, trigger: 'MANUAL' } });
+      await db.jobAlertDelivery.create({ data: { userId: id, jobKey: id } });
       await db.projectRepository.create({
         data: {
           userId: id,
@@ -343,6 +383,14 @@ export function erasureTests(database: () => PrismaClient) {
         db.knowledgeChunk.count({ where: { ownerId: id } }),
         db.gitHubConnection.count(filter),
         db.gitHubAuthState.count(filter),
+        db.gmailConnection.count(filter),
+        db.gmailAuthState.count(filter),
+        db.ingestionSettings.count(filter),
+        db.recruitmentSource.count(filter),
+        db.emailMessage.count(filter),
+        db.jobEmailReference.count(filter),
+        db.gmailSyncRun.count(filter),
+        db.jobAlertDelivery.count(filter),
         db.projectRepository.count(filter),
         db.projectAnalysisRun.count(filter),
         db.workspaceActivity.count(filter),

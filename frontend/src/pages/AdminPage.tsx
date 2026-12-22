@@ -6,6 +6,7 @@ import { ActivityPanel } from '@/components/ActivityPanel';
 import { JobReportsPanel } from '@/components/discovery/JobReportsPanel';
 import { Loader } from '@/components/ui/Loader';
 import { useId, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { authorized, useSession } from '@/api/client';
 import {
@@ -29,6 +30,7 @@ import { SourcesPanel } from './SourcesPanel';
 import { ChannelPostsPanel } from '@/components/ChannelPostsPanel';
 import { AdminBillingPanels } from '@/components/billing/AdminBillingPanels';
 import {
+  Inbox,
   Activity,
   Bell,
   Bot,
@@ -1820,6 +1822,12 @@ export default function AdminPage() {
                 </Button>
               ))}
             </div>
+            <Button asChild size="sm" variant="secondary">
+              <Link to="/admin/ingestion">
+                <Inbox size={15} />
+                Job Scraping & Ingestion
+              </Link>
+            </Button>
             <Button
               type="button"
               size="sm"
