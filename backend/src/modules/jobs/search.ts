@@ -1,11 +1,11 @@
 import { Prisma } from '@prisma/client';
+import { logger } from '../../config/logger.js';
 import {
   DiscoveryPlatform,
   type JobPreferenceDto,
   type JobSearchQuery,
   type MatchFeedQuery,
 } from '@jobpilot/shared';
-import { AppError } from '../../utils/AppError.js';
 import { db } from '../auth/session.js';
 import { locationAliases, parseRoleQuery, roleSearchWhere, expandRoleTokens } from './relevance.js';
 import { familyTag, indexedFields } from './priority.js';
@@ -181,14 +181,12 @@ type Mode =
   | { kind: 'matches'; query: MatchFeedQuery }
   | { kind: 'candidates'; roleQuery?: string; place?: string };
 export async function rankedPage(userId: string, roles: string[], mode: Mode) {
-  if (
-    (await backfillBatch(userId)) === 200 &&
-    (await db().job.findFirst({
-      where: { searchRank: null, OR: [{ importedById: null }, { importedById: userId }] },
-      select: { id: true },
-    }))
-  )
-    throw new AppError(503, 'INDEX_PENDING', 'Catalog indexing in progress. Retry shortly.');
+  // Index one batch of new listings, then answer with what is ready. Unindexed rows are left out
+  // by the searchRank filter below and appear once a later request or daily maintenance indexes
+  // them, so a large backlog never turns the job list into an error.
+  await backfillBatch(userId).catch((error: unknown) =>
+    logger.warn({ code: (error as { code?: string })?.code }, 'Search indexing batch failed; serving indexed jobs'),
+  );
   const q = mode.kind === 'candidates' ? undefined : mode.query;
   if (q?.role) roles = [q.role];
   const tech = !roles.length || roles.some((r) => parseRoleQuery(r).isTech);

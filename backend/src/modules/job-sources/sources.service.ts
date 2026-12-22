@@ -1,4 +1,5 @@
 import { setTimeout as wait } from 'node:timers/promises';
+import { backfillBatch } from '../jobs/search.js';
 import { checkStorage, housekeep, jobRetentionDays } from '../../services/storage/housekeeping.js';
 import { searchTargets } from './searchTargets.js';
 import { releaseStaleReservations } from '../billing/ledger.js';
@@ -551,12 +552,15 @@ export async function runMaintenanceCycle(
       let housekeeping: Awaited<ReturnType<typeof housekeep>> & {
         database?: Awaited<ReturnType<typeof checkStorage>>;
       } = { removed: 0, deleted: {}, logDays: 0, stoppedEarly: false };
+      let indexed = 0;
       if (passed()) stoppedEarly = true;
       else {
         // Measure first: near the storage limit every retention period below is halved.
         const database = await checkStorage(db()).catch(() => undefined);
         cleanup = await cleanupStaleJobs(new Date(), deadline);
         housekeeping = { ...(await housekeep(db(), deadline)), database };
+        // Index listings that no page view has indexed yet, so search never waits for them.
+        while (!passed() && (await backfillBatch()) === 200) indexed += 200;
       }
       let rematch = { processed: 0, failed: 0 };
       if (passed()) stoppedEarly = true;
@@ -586,6 +590,7 @@ export async function runMaintenanceCycle(
         syncErrors: syncResults.filter((r) => r.errors.length > 0).length,
         cleanup,
         housekeeping,
+        indexed,
         rematch,
         digests,
         storage,

@@ -381,6 +381,7 @@ export default function Public({ page }: { page: 'landing' | 'help' | 'demo' }) 
   return (
     <div className="fd-public text-foreground">
       <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[56rem] overflow-hidden">
+        <div className="fd-theme-art absolute inset-0" />
         <div className="fd-dot-grid absolute inset-0" />
         <SceneArt variant="landing" className="absolute inset-0 h-full w-full" />
         <div className="absolute inset-x-0 bottom-0 h-48 bg-gradient-to-b from-transparent to-background" />

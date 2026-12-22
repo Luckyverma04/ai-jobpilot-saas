@@ -547,3 +547,69 @@
     transform: scaleY(1);
   }
 }
+
+/* ---------- Theme art: one motif per colour theme ----------
+ * Sits under each feature's own texture and scene, so a page keeps its feature mood while the
+ * colour theme changes the whole backdrop's character. Pure CSS gradients, static, no requests.
+ *   Flight Deck (indigo)       radar sweep and flight lanes
+ *   Burgundy & Champagne       art-deco scallops and a champagne glow
+ *   Forest & Stone (emerald)   topographic contours rising from two corners
+ *   Obsidian & Gold (amber)    a gold diamond lattice and a burnished top light
+ */
+.fd-theme-art {
+  --t-ink: color-mix(in srgb, var(--primary) 22%, transparent);
+  --t-glow: color-mix(in srgb, var(--aurora) 26%, transparent);
+  background:
+    repeating-linear-gradient(118deg, var(--t-ink) 0 1px, transparent 1px 28px),
+    repeating-radial-gradient(circle at 100% 0%, transparent 0 70px, var(--t-ink) 70px 71.5px),
+    conic-gradient(from 205deg at 100% 0%, transparent 0deg, var(--t-glow) 12deg, transparent 30deg);
+  mask-image: radial-gradient(ellipse 85% 90% at 100% 0%, #000 25%, transparent 75%);
+  -webkit-mask-image: radial-gradient(ellipse 85% 90% at 100% 0%, #000 25%, transparent 75%);
+}
+.dark .fd-theme-art {
+  --t-ink: color-mix(in srgb, var(--primary) 28%, transparent);
+  --t-glow: color-mix(in srgb, var(--aurora) 30%, transparent);
+}
+[data-palette='burgundy'] .fd-theme-art {
+  --t-ink: color-mix(in srgb, var(--primary) 18%, transparent);
+  background:
+    radial-gradient(circle at 50% 100%, transparent 58%, var(--t-ink) 59%, var(--t-ink) 63%, transparent 64%) 0 0 / 52px 26px,
+    radial-gradient(circle at 50% 100%, transparent 58%, var(--t-ink) 59%, var(--t-ink) 63%, transparent 64%) 26px 13px / 52px 26px,
+    radial-gradient(70% 60% at 0% 100%, color-mix(in srgb, #e8d2b5 45%, transparent), transparent 70%);
+  mask-image: linear-gradient(to top, #000 0%, #000 15%, transparent 80%);
+  -webkit-mask-image: linear-gradient(to top, #000 0%, #000 15%, transparent 80%);
+}
+.dark[data-palette='burgundy'] .fd-theme-art {
+  --t-ink: color-mix(in srgb, var(--primary) 22%, transparent);
+  background:
+    radial-gradient(circle at 50% 100%, transparent 58%, var(--t-ink) 59%, var(--t-ink) 63%, transparent 64%) 0 0 / 52px 26px,
+    radial-gradient(circle at 50% 100%, transparent 58%, var(--t-ink) 59%, var(--t-ink) 63%, transparent 64%) 26px 13px / 52px 26px,
+    radial-gradient(70% 60% at 0% 100%, color-mix(in srgb, #590907 55%, transparent), transparent 70%);
+}
+[data-palette='emerald'] .fd-theme-art {
+  --t-ink: color-mix(in srgb, var(--primary) 24%, transparent);
+  background:
+    repeating-radial-gradient(circle at 0% 100%, transparent 0 46px, var(--t-ink) 46px 47.5px),
+    repeating-radial-gradient(circle at 100% 0%, transparent 0 62px, var(--t-ink) 62px 63.5px);
+  mask-image:
+    radial-gradient(ellipse 75% 80% at 0% 100%, #000 25%, transparent 75%),
+    radial-gradient(ellipse 70% 75% at 100% 0%, #000 20%, transparent 75%);
+  -webkit-mask-image:
+    radial-gradient(ellipse 75% 80% at 0% 100%, #000 25%, transparent 75%),
+    radial-gradient(ellipse 70% 75% at 100% 0%, #000 20%, transparent 75%);
+}
+.dark[data-palette='emerald'] .fd-theme-art {
+  --t-ink: color-mix(in srgb, var(--primary) 30%, transparent);
+}
+[data-palette='amber'] .fd-theme-art {
+  --t-ink: color-mix(in srgb, #d97706 26%, transparent);
+  background:
+    repeating-linear-gradient(45deg, var(--t-ink) 0 1px, transparent 1px 30px),
+    repeating-linear-gradient(-45deg, var(--t-ink) 0 1px, transparent 1px 30px),
+    radial-gradient(80% 55% at 50% 0%, color-mix(in srgb, #d97706 26%, transparent), transparent 75%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 20%, transparent 85%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 20%, transparent 85%);
+}
+.dark[data-palette='amber'] .fd-theme-art {
+  --t-ink: color-mix(in srgb, #e8b04a 26%, transparent);
+}

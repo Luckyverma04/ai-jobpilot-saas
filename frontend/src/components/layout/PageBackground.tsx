@@ -351,6 +351,7 @@ export function PageBackground({ variant }: { variant: BackgroundVariant }) {
       className="fd-backdrop pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-background"
     >
       <div className="fd-mesh absolute inset-0" />
+      <div className="fd-theme-art absolute inset-0" />
       <div className="fd-texture absolute inset-0" />
       <SceneArt variant={variant} className="fd-scene absolute inset-0 h-full w-full" />
       <div className="fd-veil absolute inset-0" />
