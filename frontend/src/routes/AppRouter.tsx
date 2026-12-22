@@ -24,6 +24,7 @@ const SettingsPage = lazy(async () => ({
 
 const ProgressPage = lazy(() => import('@/pages/InterviewProgress'));
 const AdminPage = lazy(() => import('@/pages/AdminPage'));
+const IngestionPage = lazy(() => import('@/pages/ingestion/IngestionPage'));
 const MatchesPage = lazy(async () => ({
   default: (await import('@/pages/MatchesPage')).MatchesPage,
 }));
@@ -145,6 +146,9 @@ function SessionRoutes() {
           <Route path="/applications" element={<Applications />} />
           <Route path="/automation" element={<Automation />} />
           {user?.isAdmin === true && <Route path="/admin" element={<AdminPage />} />}
+          {user?.isAdmin === true && (
+            <Route path="/admin/ingestion" element={<IngestionPage />} />
+          )}
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="/billing" element={<Billing />} />
           {['analytics', 'history'].map((section) => (

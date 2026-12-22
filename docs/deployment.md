@@ -307,3 +307,11 @@ aggregate counts on existing infrastructure after privacy review.
 - **Neon Connection Pooling & Timeouts:** Always configure pooled `DATABASE_URL` (`?pgbouncer=true&connection_limit=1&pool_timeout=20` on Vercel serverless, or `connection_limit=5..10` on long-running Node containers) and unpooled `DIRECT_URL` (for Prisma migrations / `pg_dump`). Production emits a startup warning if `DATABASE_URL` lacks pooling parameters.
 - **Load Smoke & Backups:** `npm run load:smoke` runs local `autocannon` checks against an isolated PGlite database (`--full` via `npm run load:full`). `npm run db:backup` and `npm run db:restore-verify` enforce strict production host guards (`--i-understand` required for non-local targets; `RESTORE_VERIFY_DATABASE_URL` points only to a scratch DB).
 - **Caching & Containers:** `vercel.json` sets 1-year `immutable` caching on `/assets/(.*)` and `no-cache, no-store, must-revalidate` on `/` and `/index.html`. `docker-compose.yml` defines Postgres and Redis healthchecks alongside the `Dockerfile` `/health` probe.
+
+## Gmail job ingestion (phase 1: admin page and tables)
+
+Migration `20261230090000_gmail_ingestion` only adds tables and enums: `GmailConnection`, `GmailAuthState`, `IngestionSettings`, `RecruitmentSource`, `EmailMessage`, `JobEmailReference`, `GmailSyncRun` and `JobAlertDelivery`. **Apply it before deploying the code** (`npx prisma migrate deploy` from `backend/`). Until it is applied, `/admin/ingestion` shows a notice, but account deletion fails, because deletion also clears these tables. To roll back, redeploy the previous code and leave the tables in place.
+
+This phase makes no Gmail requests, starts no scheduled work and sends no email. The days, times and digest settings are only saved. It adds no environment variables and does not change job provider synchronization, `vercel.json` or the maintenance workflow. Leave `MAINTENANCE_URL` unset while portal ingestion is on hold: setting it starts hourly maintenance, which also synchronizes the job providers.
+
+Rows belong to the administrator who owns the mailbox, and the API never returns another administrator's rows. Email subjects and bodies have no column. The shared admin audit log records ingestion changes without company names or email addresses.
