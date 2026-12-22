@@ -296,7 +296,7 @@ describe('Gmail connection', () => {
     await call(
       'post',
       '/gmail/callback',
-      { state: 'x' + state.slice(1), code: 'code' },
+      { state: (state.startsWith('x') ? 'y' : 'x') + state.slice(1), code: 'code' },
       admin,
       400,
     );
