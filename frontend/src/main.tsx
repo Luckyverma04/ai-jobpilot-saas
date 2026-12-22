@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './index.css';
 import './workspace.css';
+import './styles/flightdeck.css';
 import { canonicalSite } from './api/site';
 
 // Resolve production deployment aliases before any session or email request.

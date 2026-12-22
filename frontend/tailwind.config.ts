@@ -10,8 +10,8 @@ const config: Config = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['"Segoe UI"', 'system-ui', 'sans-serif'],
-        display: ['Georgia', 'Cambria', 'serif'],
+        sans: ['"Instrument Sans"', 'system-ui', '"Segoe UI"', 'sans-serif'],
+        display: ['"Bricolage Grotesque"', '"Instrument Sans"', 'system-ui', 'sans-serif'],
       },
       colors: {
         border: cssVarColor('--border'),
@@ -39,6 +39,9 @@ const config: Config = {
           DEFAULT: cssVarColor('--accent'),
           foreground: cssVarColor('--accent-foreground'),
         },
+        aurora: cssVarColor('--aurora'),
+        runway: cssVarColor('--runway'),
+        beacon: cssVarColor('--beacon'),
         card: {
           DEFAULT: cssVarColor('--card'),
           foreground: cssVarColor('--card-foreground'),

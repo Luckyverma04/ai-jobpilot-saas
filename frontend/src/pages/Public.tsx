@@ -1,11 +1,22 @@
 import { track } from '@/utils/track';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Compass, FileSearch, MessagesSquare, MapPinned } from 'lucide-react';
+import {
+  ArrowRight,
+  BadgeCheck,
+  Compass,
+  FileSearch,
+  MapPinned,
+  MessagesSquare,
+  Search,
+  Sparkles,
+} from 'lucide-react';
 import { INR_AMOUNTS_PAISE } from '@jobpilot/shared';
 import { Brand } from '@/components/Brand';
 import { Button } from '@/components/ui/button';
+import { SceneArt } from '@/components/layout/PageBackground';
 import { sample } from '@/demo/fixtures';
+import { cn } from '@/utils/cn';
 
 const guides = [
   [
@@ -29,46 +40,76 @@ const guides = [
     'Live payments are disabled. Prices describe the plans and no payment is collected here.',
   ],
 ];
+
 function Answers({ search = false }) {
   const [term, setTerm] = useState('');
   const results = guides.filter((pair) =>
     pair.join(' ').toLowerCase().includes(term.trim().toLowerCase()),
   );
   return (
-    <section className="guide">
-      <h2>{search ? 'Search the guides' : 'Common questions'}</h2>
+    <section className="mx-auto max-w-3xl">
+      <h2 className="font-display text-3xl font-bold sm:text-4xl">
+        {search ? 'Search the guides' : 'Common questions'}
+      </h2>
       {search && (
-        <label>
+        <label className="mt-6 block text-sm font-medium">
           Search help
-          <input
-            className="field"
-            type="search"
-            value={term}
-            onChange={(e) => setTerm(e.target.value)}
-          />
+          <span className="relative mt-1.5 block">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <input
+              className="field !mt-0 h-12 rounded-xl pl-10 text-base"
+              type="search"
+              value={term}
+              onChange={(e) => setTerm(e.target.value)}
+            />
+          </span>
         </label>
       )}
-      {!results.length && <p role="status">No guides found. Try “resume” or “interview”.</p>}
-      {results.map(([q, a]) => (
-        <details key={q}>
-          <summary>{q}</summary>
-          <p>{a}</p>
-        </details>
-      ))}
+      {!results.length && (
+        <p role="status" className="mt-6 text-muted-foreground">
+          No guides found. Try “resume” or “interview”.
+        </p>
+      )}
+      <div className="mt-6 divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card/80 shadow-[var(--panel-shadow)]">
+        {results.map(([q, a]) => (
+          <details key={q} className="group px-5 py-1 open:bg-accent/40">
+            <summary className="flex min-h-[3.25rem] cursor-pointer list-none items-center justify-between gap-4 font-semibold [&::-webkit-details-marker]:hidden">
+              {q}
+              <span
+                aria-hidden="true"
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-border text-muted-foreground transition-transform duration-200 group-open:rotate-45"
+              >
+                +
+              </span>
+            </summary>
+            <p className="max-w-[68ch] pb-4 leading-relaxed text-muted-foreground">{a}</p>
+          </details>
+        ))}
+      </div>
     </section>
   );
 }
+
 function Tour() {
   const [index, set] = useState(0);
   const item = sample[index]!;
   return (
-    <section>
-      <p className="stamp">Read-only · All people and companies are fictional</p>
-      <h1>Explore JobPilot</h1>
-      <p>
-        Demo data – <Link to="/signup">sign up to use your own</Link>
+    <section className="mx-auto max-w-4xl">
+      <p className="inline-flex items-center gap-2 rounded-full border border-beacon/40 bg-beacon/10 px-3 py-1 text-sm font-medium text-foreground">
+        <span className="h-2 w-2 rounded-full bg-beacon" aria-hidden="true" />
+        Read-only · All people and companies are fictional
       </p>
-      <div className="my-6 flex flex-wrap gap-2">
+      <h1 className="fd-hero-title mt-5 !text-[clamp(2.5rem,6vw,4.5rem)]">Explore JobPilot</h1>
+      <p className="mt-3 text-lg text-muted-foreground">
+        Demo data –{' '}
+        <Link to="/signup" className="font-semibold text-primary underline-offset-4 hover:underline">
+          sign up to use your own
+        </Link>
+      </p>
+      <div className="my-8 flex flex-wrap gap-2" role="group" aria-label="Demo views">
         {sample.map((s, i) => (
           <Button
             key={s.name}
@@ -80,108 +121,213 @@ function Tour() {
           </Button>
         ))}
       </div>
-      <article aria-live="polite">
-        <strong className="metric">{item.metric}</strong>
-        <h2>{item.title}</h2>
-        <p>{item.detail}</p>
-        <ul>
+      <article
+        aria-live="polite"
+        className="fd-beam fd-surface overflow-hidden p-6 sm:p-8"
+      >
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h2 className="font-display text-2xl font-bold sm:text-3xl">{item.title}</h2>
+            <p className="mt-1 text-muted-foreground">{item.detail}</p>
+          </div>
+          <strong className="font-display text-5xl font-bold tracking-tight text-primary">
+            {item.metric}
+          </strong>
+        </div>
+        <ul className="mt-6 grid gap-2">
           {item.rows.map((r) => (
-            <li key={r}>{r}</li>
+            <li
+              key={r}
+              className="flex items-start gap-3 rounded-xl border border-border bg-background/60 px-4 py-3"
+            >
+              <BadgeCheck className="mt-0.5 h-4 w-4 shrink-0 text-runway" aria-hidden="true" />
+              {r}
+            </li>
           ))}
         </ul>
       </article>
     </section>
   );
 }
+
+/** Composed product preview — every value here is a labelled, fictional example. */
+function HeroPreview() {
+  return (
+    <div className="relative mx-auto w-full max-w-[34rem] lg:mx-0" aria-label="Fictional product preview" role="img">
+      <div className="fd-beam fd-glass relative rounded-3xl p-5 shadow-[var(--lift-shadow)] sm:p-6">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="text-sm text-muted-foreground">Paper Kite Labs · Remote</p>
+            <p className="font-display text-xl font-bold">Frontend developer</p>
+          </div>
+          <div className="fd-ring h-20 w-20" data-tone="strong" style={{ ['--value' as string]: 86 }}>
+            <span className="font-display text-xl font-bold">86%</span>
+          </div>
+        </div>
+        <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-runway/12 px-2.5 py-1 text-xs font-semibold text-runway ring-1 ring-runway/30">
+          <span className="h-1.5 w-1.5 rounded-full bg-runway" /> Strong match
+        </span>
+        <div className="mt-5 space-y-3">
+          {(
+            [
+              ['React', 92, 'strong'],
+              ['TypeScript', 84, 'strong'],
+              ['Browser testing', 38, 'weak'],
+            ] as const
+          ).map(([skill, v, tone]) => (
+            <div key={skill}>
+              <div className="flex justify-between text-sm">
+                <span className="font-medium">{skill}</span>
+                <span className="text-muted-foreground">{tone === 'weak' ? 'Gap to review' : 'Evidence found'}</span>
+              </div>
+              <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted">
+                <div
+                  className={cn('h-full rounded-full', tone === 'weak' ? 'bg-beacon' : 'bg-gradient-to-r from-primary to-runway')}
+                  style={{ width: `${v}%` }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="fd-float fd-glass absolute -bottom-10 -left-4 hidden w-60 rounded-2xl p-4 shadow-[var(--lift-shadow)] sm:block lg:-left-14">
+        <p className="flex items-center gap-2 text-sm font-semibold">
+          <FileSearch className="h-4 w-4 text-primary" aria-hidden="true" /> Resume evidence
+        </p>
+        <p className="mt-2 text-sm text-muted-foreground">“Built an accessible search form used by 40k people.”</p>
+      </div>
+      <div className="fd-float-slow fd-glass absolute -right-3 -top-8 hidden rounded-2xl px-4 py-3 shadow-[var(--lift-shadow)] sm:block lg:-right-10">
+        <p className="flex items-center gap-2 text-sm font-semibold">
+          <MessagesSquare className="h-4 w-4 text-aurora" aria-hidden="true" /> Next practice question
+        </p>
+        <span className="fd-thinking mt-2 !py-1.5" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </span>
+      </div>
+      <p className="mt-14 text-center text-xs text-muted-foreground sm:mt-16 lg:text-left">
+        Fictional example
+      </p>
+    </div>
+  );
+}
+
+const FEATURES = [
+  {
+    icon: Compass,
+    title: 'Job matching',
+    detail: 'Compare requirements against the skills in your resume, and see the gaps before you apply.',
+    span: 'lg:col-span-2',
+  },
+  {
+    icon: FileSearch,
+    title: 'Resume intelligence',
+    detail: 'Trace each skill back to evidence from your work.',
+    span: '',
+  },
+  {
+    icon: MessagesSquare,
+    title: 'Interview prep',
+    detail: 'Rehearse questions tied to a specific role.',
+    span: '',
+  },
+  {
+    icon: MapPinned,
+    title: 'Career agent',
+    detail: 'Plan your next step across jobs and applications.',
+    span: 'lg:col-span-2',
+  },
+] as const;
+
 function Cover() {
   return (
     <>
-      <section className="cover">
-        <div>
-          <p className="stamp">AI JobPilot / Career workspace</p>
-          <h1>
+      <section className="grid items-center gap-16 pb-10 pt-4 lg:grid-cols-[1.1fr_1fr] lg:gap-10 lg:pt-10">
+        <div className="fd-enter">
+          <p className="inline-flex items-center gap-2 rounded-full border border-border bg-card/70 px-3 py-1 text-sm font-medium text-muted-foreground backdrop-blur">
+            <Sparkles className="h-3.5 w-3.5 text-aurora" aria-hidden="true" />
+            AI career workspace
+          </p>
+          <h1 className="fd-hero-title fd-ink-gradient mt-6">
             Find the fit.
             <br />
-            <em>Make your case.</em>
+            Make your case.
           </h1>
-          <p>
+          <p className="mt-6 max-w-[46ch] text-lg leading-relaxed text-muted-foreground">
             Compare openings with your resume, see which skills you can prove and rehearse the
             questions that matter.
           </p>
-          <div className="mt-7 flex flex-wrap gap-3">
-            <Button asChild size="lg">
+          <div className="mt-8 flex flex-wrap gap-3">
+            <Button asChild size="lg" variant="ai" className="h-12 rounded-2xl px-6 text-base">
               <Link to="/signup">
                 Get started free <ArrowRight size={18} />
               </Link>
             </Button>
-            <Button asChild variant="outline" size="lg">
+            <Button asChild variant="outline" size="lg" className="h-12 rounded-2xl px-6 text-base">
               <Link to="/demo">Explore demo</Link>
             </Button>
           </div>
+          <p className="mt-5 text-sm text-muted-foreground">Free plan, no card needed.</p>
         </div>
-        <article className="ticket">
-          <span className="stamp">Sample match / 01</span>
+        <HeroPreview />
+      </section>
+
+      <section aria-labelledby="how" className="relative">
+        <h2 id="how" className="font-display text-3xl font-bold sm:text-4xl">
+          How it works
+        </h2>
+        <ol className="relative mt-10 grid gap-6 md:grid-cols-3">
           <svg
             aria-hidden="true"
-            viewBox="0 0 320 128"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
+            className="absolute left-0 right-0 top-6 hidden h-6 w-full md:block"
+            viewBox="0 0 100 10"
+            preserveAspectRatio="none"
           >
-            <path d="M0 106H320M0 66H320M0 26H320" opacity=".15" />
-            <path strokeDasharray="5 5" d="M15 104C78 104 70 30 145 64S231 26 293 19" />
-            <circle cx="15" cy="104" r="6" />
-            <circle cx="145" cy="64" r="6" />
-            <path fill="var(--marker)" d="M267 17 309 9 290 47 286 26Z" />
+            <path d="M 8 5 C 30 0, 40 10, 50 5 S 75 0, 92 5" fill="none" stroke="var(--primary)" strokeOpacity=".4" strokeDasharray="0.6 1.6" vectorEffect="non-scaling-stroke" strokeWidth="1.5" className="fd-route" />
           </svg>
-          <strong className="metric">86%</strong>
-          <h2>Frontend developer</h2>
-          <p>Paper Kite Labs · Fictional example</p>
-          <ul>
-            <li>Matched · React, TypeScript</li>
-            <li>Review · Browser testing</li>
-          </ul>
-        </article>
-      </section>
-      <section>
-        <h2>How it works</h2>
-        <ol className="tiles">
           {['Upload your resume', 'Compare job matches', 'Practice your interview'].map((s, i) => (
-            <li key={s}>
-              <span className="stamp">0{i + 1} / </span>
-              {s}
+            <li key={s} className="relative">
+              <span className="relative z-10 grid h-12 w-12 place-items-center rounded-2xl bg-card font-display text-lg font-bold text-primary shadow-[var(--panel-shadow)] ring-1 ring-border">
+                {i + 1}
+              </span>
+              <p className="mt-4 font-display text-xl font-semibold">{s}</p>
             </li>
           ))}
         </ol>
       </section>
-      <section className="tiles features">
-        {(
-          [
-            [Compass, 'Job matching', 'Compare requirements against the skills in your resume.'],
-            [
-              FileSearch,
-              'Resume intelligence',
-              'Trace each skill back to evidence from your work.',
-            ],
-            [MessagesSquare, 'Interview prep', 'Rehearse questions tied to a specific role.'],
-            [MapPinned, 'Career agent', 'Plan your next step across jobs and applications.'],
-          ] as const
-        ).map(([Icon, title, detail]) => (
-          <article key={title}>
-            <Icon aria-hidden="true" />
-            <h3>{title}</h3>
-            <p>{detail}</p>
+
+      <section aria-label="Features" className="grid gap-4 lg:grid-cols-3">
+        {FEATURES.map(({ icon: Icon, title, detail, span }) => (
+          <article key={title} className={cn('fd-surface fd-lift relative overflow-hidden p-6 sm:p-7', span)}>
+            <span className="fd-icon-tile grid h-11 w-11 place-items-center rounded-xl">
+              <Icon className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <h3 className="mt-5 font-display text-xl font-bold">{title}</h3>
+            <p className="mt-2 max-w-[48ch] leading-relaxed text-muted-foreground">{detail}</p>
           </article>
         ))}
       </section>
-      <section id="pricing">
-        <h2>Monthly plans</h2>
-        <p>Preview only. Live payments are disabled.</p>
-        <div className="tiles mt-6">
+
+      <section id="pricing" aria-labelledby="pricing-title">
+        <h2 id="pricing-title" className="font-display text-3xl font-bold sm:text-4xl">
+          Monthly plans
+        </h2>
+        <p className="mt-2 text-muted-foreground">Preview only. Live payments are disabled.</p>
+        <div className="mt-8 grid gap-4 md:grid-cols-3">
           {(['FREE', 'PRO', 'SCALE'] as const).map((plan) => (
-            <article key={plan}>
-              <span className="stamp">{plan}</span>
-              <h3>
+            <article
+              key={plan}
+              className={cn(
+                'fd-surface p-6 sm:p-7',
+                plan === 'PRO' && 'fd-beam md:-translate-y-2',
+              )}
+            >
+              <span className="text-sm font-semibold text-primary">
+                {plan.charAt(0) + plan.slice(1).toLowerCase()}
+              </span>
+              <h3 className="mt-3 font-display text-3xl font-bold">
                 ₹{(plan === 'FREE' ? 0 : INR_AMOUNTS_PAISE[plan] / 100).toLocaleString('en-IN')} /
                 month
               </h3>
@@ -193,37 +339,58 @@ function Cover() {
     </>
   );
 }
+
 export default function Public({ page }: { page: 'landing' | 'help' | 'demo' }) {
   useEffect(() => track('view', { page }), [page]);
   return (
-    <div className="field-guide">
+    <div className="fd-public text-foreground">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[56rem] overflow-hidden">
+        <div className="fd-dot-grid absolute inset-0" />
+        <SceneArt variant="landing" className="absolute inset-0 h-full w-full" />
+        <div className="absolute inset-x-0 bottom-0 h-48 bg-gradient-to-b from-transparent to-background" />
+      </div>
       <a href="#content" className="sr-only focus:not-sr-only">
         Skip to content
       </a>
-      <header>
-        <Link to="/">
-          <Brand />
-        </Link>
-        <nav aria-label="Public">
-          <Link to="/help">Help</Link>
-          <Link to="/login">Sign in</Link>
-        </nav>
+      <header className="sticky top-0 z-30 border-b border-border/60 bg-background/70 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+          <Link to="/" className="rounded-lg">
+            <Brand />
+          </Link>
+          <nav aria-label="Public" className="flex items-center gap-1 text-sm font-medium sm:gap-2">
+            <Link to="/help" className="inline-flex min-h-[44px] items-center rounded-lg px-3 hover:bg-accent">
+              Help
+            </Link>
+            <Link to="/login" className="inline-flex min-h-[44px] items-center rounded-lg px-3 hover:bg-accent">
+              Sign in
+            </Link>
+          </nav>
+        </div>
       </header>
-      <main id="content" tabIndex={-1}>
+      <main id="content" tabIndex={-1} className="mx-auto max-w-6xl space-y-24 px-4 py-12 sm:px-6 sm:py-16 lg:space-y-32">
         {page === 'landing' ? (
           <Cover />
         ) : page === 'demo' ? (
           <Tour />
         ) : (
-          <>
-            <h1>Help center</h1>
+          <div className="mx-auto max-w-3xl">
+            <h1 className="fd-hero-title mb-10 !text-[clamp(2.5rem,6vw,4.5rem)]">Help center</h1>
             <Answers search />
-          </>
+          </div>
         )}
       </main>
-      <footer>
-        AI JobPilot<Link to="/demo">Demo</Link>
-        <Link to="/help">Help center</Link>
+      <footer className="border-t border-border/70">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-8 text-sm sm:px-6">
+          <span className="font-semibold">AI JobPilot</span>
+          <div className="flex gap-1">
+            <Link to="/demo" className="inline-flex min-h-[44px] items-center rounded-lg px-3 hover:bg-accent">
+              Demo
+            </Link>
+            <Link to="/help" className="inline-flex min-h-[44px] items-center rounded-lg px-3 hover:bg-accent">
+              Help center
+            </Link>
+          </div>
+        </div>
       </footer>
     </div>
   );

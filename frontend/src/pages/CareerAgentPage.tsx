@@ -534,8 +534,8 @@ export function CareerAgentPage() {
                   key={msg.id}
                   className={`rounded-2xl border p-4 text-sm ${
                     msg.role === 'USER'
-                      ? 'ml-auto max-w-2xl border-primary/30 bg-primary/10 text-foreground'
-                      : 'border-border bg-card/80 text-card-foreground'
+                      ? 'ml-auto max-w-2xl rounded-br-md border-primary/25 bg-gradient-to-br from-primary/12 to-aurora/10 text-foreground'
+                      : 'rounded-bl-md border-border bg-card/90 text-card-foreground shadow-[var(--panel-shadow)]'
                   }`}
                 >
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -656,6 +656,16 @@ export function CareerAgentPage() {
                   )}
                 </article>
               ))}
+              {sendMessage.isPending && (
+                <div role="status" className="flex items-center gap-3 text-sm text-muted-foreground">
+                  <span className="fd-thinking" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </span>
+                  Career Agent is working on your answer…
+                </div>
+              )}
             </div>
 
             {(sendMessage.error || confirmAction.error || cancelAction.error) && (
@@ -707,6 +717,7 @@ export function CareerAgentPage() {
                 <Button
                   type="submit"
                   size="sm"
+                  variant="ai"
                   loading={sendMessage.isPending}
                   disabled={!draftText.trim() || sendMessage.isPending}
                 >

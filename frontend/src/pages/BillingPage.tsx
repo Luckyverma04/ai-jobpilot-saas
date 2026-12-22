@@ -122,12 +122,13 @@ function Plan({
   return (
     <article
       className={
-        'flex flex-col gap-4 rounded-xl border bg-card p-5 shadow-sm ' +
+        'fd-surface flex flex-col gap-4 p-6 ' +
+        (plan.planCode === 'PRO' ? 'fd-beam ' : '') +
         (selected ? 'border-primary ring-1 ring-primary' : '')
       }
     >
       <div className="flex items-center justify-between">
-        <h3 className="text-xl font-semibold">{plan.name}</h3>
+        <h3 className="font-display text-xl font-bold">{plan.name}</h3>
         {selected && <Badge>Current plan</Badge>}
       </div>
       <p className="text-sm text-muted-foreground">{plan.tagline}</p>

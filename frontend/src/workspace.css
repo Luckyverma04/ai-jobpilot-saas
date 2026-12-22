@@ -10,7 +10,7 @@
   --track: var(--muted);
   --quiet: var(--muted-foreground);
   --surface: 0 2px 12px rgba(15, 23, 42, 0.06);
-  font-family: Inter, 'Segoe UI', system-ui, sans-serif;
+  font-family: 'Instrument Sans', system-ui, 'Segoe UI', sans-serif;
   color: var(--foreground);
   font-variant-numeric: tabular-nums;
 }
@@ -37,9 +37,21 @@
   border-radius: 30px;
   padding: clamp(2rem, 4.5vw, 6rem);
   background:
-    radial-gradient(ellipse at 95% 14%, #096557, transparent 45%),
-    radial-gradient(ellipse at 40% 48%, #075349, transparent 62%),
-    linear-gradient(155deg, #0a4137, #081f1b);
+    radial-gradient(ellipse at 90% 8%, color-mix(in srgb, var(--aurora) 55%, transparent), transparent 50%),
+    radial-gradient(ellipse at 10% 95%, color-mix(in srgb, var(--primary) 70%, transparent), transparent 60%),
+    linear-gradient(160deg, #141f55, #070b1f 70%);
+  box-shadow: 0 40px 80px -40px rgba(20, 31, 85, 0.6);
+}
+.sky-scene {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  opacity: 0.9;
+  --chart-line: rgba(200, 210, 255, 0.12);
+  --primary: #a9b6ff;
+  --aurora: #c4b2ff;
 }
 .sky:before {
   content: '';
@@ -53,27 +65,32 @@
   display: flex;
   align-items: center;
   gap: 1em;
-  font-size: 0.7rem;
-  letter-spacing: 0.17em;
-  font-weight: 700;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: rgba(233, 237, 255, 0.85);
 }
 .sky-caption span {
-  color: #5eead4;
-  font-size: 1.5rem;
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--beacon);
+  box-shadow: 0 0 14px var(--beacon);
 }
 .sky-head {
-  font-size: clamp(2.6rem, 4.5vw, 5.4rem);
-  font-weight: 750;
-  letter-spacing: -0.05em;
-  line-height: 1.04;
-}
-.sky-head em {
-  color: #90f4ea;
-  font-style: normal;
+  font-family: var(--display);
+  font-size: clamp(2.6rem, 4.6vw, 5.4rem);
+  font-weight: 760;
+  font-stretch: 88%;
+  letter-spacing: -0.045em;
+  line-height: 0.98;
+  background: linear-gradient(100deg, #ffffff 20%, #c9d1ff 60%, #d9ccff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 .sky-description {
   max-width: 26em;
-  color: #e3f6ee;
+  color: rgba(225, 230, 255, 0.82);
   margin-top: 1.2rem;
   line-height: 1.7;
 }
@@ -595,4 +612,8 @@
   #workspace :is(h1,h2,p,li){overflow-wrap:anywhere}
   #workspace, #workspace section, #workspace article {min-width:0}
  }
+}
+
+.sky .flight {
+  color: #c9d1ff;
 }

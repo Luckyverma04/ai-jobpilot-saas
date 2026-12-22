@@ -36,20 +36,20 @@ export function PageHeader({
   return (
     <header
       className={cn(
-        'rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-[var(--panel-shadow)] md:p-6',
+        'fd-page-header rounded-2xl border border-border p-5 text-card-foreground shadow-[var(--panel-shadow)] md:p-7',
         className,
       )}
     >
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+      <div className="relative flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex min-w-0 items-start gap-3.5">
           {Icon && (
-            <span className="mt-0.5 grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border bg-primary/10 text-primary">
+            <span className="fd-icon-tile mt-0.5 grid h-12 w-12 shrink-0 place-items-center rounded-2xl">
               <Icon className="h-5 w-5" aria-hidden="true" />
             </span>
           )}
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-[28px] font-bold leading-tight tracking-tight text-foreground sm:text-[32px]">
+              <h1 className="font-display text-[28px] font-bold leading-[1.05] text-foreground sm:text-[34px]">
                 {title}
                 {accent && (
                   <>
@@ -211,8 +211,8 @@ export function StatCard({
   children?: ReactNode;
 }) {
   const classes = cn(
-    'flex min-w-0 flex-col justify-between gap-2 rounded-2xl border border-border bg-card p-4 text-left text-card-foreground shadow-sm transition',
-    onClick && 'cursor-pointer hover:border-primary/50 hover:bg-accent/40',
+    'fd-surface flex min-w-0 flex-col justify-between gap-2 overflow-hidden p-4 text-left text-card-foreground transition',
+    onClick && 'fd-lift cursor-pointer hover:bg-accent/40',
     active && 'border-primary ring-2 ring-ring/40',
     className,
   );
@@ -220,16 +220,16 @@ export function StatCard({
   const inner = (
     <>
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+        <span className="text-[13px] font-medium text-muted-foreground">
           {label}
         </span>
         {Icon && (
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-border bg-primary/10 text-primary">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-primary/15 to-aurora/15 text-primary ring-1 ring-primary/15">
             <Icon className="h-4 w-4" aria-hidden="true" />
           </span>
         )}
       </div>
-      <strong className="text-2xl font-bold tracking-tight tabular-nums text-foreground">
+      <strong className="font-display text-[1.9rem] font-bold leading-none tracking-tight tabular-nums text-foreground">
         {value ?? '–'}
       </strong>
       {hint && <span className="text-xs text-muted-foreground">{hint}</span>}

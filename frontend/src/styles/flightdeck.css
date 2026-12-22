@@ -1,0 +1,377 @@
+/*
+ * Flight Deck — AI JobPilot visual system.
+ * Effects below are CSS re-implementations of patterns popularised by Magic UI
+ * (dot pattern, border beam, shimmer button, animated ring, number ticker) and
+ * 21st.dev-style surfaces. No runtime dependency; all motion respects
+ * prefers-reduced-motion.
+ */
+
+/* ---------- Backdrop ---------- */
+.fd-dot-grid {
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--primary) 22%, transparent) 1px,
+    transparent 1.2px
+  );
+  background-size: 22px 22px;
+  mask-image: radial-gradient(ellipse 80% 70% at 70% 20%, #000 10%, transparent 75%);
+  -webkit-mask-image: radial-gradient(ellipse 80% 70% at 70% 20%, #000 10%, transparent 75%);
+  opacity: 0.55;
+}
+.dark .fd-dot-grid {
+  opacity: 0.4;
+}
+.fd-veil {
+  background: radial-gradient(
+    ellipse 90% 80% at 40% 55%,
+    color-mix(in srgb, var(--background) 55%, transparent) 30%,
+    transparent 85%
+  );
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fd-route {
+    animation: fd-dash 18s linear infinite;
+  }
+  .fd-pulse {
+    animation: fd-pulse 4.5s ease-in-out infinite;
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+}
+@keyframes fd-dash {
+  to {
+    stroke-dashoffset: -220;
+  }
+}
+@keyframes fd-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.6);
+  }
+}
+
+/* ---------- Surfaces ---------- */
+.pilot-workspace > div > header {
+  background: color-mix(in srgb, var(--background) 82%, transparent);
+  backdrop-filter: saturate(1.4) blur(14px);
+}
+.pilot-workspace aside {
+  background: color-mix(in srgb, var(--card) 92%, var(--background));
+}
+.pilot-workspace main :is(article, section).border,
+.pilot-workspace main > div > header.rounded-2xl {
+  box-shadow: var(--panel-shadow);
+}
+.fd-surface {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: 1.25rem;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--card) 96%, var(--primary)) 0%, var(--card) 40%);
+  box-shadow: var(--panel-shadow);
+}
+.fd-page-header {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--primary) 12%, transparent) 0%, transparent 55%),
+    radial-gradient(90% 120% at 0% 100%, color-mix(in srgb, var(--aurora) 9%, transparent) 0%, transparent 60%),
+    var(--card);
+}
+.fd-page-header::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--primary), var(--aurora) 55%, transparent);
+  opacity: 0.55;
+}
+.fd-icon-tile {
+  background: linear-gradient(140deg, var(--primary), var(--aurora));
+  color: var(--primary-foreground);
+  box-shadow: 0 10px 24px -12px color-mix(in srgb, var(--primary) 80%, transparent);
+}
+
+/* Interactive cards: one quiet lift, only on hover-capable pointers. */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .fd-lift {
+    transition:
+      transform var(--dur-base) var(--ease-out),
+      box-shadow var(--dur-base) var(--ease-out),
+      border-color var(--dur-base);
+  }
+  .fd-lift:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--lift-shadow);
+    border-color: color-mix(in srgb, var(--primary) 35%, var(--border));
+  }
+}
+
+/* ---------- Border beam (Magic UI pattern) ---------- */
+.fd-beam {
+  position: relative;
+  isolation: isolate;
+}
+.fd-beam::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.5px;
+  background: conic-gradient(
+    from var(--fd-angle, 0deg),
+    transparent 0 72%,
+    var(--aurora) 82%,
+    var(--primary) 90%,
+    transparent 100%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 1;
+}
+@property --fd-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fd-beam::before {
+    animation: fd-spin 6s linear infinite;
+  }
+}
+@keyframes fd-spin {
+  to {
+    --fd-angle: 360deg;
+  }
+}
+
+/* ---------- Buttons ---------- */
+.fd-btn-primary {
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--primary) 88%, #fff) 0%,
+    var(--primary) 55%
+  );
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #fff 28%, transparent),
+    0 1px 2px color-mix(in srgb, var(--foreground) 18%, transparent),
+    0 8px 20px -10px color-mix(in srgb, var(--primary) 85%, transparent);
+}
+.fd-btn-primary:hover:not(:disabled) {
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #fff 32%, transparent),
+    0 2px 4px color-mix(in srgb, var(--foreground) 16%, transparent),
+    0 14px 28px -12px color-mix(in srgb, var(--primary) 90%, transparent);
+}
+/* AI actions: aurora gradient + shimmer sweep (Magic UI "shimmer button"). */
+.fd-btn-ai {
+  position: relative;
+  overflow: hidden;
+  color: #fff;
+  background-image: linear-gradient(120deg, var(--primary), var(--aurora));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 10px 24px -12px color-mix(in srgb, var(--aurora) 90%, transparent);
+}
+.dark .fd-btn-ai {
+  color: #0a1030;
+}
+.fd-btn-ai::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.38) 50%, transparent 65%);
+  transform: translateX(-120%);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fd-btn-ai:hover:not(:disabled)::after,
+  .fd-btn-ai:focus-visible::after {
+    animation: fd-shimmer 1.1s var(--ease-out);
+  }
+}
+@keyframes fd-shimmer {
+  to {
+    transform: translateX(120%);
+  }
+}
+
+/* ---------- AI thinking indicator (bouncing, glowing dots) ---------- */
+.fd-thinking {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0.55rem 0.8rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--aurora) 12%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--aurora) 30%, transparent);
+}
+.fd-thinking span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: linear-gradient(140deg, var(--primary), var(--aurora));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--aurora) 70%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fd-thinking span {
+    animation: fd-bounce 1.2s var(--ease-out) infinite;
+  }
+  .fd-thinking span:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+  .fd-thinking span:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+}
+@keyframes fd-bounce {
+  0%,
+  70%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.55;
+  }
+  35% {
+    transform: translateY(-6px);
+    opacity: 1;
+  }
+}
+
+/* ---------- Score ring ---------- */
+.fd-ring {
+  --value: 0;
+  --tone: var(--primary);
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  background:
+    radial-gradient(closest-side, var(--card) 76%, transparent 77% 100%),
+    conic-gradient(var(--tone) calc(var(--value) * 1%), color-mix(in srgb, var(--tone) 14%, var(--muted)) 0);
+}
+.fd-ring[data-tone='strong'] {
+  --tone: var(--runway);
+}
+.fd-ring[data-tone='good'] {
+  --tone: var(--primary);
+}
+.fd-ring[data-tone='weak'] {
+  --tone: var(--beacon);
+}
+
+/* ---------- Single orchestrated page entrance ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  .fd-enter > * {
+    animation: fd-rise var(--dur-slow) var(--ease-out) both;
+  }
+  .fd-enter > *:nth-child(2) {
+    animation-delay: 60ms;
+  }
+  .fd-enter > *:nth-child(3) {
+    animation-delay: 120ms;
+  }
+  .fd-enter > *:nth-child(n + 4) {
+    animation-delay: 180ms;
+  }
+}
+@keyframes fd-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+/* ---------- Skeletons ---------- */
+.placeholders b,
+.placeholders i {
+  background: linear-gradient(
+    105deg,
+    var(--muted) 25%,
+    color-mix(in srgb, var(--primary) 10%, var(--muted)) 45%,
+    var(--muted) 65%
+  );
+  background-size: 200% 100%;
+}
+
+/* ---------- Navigation active indicator ---------- */
+.pilot-workspace nav[aria-label='Main navigation'] a[aria-current='page'] {
+  position: relative;
+  background: color-mix(in srgb, var(--primary) 11%, transparent);
+  color: var(--primary);
+}
+.pilot-workspace nav[aria-label='Main navigation'] a[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  left: -0.5rem;
+  top: 22%;
+  bottom: 22%;
+  width: 3px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, var(--primary), var(--aurora));
+}
+
+/* ---------- Form fields ---------- */
+.field {
+  border-color: color-mix(in srgb, var(--input) 55%, var(--border));
+  transition:
+    border-color var(--dur-fast),
+    box-shadow var(--dur-fast);
+}
+.field:hover:not(:focus):not(:disabled) {
+  border-color: var(--input);
+}
+.field:focus {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ring) 18%, transparent);
+}
+
+/* ---------- Public site (landing, demo, help) ---------- */
+.fd-public {
+  position: relative;
+  isolation: isolate;
+  min-height: 100dvh;
+}
+.fd-hero-title {
+  font-family: var(--display);
+  font-weight: 760;
+  font-stretch: 88%;
+  font-size: clamp(2.6rem, 6.2vw, 5.4rem);
+  line-height: 0.96;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+.fd-ink-gradient {
+  background: linear-gradient(100deg, var(--foreground) 10%, var(--primary) 55%, var(--aurora) 95%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.fd-glass {
+  background: color-mix(in srgb, var(--card) 78%, transparent);
+  backdrop-filter: blur(16px) saturate(1.3);
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fd-float {
+    animation: fd-float 9s ease-in-out infinite;
+  }
+  .fd-float-slow {
+    animation: fd-float 12s ease-in-out infinite reverse;
+  }
+}
+@keyframes fd-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}

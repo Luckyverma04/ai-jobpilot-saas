@@ -9,6 +9,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation } from '@tanstack/react-query';
 import { Brand } from '@/components/Brand';
+import { SceneArt } from '@/components/layout/PageBackground';
 import {
   AuthSessionSchema,
   AuthUserSchema,
@@ -91,14 +92,15 @@ function AuthForm({ mode, hash }: { mode: Mode; hash: string }) {
   return (
     <main className="access">
       <aside className="sky">
+        <SceneArt variant="auth" className="sky-scene" />
         <div className="sky-caption">
-          AI JOBPILOT <span>✦</span> CAREER WORKSPACE
+          <span aria-hidden="true" /> AI JobPilot career workspace
         </div>
         <Flight />
         <div>
           <p className="sky-head">
             Find your next
-            <br /> <em>opportunity.</em>
+            <br /> opportunity.
           </p>
           <p className="sky-description">
             Discover roles, tailor your application and rehearse the interview in one place.
@@ -109,10 +111,10 @@ function AuthForm({ mode, hash }: { mode: Mode; hash: string }) {
         <div className="mb-7 flex items-center justify-center gap-2 font-bold">
           <Brand />
         </div>
-        <section className="rounded-2xl border bg-card p-6 shadow-sm sm:p-9">
-          <h1 className="mb-5 text-2xl font-semibold tracking-tight">{title}</h1>
+        <section className="fd-surface p-6 sm:p-9">
+          <h1 className="mb-6 font-display text-[1.9rem] font-bold leading-tight">{title}</h1>
           {message ? (
-            <p role="status" className="text-emerald-700 dark:text-emerald-300">
+            <p role="status" className="rounded-xl border border-runway/30 bg-runway/10 px-4 py-3 text-runway">
               {message}
             </p>
           ) : (
@@ -141,10 +143,12 @@ function AuthForm({ mode, hash }: { mode: Mode; hash: string }) {
                     {...register(name)}
                   />
                   {name === 'password' && mode !== 'login' && (
-                    <small>At least 10 characters, up to 72 UTF-8 bytes.</small>
+                    <small className="mt-1.5 block text-xs font-normal text-muted-foreground">
+                      At least 10 characters, up to 72 UTF-8 bytes.
+                    </small>
                   )}
                   {errors[name] && (
-                    <span className="block text-destructive">{errors[name]?.message}</span>
+                    <span className="mt-1 block text-xs text-destructive">{errors[name]?.message}</span>
                   )}
                 </label>
               ))}
@@ -158,12 +162,12 @@ function AuthForm({ mode, hash }: { mode: Mode; hash: string }) {
                   {action.error.message}
                 </p>
               )}
-              <Button className="w-full" loading={action.isPending}>
+              <Button className="h-11 w-full text-[15px]" loading={action.isPending}>
                 {action.isPending ? 'Please wait…' : button}
               </Button>
             </form>
           )}
-          <div className="mt-5 flex flex-wrap justify-between gap-3 text-sm text-primary">
+          <div className="mt-6 flex flex-wrap justify-between gap-3 border-t border-border pt-5 text-sm font-medium text-primary [&_a:hover]:underline [&_a]:underline-offset-4">
             {mode === 'login' ? (
               <>
                 <Link to="/signup">Create account</Link>

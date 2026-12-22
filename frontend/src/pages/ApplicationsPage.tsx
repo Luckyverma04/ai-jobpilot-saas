@@ -20,7 +20,7 @@ import {
 } from '@jobpilot/shared';
 import { authorized, useSession } from '@/api/client';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
+import { Badge, applicationStatusTone } from '@/components/ui/badge';
 import { display } from './SourcesPanel';
 import { Timeline, useActivity } from './AutomationPage';
 import {
@@ -115,7 +115,7 @@ function Studio({
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge>{display(row.status)}</Badge>
+        <Badge variant={applicationStatusTone(row.status)}>{display(row.status)}</Badge>
         <a
           className="text-sm underline"
           href={'/resumes?job=' + row.jobId + '&application=' + row.id}
@@ -690,7 +690,7 @@ export default function ApplicationsPage() {
                   {r.job.companyName}
                 </span>
                 <span>
-                  <Badge variant="secondary">{display(r.status)}</Badge>
+                  <Badge variant={applicationStatusTone(r.status)}>{display(r.status)}</Badge>
                   <small className="block mt-2">{new Date(r.updatedAt).toLocaleDateString()}</small>
                 </span>
               </button>

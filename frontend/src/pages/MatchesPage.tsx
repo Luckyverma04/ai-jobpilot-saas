@@ -734,6 +734,7 @@ export function MatchesPage() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
+              variant="ai"
               disabled={summary.isLoading || resumes.isLoading || run.isPending || quick.isPending}
               loading={quick.isPending}
               onClick={() => {
@@ -1080,7 +1081,7 @@ export function MatchesPage() {
               {data?.items.map((m) => (
                 <article
                   key={m.id}
-                  className="flex flex-col justify-between space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm backdrop-blur-md transition-all hover:border-primary/40 hover:shadow-md focus-within:border-primary/40 [overflow-wrap:anywhere]"
+                  className="fd-surface fd-lift flex flex-col justify-between space-y-3 p-5 pl-12 focus-within:border-primary/40 [overflow-wrap:anywhere]"
                 >
                   <div className="space-y-3">
                     <div className="flex items-start justify-between gap-3">

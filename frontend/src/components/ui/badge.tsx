@@ -29,3 +29,24 @@ export interface BadgeProps
 export function Badge({ className, variant, ...props }: BadgeProps) {
   return <div className={cn(badgeVariants({ variant }), className)} {...props} />;
 }
+
+/** Colour for an application status. Display only: the status value itself is unchanged. */
+export function applicationStatusTone(status: string): NonNullable<BadgeProps['variant']> {
+  switch (status) {
+    case 'OFFER':
+      return 'success';
+    case 'INTERVIEW':
+      return 'violet';
+    case 'SUBMITTED':
+    case 'IN_PROGRESS':
+      return 'info';
+    case 'NEEDS_MANUAL_ACTION':
+    case 'PENDING':
+      return 'warning';
+    case 'FAILED':
+    case 'REJECTED':
+      return 'destructive';
+    default:
+      return 'secondary';
+  }
+}

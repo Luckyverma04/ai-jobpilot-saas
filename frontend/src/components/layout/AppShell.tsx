@@ -25,7 +25,7 @@ import { useInterviewFeatures } from '@/components/interview/useInterview';
 import { InterviewSubNav } from '@/components/interview/InterviewSubNav';
 import { CommandSearch } from '@/components/layout/CommandSearch';
 import { NotificationBell } from '@/components/layout/NotificationBell';
-import { PageBackground } from '@/components/layout/PageBackground';
+import { PageBackground, backgroundForPath } from '@/components/layout/PageBackground';
 import { Workflow } from '@/components/layout/Workflow';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
 import { WorkflowActionContext } from '@/components/ui/PagePrimitives';
@@ -304,8 +304,7 @@ function AccountShell({ children }: { children: ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const onInterview = location.pathname.startsWith('/interview');
-  const onAutomation = location.pathname.startsWith('/automation');
-  const bgVariant = onInterview ? 'interview' : onAutomation ? 'automation' : 'app';
+  const bgVariant = backgroundForPath(location.pathname);
 
   const [usageOpen, setUsageOpen] = useState(false);
   const [workflowOpen, setWorkflowOpen] = useState(false);
