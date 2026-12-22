@@ -24,10 +24,10 @@ export const COLOR_PALETTES: Array<{
 }> = [
   {
     id: 'indigo',
-    label: 'Indigo Cloud',
-    description: 'Default violet-indigo & icy slate',
-    swatches: ['#4f46e5', '#818cf8', '#f5f7ff'],
-    bgs: { light: '#f5f7ff', dark: '#070b1a' },
+    label: 'Pine & Paper',
+    description: 'Deep teal and warm paper',
+    swatches: ['#006454', '#74e1bf', '#f8f8f2'],
+    bgs: { light: '#f5f7ff', dark: '#0d1c19' },
   },
   {
     id: 'burgundy',

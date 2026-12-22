@@ -773,7 +773,7 @@ export function DashboardPage() {
         </p>
       )}
 
-      <OnboardingCard />
+      <OnboardingCard discovered={query.data?.kpis.totalDiscoveredJobs} />
       {query.data && <Overview data={query.data} />}
       <AdvancedAnalyticsSection />
       {health.data && (

@@ -7,6 +7,8 @@ import { authorized, useSession } from '@/api/client';
 import { Section } from '@/components/ui/PagePrimitives';
 
 const steps = {
+  search: ['Find your first job', '/jobs'],
+  interview: ['Explore interview prep', '/interview'],
   profile: ['Complete your profile', '/profile'],
   resume: ['Upload a resume', '/resumes'],
   preferences: ['Set job preferences', '/preferences'],
@@ -23,7 +25,7 @@ const read = (id: string) => {
 };
 
 /** Setup checklist on the dashboard; hidden once complete or dismissed. */
-export function OnboardingCard() {
+export function OnboardingCard({ discovered }: { discovered?: number }) {
   const user = useSession();
   const [dismissed, setDismissed] = useState(() => (user ? read(user.id) : false));
   const query = useQuery({
@@ -32,7 +34,11 @@ export function OnboardingCard() {
     queryFn: async ({ signal }) =>
       OnboardingSchema.parse(await authorized('/onboarding', 'GET', undefined, signal)),
   });
-  const data = query.data;
+  const base = query.data;
+  const data =
+    base && discovered !== undefined && user
+      ? guidedProgress(base, discovered, readInterview(user.id))
+      : base;
   if (!user || dismissed || !data || data.completed >= data.total) return null;
   const percent = Math.round((data.completed / data.total) * 100);
   return (
@@ -68,11 +74,14 @@ export function OnboardingCard() {
       >
         <div className="h-full bg-primary transition-all" style={{ width: percent + '%' }} />
       </div>
-      <ul className="grid gap-2 sm:grid-cols-2">
+      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {data.steps.map((step) => {
           const [label, to] = steps[step.key];
           return (
-            <li key={step.key} className="flex items-center gap-2 text-sm">
+            <li
+              key={step.key}
+              className="flex items-center gap-2 rounded-xl border bg-background p-3 text-sm"
+            >
               {step.done ? (
                 <CheckCircle2 size={16} className="text-emerald-600" aria-label="Done" />
               ) : (
@@ -91,4 +100,34 @@ export function OnboardingCard() {
       </ul>
     </Section>
   );
+}
+
+function readInterview(id: string) {
+  try {
+    return localStorage.getItem('jobpilot:prep-visited:' + id) === '1';
+  } catch {
+    return false;
+  }
+}
+export function guidedProgress(
+  base: { steps: { key: keyof typeof steps; done: boolean }[] },
+  discovered: number,
+  visited: boolean,
+) {
+  const done = new Set(base.steps.filter((s) => s.done).map((s) => s.key));
+  const order = ['profile', 'resume', 'preferences', 'search', 'firstMatch', 'interview'] as const;
+  const items = order.map((key) => ({
+    key,
+    done:
+      key === 'search'
+        ? discovered > 0 || done.has('savedSearch') || done.has('firstMatch')
+        : key === 'interview'
+          ? visited
+          : done.has(key),
+  }));
+  return {
+    steps: items,
+    total: items.length,
+    completed: items.filter((s) => s.done).length,
+  };
 }

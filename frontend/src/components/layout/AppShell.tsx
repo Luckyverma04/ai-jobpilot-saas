@@ -312,6 +312,15 @@ function AccountShell({ children }: { children: ReactNode }) {
   const [studioOpen, setStudioOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [hover, setHover] = useState(false);
+  useEffect(() => {
+    if (user && location.pathname.startsWith('/interview')) {
+      try {
+        localStorage.setItem('jobpilot:prep-visited:' + user.id, '1');
+      } catch {
+        /* Optional progress */
+      }
+    }
+  }, [user, location.pathname]);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const mobile = useModal(mobileNavOpen);
   const [manual, setManual] = useState<boolean>();
@@ -493,6 +502,9 @@ function AccountShell({ children }: { children: ReactNode }) {
               </Button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto pt-3">
+              <NavLink to="/help" className="block px-5 py-3 text-sm text-primary">
+                Help center
+              </NavLink>
               <SidebarNav
                 expanded
                 groups={navGroups}
@@ -545,6 +557,9 @@ function AccountShell({ children }: { children: ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2">
+            <NavLink to="/help" className="hidden text-sm font-medium text-primary sm:inline">
+              Help
+            </NavLink>
             <ThemeToggle />
             <UsagePill show={() => setUsageOpen(true)} />
             <NotificationBell />

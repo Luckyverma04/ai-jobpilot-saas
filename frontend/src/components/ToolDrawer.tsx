@@ -29,7 +29,7 @@ export function ToolDrawer({
       </button>
       <Sheet id={id} open={open} title={title} close={() => set(false)}>
         <div
-          className="space-y-4"
+          className="space-y-5 rounded-xl bg-background p-4"
           onClick={(e) => {
             if (e.target instanceof Element && e.target.closest('a[href]')) set(false);
           }}

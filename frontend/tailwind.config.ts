@@ -9,6 +9,10 @@ const config: Config = {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['"Segoe UI"', 'system-ui', 'sans-serif'],
+        display: ['Georgia', 'Cambria', 'serif'],
+      },
       colors: {
         border: cssVarColor('--border'),
         input: cssVarColor('--input'),

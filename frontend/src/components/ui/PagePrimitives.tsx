@@ -36,7 +36,7 @@ export function PageHeader({
   return (
     <header
       className={cn(
-        'rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-sm backdrop-blur-md md:p-6',
+        'rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-[var(--panel-shadow)] md:p-6',
         className,
       )}
     >
@@ -54,7 +54,7 @@ export function PageHeader({
                 {accent && (
                   <>
                     {' '}
-                    <span className="text-indigo-800 dark:text-indigo-200">{accent}</span>
+                    <span className="text-primary">{accent}</span>
                   </>
                 )}
               </h1>
@@ -100,7 +100,7 @@ export function Section({
       id={id}
       aria-label={ariaLabel}
       className={cn(
-        'rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-sm backdrop-blur-md md:p-6',
+        'rounded-2xl border border-border bg-card p-5 text-card-foreground shadow-[var(--panel-shadow)] md:p-6',
         className,
       )}
     >

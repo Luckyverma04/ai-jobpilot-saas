@@ -287,3 +287,11 @@ Migration `20261228090000_phase27_interview_prep` is additive only: new enum `In
 - Behavioral STAR coaching, 4-level technical depth analysis with public/ready repository file citations, SM-2 spaced repetition (`/api/v1/interview/reviews/due`, `/reviews/:id/grade`), upcoming interview events & countdown plans (`/api/v1/interview/events`), daily readiness snapshots (`/api/v1/interview/readiness/trend`), company-specific prep packs (`/api/v1/interview/company-prep?jobId=`), and 7-day revision schedules (`/api/v1/interview/revision-schedule`) operate with deterministic zero-cost fallbacks and never fabricate metrics or insider facts.
 - Voice practice (`VoicePractice.tsx`) runs solely in the browser via `SpeechRecognition` / `speechSynthesis` with local WPM, filler-word, and pause tracking — no audio is ever uploaded or stored.
 - Account erasure deletes `InterviewReadinessSnapshot`, `InterviewEvent`, and `InterviewReviewItem` rows of the erased user.
+
+## Phase 29
+
+Frontend only. No migration, new dependencies or paid services. Serve /demo
+and /help through the SPA fallback. Keep VITE_ANALYTICS_ENABLED unset by default.
+Only true enables a local jobpilot:view event for public views, respecting Do Not
+Track. No transport, identifiers or storage. A future self-hosted collector could
+aggregate counts on existing infrastructure after privacy review.

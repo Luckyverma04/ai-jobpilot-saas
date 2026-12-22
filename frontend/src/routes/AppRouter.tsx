@@ -5,23 +5,42 @@ import { useEffect, useState } from 'react';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { useLocation, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { restore, useSession } from '@/api/client';
-import { AppShell } from '@/components/layout/AppShell';
+const AppShell = lazy(async () => ({
+  default: (await import('@/components/layout/AppShell')).AppShell,
+}));
 import { Button } from '@/components/ui/button';
-import { AuthPage } from '@/pages/AuthPage';
-import { PreferencesPage } from '@/pages/PreferencesPage';
-import { ProfilePage, SettingsPage } from '@/pages/ProfilePage';
+const AuthPage = lazy(async () => ({
+  default: (await import('@/pages/AuthPage')).AuthPage,
+}));
+const PreferencesPage = lazy(async () => ({
+  default: (await import('@/pages/PreferencesPage')).PreferencesPage,
+}));
+const ProfilePage = lazy(async () => ({
+  default: (await import('@/pages/ProfilePage')).ProfilePage,
+}));
+const SettingsPage = lazy(async () => ({
+  default: (await import('@/pages/ProfilePage')).SettingsPage,
+}));
 
 const ProgressPage = lazy(() => import('@/pages/InterviewProgress'));
 const AdminPage = lazy(() => import('@/pages/AdminPage'));
-import { MatchesPage } from '@/pages/MatchesPage';
-import { JobsPage } from '@/pages/JobsPage';
+const MatchesPage = lazy(async () => ({
+  default: (await import('@/pages/MatchesPage')).MatchesPage,
+}));
+const JobsPage = lazy(async () => ({
+  default: (await import('@/pages/JobsPage')).JobsPage,
+}));
 const DashboardPage = lazy(async () => ({
   default: (await import('@/pages/DashboardPage')).DashboardPage,
 }));
-import { PrintResume } from '@/components/resumes/PrintResume';
-import { ResumePage } from '@/pages/ResumePage';
-import Applications from '@/pages/ApplicationsPage';
-import Billing from '@/pages/BillingPage';
+const PrintResume = lazy(async () => ({
+  default: (await import('@/components/resumes/PrintResume')).PrintResume,
+}));
+const ResumePage = lazy(async () => ({
+  default: (await import('@/pages/ResumePage')).ResumePage,
+}));
+const Applications = lazy(() => import('@/pages/ApplicationsPage'));
+const Billing = lazy(() => import('@/pages/BillingPage'));
 const PreparationPage = lazy(() => import('@/pages/PreparationPage'));
 const InterviewPage = lazy(() => import('@/pages/InterviewPage'));
 const InterviewQuestionsPage = lazy(() => import('@/pages/InterviewQuestionsPage'));
@@ -31,7 +50,7 @@ const InterviewProjectsPage = lazy(() => import('@/pages/InterviewProjectsPage')
 const RepositoryPage = lazy(() => import('@/pages/RepositoryPage'));
 const InterviewMockPage = lazy(() => import('@/pages/InterviewMockPage'));
 const CareerAgentPage = lazy(() => import('@/pages/CareerAgentPage'));
-import Automation from '@/pages/AutomationPage';
+const Automation = lazy(() => import('@/pages/AutomationPage'));
 
 export function ProtectedRoute() {
   const { pathname } = useLocation();
@@ -52,7 +71,22 @@ export function ProtectedRoute() {
 export function GuestRoute() {
   return useSession() ? <Navigate to="/" replace /> : <Outlet />;
 }
+const Public = lazy(() => import('@/pages/Public'));
+
 export function AppRouter() {
+  const { pathname } = useLocation();
+  const path = pathname.toLowerCase().replace(/\/+$/, '');
+  return (
+    <Suspense fallback={<Loader label="Opening workspace…" />}>
+      {path === '/demo' || path === '/help' ? (
+        <Public page={path === '/demo' ? 'demo' : 'help'} />
+      ) : (
+        <SessionRoutes />
+      )}
+    </Suspense>
+  );
+}
+function SessionRoutes() {
   const user = useSession();
   const [error, setError] = useState(false);
   useEffect(() => {
@@ -77,6 +111,10 @@ export function AppRouter() {
     <>
       <RocketLaunch />
       <Routes>
+        <Route
+          path="/"
+          element={user ? <Navigate to="/dashboard" replace /> : <Public page="landing" />}
+        />
         <Route element={<GuestRoute />}>
           <Route path="/login" element={<AuthPage mode="login" />} />
           <Route path="/signup" element={<AuthPage mode="signup" />} />
@@ -85,7 +123,6 @@ export function AppRouter() {
         <Route path="/reset-password" element={<AuthPage mode="reset-password" />} />
         <Route path="/verify-email" element={<AuthPage mode="verify-email" />} />
         <Route element={<ProtectedRoute />}>
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/agent" element={<CareerAgentPage />} />
           <Route path="/jobs" element={<JobsPage />} />

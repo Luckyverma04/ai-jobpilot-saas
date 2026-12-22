@@ -37,9 +37,9 @@
   border-radius: 30px;
   padding: clamp(2rem, 4.5vw, 6rem);
   background:
-    radial-gradient(ellipse at 95% 14%, #0ba7bd, transparent 45%),
-    radial-gradient(ellipse at 40% 48%, #6648ff, transparent 62%),
-    linear-gradient(155deg, #20278d, #140e41);
+    radial-gradient(ellipse at 95% 14%, #096557, transparent 45%),
+    radial-gradient(ellipse at 40% 48%, #075349, transparent 62%),
+    linear-gradient(155deg, #0a4137, #081f1b);
 }
 .sky:before {
   content: '';
@@ -73,7 +73,7 @@
 }
 .sky-description {
   max-width: 26em;
-  color: #e3e8ff;
+  color: #e3f6ee;
   margin-top: 1.2rem;
   line-height: 1.7;
 }
@@ -573,4 +573,26 @@
     animation: none !important;
     scroll-behavior: auto !important;
   }
+}
+
+@media screen {
+ .pilot-workspace, .access{font-family:'Segoe UI',system-ui,sans-serif;--surface:var(--panel-shadow)}
+ .pilot-workspace #workspace h1,.access h1{font:normal clamp(1.8rem,3vw,2.5rem)/1.14 var(--display);letter-spacing:-.04em;text-wrap:balance}
+ .pilot-workspace #workspace h2{letter-spacing:-.025em;text-wrap:pretty}
+ .pilot-workspace nav a[aria-current=page]{box-shadow:inset 3px 0 var(--marker)}
+ .pilot-workspace :is([role=dialog],dialog){box-shadow:var(--panel-shadow)}
+ .pilot-workspace [role=tab][aria-selected=true]{text-decoration:underline;text-underline-offset:.35em}
+ .pilot-workspace th{font-size:.75rem;letter-spacing:.04em;background:var(--muted);color:var(--muted-foreground)}
+ .pilot-workspace tbody tr:hover{background:var(--accent)}
+ .field{border-radius:var(--radius)}
+ .tool-drawer-trigger{box-shadow:var(--panel-shadow)}
+ :is(button,a,input,summary,select,textarea,[tabindex]):focus-visible{outline:2px solid var(--ring);outline-offset:3px}
+ @media(max-width:640px){
+  :is(.pilot-workspace,.access,.field-guide) :is(button,input:not([type=checkbox],[type=radio]),select,.field,nav a,[role=tab]){min-height:44px}
+  .pilot-workspace button:has(>svg:only-child){min-width:44px}
+  .pilot-workspace header{gap:.25rem;padding-inline:.5rem}
+  .pilot-workspace header>div{gap:.25rem}
+  #workspace :is(h1,h2,p,li){overflow-wrap:anywhere}
+  #workspace, #workspace section, #workspace article {min-width:0}
+ }
 }

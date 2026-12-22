@@ -96,3 +96,12 @@ Run this list for every production release. Migrations in this repository are ad
 - [ ] Verify Monthly/Yearly toggle, prorated upgrade quote (`POST /billing/proration-preview`), scheduled downgrade + `"Undo scheduled change"` (`POST /billing/cancel-scheduled-change`), and over-limit preservation warning without data loss.
 - [ ] Verify sequential invoice numbering (`JP-YYYY-...`), printable invoice modal (`View / Print`), refund `CreditNote` generation, and Admin → Sources & Billing reconciliation + cost-per-user + coupon manager.
 - [ ] Confirm referral anti-abuse checks (`SELF_REFERRAL`, `DISPOSABLE_EMAIL`, duplicate device/IP signal) and invoice anonymization on account deletion.
+
+## Phase 29
+
+- Check / as a visitor and member, including cached sessions and slow chunks.
+- Open /demo directly with network recording. Switch all four panels without API traffic.
+- Search /help and test empty results. Confirm plan labels and disabled payments.
+- Check six onboarding milestones and dismissal across reloads and different users.
+- At 360px and 1440px in both themes, check dashboard, matches, resumes and billing.
+- Open mobile navigation and use Escape to return focus. Try reduced motion and Ctrl/Cmd+K.

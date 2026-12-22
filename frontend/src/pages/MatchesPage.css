@@ -10,21 +10,21 @@
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  color: #2563eb;
+  color: var(--primary);
   background: radial-gradient(circle at 30% 20%, #ffffffaa, transparent 50%), currentColor;
   box-shadow: 0 0 10px currentColor;
   animation: match-thinking 1.25s ease-in-out infinite;
 }
 .match-bubbles i:nth-child(2) {
-  color: #635bff;
+  color: var(--ring);
   animation-delay: 0.14s;
 }
 .match-bubbles i:nth-child(3) {
-  color: #9333ea;
+  color: var(--accent-foreground);
   animation-delay: 0.28s;
 }
 .match-bubbles i:nth-child(4) {
-  color: #db2777;
+  color: var(--marker);
   animation-delay: 0.42s;
 }
 @keyframes match-thinking {

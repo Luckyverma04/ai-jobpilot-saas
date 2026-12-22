@@ -4,8 +4,8 @@ import { useTheme, type ColorPalette } from '@/components/theme/ThemeProvider';
 export type BackgroundVariant = 'app' | 'interview' | 'automation';
 
 const ORB_PALETTES: Record<BackgroundVariant, [string, string, string]> = {
-  app: ['bg-[#6366f1]', 'bg-[#8b5cf6]', 'bg-[#22d3ee]'],
-  interview: ['bg-[#8b5cf6]', 'bg-[#d946ef]', 'bg-[#38bdf8]'],
+  app: ['bg-primary/25', 'bg-secondary', 'bg-accent'],
+  interview: ['bg-accent', 'bg-primary/25', 'bg-secondary'],
   automation: ['bg-[#14b8a6]', 'bg-[#10b981]', 'bg-[#6366f1]'],
 };
 
