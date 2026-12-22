@@ -3,7 +3,9 @@ import {
   PlanCode,
   type BillingIntervalDto,
   type GrantCreditsDto,
+  type PlanTierDto,
 } from '@jobpilot/shared';
+import type { JobPreference, Prisma, Subscription, UsageCredit } from '@prisma/client';
 import { env } from '../../config/env.js';
 import { AppError } from '../../utils/AppError.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
@@ -17,6 +19,7 @@ import {
   tomorrow,
 } from './ledger.js';
 import { db } from '../auth/session.js';
+import { freshSnapshot } from './snapshot.js';
 import { cancelStripeAtPeriodEnd, stripeCancelable } from './stripe.js';
 import { livePaymentsEnabled, razorpayConfigured, stripeConfigured } from './payments.js';
 import {
@@ -41,6 +44,20 @@ export async function billing(userId: string, action?: Action) {
   const sandbox = env.NODE_ENV !== 'production' && env.ENABLE_BILLING_SANDBOX;
   if (action && action.kind !== 'PLAN' && !sandbox)
     throw new AppError(403, 'SANDBOX_DISABLED', 'Billing changes require the development sandbox.');
+  if (!action) {
+    // Viewing the page needs the lock only when a reset or plan change is due.
+    const snapshot = await freshSnapshot(userId);
+    if (snapshot)
+      return overview(
+        db(),
+        userId,
+        sandbox,
+        snapshot.plan,
+        snapshot.credit,
+        snapshot.pref,
+        snapshot.catalog,
+      );
+  }
   return serial(userId, async (tx) => {
     const where = { userId };
     let pref = await initialize(tx, userId);
@@ -216,95 +233,109 @@ export async function billing(userId: string, action?: Action) {
       await event(tx, userId, action.kind, 'Sandbox daily usage reset', 0, before);
     }
 
-    const [recent, resumesUsed, savedJobsUsed] = await Promise.all([
-      tx.billingEvent.findMany({
-        where,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        take: 25,
-      }),
-      tx.resume.count({ where: { userId, deletedAt: null } }),
-      tx.savedJob.count({ where: { userId } }),
-    ]);
+    return overview(tx, userId, sandbox, plan, usage, pref, catalog);
+  });
+}
 
-    const resolvedTier = resolvePlanTier(plan, catalog);
-    const entitlements = resolvedTier.effectiveEntitlements;
-    const overLimitWarnings = await getOverLimitWarnings(tx, userId, entitlements);
-    const {
+/** Builds the billing page from rows that are already up to date. */
+async function overview(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  sandbox: boolean,
+  plan: Subscription,
+  usage: UsageCredit,
+  pref: JobPreference,
+  catalog: Record<PlanCode, PlanTierDto>,
+) {
+  const where = { userId };
+  const [recent, resumesUsed, savedJobsUsed] = await Promise.all([
+    tx.billingEvent.findMany({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 25,
+    }),
+    tx.resume.count({ where: { userId, deletedAt: null } }),
+    tx.savedJob.count({ where: { userId } }),
+  ]);
+
+  const resolvedTier = resolvePlanTier(plan, catalog);
+  const entitlements = resolvedTier.effectiveEntitlements;
+  const overLimitWarnings = await getOverLimitWarnings(tx, userId, entitlements);
+  const {
+    monthlyUsed,
+    bonusRemaining,
+    aiCreditsRemaining,
+    dailyApplicationsUsed,
+    dailySearchesUsed,
+    dailyMatchRunsUsed,
+    dailyResetAt,
+  } = usage;
+
+  return BillingOverviewSchema.parse({
+    sandbox,
+    providers: {
+      razorpayEnabled: razorpayConfigured(),
+      stripeEnabled: stripeConfigured(),
+      livePaymentsEnabled: livePaymentsEnabled(),
+      modeLabel: livePaymentsEnabled() ? 'LIVE' : 'TEST_SANDBOX',
+    },
+    subscription: {
+      planCode: plan.planCode,
+      complimentary: plan.complimentary,
+      provider: plan.provider,
+      status: plan.status,
+      currentPeriodEnd: plan.currentPeriodEnd?.toISOString(),
+      adminNote: plan.adminNote ?? null,
+      billingInterval: plan.billingInterval === 'YEARLY' ? 'YEARLY' : 'MONTHLY',
+      pendingPlanCode: (plan.pendingPlanCode as PlanCode | null) ?? null,
+      pendingBillingInterval:
+        plan.pendingBillingInterval === 'YEARLY'
+          ? 'YEARLY'
+          : plan.pendingBillingInterval === 'MONTHLY'
+            ? 'MONTHLY'
+            : null,
+      pendingPlanEffectiveAt: plan.pendingPlanEffectiveAt?.toISOString() ?? null,
+      gracePeriodEndsAt: plan.gracePeriodEndsAt?.toISOString() ?? null,
+    },
+    usage: {
       monthlyUsed,
       bonusRemaining,
       aiCreditsRemaining,
+      monthlyAllowance: entitlements.monthlyAiCredits,
       dailyApplicationsUsed,
+      dailyResetAt: dailyResetAt.toISOString(),
+      maxApplicationsPerDay: Math.min(
+        pref.maxApplicationsPerDay,
+        entitlements.maxDailyApplications,
+      ),
       dailySearchesUsed,
+      maxSearchesPerDay: entitlements.quickSearchesPerDay,
       dailyMatchRunsUsed,
-      dailyResetAt,
-    } = usage;
-
-    return BillingOverviewSchema.parse({
-      sandbox,
-      providers: {
-        razorpayEnabled: razorpayConfigured(),
-        stripeEnabled: stripeConfigured(),
-        livePaymentsEnabled: livePaymentsEnabled(),
-        modeLabel: livePaymentsEnabled() ? 'LIVE' : 'TEST_SANDBOX',
-      },
-      subscription: {
-        planCode: plan.planCode,
-        complimentary: plan.complimentary,
-        provider: plan.provider,
-        status: plan.status,
-        currentPeriodEnd: plan.currentPeriodEnd?.toISOString(),
-        adminNote: plan.adminNote ?? null,
-        billingInterval: plan.billingInterval === 'YEARLY' ? 'YEARLY' : 'MONTHLY',
-        pendingPlanCode: (plan.pendingPlanCode as PlanCode | null) ?? null,
-        pendingBillingInterval:
-          plan.pendingBillingInterval === 'YEARLY'
-            ? 'YEARLY'
-            : plan.pendingBillingInterval === 'MONTHLY'
-              ? 'MONTHLY'
-              : null,
-        pendingPlanEffectiveAt: plan.pendingPlanEffectiveAt?.toISOString() ?? null,
-        gracePeriodEndsAt: plan.gracePeriodEndsAt?.toISOString() ?? null,
-      },
-      usage: {
-        monthlyUsed,
-        bonusRemaining,
-        aiCreditsRemaining,
-        monthlyAllowance: entitlements.monthlyAiCredits,
-        dailyApplicationsUsed,
-        dailyResetAt: dailyResetAt.toISOString(),
-        maxApplicationsPerDay: Math.min(
-          pref.maxApplicationsPerDay,
-          entitlements.maxDailyApplications,
-        ),
-        dailySearchesUsed,
-        maxSearchesPerDay: entitlements.quickSearchesPerDay,
-        dailyMatchRunsUsed,
-        maxMatchRunsPerDay: entitlements.matchRunsPerDay,
-        maxJobsPerMatchRun: entitlements.maxJobsPerMatchRun,
-        resumesUsed,
-        maxResumes: entitlements.maxResumes,
-        savedJobsUsed,
-        maxSavedJobs: entitlements.maxSavedJobs,
-        advancedAnalytics: entitlements.advancedAnalytics,
-        scheduledMatching: entitlements.scheduledMatching,
-        resetTimezone: env.USAGE_RESET_TIMEZONE,
-        creditCosts: AI_CREDIT_COSTS,
-      },
-      availablePlans: Object.values(catalog),
-      recentCreditEvents: recent.map((row) => {
-        assertOwnership(userId, row);
-        const { userId: owner, createdAt, externalEventId, ...data } = row;
-        return {
-          ...data,
-          description:
-            data.kind === 'ADMIN_ACCESS'
-              ? 'Account access updated by an administrator'
-              : data.description,
-          createdAt: createdAt.toISOString(),
-        };
-      }),
-      overLimitWarnings,
-    });
+      maxMatchRunsPerDay: entitlements.matchRunsPerDay,
+      maxJobsPerMatchRun: entitlements.maxJobsPerMatchRun,
+      resumesUsed,
+      maxResumes: entitlements.maxResumes,
+      savedJobsUsed,
+      maxSavedJobs: entitlements.maxSavedJobs,
+      advancedAnalytics: entitlements.advancedAnalytics,
+      scheduledMatching: entitlements.scheduledMatching,
+      resetTimezone: env.USAGE_RESET_TIMEZONE,
+      creditCosts: AI_CREDIT_COSTS,
+    },
+    availablePlans: Object.values(catalog),
+    recentCreditEvents: recent.map((row) => {
+      assertOwnership(userId, row);
+      const { userId: owner, createdAt, externalEventId, ...data } = row;
+      return {
+        ...data,
+        description:
+          data.kind === 'ADMIN_ACCESS'
+            ? 'Account access updated by an administrator'
+            : data.description,
+        createdAt: createdAt.toISOString(),
+      };
+    }),
+    overLimitWarnings,
   });
 }
 

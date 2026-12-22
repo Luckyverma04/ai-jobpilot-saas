@@ -6,6 +6,7 @@ import {
 } from '@jobpilot/shared';
 import { db, lock } from '../auth/session.js';
 import { getUserEntitlementsAndPool } from '../billing/entitlements.js';
+import { entitlementsOf, freshSnapshot } from '../billing/snapshot.js';
 import { AppError } from '../../utils/AppError.js';
 import { catalog } from '../jobs/jobs.service.js';
 import { preferences } from '../job-preferences/preferences.service.js';
@@ -19,8 +20,10 @@ export async function dashboard(
 ): Promise<DashboardAnalyticsDto> {
   const client = db(),
     where = { userId };
-  const pref = await preferences(userId);
-  const credit = await client.usageCredit.findUniqueOrThrow({ where });
+  // One parallel read covers both when no reset is due; otherwise the locked path runs first.
+  const snapshot = await freshSnapshot(userId);
+  const pref = snapshot ? snapshot.pref : await preferences(userId);
+  const credit = snapshot?.credit ?? (await client.usageCredit.findUniqueOrThrow({ where }));
   assertOwnership(userId, credit);
   const now = Date.now(),
     start = new Date(Math.floor(now / day) * day - (rangeDays - 1) * day);
@@ -146,10 +149,13 @@ export async function dashboard(
 
 export async function advancedAnalytics(userId: string) {
   const client = db();
-  const { entitlements, planCode } = await client.$transaction(async (tx) => {
-    await lock(tx, userId);
-    return getUserEntitlementsAndPool(tx, userId);
-  });
+  const snapshot = await freshSnapshot(userId);
+  const { entitlements, planCode } = snapshot
+    ? entitlementsOf(snapshot)
+    : await client.$transaction(async (tx) => {
+        await lock(tx, userId);
+        return getUserEntitlementsAndPool(tx, userId);
+      });
   if (!entitlements.advancedAnalytics) {
     throw new AppError(
       403,

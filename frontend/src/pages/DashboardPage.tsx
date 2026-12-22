@@ -644,7 +644,8 @@ export function DashboardPage() {
   const query = useQuery({
     queryKey: ['dashboard', user?.id, range],
     enabled: !!user,
-    refetchInterval: 30000,
+    // The stats are heavy; refresh every 2 minutes while the page is open.
+    refetchInterval: 120_000,
     refetchOnMount: 'always',
     queryFn: async ({ signal }) =>
       DashboardAnalyticsSchema.parse(

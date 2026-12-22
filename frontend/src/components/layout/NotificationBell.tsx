@@ -26,7 +26,7 @@ export function NotificationBell() {
     queryKey: [...key, page, unread],
     enabled: !!user,
     retry: false,
-    refetchInterval: (query) => (options.alerts && query.state.status !== 'error' ? 20000 : false),
+    refetchInterval: (query) => (options.alerts && query.state.status !== 'error' ? 60_000 : false),
     queryFn: async ({ signal }) =>
       NotificationListResponseSchema.parse(
         await authorized(

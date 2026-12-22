@@ -1,5 +1,5 @@
 import { UsageMeterSchema, type PlanEntitlementsDto, type UsageMeterDto } from '@jobpilot/shared';
-import type { Prisma } from '@prisma/client';
+import type { Prisma, UsageCredit } from '@prisma/client';
 import { env } from '../../config/env.js';
 import { AppError } from '../../utils/AppError.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
@@ -13,6 +13,7 @@ import {
   resolvePlanTier,
 } from './ledger.js';
 import type { BudgetPool } from '../ai/budget.js';
+import { freshSnapshot } from './snapshot.js';
 
 export async function getUserEntitlementsAndPool(
   tx: Prisma.TransactionClient,
@@ -158,7 +159,72 @@ export async function assertSavedJobQuota(tx: Prisma.TransactionClient, userId: 
   return entitlements;
 }
 
+type MeterParts = {
+  entitlements: PlanEntitlementsDto;
+  planCode: string;
+  complimentary: boolean;
+  status: string;
+  currentPeriodEnd: Date;
+  credit: UsageCredit;
+  prefCap: number | undefined;
+  resumesUsed: number;
+  savedJobsUsed: number;
+};
+
+function meter(p: MeterParts): UsageMeterDto {
+  const { entitlements, credit } = p;
+  const prefCap = Math.max(1, p.prefCap ?? entitlements.maxDailyApplications);
+  return UsageMeterSchema.parse({
+    planCode: p.planCode,
+    complimentary: p.complimentary,
+    status: p.status,
+    aiCreditsRemaining: Math.max(0, credit.aiCreditsRemaining),
+    monthlyAllowance: Math.max(0, entitlements.monthlyAiCredits),
+    monthlyUsed: Math.max(0, credit.monthlyUsed),
+    bonusRemaining: Math.max(0, credit.bonusRemaining),
+    dailySearchesUsed: Math.max(0, credit.dailySearchesUsed),
+    maxSearchesPerDay: entitlements.quickSearchesPerDay,
+    dailyMatchRunsUsed: Math.max(0, credit.dailyMatchRunsUsed),
+    maxMatchRunsPerDay: entitlements.matchRunsPerDay,
+    maxJobsPerMatchRun: entitlements.maxJobsPerMatchRun,
+    resumesUsed: p.resumesUsed,
+    maxResumes: entitlements.maxResumes,
+    savedJobsUsed: p.savedJobsUsed,
+    maxSavedJobs: entitlements.maxSavedJobs,
+    dailyApplicationsUsed: Math.max(0, credit.dailyApplicationsUsed),
+    maxApplicationsPerDay: Math.min(prefCap, entitlements.maxDailyApplications),
+    advancedAnalytics: entitlements.advancedAnalytics,
+    scheduledMatching: entitlements.scheduledMatching,
+    dailyResetAt: credit.dailyResetAt.toISOString(),
+    currentPeriodEnd: p.currentPeriodEnd.toISOString(),
+    resetTimezone: env.USAGE_RESET_TIMEZONE,
+  });
+}
+
+const usageCounts = (client: Prisma.TransactionClient, userId: string) =>
+  Promise.all([
+    client.resume.count({ where: { userId, deletedAt: null } }),
+    client.savedJob.count({ where: { userId } }),
+  ]);
+
 export async function getUsageMeter(userId: string): Promise<UsageMeterDto> {
+  // Most visits need no reset, so read everything at once without the lock.
+  const [snapshot, [resumesUsed, savedJobsUsed]] = await Promise.all([
+    freshSnapshot(userId),
+    usageCounts(db(), userId),
+  ]);
+  if (snapshot)
+    return meter({
+      entitlements: snapshot.tier.effectiveEntitlements,
+      planCode: snapshot.tier.planCode,
+      complimentary: snapshot.plan.complimentary,
+      status: snapshot.plan.status,
+      currentPeriodEnd: snapshot.plan.currentPeriodEnd ?? new Date(),
+      credit: snapshot.credit,
+      prefCap: snapshot.pref.maxApplicationsPerDay,
+      resumesUsed,
+      savedJobsUsed,
+    });
   return db().$transaction(
     async (tx) => {
       await lock(tx, userId);
@@ -171,35 +237,17 @@ export async function getUsageMeter(userId: string): Promise<UsageMeterDto> {
         where: { userId },
         select: { maxApplicationsPerDay: true },
       });
-      const [resumesUsed, savedJobsUsed] = await Promise.all([
-        tx.resume.count({ where: { userId, deletedAt: null } }),
-        tx.savedJob.count({ where: { userId } }),
-      ]);
-      const prefCap = Math.max(1, pref?.maxApplicationsPerDay ?? entitlements.maxDailyApplications);
-      return UsageMeterSchema.parse({
+      const [resumes, saved] = await usageCounts(tx, userId);
+      return meter({
+        entitlements,
         planCode,
         complimentary,
         status,
-        aiCreditsRemaining: Math.max(0, credit.aiCreditsRemaining),
-        monthlyAllowance: Math.max(0, entitlements.monthlyAiCredits),
-        monthlyUsed: Math.max(0, credit.monthlyUsed),
-        bonusRemaining: Math.max(0, credit.bonusRemaining),
-        dailySearchesUsed: Math.max(0, credit.dailySearchesUsed),
-        maxSearchesPerDay: entitlements.quickSearchesPerDay,
-        dailyMatchRunsUsed: Math.max(0, credit.dailyMatchRunsUsed),
-        maxMatchRunsPerDay: entitlements.matchRunsPerDay,
-        maxJobsPerMatchRun: entitlements.maxJobsPerMatchRun,
-        resumesUsed,
-        maxResumes: entitlements.maxResumes,
-        savedJobsUsed,
-        maxSavedJobs: entitlements.maxSavedJobs,
-        dailyApplicationsUsed: Math.max(0, credit.dailyApplicationsUsed),
-        maxApplicationsPerDay: Math.min(prefCap, entitlements.maxDailyApplications),
-        advancedAnalytics: entitlements.advancedAnalytics,
-        scheduledMatching: entitlements.scheduledMatching,
-        dailyResetAt: credit.dailyResetAt.toISOString(),
-        currentPeriodEnd: currentPeriodEnd.toISOString(),
-        resetTimezone: env.USAGE_RESET_TIMEZONE,
+        currentPeriodEnd,
+        credit,
+        prefCap: pref?.maxApplicationsPerDay,
+        resumesUsed: resumes,
+        savedJobsUsed: saved,
       });
     },
     { timeout: 15000 },

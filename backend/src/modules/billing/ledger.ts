@@ -456,6 +456,33 @@ export async function refresh(tx: Tx, userId: string, plan: Subscription, credit
   return credit;
 }
 
+/**
+ * True when refresh() would change something: a scheduled plan change, an
+ * expired grace period or billing period, or a new usage day. Keep this in
+ * step with refresh() above. Read-only screens use it to skip the locked path.
+ */
+export function refreshDue(
+  plan: Pick<
+    Subscription,
+    'planCode' | 'status' | 'currentPeriodEnd' | 'pendingPlanCode' | 'pendingPlanEffectiveAt' | 'gracePeriodEndsAt'
+  >,
+  credit: Pick<UsageCredit, 'dailyResetAt'>,
+  now = new Date(),
+): boolean {
+  const dueAt = plan.pendingPlanEffectiveAt ?? plan.currentPeriodEnd;
+  if (plan.pendingPlanCode && dueAt && dueAt <= now) return true;
+  if (
+    plan.status === 'PAST_DUE' &&
+    plan.gracePeriodEndsAt &&
+    plan.gracePeriodEndsAt <= now &&
+    plan.planCode !== 'FREE'
+  )
+    return true;
+  // Also covers the paid and complimentary expiries, which need the period to have ended.
+  if (!plan.currentPeriodEnd || plan.currentPeriodEnd <= now) return true;
+  return credit.dailyResetAt <= now;
+}
+
 export async function debit(
   tx: Tx,
   userId: string,

@@ -9,6 +9,7 @@ import type { JobPreference, Prisma } from '@prisma/client';
 import { JobPreferenceSchema, type UpdateJobPreferenceDto } from '@jobpilot/shared';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { db, lock } from '../auth/session.js';
+import { freshSnapshot } from '../billing/snapshot.js';
 
 function dto(userId: string, row: JobPreference) {
   assertOwnership(userId, row);
@@ -62,7 +63,12 @@ export async function initialize(tx: Prisma.TransactionClient, userId: string) {
   });
 }
 
-export function preferences(userId: string, patch?: UpdateJobPreferenceDto) {
+export async function preferences(userId: string, patch?: UpdateJobPreferenceDto) {
+  if (!patch) {
+    // Reading needs the lock only when initialize() still has work to do.
+    const snapshot = await freshSnapshot(userId);
+    if (snapshot) return dto(userId, snapshot.pref);
+  }
   return db().$transaction(
     async (tx) => {
       await lock(tx, userId);

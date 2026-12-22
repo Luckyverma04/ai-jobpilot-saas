@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { env } from '../../config/env.js';
 import { actor, db, lock, requireAdmin, requireVerified } from '../auth/session.js';
 import { getUserEntitlementsAndPool } from '../billing/entitlements.js';
+import { entitlementsOf, freshSnapshot } from '../billing/snapshot.js';
 import { reserveCredits, settleCredits, releaseCredits } from '../billing/ledger.js';
 import { AppError } from '../../utils/AppError.js';
 import { endpoint, limit } from '../../utils/endpoint.js';
@@ -103,7 +104,10 @@ export function effective() {
   };
 }
 export async function allowance(userId: string) {
-  const a = await db().$transaction((tx) => getUserEntitlementsAndPool(tx, userId));
+  const snapshot = await freshSnapshot(userId);
+  const a = snapshot
+    ? entitlementsOf(snapshot)
+    : await db().$transaction((tx) => getUserEntitlementsAndPool(tx, userId));
   const name =
     a.pool === 'PREMIUM' &&
     a.currentPeriodEnd > new Date() &&
