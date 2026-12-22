@@ -1994,8 +1994,7 @@ model GmailConnection {
   expiresAt       DateTime
   needsReauth     Boolean   @default(false)
   refreshingUntil DateTime?
-  historyId       String?   @db.VarChar(32) // moves only after the jobs before it are saved
-  syncedThrough   DateTime? // date fallback for when Google no longer keeps historyId
+  syncedThrough   DateTime? // moves only after every email before it has been queued
   connectedAt     DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 }
@@ -2020,6 +2019,7 @@ model IngestionSettings {
   digestTime      String   @default("08:00") @db.VarChar(5)
   digestRecipient String?  @db.VarChar(320) // null: the administrator's account email
   digestRoles     String[] @default([])
+  lastDigestAt    DateTime?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 }
@@ -2051,7 +2051,8 @@ model RecruitmentSource {
   jobReferences JobEmailReference[]
   runs          GmailSyncRun[]
 
-  @@unique([userId, senderEmail])
+  // Career sites such as SuccessFactors send for many companies from one address.
+  @@unique([userId, senderEmail, companyName])
   @@index([userId, category])
 }
 
@@ -2097,6 +2098,7 @@ model JobEmailReference {
   externalJobId  String?           @db.VarChar(160)
   confidence     Int
   loginRequired  Boolean           @default(false)
+  detailsCheckedAt DateTime? // when the linked career page was read, or skipped for good
   createdAt      DateTime          @default(now())
 
   @@unique([jobId, emailMessageId])

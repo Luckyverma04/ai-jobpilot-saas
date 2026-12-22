@@ -2,6 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   historyDayOptions,
+  ingestionTimes,
   UpdateIngestionSettingsSchema,
   weekdayNames,
   type IngestionOverviewDto,
@@ -10,10 +11,7 @@ import { authorized } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { Field, FieldGroup, Section } from '@/components/ui/PagePrimitives';
 
-const times = Array.from({ length: 96 }, (_, i) =>
-  [Math.floor(i / 4), (i % 4) * 15].map((part) => String(part).padStart(2, '0')).join(':'),
-);
-const timeOptions = () => times.map((time) => <option key={time}>{time}</option>);
+const timeOptions = () => ingestionTimes.map((time) => <option key={time}>{time}</option>);
 
 /** Validates with the shared schema before sending, so both sides give the same answer. */
 function useSave() {

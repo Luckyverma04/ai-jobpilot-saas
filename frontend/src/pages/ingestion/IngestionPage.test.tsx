@@ -6,6 +6,7 @@ import {
   AccountStatus,
   defaultIngestionSettings,
   UserRole,
+  type ExtractedJobDto,
   type IngestionOverviewDto,
 } from '@jobpilot/shared';
 import { queryClient, setSession } from '@/api/client';
@@ -15,12 +16,15 @@ const id = '550e8400-e29b-41d4-a716-446655440000';
 const overview: IngestionOverviewDto = {
   databaseReady: true,
   encryptionReady: true,
+  oauthReady: true,
   gmail: { status: 'NOT_CONNECTED', emailAddress: null, connectedAt: null },
   settings: defaultIngestionSettings,
   accountEmail: 'admin@example.org',
   nextSyncAt: null,
   nextDigestAt: null,
   lastSyncAt: null,
+  lastDigestAt: null,
+  run: null,
   totals: {
     jobs: 0,
     jobsThisWeek: 0,
@@ -52,32 +56,63 @@ const withData: IngestionOverviewDto = {
     },
   ],
 };
-const job = {
+const job: ExtractedJobDto = {
   id,
   title: 'Backend Engineer',
   companyName: 'Acme',
   location: null,
   applyUrl: 'https://careers.acme.example/job/1',
   externalJobId: 'R-1',
+  experience: '2-5 Yrs',
+  skills: ['Node.js', 'PostgreSQL'],
+  deadline: null,
   confidence: 95,
   loginRequired: true,
   matchScore: null,
+  matchedSkills: [],
+  missingSkills: [],
   closed: false,
   foundAt: '2026-12-21T20:00:00.000Z',
 };
 const requests: { url: string; method: string; body: unknown }[] = [];
-function open(tab: string, data = overview, jobs = [job]) {
+type Reply = { url: string; body: unknown };
+let replies: Reply[] = [];
+const connected: IngestionOverviewDto = {
+  ...withData,
+  gmail: {
+    status: 'CONNECTED',
+    emailAddress: 'me@gmail.example',
+    connectedAt: '2026-12-21T02:30:00.000Z',
+  },
+};
+const syncResult = {
+  status: 'SUCCEEDED',
+  errorCode: null,
+  remaining: 0,
+  retryInSeconds: 0,
+  emailsChecked: 8,
+  jobsAdded: 6,
+};
+function open(tab: string, data = overview, jobs = [job], query = 'tab=' + tab) {
   requests.length = 0;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init: RequestInit = {}) => {
       const method = init.method ?? 'GET';
-      requests.push({ url, method, body: init.body && JSON.parse(String(init.body)) });
-      const body = url.includes('/ingestion/jobs')
-        ? { items: jobs, total: jobs.length, page: 1, pageSize: 25 }
-        : url.includes('/activity')
-          ? { items: [] }
-          : data;
+      requests.push({
+        url,
+        method,
+        body: init.body && JSON.parse(String(init.body)),
+      });
+      const next = replies.findIndex((reply) => method === 'POST' && url.includes(reply.url));
+      const body =
+        next >= 0
+          ? replies.splice(next, 1)[0]!.body
+          : url.includes('/ingestion/jobs')
+            ? { items: jobs, total: jobs.length, page: 1, pageSize: 25 }
+            : url.includes('/activity')
+              ? { items: [] }
+              : data;
       return new Response(JSON.stringify({ success: true, data: body }), {
         headers: { 'Content-Type': 'application/json' },
       });
@@ -85,13 +120,13 @@ function open(tab: string, data = overview, jobs = [job]) {
   );
   render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={['/admin/ingestion?tab=' + tab]}>
+      <MemoryRouter initialEntries={['/admin/ingestion?' + query]}>
         <IngestionPage />
       </MemoryRouter>
     </QueryClientProvider>,
   );
 }
-const sent = () => requests.filter((request) => request.method === 'PATCH');
+const sent = (method = 'PATCH') => requests.filter((request) => request.method === method);
 
 beforeEach(() =>
   setSession({
@@ -108,6 +143,7 @@ beforeEach(() =>
   }),
 );
 afterEach(() => {
+  replies = [];
   cleanup();
   setSession(null);
   queryClient.clear();
@@ -127,18 +163,102 @@ it('shows every section and never invents companies or jobs', async () => {
   expect(await screen.findByText('No activity yet')).toBeTruthy();
 });
 
-it('keeps connecting and syncing unavailable in this phase', async () => {
-  open('gmail', { ...overview, encryptionReady: false });
+it('explains what is missing before Gmail can be connected', async () => {
+  open('gmail', { ...overview, encryptionReady: false, oauthReady: false });
   expect(await screen.findByRole('button', { name: 'Connect Gmail' })).toHaveProperty(
     'disabled',
     true,
   );
-  expect(screen.getByText('AI_CONFIG_ENCRYPTION_KEY')).toBeTruthy();
+  expect(screen.getByText(/GMAIL_OAUTH_CLIENT_ID.*AI_CONFIG_ENCRYPTION_KEY/)).toBeTruthy();
   cleanup();
   queryClient.clear();
   open('companies', withData);
   expect(await screen.findByRole('button', { name: 'Sync Acme' })).toHaveProperty('disabled', true);
   expect(screen.getByRole('button', { name: 'Sync all enabled' })).toHaveProperty('disabled', true);
+});
+
+it('sends the browser to the Google sign-in page', async () => {
+  const assign = vi.fn();
+  vi.stubGlobal('location', { ...window.location, assign });
+  replies = [{ url: '/gmail/start', body: { url: 'https://accounts.google.com/x' } }];
+  open('gmail');
+  fireEvent.click(await screen.findByRole('button', { name: 'Connect Gmail' }));
+  await waitFor(() => expect(assign).toHaveBeenCalledWith('https://accounts.google.com/x'));
+});
+
+it('finishes the connection once and scans until nothing is left', async () => {
+  replies = [
+    { url: '/gmail/callback', body: { connected: true } },
+    {
+      url: '/sync',
+      body: {
+        ...syncResult,
+        status: 'RUNNING',
+        remaining: 4,
+        emailsChecked: 4,
+      },
+    },
+    { url: '/sync', body: syncResult },
+  ];
+  open('gmail', connected, [job], 'state=s1&code=c1');
+  expect(await screen.findByText(/finished: 8 emails checked, 6 new jobs/)).toBeTruthy();
+  expect(sent('POST').map(({ url, body }) => [url.split('/ingestion')[1], body])).toEqual([
+    ['/gmail/callback', { state: 's1', code: 'c1' }],
+    ['/sync', {}],
+    ['/sync', {}],
+  ]);
+});
+
+it('explains a refused permission and a lost connection', async () => {
+  open('gmail', overview, [job], 'error=access_denied&state=s1');
+  expect((await screen.findByRole('alert')).textContent).toMatch(/not connected/);
+  expect(sent('POST')).toEqual([]);
+  cleanup();
+  queryClient.clear();
+  replies = [
+    {
+      url: '/sync',
+      body: { ...syncResult, status: 'FAILED', errorCode: 'GMAIL_REAUTHORIZE' },
+    },
+  ];
+  open('companies', connected);
+  fireEvent.click(await screen.findByRole('button', { name: 'Sync Acme' }));
+  expect((await screen.findByRole('alert')).textContent).toMatch(/Reconnect Gmail/);
+  expect(sent('POST')[0]?.body).toEqual({ sourceId: id });
+});
+
+it('continues an unfinished scan', async () => {
+  replies = [{ url: '/sync', body: syncResult }];
+  open('overview', {
+    ...connected,
+    run: {
+      status: 'RUNNING',
+      errorCode: null,
+      sourceId: null,
+      emailsChecked: 40,
+      jobsAdded: 90,
+    },
+  });
+  expect(await screen.findByText(/unfinished: 40 emails/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  expect(await screen.findByText(/finished: 8 emails/)).toBeTruthy();
+});
+
+it('asks before disconnecting and deletes data only when chosen', async () => {
+  replies = [{ url: '/disconnect', body: { disconnected: true } }];
+  open('gmail', connected);
+  fireEvent.click(await screen.findByRole('button', { name: 'Disconnect' }));
+  expect(sent('POST')).toEqual([]);
+  expect(screen.getByLabelText(/Also delete/)).toHaveProperty('checked', false);
+  fireEvent.click(screen.getByRole('button', { name: 'Disconnect Gmail' }));
+  await waitFor(() => expect(sent('POST')[0]?.body).toEqual({ deleteData: false }));
+});
+
+it('sends the digest on request', async () => {
+  replies = [{ url: '/digest', body: { status: 'NOTHING_NEW', jobs: 0 } }];
+  open('notifications', connected);
+  fireEvent.click(await screen.findByRole('button', { name: 'Send digest now' }));
+  expect(await screen.findByText(/Nothing new to send/)).toBeTruthy();
 });
 
 it('lists companies in IST and turns them off', async () => {
@@ -150,7 +270,10 @@ it('lists companies in IST and turns them off', async () => {
   fireEvent.click(row.getByRole('button', { name: 'Disable Acme' }));
   await waitFor(() =>
     expect(sent()).toMatchObject([
-      { url: expect.stringContaining('/sources/' + id), body: { enabled: false } },
+      {
+        url: expect.stringContaining('/sources/' + id),
+        body: { enabled: false },
+      },
     ]),
   );
 });
@@ -166,10 +289,22 @@ it('moves a sender between subscription groups', async () => {
 it('shows unknown details honestly and refuses unsafe links', async () => {
   open('jobs', withData, [
     job,
-    { ...job, id: id.replace('550', '551'), title: 'Bad link', applyUrl: 'javascript:alert(1)' },
+    {
+      ...job,
+      id: id.replace('550', '551'),
+      title: 'Bad link',
+      matchScore: 50,
+      matchedSkills: ['React'],
+      missingSkills: ['Kafka'],
+      applyUrl: 'javascript:alert(1)',
+    },
   ]);
   expect(await screen.findByText('Backend Engineer')).toBeTruthy();
   expect(screen.getAllByText(/Location unknown/)).toHaveLength(2);
+  expect(screen.getAllByText(/2-5 Yrs/)).toHaveLength(2);
+  expect(screen.getByText('Skills: Node.js, PostgreSQL')).toBeTruthy();
+  expect(screen.getByText('Skills you have: React')).toBeTruthy();
+  expect(screen.getByText('Missing skills: Kafka')).toBeTruthy();
   expect(screen.getAllByText('Login required')).toHaveLength(2);
   const links = screen.getAllByRole('link', { name: /Open job/ });
   expect(links).toHaveLength(1);
@@ -186,12 +321,14 @@ it('saves the schedule and refuses one without days', async () => {
   expect((await screen.findByRole('alert')).textContent).toBe('Choose at least one day');
   expect(sent()).toHaveLength(0);
   fireEvent.click(screen.getByRole('button', { name: 'Friday' }));
-  fireEvent.change(screen.getByLabelText('Time (IST)'), { target: { value: '18:30' } });
+  fireEvent.change(screen.getByLabelText('Time (IST)'), {
+    target: { value: '18:00' },
+  });
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   await screen.findByText('Saved');
   expect(sent()[0]?.body).toEqual({
     syncDays: [5],
-    syncTime: '18:30',
+    syncTime: '18:00',
     syncPaused: false,
     historyDays: 90,
     retentionDays: 90,

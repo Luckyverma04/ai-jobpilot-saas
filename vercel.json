@@ -28,6 +28,30 @@
     {
       "path": "/api/v1/internal/maintenance/run",
       "schedule": "30 2 * * *"
+    },
+    {
+      "path": "/api/v1/internal/ingestion/run",
+      "schedule": "30 2 * * *"
+    },
+    {
+      "path": "/api/v1/internal/ingestion/run",
+      "schedule": "30 3 * * *"
+    },
+    {
+      "path": "/api/v1/internal/ingestion/run",
+      "schedule": "30 6 * * *"
+    },
+    {
+      "path": "/api/v1/internal/ingestion/run",
+      "schedule": "30 9 * * *"
+    },
+    {
+      "path": "/api/v1/internal/ingestion/run",
+      "schedule": "30 12 * * *"
+    },
+    {
+      "path": "/api/v1/internal/ingestion/run",
+      "schedule": "30 15 * * *"
     }
   ],
   "buildCommand": "npm run prisma:generate && npm run build",

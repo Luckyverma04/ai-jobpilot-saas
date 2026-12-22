@@ -308,10 +308,42 @@ aggregate counts on existing infrastructure after privacy review.
 - **Load Smoke & Backups:** `npm run load:smoke` runs local `autocannon` checks against an isolated PGlite database (`--full` via `npm run load:full`). `npm run db:backup` and `npm run db:restore-verify` enforce strict production host guards (`--i-understand` required for non-local targets; `RESTORE_VERIFY_DATABASE_URL` points only to a scratch DB).
 - **Caching & Containers:** `vercel.json` sets 1-year `immutable` caching on `/assets/(.*)` and `no-cache, no-store, must-revalidate` on `/` and `/index.html`. `docker-compose.yml` defines Postgres and Redis healthchecks alongside the `Dockerfile` `/health` probe.
 
-## Gmail job ingestion (phase 1: admin page and tables)
+## Gmail job ingestion
 
-Migration `20261230090000_gmail_ingestion` only adds tables and enums: `GmailConnection`, `GmailAuthState`, `IngestionSettings`, `RecruitmentSource`, `EmailMessage`, `JobEmailReference`, `GmailSyncRun` and `JobAlertDelivery`. **Apply it before deploying the code** (`npx prisma migrate deploy` from `backend/`). Until it is applied, `/admin/ingestion` shows a notice, but account deletion fails, because deletion also clears these tables. To roll back, redeploy the previous code and leave the tables in place.
+Finds recruitment senders in an administrator's own Gmail, extracts each job, and sends a weekly digest. Page: `/admin/ingestion`.
 
-This phase makes no Gmail requests, starts no scheduled work and sends no email. The days, times and digest settings are only saved. It adds no environment variables and does not change job provider synchronization, `vercel.json` or the maintenance workflow. Leave `MAINTENANCE_URL` unset while portal ingestion is on hold: setting it starts hourly maintenance, which also synchronizes the job providers.
+### Database
 
-Rows belong to the administrator who owns the mailbox, and the API never returns another administrator's rows. Email subjects and bodies have no column. The shared admin audit log records ingestion changes without company names or email addresses.
+Two migrations: `20261230090000_gmail_ingestion` adds the tables `GmailConnection`, `GmailAuthState`, `IngestionSettings`, `RecruitmentSource`, `EmailMessage`, `JobEmailReference`, `GmailSyncRun` and `JobAlertDelivery`, and `20261230100000_gmail_sync_progress` adjusts those new tables only. **Apply both before deploying the code** (`npx prisma migrate deploy` from `backend/`). Without them `/admin/ingestion` shows a notice, but account deletion fails, because deletion also clears these tables. To roll back, redeploy the previous code and leave the tables in place.
+
+### Environment variables
+
+| Variable | Use |
+|---|---|
+| `GMAIL_OAUTH_CLIENT_ID`, `GMAIL_OAUTH_CLIENT_SECRET` | Google OAuth client. Without them, Connect Gmail stays disabled |
+| `AI_CONFIG_ENCRYPTION_KEY` | Already used for AI keys. Also encrypts the Gmail tokens. Changing it requires reconnecting |
+| `CRON_SECRET` | Already used for maintenance. Also protects the ingestion schedule |
+| `APP_BASE_URL` | The redirect address is this value plus `/admin/ingestion` |
+
+### Google Cloud
+
+1. Sign in to <https://console.cloud.google.com> with the same Gmail account that will be connected, and create a project.
+2. Enable **Gmail API** under APIs & Services, Library.
+3. Open Google Auth Platform and fill in the app name and contact email. As the audience choose **Personal** if it is offered: only the account that created the project can connect, and no verification is needed. With **External** and the status "Testing", add the Gmail address as a test user, and expect to reconnect every 7 days.
+4. Under Data Access add only `https://www.googleapis.com/auth/gmail.readonly`.
+5. Under Clients create a **Web application** client with the redirect URI `https://<app domain>/admin/ingestion`. It must match exactly.
+6. Save the client ID and secret as the two variables above, and redeploy.
+
+### Schedule
+
+Six daily Vercel Cron entries call `/api/v1/internal/ingestion/run`, one for each time that can be chosen (`ingestionTimes` in `packages/shared/src/ingestion.ts`; a test keeps both lists equal). A call does nothing unless a chosen day and time has passed, a scan is unfinished, or an email is waiting for a retry. On the Hobby plan an entry can run any time within its hour. It never starts the job provider synchronization.
+
+The maintenance cron and workflow are unchanged. Leave `MAINTENANCE_URL` unset while portal ingestion is on hold: setting it starts hourly maintenance, which also synchronizes the job providers.
+
+### Behaviour and privacy
+
+- A scan lists matching emails first and moves its checkpoint only when that list is saved. Work happens in slices of about 40 seconds and continues where it stopped.
+- Headers are read first. The body is opened only when the sender and subject look like a job alert. Subjects and bodies are never stored.
+- Links to LinkedIn, Naukri, Indeed and similar sites are never requested. Other career pages are read once, for software and preferred roles only, and only where `robots.txt` allows it.
+- Jobs are private to the mailbox owner, and are scored by rules only, never by an AI provider. Email references are deleted after `retentionDays`; companies and jobs stay. A job closes at its deadline or 60 days after the last alert that mentioned it.
+- The shared admin audit log records ingestion changes without company names or email addresses.

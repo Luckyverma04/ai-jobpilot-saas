@@ -324,6 +324,8 @@ const envSchema = z
     GITHUB_TOKEN: optionalString,
     GITHUB_APP_ID: optionalString,
     GITHUB_APP_SLUG: optionalString,
+    GMAIL_OAUTH_CLIENT_ID: optionalString,
+    GMAIL_OAUTH_CLIENT_SECRET: optionalString,
     GITHUB_APP_CLIENT_ID: optionalString,
     GITHUB_APP_CLIENT_SECRET: optionalString,
     GITHUB_APP_PRIVATE_KEY: optionalString,

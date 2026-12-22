@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
@@ -13,6 +13,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import {
+  DigestResultSchema,
   ExtractedJobsPageSchema,
   IngestionActivitySchema,
   IngestionOverviewSchema,
@@ -28,6 +29,7 @@ import { Button } from '@/components/ui/button';
 import { PageHeader, Section, StatCard } from '@/components/ui/PagePrimitives';
 import { Skeleton } from '@/components/ui/skeleton';
 import { DigestForm, ScheduleForm } from './SettingsForms';
+import { SyncProgress, useSync, type SyncControl } from './sync';
 
 const tabs = [
   ['overview', 'Overview'],
@@ -96,7 +98,8 @@ const Loading = ({ label }: { label: string }) => (
     <Skeleton className="h-16" />
   </div>
 );
-const beforeScan = 'Companies are found from your own Gmail after you connect it. None are assumed.';
+const beforeScan =
+  'Companies are found from your own Gmail after you connect it. None are assumed.';
 
 function Overview({ data }: { data: IngestionOverviewDto }) {
   const { totals, settings } = data;
@@ -104,7 +107,11 @@ function Overview({ data }: { data: IngestionOverviewDto }) {
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Companies sending job alerts" value={totals.alertCompanies} icon={Building2} />
+        <StatCard
+          label="Companies sending job alerts"
+          value={totals.alertCompanies}
+          icon={Building2}
+        />
         <StatCard
           label="Jobs extracted"
           value={totals.jobs}
@@ -117,7 +124,11 @@ function Overview({ data }: { data: IngestionOverviewDto }) {
           hint={totals.emailsFailed + ' failed'}
           icon={Mail}
         />
-        <StatCard label="Duplicates prevented" value={totals.duplicatesPrevented} icon={RefreshCw} />
+        <StatCard
+          label="Duplicates prevented"
+          value={totals.duplicatesPrevented}
+          icon={RefreshCw}
+        />
       </div>
       <Section title="Status">
         <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
@@ -153,8 +164,33 @@ function Overview({ data }: { data: IngestionOverviewDto }) {
   );
 }
 
-function GmailConnection({ data }: { data: IngestionOverviewDto }) {
-  const [status, tone] = gmailStatus[data.gmail.status];
+function GmailConnection({ data, sync }: { data: IngestionOverviewDto; sync: SyncControl }) {
+  const client = useQueryClient();
+  const [leaving, setLeaving] = useState(false);
+  const [deleteData, setDeleteData] = useState(false);
+  const { status: state } = data.gmail;
+  const [status, tone] = gmailStatus[state];
+  const connect = useMutation({
+    mutationFn: async () => {
+      const reply = await authorized('/admin/ingestion/gmail/start', 'POST', {});
+      window.location.assign((reply as { url: string }).url);
+    },
+  });
+  const disconnect = useMutation({
+    mutationFn: () => authorized('/admin/ingestion/gmail/disconnect', 'POST', { deleteData }),
+    onSuccess: async () => {
+      setLeaving(false);
+      setDeleteData(false);
+      await client.invalidateQueries({ queryKey: ['ingestion'] });
+    },
+  });
+  const error = connect.error ?? disconnect.error;
+  const ready = data.databaseReady && data.encryptionReady && data.oauthReady;
+  const missing = [
+    !data.oauthReady && 'GMAIL_OAUTH_CLIENT_ID and GMAIL_OAUTH_CLIENT_SECRET',
+    !data.encryptionReady && 'AI_CONFIG_ENCRYPTION_KEY',
+  ].filter(Boolean);
+  const hasData = data.sources.length > 0 || data.totals.jobs > 0;
   return (
     <Section
       title="Gmail connection"
@@ -163,35 +199,132 @@ function GmailConnection({ data }: { data: IngestionOverviewDto }) {
     >
       <div className="space-y-4 text-sm">
         {data.gmail.emailAddress && (
-          <p>
+          <p className="break-words">
             <strong>{data.gmail.emailAddress}</strong>, connected {when(data.gmail.connectedAt)}
+          </p>
+        )}
+        {state === 'NEEDS_RECONNECT' && (
+          <p role="alert" className="text-amber-800 dark:text-amber-200">
+            Google no longer accepts this connection. Reconnect to continue. Nothing found so far is
+            lost.
           </p>
         )}
         <ul className="list-disc space-y-1 pl-5 text-muted-foreground">
           <li>It cannot send, change or delete email.</li>
-          <li>Google's read-only permission covers the whole mailbox, so strict filters decide which emails are opened.</li>
+          <li>
+            Google's read-only permission covers the whole mailbox, so strict filters decide which
+            emails are opened.
+          </li>
           <li>Access tokens are encrypted, and disconnecting deletes them.</li>
         </ul>
-        {!data.encryptionReady && (
+        {missing.length > 0 && (
           <p className="flex items-start gap-2 text-amber-800 dark:text-amber-200">
             <AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
-            <span>
-              Set <code>AI_CONFIG_ENCRYPTION_KEY</code> on the server before connecting, so tokens
-              can be encrypted.
+            <span className="min-w-0 break-words">
+              Before connecting, set {missing.join(' and ')} on the server.
             </span>
           </p>
         )}
         <div className="flex flex-wrap items-center gap-3">
-          <Button disabled aria-describedby="connect-note">
+          <Button
+            variant={state === 'CONNECTED' ? 'outline' : 'default'}
+            disabled={!ready || sync.running}
+            loading={connect.isPending}
+            onClick={() => connect.mutate()}
+          >
             <Mail size={16} />
-            Connect Gmail
+            {state === 'NOT_CONNECTED' ? 'Connect Gmail' : 'Reconnect'}
           </Button>
-          <span id="connect-note" className="text-muted-foreground">
-            Available in the next phase, after the Google Cloud setup.
-          </span>
+          {state === 'CONNECTED' && <SyncButton sync={sync} label="Sync now" />}
+          {(state !== 'NOT_CONNECTED' || hasData) && !leaving && (
+            <Button
+              variant="outline"
+              disabled={!data.databaseReady}
+              onClick={() => {
+                // Without a connection, only the deletion is left to choose.
+                setDeleteData(state === 'NOT_CONNECTED');
+                setLeaving(true);
+              }}
+            >
+              {state === 'NOT_CONNECTED' ? 'Delete Gmail data' : 'Disconnect'}
+            </Button>
+          )}
         </div>
+        {leaving && (
+          <div
+            role="group"
+            aria-label="Confirm"
+            className="space-y-3 rounded-xl border border-border p-4"
+          >
+            <p>
+              {state === 'NOT_CONNECTED'
+                ? 'This deletes the companies, email references and jobs found in your Gmail.'
+                : 'Synchronization stops and the stored access is deleted.'}{' '}
+              Jobs you saved or applied to are always kept.
+            </p>
+            {state !== 'NOT_CONNECTED' && (
+              <label className="flex w-fit cursor-pointer items-center gap-2 font-medium">
+                <input
+                  type="checkbox"
+                  checked={deleteData}
+                  onChange={(event) => setDeleteData(event.target.checked)}
+                />
+                Also delete the companies and jobs found
+              </label>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="destructive"
+                loading={disconnect.isPending}
+                onClick={() => {
+                  sync.stop();
+                  disconnect.mutate();
+                }}
+              >
+                {state === 'NOT_CONNECTED' ? 'Delete data' : 'Disconnect Gmail'}
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => setLeaving(false)}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        )}
+        {error && (
+          <p role="alert" className="text-destructive">
+            {error.message}
+          </p>
+        )}
       </div>
     </Section>
+  );
+}
+
+function SyncButton({
+  sync,
+  label,
+  sourceId,
+  name,
+  disabled,
+}: {
+  sync: SyncControl;
+  label: string;
+  sourceId?: string;
+  name?: string;
+  disabled?: boolean;
+}) {
+  return (
+    <Button
+      size={sourceId ? 'sm' : 'default'}
+      variant="outline"
+      aria-label={name && 'Sync ' + name}
+      disabled={disabled || !sync.ready || sync.running}
+      title={sync.ready ? undefined : 'Connect Gmail first'}
+      onClick={() => sync.start(sourceId ? { sourceId } : {})}
+    >
+      <RefreshCw size={14} aria-hidden="true" />
+      {label}
+    </Button>
   );
 }
 
@@ -215,30 +348,18 @@ const headings = [
   'Status',
   'Actions',
 ];
-function Companies({ data }: { data: IngestionOverviewDto }) {
+function Companies({ data, sync }: { data: IngestionOverviewDto; sync: SyncControl }) {
   const update = useSourceUpdate();
   const [query, setQuery] = useState('');
   const term = query.trim().toLowerCase();
   const rows = data.sources.filter((source) =>
     (source.companyName + ' ' + source.senderEmail).toLowerCase().includes(term),
   );
-  const sync = (label: string, name?: string) => (
-    <Button
-      size="sm"
-      variant="outline"
-      disabled
-      aria-label={name && 'Sync ' + name}
-      title="Synchronization is added in a later phase"
-    >
-      <RefreshCw size={14} />
-      {label}
-    </Button>
-  );
   return (
     <Section
       title="Discovered companies"
       description="Every sender found in your Gmail that looks like recruitment."
-      actions={sync('Sync all enabled')}
+      actions={<SyncButton sync={sync} label="Sync all enabled" />}
     >
       {!data.sources.length ? (
         <Empty title="No companies discovered yet">{beforeScan}</Empty>
@@ -295,13 +416,26 @@ function Companies({ data }: { data: IngestionOverviewDto }) {
                         <Button
                           size="sm"
                           variant="outline"
-                          aria-label={(source.enabled ? 'Disable ' : 'Enable ') + source.companyName}
+                          aria-label={
+                            (source.enabled ? 'Disable ' : 'Enable ') + source.companyName
+                          }
                           disabled={update.isPending}
-                          onClick={() => update.mutate({ id: source.id, enabled: !source.enabled })}
+                          onClick={() =>
+                            update.mutate({
+                              id: source.id,
+                              enabled: !source.enabled,
+                            })
+                          }
                         >
                           {source.enabled ? 'Disable' : 'Enable'}
                         </Button>
-                        {sync('Sync', source.companyName)}
+                        <SyncButton
+                          sync={sync}
+                          label="Sync"
+                          sourceId={source.id}
+                          name={source.companyName}
+                          disabled={!source.enabled}
+                        />
                       </div>
                     </td>
                   </tr>
@@ -381,7 +515,10 @@ function Jobs({ data }: { data: IngestionOverviewDto }) {
     enabled: data.databaseReady,
     placeholderData: keepPreviousData,
     queryFn: async () => {
-      const params = new URLSearchParams({ q: search.q, page: String(search.page) });
+      const params = new URLSearchParams({
+        q: search.q,
+        page: String(search.page),
+      });
       if (search.sourceId) params.set('sourceId', search.sourceId);
       return ExtractedJobsPageSchema.parse(await authorized('/admin/ingestion/jobs?' + params));
     },
@@ -445,19 +582,37 @@ function Jobs({ data }: { data: IngestionOverviewDto }) {
                     {[
                       job.companyName ?? 'Unknown company',
                       job.location ?? 'Location unknown',
+                      job.experience ?? 'Experience unknown',
                       job.externalJobId && 'ID ' + job.externalJobId,
-                      'Found ' + day(job.foundAt),
+                      job.deadline && 'Apply by ' + day(job.deadline),
+                      'Emailed ' + day(job.foundAt),
                     ]
                       .filter(Boolean)
                       .join(' · ')}
                   </p>
+                  {(job.matchScore === null
+                    ? ([['Skills', job.skills]] as const)
+                    : ([
+                        ['Skills you have', job.matchedSkills],
+                        ['Missing skills', job.missingSkills],
+                      ] as const)
+                  ).map(
+                    ([label, skills]) =>
+                      skills.length > 0 && (
+                        <p key={label} className="text-xs text-muted-foreground">
+                          {label}: {skills.slice(0, 8).join(', ')}
+                        </p>
+                      ),
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {job.closed && <Badge variant="secondary">Closed</Badge>}
                   {job.loginRequired && <Badge variant="warning">Login required</Badge>}
                   <Badge variant="outline">{job.confidence}% confidence</Badge>
                   <Badge variant={job.matchScore === null ? 'secondary' : 'info'}>
-                    {job.matchScore === null ? 'Not scored' : Math.round(job.matchScore) + '% match'}
+                    {job.matchScore === null
+                      ? 'Not scored'
+                      : Math.round(job.matchScore) + '% match'}
                   </Badge>
                   {/^https?:\/\//i.test(job.applyUrl) && (
                     <Button asChild size="sm" variant="outline">
@@ -539,6 +694,42 @@ function ActivityLog({ ready }: { ready: boolean }) {
   );
 }
 
+const digestText = {
+  SENT: (jobs: number) => `Sent with ${jobs} ${jobs === 1 ? 'job' : 'jobs'}.`,
+  NOTHING_NEW: () => 'Nothing new to send for your preferred roles.',
+  FAILED: () => 'The email could not be sent. Check the mail settings on the server.',
+  BUSY: () => 'A digest is already being sent.',
+};
+function DigestNow({ data }: { data: IngestionOverviewDto }) {
+  const client = useQueryClient();
+  const send = useMutation({
+    mutationFn: async () =>
+      DigestResultSchema.parse(await authorized('/admin/ingestion/digest', 'POST', {})),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['ingestion'] }),
+  });
+  return (
+    <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={!data.databaseReady || !data.totals.jobs}
+        loading={send.isPending}
+        onClick={() => send.mutate()}
+      >
+        <Mail size={14} aria-hidden="true" />
+        Send digest now
+      </Button>
+      <span>Last digest: {when(data.lastDigestAt)}. Uses your saved settings.</span>
+      {send.data && <span role="status">{digestText[send.data.status](send.data.jobs)}</span>}
+      {send.isError && (
+        <span role="alert" className="text-destructive">
+          {send.error.message}
+        </span>
+      )}
+    </div>
+  );
+}
+
 export default function IngestionPage() {
   const user = useSession();
   const [params, setParams] = useSearchParams();
@@ -548,6 +739,29 @@ export default function IngestionPage() {
     queryFn: async () => IngestionOverviewSchema.parse(await authorized('/admin/ingestion')),
   });
   const data = overview.data;
+  const client = useQueryClient();
+  const sync = useSync(data);
+  const finish = useMutation({
+    mutationFn: (body: { state: string; code: string }) =>
+      authorized('/admin/ingestion/gmail/callback', 'POST', body),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: ['ingestion'] });
+      sync.start({});
+    },
+  });
+  const [denied, setDenied] = useState(false);
+  const handled = useRef(false);
+  const code = params.get('code');
+  const state = params.get('state');
+  const refused = params.has('error');
+  useEffect(() => {
+    if (handled.current || !((code && state) || refused)) return;
+    handled.current = true;
+    // The one-time code must not stay in the address bar or the browser history.
+    setParams({ tab: 'gmail' }, { replace: true });
+    if (code && state) finish.mutate({ code, state });
+    else setDenied(true);
+  }, [code, state, refused, setParams, finish]);
   const days = data?.settings.syncDays.map((value) => weekdayNames[value - 1]).join(' and ');
   return (
     <div className="space-y-6">
@@ -589,12 +803,23 @@ export default function IngestionPage() {
           it is.
         </p>
       )}
+      {finish.isPending && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Finishing the Gmail connection…
+        </p>
+      )}
+      {(finish.isError || denied) && (
+        <p role="alert" className="text-sm font-medium text-destructive">
+          {finish.error?.message ?? 'Gmail was not connected, because access was not allowed.'}
+        </p>
+      )}
+      <SyncProgress sync={sync} />
       <div role="tabpanel" id="ingestion-panel" aria-labelledby={'tab-' + tab}>
         {overview.isPending && <Loading label="Loading job ingestion" />}
         {overview.isError && !data && <Failed error={overview.error} retry={overview.refetch} />}
         {data && tab === 'overview' && <Overview data={data} />}
-        {data && tab === 'gmail' && <GmailConnection data={data} />}
-        {data && tab === 'companies' && <Companies data={data} />}
+        {data && tab === 'gmail' && <GmailConnection data={data} sync={sync} />}
+        {data && tab === 'companies' && <Companies data={data} sync={sync} />}
         {data && tab === 'subscriptions' && <Subscriptions data={data} />}
         {data && tab === 'jobs' && <Jobs data={data} />}
         {data && tab === 'schedule' && (
@@ -602,17 +827,18 @@ export default function IngestionPage() {
             <ScheduleForm data={data} />
             <p className="flex items-start gap-2 text-sm text-muted-foreground">
               <CalendarClock size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
-              Saved plan: {days} at {data.settings.syncTime} IST. Nothing runs automatically yet;
-              that starts in a later phase, once Gmail is connected.
+              {data.settings.syncPaused
+                ? 'Automatic synchronization is paused.'
+                : data.gmail.status === 'CONNECTED'
+                  ? `Runs every ${days} at ${data.settings.syncTime} IST. It can start up to an hour later.`
+                  : `Starts once Gmail is connected: every ${days} at ${data.settings.syncTime} IST.`}
             </p>
           </div>
         )}
         {data && tab === 'notifications' && (
           <div className="space-y-3">
             <DigestForm data={data} />
-            <p className="text-sm text-muted-foreground">
-              No digest is sent yet. Sending starts in a later phase.
-            </p>
+            <DigestNow data={data} />
           </div>
         )}
         {data && tab === 'activity' && <ActivityLog ready={data.databaseReady} />}

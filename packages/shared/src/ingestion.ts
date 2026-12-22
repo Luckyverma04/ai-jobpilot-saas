@@ -28,10 +28,12 @@ export const defaultDigestRoles = [
 const count = z.number().int().nonnegative();
 const time = z.string().datetime();
 const weekday = z.number().int().min(1).max(7);
-// The scheduler wakes every 15 minutes at best, so other times could not be honoured.
-const clock = z
-  .string()
-  .regex(/^(?:[01]\d|2[0-3]):(?:00|15|30|45)$/, 'Use a time on the quarter hour, such as 08:00');
+/**
+ * IST times the scheduler can honour. Each one has a daily cron entry in vercel.json, because the
+ * free Vercel plan runs every entry at most once a day.
+ */
+export const ingestionTimes = ['08:00', '09:00', '12:00', '15:00', '18:00', '21:00'] as const;
+const clock = z.enum(ingestionTimes);
 
 export const IngestionSettingsSchema = z.strictObject({
   syncPaused: z.boolean(),
@@ -97,16 +99,22 @@ export const RecruitmentSourceSchema = z.strictObject({
 });
 export type RecruitmentSourceDto = z.infer<typeof RecruitmentSourceSchema>;
 export const UpdateRecruitmentSourceSchema = z
-  .strictObject({ enabled: z.boolean().optional(), category: RecruitmentCategorySchema.optional() })
+  .strictObject({
+    enabled: z.boolean().optional(),
+    category: RecruitmentCategorySchema.optional(),
+  })
   .refine((value) => Object.keys(value).length > 0, 'Nothing to update');
 export type UpdateRecruitmentSourceDto = z.infer<typeof UpdateRecruitmentSourceSchema>;
 
+export const SyncStatuses = ['RUNNING', 'SUCCEEDED', 'PARTIAL', 'FAILED'] as const;
 export const GmailStatuses = ['NOT_CONNECTED', 'CONNECTED', 'NEEDS_RECONNECT'] as const;
 export const IngestionOverviewSchema = z.strictObject({
   /** False when the code is deployed but the database migration has not been applied. */
   databaseReady: z.boolean(),
   /** Whether OAuth tokens could be stored encrypted. */
   encryptionReady: z.boolean(),
+  /** Whether the Google OAuth client is configured on the server. */
+  oauthReady: z.boolean(),
   gmail: z.strictObject({
     status: z.enum(GmailStatuses),
     emailAddress: z.string().nullable(),
@@ -118,6 +126,17 @@ export const IngestionOverviewSchema = z.strictObject({
   nextSyncAt: time.nullable(),
   nextDigestAt: time.nullable(),
   lastSyncAt: time.nullable(),
+  lastDigestAt: time.nullable(),
+  /** The run in progress, or the reason the latest one failed. */
+  run: z
+    .strictObject({
+      status: z.enum(SyncStatuses),
+      errorCode: z.string().nullable(),
+      sourceId: z.string().uuid().nullable(),
+      emailsChecked: count,
+      jobsAdded: count,
+    })
+    .nullable(),
   totals: z.strictObject({
     jobs: count,
     jobsThisWeek: count,
@@ -129,6 +148,34 @@ export const IngestionOverviewSchema = z.strictObject({
   sources: z.array(RecruitmentSourceSchema),
 });
 export type IngestionOverviewDto = z.infer<typeof IngestionOverviewSchema>;
+
+export const GmailCallbackSchema = z.strictObject({
+  state: z.string().min(1).max(200),
+  code: z.string().min(1).max(2048),
+});
+export const GmailDisconnectSchema = z.strictObject({
+  /** Also removes discovered companies, email references and private jobs that were not saved or applied to. */
+  deleteData: z.boolean(),
+});
+export const SyncRequestSchema = z.strictObject({
+  sourceId: z.string().uuid().optional(),
+  /** Reads the whole "first scan" period again instead of only new email. */
+  history: z.boolean().optional(),
+});
+export const SyncResultSchema = z.strictObject({
+  status: z.enum(SyncStatuses),
+  errorCode: z.string().nullable(),
+  /** Above zero: send the same request again to continue. */
+  remaining: count,
+  retryInSeconds: count,
+  emailsChecked: count,
+  jobsAdded: count,
+});
+export type SyncResultDto = z.infer<typeof SyncResultSchema>;
+export const DigestResultSchema = z.strictObject({
+  status: z.enum(['SENT', 'NOTHING_NEW', 'FAILED', 'BUSY']),
+  jobs: count,
+});
 
 export const ExtractedJobsQuerySchema = z.strictObject({
   page: z.coerce.number().int().min(1).max(10000).default(1),
@@ -143,10 +190,17 @@ export const ExtractedJobSchema = z.strictObject({
   location: z.string().nullable(),
   applyUrl: z.string(),
   externalJobId: z.string().nullable(),
+  experience: z.string().nullable(),
+  skills: z.array(z.string()),
+  deadline: time.nullable(),
   confidence: z.number().int(),
   loginRequired: z.boolean(),
+  /** Compared with the administrator's resume. Empty until the job is scored. */
+  matchedSkills: z.array(z.string()),
+  missingSkills: z.array(z.string()),
   matchScore: z.number().nullable(),
   closed: z.boolean(),
+  /** When the latest alert that mentioned the job arrived. */
   foundAt: time,
 });
 export type ExtractedJobDto = z.infer<typeof ExtractedJobSchema>;
@@ -163,7 +217,7 @@ export const IngestionActivitySchema = z.strictObject({
       id: z.string().uuid(),
       at: time,
       kind: z.enum(['SYNC', 'ADMIN']),
-      status: z.enum(['RUNNING', 'SUCCEEDED', 'PARTIAL', 'FAILED']).nullable(),
+      status: z.enum(SyncStatuses).nullable(),
       summary: z.string(),
     }),
   ),

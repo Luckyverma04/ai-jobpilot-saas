@@ -34,6 +34,7 @@ import { env } from '../../config/env.js';
 import { snapshot, hasEvidence } from './candidate.js';
 import { evaluate, recency, type Evaluation } from './engine.js';
 import { providerAsync, reviewBatchWithMeta } from './review.js';
+import { GMAIL_SOURCE } from '../ingestion/saveJobs.js';
 
 const activeJobs = (userId: string) => ({ ...catalog(userId), isExpired: false });
 const join = (userId: string) => ({ job: { include: include(userId) } });
@@ -224,6 +225,7 @@ export async function score(
   q: MatchCandidateJobsRequest,
   internalOptions?: {
     skipRunCount?: boolean;
+    quiet?: boolean;
     requireScheduled?: boolean;
     operationId?: string;
   },
@@ -247,6 +249,7 @@ async function run(
   q: MatchCandidateJobsRequest,
   internalOptions?: {
     skipRunCount?: boolean;
+    quiet?: boolean;
     requireScheduled?: boolean;
     operationId?: string;
   },
@@ -372,9 +375,18 @@ async function run(
     return [{ jobId: id, title, result, inputHash }];
   });
   const aiCap = canChargeAiBatch ? 20 : 0;
+  // Jobs found in a mailbox are private, so they are scored by rules and never sent to an AI provider.
+  const mailbox = await db().jobSource.findUnique({
+    where: { type_baseUrl: GMAIL_SOURCE },
+    select: { id: true },
+  });
+  const rulesOnly = new Set(
+    jobs.filter((job) => mailbox && job.sourceId === mailbox.id).map((job) => job.id),
+  );
   const eligible = changes
     .filter(
-      ({ result: r }) =>
+      ({ jobId, result: r }) =>
+        !rulesOnly.has(jobId) &&
         hasEvidence(candidate) &&
         r.matchedSkills.length + r.missingSkills.length > 0 &&
         JSON.stringify(toPersistenceFields(r)).length < 4000,
@@ -482,7 +494,7 @@ ON CONFLICT ("userId","jobId") DO UPDATE SET
   const strong = changes.filter(
     (c) => c.result.score >= 80 && (existing.find((r) => r.jobId === c.jobId)?.score ?? 0) < 80,
   );
-  if (strong.length)
+  if (strong.length && !internalOptions?.quiet)
     notify(
       userId,
       'Strong matches found',
@@ -514,7 +526,7 @@ ON CONFLICT ("userId","jobId") DO UPDATE SET
     }
   } else if (aiUnavailableFailure && changes.length && hasEvidence(candidate)) {
     const recoverableIds = changes
-      .filter(({ result: r }) => r.matchedSkills.length + r.missingSkills.length > 0)
+      .filter(({ jobId, result: r }) => !rulesOnly.has(jobId) && r.matchedSkills.length + r.missingSkills.length > 0)
       .slice(0, 20)
       .map(({ jobId }) => jobId);
     if (recoverableIds.length) {

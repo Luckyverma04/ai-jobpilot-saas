@@ -16,16 +16,18 @@ import { recordAdminAudit } from '../ai/controlCenter.js';
 import { isEncryptionConfigured } from '../ai/crypto.js';
 import { db } from '../auth/session.js';
 import { contains } from '../jobs/jobs.service.js';
+import { statedExperience } from './experience.js';
+import { oauthConfigured } from './gmailOAuth.js';
 import { nextSlot } from './schedule.js';
 
 const PAGE_SIZE = 25;
 const DAY = 86400000;
-const AUDIT_TARGET = 'Ingestion';
+export const AUDIT_TARGET = 'Ingestion';
 
 const tableMissing = (error: unknown) =>
   ['P2021', 'P2022'].includes((error as { code?: string })?.code ?? '');
 /** The code can be deployed before the migration is applied. Say so instead of failing with a 500. */
-async function whenReady<T>(work: () => Promise<T>): Promise<T> {
+export async function whenReady<T>(work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (error) {
@@ -38,22 +40,35 @@ async function whenReady<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-async function settingsOf(userId: string) {
+export async function settingsOf(userId: string) {
   const row = await db().ingestionSettings.findUnique({ where: { userId } });
   if (!row) return defaultIngestionSettings;
-  const { userId: _userId, createdAt: _created, updatedAt: _updated, ...settings } = row;
+  const {
+    userId: _userId,
+    createdAt: _created,
+    updatedAt: _updated,
+    lastDigestAt: _digest,
+    ...settings
+  } = row;
   return IngestionSettingsSchema.parse(settings);
 }
 
 const sourceInclude = {
-  _count: { select: { emails: { where: { isJobAlert: true } }, jobReferences: true } },
+  _count: {
+    select: { emails: { where: { isJobAlert: true } }, jobReferences: true },
+  },
 } satisfies Prisma.RecruitmentSourceInclude;
-type SourceRow = Prisma.RecruitmentSourceGetPayload<{ include: typeof sourceInclude }>;
+type SourceRow = Prisma.RecruitmentSourceGetPayload<{
+  include: typeof sourceInclude;
+}>;
 
 /** Jobs and alert spacing per sender. One job can appear in several emails, so count distinct jobs. */
 async function sourceStats(userId: string) {
   const [jobs, alerts] = await Promise.all([
-    db().jobEmailReference.groupBy({ by: ['sourceId', 'jobId'], where: { userId } }),
+    db().jobEmailReference.groupBy({
+      by: ['sourceId', 'jobId'],
+      where: { userId },
+    }),
     db().emailMessage.groupBy({
       by: ['sourceId'],
       where: { userId, isJobAlert: true, sourceId: { not: null } },
@@ -94,6 +109,7 @@ function empty(accountEmail: string, databaseReady: boolean) {
   return {
     databaseReady,
     encryptionReady: isEncryptionConfigured(),
+    oauthReady: oauthConfigured(),
     gmail: {
       status: 'NOT_CONNECTED' as (typeof GmailStatuses)[number],
       emailAddress: null as string | null,
@@ -104,6 +120,8 @@ function empty(accountEmail: string, databaseReady: boolean) {
     nextSyncAt: null as string | null,
     nextDigestAt: null as string | null,
     lastSyncAt: null as string | null,
+    lastDigestAt: null as string | null,
+    run: null as unknown,
     totals: {
       jobs: 0,
       jobsThisWeek: 0,
@@ -120,31 +138,65 @@ export async function ingestionOverview(user: { id: string; email: string }, now
   const userId = user.id;
   try {
     const settings = await settingsOf(userId);
-    const jobWhere = { importedById: userId, emailReferences: { some: { userId } } };
-    const [connection, rows, stats, jobs, jobsThisWeek, emails, runs, lastRun] = await Promise.all([
-      // Tokens are never selected here.
-      db().gmailConnection.findUnique({
-        where: { userId },
-        select: { emailAddress: true, needsReauth: true, connectedAt: true },
-      }),
-      db().recruitmentSource.findMany({
-        where: { userId },
-        include: sourceInclude,
-        orderBy: [{ lastEmailAt: { sort: 'desc', nulls: 'last' } }, { companyName: 'asc' }],
-      }),
-      sourceStats(userId),
-      db().job.count({ where: jobWhere }),
-      db().job.count({
-        where: { ...jobWhere, createdAt: { gte: new Date(now.getTime() - 7 * DAY) } },
-      }),
-      db().emailMessage.groupBy({ by: ['status'], where: { userId }, _count: true }),
-      db().gmailSyncRun.aggregate({ where: { userId }, _sum: { duplicateCount: true } }),
-      db().gmailSyncRun.findFirst({
-        where: { userId, status: 'SUCCEEDED' },
-        orderBy: { startedAt: 'desc' },
-        select: { finishedAt: true },
-      }),
-    ]);
+    const jobWhere = { emailReferences: { some: { userId } } };
+    const [connection, rows, stats, jobs, jobsThisWeek, emails, runs, lastRun, latest, digest] =
+      await Promise.all([
+        // Tokens are never selected here.
+        db().gmailConnection.findUnique({
+          where: { userId },
+          select: { emailAddress: true, needsReauth: true, connectedAt: true },
+        }),
+        db().recruitmentSource.findMany({
+          where: { userId },
+          include: sourceInclude,
+          orderBy: [{ lastEmailAt: { sort: 'desc', nulls: 'last' } }, { companyName: 'asc' }],
+        }),
+        sourceStats(userId),
+        db().job.count({ where: jobWhere }),
+        db().job.count({
+          where: {
+            emailReferences: {
+              some: {
+                userId,
+                createdAt: { gte: new Date(now.getTime() - 7 * DAY) },
+              },
+            },
+          },
+        }),
+        db().emailMessage.groupBy({
+          by: ['status'],
+          where: { userId },
+          _count: true,
+        }),
+        db().gmailSyncRun.aggregate({
+          where: { userId },
+          _sum: { duplicateCount: true },
+        }),
+        db().gmailSyncRun.findFirst({
+          where: {
+            userId,
+            status: { in: ['SUCCEEDED', 'PARTIAL'] },
+            errorCode: null,
+          },
+          orderBy: { startedAt: 'desc' },
+          select: { finishedAt: true },
+        }),
+        db().gmailSyncRun.findFirst({
+          where: { userId },
+          orderBy: { startedAt: 'desc' },
+          select: {
+            status: true,
+            errorCode: true,
+            sourceId: true,
+            emailsChecked: true,
+            jobsAdded: true,
+          },
+        }),
+        db().ingestionSettings.findUnique({
+          where: { userId },
+          select: { lastDigestAt: true },
+        }),
+      ]);
     const active = !!connection && !connection.needsReauth;
     const emailCount = (status: string) => emails.find((row) => row.status === status)?._count ?? 0;
     return IngestionOverviewSchema.parse({
@@ -164,6 +216,8 @@ export async function ingestionOverview(user: { id: string; email: string }, now
           ? (nextSlot([settings.digestDay], settings.digestTime, now)?.toISOString() ?? null)
           : null,
       lastSyncAt: lastRun?.finishedAt?.toISOString() ?? null,
+      lastDigestAt: digest?.lastDigestAt?.toISOString() ?? null,
+      run: latest,
       totals: {
         jobs,
         jobsThisWeek,
@@ -245,36 +299,58 @@ export function extractedJobs(userId: string, { page, q, sourceId }: ExtractedJo
   return whenReady(async () => {
     const text = contains(q);
     const where: Prisma.JobWhereInput = {
-      importedById: userId,
       emailReferences: { some: { userId, ...(sourceId ? { sourceId } : {}) } },
-      ...(q ? { OR: [{ title: text }, { importedCompany: text }, { location: text }] } : {}),
+      ...(q
+        ? {
+            OR: [
+              { title: text },
+              { importedCompany: text },
+              { company: { name: text } },
+              { location: text },
+            ],
+          }
+        : {}),
     };
     const [total, rows] = await Promise.all([
       db().job.count({ where }),
       db().job.findMany({
         where,
-        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        orderBy: [
+          { isExpired: 'asc' },
+          { lastSeenAt: { sort: 'desc', nulls: 'last' } },
+          { id: 'asc' },
+        ],
         skip: (page - 1) * PAGE_SIZE,
         take: PAGE_SIZE,
         select: {
           id: true,
           title: true,
           importedCompany: true,
+          company: { select: { name: true } },
           location: true,
+          skills: true,
+          requirements: true,
+          description: true,
+          applicationDeadline: true,
           applyUrl: true,
           isExpired: true,
+          lastSeenAt: true,
           createdAt: true,
           emailReferences: {
             where: { userId },
             orderBy: { confidence: 'desc' },
             take: 1,
-            select: { externalJobId: true, confidence: true, loginRequired: true },
+            select: {
+              externalJobId: true,
+              confidence: true,
+              loginRequired: true,
+            },
           },
           matches: {
             where: { userId },
             orderBy: { score: 'desc' },
             take: 1,
-            select: { score: true },
+            select: { score: true, matchedSkills: true, missingSkills: true },
           },
         },
       }),
@@ -286,15 +362,20 @@ export function extractedJobs(userId: string, { page, q, sourceId }: ExtractedJo
       items: rows.map((job) => ({
         id: job.id,
         title: job.title,
-        companyName: job.importedCompany,
+        companyName: job.importedCompany ?? job.company?.name ?? null,
+        experience: statedExperience(job),
+        skills: job.skills.slice(0, 8),
+        deadline: job.applicationDeadline?.toISOString() ?? null,
         location: job.location,
         applyUrl: job.applyUrl,
         externalJobId: job.emailReferences[0]?.externalJobId ?? null,
         confidence: job.emailReferences[0]?.confidence ?? 0,
         loginRequired: job.emailReferences[0]?.loginRequired ?? false,
         matchScore: job.matches[0]?.score ?? null,
+        matchedSkills: job.matches[0]?.matchedSkills ?? [],
+        missingSkills: job.matches[0]?.missingSkills ?? [],
         closed: job.isExpired,
-        foundAt: job.createdAt.toISOString(),
+        foundAt: (job.lastSeenAt ?? job.createdAt).toISOString(),
       })),
     });
   });
@@ -315,7 +396,10 @@ export function ingestionActivity(userId: string) {
         take: 50,
         select: { id: true, createdAt: true, summary: true, targetId: true },
       }),
-      db().recruitmentSource.findMany({ where: { userId }, select: { id: true, companyName: true } }),
+      db().recruitmentSource.findMany({
+        where: { userId },
+        select: { id: true, companyName: true },
+      }),
     ]);
     const names = new Map(sources.map((row) => [row.id, row.companyName]));
     return IngestionActivitySchema.parse({
