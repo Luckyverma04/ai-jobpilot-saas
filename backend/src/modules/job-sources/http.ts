@@ -92,6 +92,8 @@ type ReadOptions = {
   label: string;
   rejectPaginated?: boolean;
   followRedirects?: boolean;
+  /** Allows redirects to other public hosts. Runs before each hop is requested; throw to stop there. */
+  onRedirect?: (target: URL) => void;
   budget?: { remaining: number };
   method?: 'GET' | 'POST';
   body?: string;
@@ -166,8 +168,11 @@ async function readOnce(
           if (redirectCount >= MAX_REDIRECTS) return fail('Too many redirects from source');
           let nextUrl: string;
           try {
-            const target = publicUrl(new URL(response.headers.location, url).href);
-            if (target.origin !== url.origin) return fail('Source redirected to another host');
+            const next = new URL(response.headers.location, url);
+            if (opts.onRedirect) next.hash = '';
+            const target = publicUrl(next.href);
+            if (opts.onRedirect) opts.onRedirect(target);
+            else if (target.origin !== url.origin) return fail('Source redirected to another host');
             nextUrl = target.href;
           } catch {
             return fail('Invalid redirect location');
@@ -320,6 +325,7 @@ export function readText(
   signal: AbortSignal,
   maxBytes = 4 * 1024 * 1024,
   followRedirects = true,
+  onRedirect?: (target: URL) => void,
 ): Promise<string> {
   return readRaw(raw, signal, {
     accept: 'application/rss+xml, application/xml, text/xml, text/html, text/plain',
@@ -327,6 +333,7 @@ export function readText(
       /^(?:text\/(?:plain|html|xml)|application\/(?:rss\+xml|atom\+xml|xml|xhtml\+xml))\b/i,
     label: 'RSS or HTML',
     followRedirects,
+    onRedirect,
     budget: { remaining: maxBytes },
   });
 }

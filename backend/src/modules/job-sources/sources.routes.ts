@@ -1,8 +1,14 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { CreateJobSourceSchema, UpdateJobSourceSchema } from '@jobpilot/shared';
-import { requireAdmin, requireAuth } from '../auth/session.js';
+import {
+  ChannelPreviewRequestSchema,
+  ChannelPublishRequestSchema,
+  CreateJobSourceSchema,
+  UpdateJobSourceSchema,
+} from '@jobpilot/shared';
+import { actor, requireAdmin, requireAuth } from '../auth/session.js';
 import { endpoint, limit } from '../../utils/endpoint.js';
+import { previewChannelPosts, publishChannelJobs } from './channelPosts.js';
 import { sources, register, change, syncOne, syncAll } from './sources.service.js';
 
 export const sourceRouter = Router();
@@ -37,4 +43,18 @@ sourceRouter.post(
   requireAdmin,
   throttle,
   endpoint(async (req) => syncOne(z.string().uuid().parse(req.params.sourceId))),
+);
+sourceRouter.post(
+  '/channel-posts/preview',
+  requireAdmin,
+  limit(30),
+  endpoint(async (req) => previewChannelPosts(ChannelPreviewRequestSchema.parse(req.body).text)),
+);
+sourceRouter.post(
+  '/channel-posts/publish',
+  requireAdmin,
+  throttle,
+  endpoint(async (req) =>
+    publishChannelJobs(actor(req).id, ChannelPublishRequestSchema.parse(req.body).jobs),
+  ),
 );

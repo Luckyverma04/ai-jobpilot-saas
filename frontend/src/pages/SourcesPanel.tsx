@@ -14,6 +14,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import {
+  CHANNEL_POSTS_URL,
   fixedFeeds,
   CreateJobSourceSchema,
   DiscoveryPlatform,
@@ -312,7 +313,9 @@ export function SourcesPanel({ sources }: { sources: JobSourceDto[] }) {
                   </div>
                   <Badge variant={healthVariant}>{s.healthStatus}</Badge>
                 </div>
-                <p className="break-all text-xs text-muted-foreground">{s.baseUrl}</p>
+                <p className="break-all text-xs text-muted-foreground">
+                  {s.baseUrl === CHANNEL_POSTS_URL ? 'Added by an administrator' : s.baseUrl}
+                </p>
                 <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   <Clock size={12} />
                   Last sync · {s.lastSyncedAt ? new Date(s.lastSyncedAt).toLocaleString() : 'Never'}
@@ -338,7 +341,7 @@ export function SourcesPanel({ sources }: { sources: JobSourceDto[] }) {
                   </p>
                 )}
               </div>
-              {canManage && (
+              {canManage && s.baseUrl !== CHANNEL_POSTS_URL && (
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
                   <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-foreground">
                     <input

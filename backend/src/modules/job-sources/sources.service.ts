@@ -4,6 +4,7 @@ import { processScheduledBillingTransitions } from '../billing/billing.service.j
 import { settleMaturedReferrals } from '../billing/referrals.js';
 import { z } from 'zod';
 import {
+  CHANNEL_POSTS_URL,
   fixedFeeds,
   DiscoveryPlatform,
   JobSourceHealth,
@@ -162,6 +163,8 @@ export async function register(input: CreateJobSourceDto) {
 export async function change(id: string, input: UpdateJobSourceDto) {
   const row = await db().jobSource.findFirst({ where: { id, ...supported } });
   if (!row) throw missing();
+  if (row.baseUrl === CHANNEL_POSTS_URL)
+    throw new AppError(409, 'MANUAL_SOURCE', 'Channel posts are added by pasting them, not by syncing');
   const type = input.type ?? DiscoveryPlatform.parse(row.type);
   const baseUrl =
     input.baseUrl || input.boardIdentifier
@@ -366,6 +369,15 @@ export async function cleanupStaleJobs(now = new Date()) {
     },
     data: { isExpired: true, expiresAt: now },
   });
+  // Reviewed channel posts are never synced, so nothing else would tell us they have closed.
+  const channel = await db().job.updateMany({
+    where: {
+      isExpired: false,
+      source: { type: 'PUBLIC_FEED', baseUrl: CHANNEL_POSTS_URL },
+      lastSeenAt: { lt: new Date(now.getTime() - 30 * 86400000) },
+    },
+    data: { isExpired: true, expiresAt: now },
+  });
   // A passed closing date always ends the listing, whatever the source still reports.
   const closed = await db().job.updateMany({
     where: { isExpired: false, applicationDeadline: { lt: now } },
@@ -382,7 +394,7 @@ export async function cleanupStaleJobs(now = new Date()) {
       applications: { none: {} },
     },
   });
-  return { expiredCount: expired.count + closed.count, prunedCount: pruned.count };
+  return { expiredCount: expired.count + channel.count + closed.count, prunedCount: pruned.count };
 }
 
 const SCHEDULE_MS: Record<string, number> = {

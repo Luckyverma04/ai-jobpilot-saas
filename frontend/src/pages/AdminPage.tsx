@@ -26,6 +26,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PageHeader } from '@/components/ui/PagePrimitives';
 import { SourcesPanel } from './SourcesPanel';
+import { ChannelPostsPanel } from '@/components/ChannelPostsPanel';
 import { AdminBillingPanels } from '@/components/billing/AdminBillingPanels';
 import {
   Activity,
@@ -1676,6 +1677,7 @@ function SystemAndSourcesPanel() {
 
   return (
     <div className="space-y-6">
+      <ChannelPostsPanel />
       {sysQuery.data && (
         <>
           <section className="rounded-xl border border-border bg-card p-4 text-sm">
