@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { it, expect, vi, afterEach } from 'vitest';
-import { AccountStatus, UserRole } from '@jobpilot/shared';
+import { AccountStatus, PRIVACY_FALLBACK_MESSAGE, UserRole } from '@jobpilot/shared';
 import { queryClient, setSession } from '@/api/client';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { PrintResume } from '@/components/resumes/PrintResume';
@@ -66,9 +66,11 @@ function mount(existing = false, studio?: (url: string) => unknown) {
   }));
   vi.stubGlobal('fetch', fetch);
   render(
-    <QueryClientProvider client={queryClient}>
-      <ResumePage />
-    </QueryClientProvider>,
+    <MemoryRouter>
+      <QueryClientProvider client={queryClient}>
+        <ResumePage />
+      </QueryClientProvider>
+    </MemoryRouter>,
   );
   return fetch;
 }
@@ -207,4 +209,19 @@ it('renders the authenticated print preview and invokes browser printing', async
   fireEvent.click(await screen.findByText('Export PDF'));
   expect(print).toHaveBeenCalledOnce();
   expect(document.querySelector('.cv-print')).toHaveTextContent('Resume text sample');
+});
+
+it('says when a CV was read with built-in rules to protect personal data', async () => {
+  const local = { ...version, aiModel: 'DETERMINISTIC_FALLBACK', parseError: null };
+  mount(true, (url) =>
+    url.endsWith('/resumes/' + id)
+      ? {
+          ...detail,
+          privacyReason: 'CONSENT_REQUIRED',
+          versions: [{ ...local, extractedText: 'Resume text sample', parsedData: null }],
+        }
+      : undefined,
+  );
+  fireEvent.click(await screen.findByText('Review'));
+  expect(await screen.findByRole('note')).toHaveTextContent(PRIVACY_FALLBACK_MESSAGE);
 });

@@ -1,3 +1,4 @@
+import { FallbackText } from '@/components/privacy/DeterministicNotice';
 import { ToolDrawer } from '@/components/ToolDrawer';
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -78,7 +79,9 @@ export function PracticeAnswer({ id, ai, max }: { id: string; ai: boolean; max: 
             {result.evaluation.score}% ·{' '}
             {result.aiAssisted ? 'AI assisted' : 'Limited rubric feedback'}
           </b>
-          <p>{result.fallbackReason}</p>
+          <p>
+            <FallbackText text={result.fallbackReason} />
+          </p>
           {result.evaluation.suggestedImprovements.map((line, i) => (
             <p key={i}>{line}</p>
           ))}

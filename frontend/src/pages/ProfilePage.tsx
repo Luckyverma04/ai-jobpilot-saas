@@ -1,3 +1,4 @@
+import { AiPrivacySettings } from '@/components/privacy/AiPrivacySettings';
 import { Link } from 'react-router-dom';
 import { LogoutButton } from '@/components/WorkspaceTools';
 import { PracticePreferences } from '@/components/interview/PracticePreferences';
@@ -527,6 +528,8 @@ export function SettingsPage() {
       />
 
       <div className="grid gap-6 lg:grid-cols-2">
+        <AiPrivacySettings />
+
         <Section
           title="Account & verification"
           description="Identity, email verification status, and quick links to personal data."

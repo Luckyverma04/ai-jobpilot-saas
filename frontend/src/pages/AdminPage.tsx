@@ -1,3 +1,4 @@
+import { PersonalDataApproval } from '@/components/privacy/PersonalDataApproval';
 import { ToolDrawer } from '@/components/ToolDrawer';
 import { AdminFootprintPanel } from '@/components/AdminFootprintPanel';
 import { Sheet } from '@/components/ResultTools';
@@ -589,6 +590,15 @@ function ProviderCard({
           </Button>
         </form>
 
+        <PersonalDataApproval
+          name={card.name}
+          allowed={card.personalDataAllowed !== false}
+          approved={card.personalDataApproved === true}
+          termsRef={card.personalDataTermsRef ?? null}
+          busy={busy}
+          onChange={(patch) => updateCfg.mutate(patch)}
+        />
+
         <form
           className="grid grid-cols-2 gap-2 border-t pt-3 text-xs sm:grid-cols-3"
           onSubmit={(e) => {
@@ -1002,6 +1012,14 @@ function GeminiKeyPoolSection({
                     : ''}
                 </p>
               </div>
+              <PersonalDataApproval
+                name={k.label}
+                allowed
+                approved={k.personalDataApproved === true}
+                termsRef={k.personalDataTermsRef ?? null}
+                busy={busy}
+                onChange={(patch) => updateKey.mutate({ keyId: k.id, patch })}
+              />
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   type="button"

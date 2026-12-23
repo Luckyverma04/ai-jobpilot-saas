@@ -1,3 +1,4 @@
+import { DeterministicNotice, FallbackText } from '@/components/privacy/DeterministicNotice';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -487,7 +488,9 @@ export function CareerAgentPage() {
                 role="status"
                 className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/10 px-3 py-2 text-xs text-foreground"
               >
-                <span>{actionFeedback}</span>
+                <span>
+                  <FallbackText text={actionFeedback} />
+                </span>
                 <button
                   type="button"
                   aria-label="Dismiss notice"
@@ -695,6 +698,7 @@ export function CareerAgentPage() {
                 />
               </label>
               <div className="flex flex-wrap items-center justify-between gap-3">
+                <DeterministicNotice when={settings?.privacyReason} />
                 {settings?.aiAvailable ? (
                   <label className="flex items-center gap-2 text-xs text-foreground">
                     <input

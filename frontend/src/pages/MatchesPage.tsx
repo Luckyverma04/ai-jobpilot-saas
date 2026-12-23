@@ -1,3 +1,4 @@
+import { DeterministicNotice } from '@/components/privacy/DeterministicNotice';
 import { ToolDrawer } from '@/components/ToolDrawer';
 import { Distribution } from '@/components/WorkspaceTools';
 import { Results, Pick, Sheet } from '@/components/ResultTools';
@@ -455,7 +456,13 @@ function Coach({ resume }: { resume: string }) {
           className="space-y-2 rounded-xl border border-border bg-card p-4 text-foreground"
         >
           <p className="text-xs font-medium text-primary">
-            {plan.mode === 'guided' ? 'AI-guided plan' : plan.reason}
+            {plan.mode === 'guided' ? (
+              'AI-guided plan'
+            ) : plan.privacyReason ? (
+              <DeterministicNotice when />
+            ) : (
+              plan.reason
+            )}
           </p>
           <h3 className="font-bold">{plan.title}</h3>
           <p className="text-muted-foreground">{plan.summary}</p>
@@ -788,6 +795,7 @@ export function MatchesPage() {
               ' credits left.'
             : 'Rule-based scoring uses no credits.'}
         </p>
+        <DeterministicNotice when={s?.privacyReason ?? run.data?.privacyReason} />
       </Section>
 
       {progress && <MatchProgress message={progress} />}

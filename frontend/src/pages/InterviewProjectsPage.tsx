@@ -1,3 +1,4 @@
+import { FallbackText } from '@/components/privacy/DeterministicNotice';
 import { GuideEvidence, EvidenceReports } from '@/components/projects/EvidenceDepth';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
@@ -493,7 +494,7 @@ export default function InterviewProjectsPage() {
               role="status"
               className="rounded-lg border border-teal-500/30 bg-teal-500/10 px-3 py-2 text-xs text-teal-700 dark:text-teal-300"
             >
-              {banner}
+              <FallbackText text={banner} />
             </p>
           )}
           {errorMsg && (

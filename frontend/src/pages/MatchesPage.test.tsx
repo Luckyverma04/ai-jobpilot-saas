@@ -9,7 +9,7 @@ import {
 } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { beforeAll, afterAll, it, expect, vi, afterEach } from 'vitest';
-import { AccountStatus, UserRole } from '@jobpilot/shared';
+import { AccountStatus, PRIVACY_FALLBACK_MESSAGE, UserRole } from '@jobpilot/shared';
 import { setSession, queryClient } from '@/api/client';
 import { MatchesPage } from './MatchesPage';
 import { MemoryRouter } from 'react-router-dom';
@@ -42,7 +42,7 @@ const listing = {
   isExpired: false,
   isSaved: false,
 };
-function mount(many = false) {
+function mount(many = false, privacyReason?: string) {
   setSession({
     user: {
       id,
@@ -73,6 +73,7 @@ function mount(many = false) {
         hasCandidateEvidence: true,
         aiEnabled: false,
         creditsRemaining: 25,
+        ...(privacyReason ? { privacyReason } : {}),
       };
     else if (url.endsWith('/resumes')) data = [];
     else if (url.endsWith('/score')) {
@@ -360,4 +361,13 @@ it.each([
   finish();
   await screen.findByText(/1 calculated/);
   expect(status).not.toBeInTheDocument();
+});
+
+it('says when matching uses built-in rules to protect personal data', async () => {
+  mount(false, 'NO_APPROVED_PROVIDER');
+  expect(await screen.findByRole('note')).toHaveTextContent(PRIVACY_FALLBACK_MESSAGE);
+  expect(screen.getByRole('link', { name: 'AI privacy settings' })).toHaveAttribute(
+    'href',
+    '/settings#ai-privacy',
+  );
 });

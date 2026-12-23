@@ -1,3 +1,4 @@
+import { DeterministicNotice } from '@/components/privacy/DeterministicNotice';
 import { Distribution } from '@/components/WorkspaceTools';
 import { Results, Pick, Sheet } from '@/components/ResultTools';
 import { PrepLink } from '@/components/interview/PracticePreferences';
@@ -127,6 +128,7 @@ function Studio({
         </Badge>
         {row.confirmationCode && <strong>Confirmation {row.confirmationCode}</strong>}
       </div>
+      <DeterministicNotice when={row.privacyReason} />
       {row.errorMessage && (
         <div className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-amber-800 dark:text-amber-300">
           <p>{row.errorMessage}</p>

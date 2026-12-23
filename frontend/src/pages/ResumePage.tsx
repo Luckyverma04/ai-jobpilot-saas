@@ -1,3 +1,4 @@
+import { DeterministicNotice } from '@/components/privacy/DeterministicNotice';
 import { Studio } from '@/components/resumes/Studio';
 import { Sheet } from '@/components/ResultTools';
 import { PrepLink } from '@/components/interview/PracticePreferences';
@@ -596,6 +597,7 @@ export function ResumePage() {
                   <p className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-3 text-sm text-foreground">
                     Local extraction only reads labeled skills. Check your details and add missing
                     experience before syncing.
+                    <DeterministicNotice when={detail.data?.privacyReason} />
                   </p>
                 )}
                 {version.parseError && (

@@ -1,3 +1,4 @@
+import { FallbackText } from '@/components/privacy/DeterministicNotice';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { InterviewDifficulty, JobPrepSkillItemDto } from '@jobpilot/shared';
@@ -661,7 +662,7 @@ export default function InterviewJobPrepPage() {
                   role="status"
                   className="rounded-lg border border-teal-500/30 bg-teal-500/10 px-3 py-2 text-xs text-teal-700 dark:text-teal-300"
                 >
-                  {banner}
+                  <FallbackText text={banner} />
                 </p>
               )}
               {actionError && (

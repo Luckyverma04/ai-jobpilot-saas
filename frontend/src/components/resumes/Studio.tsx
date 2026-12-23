@@ -1,3 +1,4 @@
+import { DeterministicNotice } from '@/components/privacy/DeterministicNotice';
 import { useState } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import {
@@ -377,6 +378,7 @@ export function Studio({
         {jobs.data && !jobs.data.items.length && (
           <p>No matching jobs. Try a different search or import a job.</p>
         )}
+        <DeterministicNotice when={list.data?.privacyReason} />
         {list.data?.aiAvailable && (
           <label className="cv-flow">
             <input

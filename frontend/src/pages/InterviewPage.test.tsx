@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
-import { AccountStatus, UserRole } from '@jobpilot/shared';
+import { AccountStatus, PRIVACY_FALLBACK_MESSAGE, UserRole } from '@jobpilot/shared';
 import { setSession } from '@/api/client';
 import { AppShell } from '@/components/layout/AppShell';
 import InterviewPage from './InterviewPage';
@@ -2391,4 +2391,227 @@ it('hides Workflow bar on /interview routes and opens Interview Prep in a dialog
   expect(subMenu).toHaveTextContent('Study Plan');
   expect(subMenu).toHaveTextContent('Learning Library');
   expect(subMenu).toHaveTextContent('Coding');
+});
+
+it('explains with a settings link when questions fall back to protect personal data', async () => {
+  signIn(true);
+  const profileId = '770e8400-e29b-41d4-a716-446655440000';
+  const questionId = '880e8400-e29b-41d4-a716-446655440001';
+  const questionSetId = '990e8400-e29b-41d4-a716-446655440001';
+
+  let bookmarked = false;
+  let practiced = false;
+  let generatedCount = 0;
+  let questionsListCalls: string[] = [];
+
+  const baseQuestion = () => ({
+    id: questionId,
+    questionSetId,
+    resumeId,
+    resumeTitle: 'Backend Engineer Resume',
+    questionText: 'How does Redis prevent duplicate background job execution in RateGuard?',
+    category: 'PROJECT',
+    questionGroup: 'PROJECT_IMPLEMENTATION',
+    topic: 'Redis',
+    difficulty: 'INTERMEDIATE',
+    expectedConcepts: ['Idempotency key', 'Atomic SET NX'],
+    followUpQuestions: ['What happens if Redis restarts mid-job?'],
+    evidenceReferences: [{ sourceType: 'RESUME_PROJECT', label: 'RateGuard' }],
+    answerGuidance: ['Reference atomic lock acquisition and idempotent database writes.'],
+    estimatedAnswerSeconds: 120,
+    questionOrder: 1,
+    isBookmarked: bookmarked,
+    practicedAt: practiced ? new Date().toISOString() : null,
+    practiceCount: practiced ? 1 : 0,
+    createdAt: new Date().toISOString(),
+  });
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/interview/features')) {
+        return {
+          status: 200,
+          json: async () => ({
+            success: true,
+            data: {
+              prepEnabled: true,
+              aiEnabled: false,
+              ragEnabled: false,
+              voiceEnabled: false,
+              codingEnabled: false,
+              maxQuestions: 5,
+              maxAnswerLength: 4000,
+              maxSessionMinutes: 30,
+            },
+          }),
+        };
+      }
+      if (url.endsWith('/interview/dashboard')) {
+        return {
+          status: 200,
+          json: async () => ({
+            success: true,
+            data: {
+              features: {
+                prepEnabled: true,
+                aiEnabled: false,
+                ragEnabled: false,
+                voiceEnabled: false,
+                codingEnabled: false,
+                maxQuestions: 5,
+                maxAnswerLength: 4000,
+                maxSessionMinutes: 30,
+              },
+              profiles: [
+                {
+                  id: profileId,
+                  resumeId,
+                  resumeTitle: 'Backend Engineer Resume',
+                  resumeVersionId: null,
+                  targetRole: 'Backend Engineer',
+                  preferredLanguage: 'ENGLISH',
+                  preferredDifficulty: 'INTERMEDIATE',
+                  experienceLevel: 'MID',
+                  analysisVersion: 1,
+                  structuredProfile: null,
+                  intelligence: {
+                    analysisVersion: 1,
+                    targetRoles: ['Backend Engineer'],
+                    professionalSummary: 'Built Redis rate limiters.',
+                    relevantExperienceMonths: 24,
+                    skills: [],
+                    education: [],
+                    certifications: [],
+                    projects: [
+                      {
+                        id: 'proj-1',
+                        title: 'RateGuard',
+                        purpose: 'Distributed API rate limiter',
+                        technicalStack: ['Node.js', 'Redis'],
+                        contribution: 'Implemented Redis Lua limiter',
+                        architectureEvidence: ['Atomic Lua scripts'],
+                        challenges: ['Clock drift'],
+                        outcomes: ['Sub-5ms checks'],
+                        interviewTopics: ['Redis'],
+                        missingDetails: [],
+                      },
+                    ],
+                    internships: [],
+                    employmentHistory: [],
+                    achievements: [],
+                  },
+                  userCorrections: null,
+                  lastAnalyzedAt: new Date().toISOString(),
+                  createdAt: new Date().toISOString(),
+                  updatedAt: new Date().toISOString(),
+                },
+              ],
+              resumes: [
+                {
+                  id: resumeId,
+                  title: 'Backend Engineer Resume',
+                  targetRole: 'Backend Engineer',
+                  isDefault: true,
+                  activeVersionId: null,
+                  updatedAt: new Date().toISOString(),
+                },
+              ],
+              recentQuestionSets: [],
+              recentSessions: [],
+              counts: {
+                profileCount: 1,
+                questionSetCount: 1,
+                sessionCount: 0,
+                completedSessionCount: 0,
+              },
+            },
+          }),
+        };
+      }
+      if (url.includes('/interview/questions?') || url.endsWith('/interview/questions')) {
+        questionsListCalls.push(url);
+        return {
+          status: 200,
+          json: async () => ({
+            success: true,
+            data: {
+              items: [baseQuestion()],
+              topics: ['Redis'],
+              resumes: [{ id: resumeId, title: 'Backend Engineer Resume' }],
+              page: 1,
+              limit: 20,
+              total: 1,
+              hasMore: false,
+            },
+          }),
+        };
+      }
+      if (url.endsWith(`/interview/questions/${questionId}`) && init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body ?? '{}')) as {
+          isBookmarked?: boolean;
+          practiced?: boolean;
+        };
+        if (typeof body.isBookmarked === 'boolean') bookmarked = body.isBookmarked;
+        if (typeof body.practiced === 'boolean') practiced = body.practiced;
+        return {
+          status: 200,
+          json: async () => ({ success: true, data: baseQuestion() }),
+        };
+      }
+      if (url.endsWith('/interview/questions/generate') && init?.method === 'POST') {
+        generatedCount += 1;
+        return {
+          status: 201,
+          json: async () => ({
+            success: true,
+            data: {
+              questionSet: {
+                id: questionSetId,
+                interviewProfileId: profileId,
+                jobId: null,
+                resumeId,
+                resumeVersionId: null,
+                focusGroup: 'PROJECT_IMPLEMENTATION',
+                projectId: 'proj-1',
+                title: 'RateGuard Deep Questions',
+                category: 'PROJECT',
+                difficulty: 'INTERMEDIATE',
+                generationMode: 'DETERMINISTIC',
+                schemaVersion: 1,
+                questionCount: 1,
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+              },
+              questions: [baseQuestion()],
+              cached: false,
+              aiPersonalized: false,
+              creditCharged: 0,
+              fallbackReason: PRIVACY_FALLBACK_MESSAGE,
+              privacyReason: 'CONSENT_REQUIRED',
+            },
+          }),
+        };
+      }
+      return {
+        status: 404,
+        json: async () => ({
+          success: false,
+          error: { code: 'NOT_FOUND', message: 'Missing' },
+        }),
+      };
+    }),
+  );
+
+  renderWithClient(<InterviewQuestionsPage />);
+  await screen.findByText('How does Redis prevent duplicate background job execution in RateGuard?');
+  fireEvent.click(screen.getByRole('button', { name: 'Generate questions' }));
+  const note = await screen.findByRole('note');
+  expect(note).toHaveTextContent(PRIVACY_FALLBACK_MESSAGE);
+  expect(screen.getByRole('link', { name: 'AI privacy settings' })).toHaveAttribute(
+    'href',
+    '/settings#ai-privacy',
+  );
+  expect(generatedCount).toBe(1);
 });

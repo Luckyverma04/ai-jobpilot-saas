@@ -1,3 +1,4 @@
+import { FallbackText } from '@/components/privacy/DeterministicNotice';
 import { ToolDrawer } from '@/components/ToolDrawer';
 import { Flight } from '@/components/Flight';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -354,7 +355,7 @@ export function InterviewMockPage() {
                 className="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/10 px-4 py-3 text-sm text-foreground"
               >
                 <Sparkles className="h-4 w-4 shrink-0 text-primary" />
-                {statusNotice}
+                <FallbackText text={statusNotice} />
               </div>
             ) : null}
 
