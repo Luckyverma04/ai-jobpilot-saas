@@ -20,6 +20,7 @@ import {
   type ResumeDto,
 } from '@jobpilot/shared';
 import { authorized, useSession } from '@/api/client';
+import { useAutoApplyEnabled } from '@/components/interview/useInterview';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -114,6 +115,7 @@ function PreferencesForm({
     resolver: zodResolver(JobPreferenceSchema),
     defaultValues: initial,
   });
+  const autoApply = useAutoApplyEnabled();
   const score = watch('minMatchScore');
   const mode = watch('submissionMode');
   const save = useMutation({
@@ -203,7 +205,11 @@ function PreferencesForm({
       <PageHeader
         title="Job"
         accent="preferences"
-        subtitle="Choose roles and locations, then set your daily application limit."
+        subtitle={
+          autoApply
+            ? 'Choose roles and locations, then set your daily application limit.'
+            : 'Choose roles and locations, then set your daily application goal.'
+        }
         icon={SlidersHorizontal}
         actions={
           <Button
@@ -349,16 +355,20 @@ function PreferencesForm({
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <CalendarClock className="text-primary" size={18} />
-              Automation settings
+              {autoApply ? 'Automation settings' : 'Search settings'}
             </CardTitle>
             <p className="text-sm text-muted-foreground">
-              These controls apply to browser runs you start in Applications.
+              {autoApply
+                ? 'These controls apply to browser runs you start in Applications.'
+                : 'These settings control scheduled matching and background tasks.'}
             </p>
           </CardHeader>
           <CardContent className="space-y-5">
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="text-sm font-medium">
-                Daily application cap
+                {autoApply
+                  ? 'Daily application cap'
+                  : 'Daily application goal (for your own planning)'}
                 <input
                   className="field"
                   type="number"
@@ -408,24 +418,28 @@ function PreferencesForm({
                 )}
                 {error('defaultResumeId')}
               </div>
-              <label className="text-sm font-medium">
-                Submission mode
-                <select className="field" {...register('submissionMode')}>
-                  {Object.values(SubmissionMode).map((v) => (
-                    <option key={v} value={v}>
-                      {format(v)}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {autoApply && (
+                <label className="text-sm font-medium">
+                  Submission mode
+                  <select className="field" {...register('submissionMode')}>
+                    {Object.values(SubmissionMode).map((v) => (
+                      <option key={v} value={v}>
+                        {format(v)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
-            {mode === SubmissionMode.AUTO_SUBMIT && (
+            {autoApply && mode === SubmissionMode.AUTO_SUBMIT && (
               <p className="text-sm text-amber-800 dark:text-amber-300">
                 Auto submit can send a real application when you start a run.
               </p>
             )}
             <fieldset>
-              <legend className="mb-2 text-sm font-medium">Automation state</legend>
+              <legend className="mb-2 text-sm font-medium">
+                {autoApply ? 'Automation state' : 'Background tasks'}
+              </legend>
               <Controller
                 control={control}
                 name="automationState"

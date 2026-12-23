@@ -212,6 +212,7 @@ function Bars({ rows, total, color }: { rows: [string, number][]; total: number;
 function Overview({ data }: { data: DashboardAnalyticsDto }) {
   const [panel, setPanel] = useState<'Usage' | 'Study progress' | 'Performance' | null>(null);
   const { data: features } = useInterviewFeatures();
+  const autoApply = features?.autoApplyEnabled === true;
   const [insights, showInsights] = useState(false);
   const { kpis: k } = data;
   const cards = [
@@ -373,7 +374,9 @@ function Overview({ data }: { data: DashboardAnalyticsDto }) {
             <InterviewProgress compact />
           ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-2">
-              {cards.map((card) => {
+              {cards
+                .filter((c) => autoApply || (c.label !== 'Daily quota' && c.label !== 'Automation'))
+                .map((card) => {
                 const Icon = card.icon;
                 return (
                   <Link
@@ -533,29 +536,31 @@ function Overview({ data }: { data: DashboardAnalyticsDto }) {
               ))}
             </div>
           </Panel>
-          <Panel title="Recent automation" accent="bg-sky-500" to="/automation">
-            {!data.recentAutomationEvents.length && (
-              <p className="text-sm text-muted-foreground">
-                No automation events yet.{' '}
-                <a href="/applications" className="font-medium text-primary underline">
-                  Review drafts
-                </a>
-              </p>
-            )}
-            <div className="space-y-3">
-              {data.recentAutomationEvents.map((e) => (
-                <div
-                  key={e.id}
-                  className="rounded-lg border-l-2 border-primary bg-muted/45 py-1.5 pl-3 pr-2 text-sm"
-                >
-                  <p className="break-words text-foreground">{e.message}</p>
-                  <time className="text-xs text-muted-foreground">
-                    {new Date(e.createdAt).toLocaleString()}
-                  </time>
-                </div>
-              ))}
-            </div>
-          </Panel>
+          {autoApply && (
+            <Panel title="Recent automation" accent="bg-sky-500" to="/automation">
+              {!data.recentAutomationEvents.length && (
+                <p className="text-sm text-muted-foreground">
+                  No automation events yet.{' '}
+                  <a href="/applications" className="font-medium text-primary underline">
+                    Review drafts
+                  </a>
+                </p>
+              )}
+              <div className="space-y-3">
+                {data.recentAutomationEvents.map((e) => (
+                  <div
+                    key={e.id}
+                    className="rounded-lg border-l-2 border-primary bg-muted/45 py-1.5 pl-3 pr-2 text-sm"
+                  >
+                    <p className="break-words text-foreground">{e.message}</p>
+                    <time className="text-xs text-muted-foreground">
+                      {new Date(e.createdAt).toLocaleString()}
+                    </time>
+                  </div>
+                ))}
+              </div>
+            </Panel>
+          )}
         </Sheet>
       )}
     </>
@@ -732,7 +737,9 @@ export function DashboardPage() {
             <div className="space-y-2 rounded-xl border border-border bg-muted/40 p-4">
               <p className="font-semibold text-foreground">Refresh dashboard metrics</p>
               <p className="text-xs text-muted-foreground">
-                Refresh activity for this date range and check system health.
+                {user?.isAdmin
+                  ? 'Refresh activity for this date range and check system health.'
+                  : 'Refresh activity for this date range.'}
               </p>
               <Button
                 variant="secondary"
@@ -777,7 +784,7 @@ export function DashboardPage() {
       <OnboardingCard discovered={query.data?.kpis.totalDiscoveredJobs} />
       {query.data && <Overview data={query.data} />}
       <AdvancedAnalyticsSection />
-      {health.data && (
+      {user?.isAdmin === true && health.data && (
         <footer className="flex flex-wrap items-center gap-3 border-t pt-4 text-xs text-muted-foreground">
           <span>Express API Server</span>
           <Badge variant="outline">{health.data.status.toUpperCase()}</Badge>

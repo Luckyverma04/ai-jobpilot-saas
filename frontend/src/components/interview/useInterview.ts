@@ -88,6 +88,11 @@ export function useInterviewFeatures() {
   });
 }
 
+// Fails closed: automation stays hidden until the server says it is enabled.
+export function useAutoApplyEnabled() {
+  return useInterviewFeatures().data?.autoApplyEnabled === true;
+}
+
 export function useInterviewDashboard(enabled: boolean) {
   return useQuery<InterviewDashboardResponseDto>({
     queryKey: interviewKeys.dashboard,

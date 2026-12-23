@@ -33,7 +33,7 @@ export interface NavEntry {
   icon: LucideIcon;
   keywords: string[];
   adminOnly?: boolean;
-  featureFlag?: 'codingEnabled' | 'ragEnabled';
+  featureFlag?: 'codingEnabled' | 'ragEnabled' | 'autoApplyEnabled';
   end?: boolean;
 }
 
@@ -49,6 +49,7 @@ export interface FeatureFlagsLike {
   prepEnabled?: boolean;
   codingEnabled?: boolean;
   ragEnabled?: boolean;
+  autoApplyEnabled?: boolean;
 }
 
 export const NAV_GROUPS: NavGroup[] = [
@@ -102,6 +103,7 @@ export const NAV_GROUPS: NavGroup[] = [
         to: '/automation',
         label: 'Automation',
         icon: Bot,
+        featureFlag: 'autoApplyEnabled',
         keywords: ['automation', 'auto-apply', 'agent', 'redis', 'workers', 'queues', 'mode'],
       },
     ],

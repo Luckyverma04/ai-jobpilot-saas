@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button';
 import { Badge, applicationStatusTone } from '@/components/ui/badge';
 import { display } from './SourcesPanel';
 import { Timeline, useActivity } from './AutomationPage';
+import { useAutoApplyEnabled } from '@/components/interview/useInterview';
 import {
   ApplicationBoard,
   TrackingPanel,
@@ -89,6 +90,7 @@ function Studio({
   const [question, setQuestion] = useState('');
   const [mode, setMode] = useState('FILL_ONLY');
   const activity = useActivity(1);
+  const autoApply = useAutoApplyEnabled();
   const settings = activity.data;
   const path = base + '/' + row.id;
   const draft = !row.appliedAt && row.status !== 'IN_PROGRESS';
@@ -193,7 +195,8 @@ function Studio({
         </label>
         <h3 className="text-lg font-semibold">Screening answers</h3>
         <p className="text-muted-foreground">
-          Blank answers need your input. Check each answer before running the browser.
+          Blank answers need your input. Check each answer before{' '}
+          {autoApply ? 'running the browser' : 'you apply'}.
         </p>
         {answers.map((a, i) => (
           <label key={a.id} className="block">
@@ -274,7 +277,7 @@ function Studio({
           url={row.screenshotUrl}
         />
       )}
-      {draft && (
+      {draft && autoApply && (
         <fieldset disabled={busy || dirty} className="rounded-lg border bg-muted/30 p-4 space-y-3">
           <h3 className="font-semibold">Browser autofill</h3>
           <p>

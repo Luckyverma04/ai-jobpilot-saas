@@ -62,6 +62,8 @@ function mount(withResume = false) {
     return { status: 200, json: async () => ({ success: true, data }) };
   });
   vi.stubGlobal('fetch', mock);
+  // These tests cover the automation controls, so the server flag is on here.
+  queryClient.setQueryData(['interview', 'features'], { autoApplyEnabled: true });
   render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>

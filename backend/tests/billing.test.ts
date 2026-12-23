@@ -418,6 +418,9 @@ if (process.env.ROUTE_SMOKE === '1')
     const origin = 'http://127.0.0.1:' + address.port;
     env.corsOrigins.push(origin);
     const adminEmails = env.ADMIN_EMAILS;
+    // The Automation route exists only with browser automation switched on.
+    const autoApply = env.ENABLE_AUTO_APPLY;
+    env.ENABLE_AUTO_APPLY = true;
     let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
     try {
       browser = await chromium.launch({ chromiumSandbox: true });
@@ -477,8 +480,13 @@ if (process.env.ROUTE_SMOKE === '1')
           if (overflow > 1) errors.push(route + ' ' + width + 'px overflow ' + overflow);
         }
       }
+      // Switched off, the same address lands on Applications.
+      env.ENABLE_AUTO_APPLY = false;
+      await page.goto('/automation', { waitUntil: 'networkidle' });
+      expect(new URL(page.url()).pathname).toBe('/applications');
       expect(errors).toEqual([]);
     } finally {
+      env.ENABLE_AUTO_APPLY = autoApply;
       env.ADMIN_EMAILS = adminEmails;
       env.corsOrigins.pop();
       try {

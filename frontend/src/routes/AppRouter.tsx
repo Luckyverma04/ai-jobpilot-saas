@@ -52,7 +52,7 @@ const InterviewProjectsPage = lazy(() => import('@/pages/InterviewProjectsPage')
 const RepositoryPage = lazy(() => import('@/pages/RepositoryPage'));
 const InterviewMockPage = lazy(() => import('@/pages/InterviewMockPage'));
 const CareerAgentPage = lazy(() => import('@/pages/CareerAgentPage'));
-const Automation = lazy(() => import('@/pages/AutomationPage'));
+const Automation = lazy(() => import('@/pages/AutomationRoute'));
 
 export function ProtectedRoute() {
   const { pathname } = useLocation();

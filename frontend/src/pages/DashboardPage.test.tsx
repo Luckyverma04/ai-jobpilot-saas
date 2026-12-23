@@ -2,10 +2,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AccountStatus, UserRole } from '@jobpilot/shared';
+import { setSession } from '@/api/client';
 import { DashboardPage } from './DashboardPage';
 
 describe('DashboardPage', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    setSession(null);
+    vi.unstubAllGlobals();
+  });
 
   it.each([
     [200, 'degraded', 'unconfigured'],
@@ -36,6 +41,19 @@ describe('DashboardPage', () => {
     });
 
     vi.stubGlobal('fetch', fetchMock);
+    // API and database health is shown to administrators only.
+    setSession({
+      user: {
+        id: '550e8400-e29b-41d4-a716-446655440000',
+        fullName: 'Admin',
+        email: 'admin@example.org',
+        role: UserRole.USER,
+        accountStatus: AccountStatus.ACTIVE,
+        emailVerified: false,
+        isAdmin: true,
+      },
+      accessToken: 'test',
+    });
 
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },

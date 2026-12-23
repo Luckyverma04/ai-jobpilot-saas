@@ -348,13 +348,12 @@ function AccountShell({ children }: { children: ReactNode }) {
 
   const expanded = pinned || hover;
 
-  const featuresForNav: FeatureFlagsLike | undefined = interviewFeatures
-    ? {
-        prepEnabled: interviewFeatures.prepEnabled,
-        codingEnabled: interviewFeatures.codingEnabled,
-        ragEnabled: interviewFeatures.ragEnabled,
-      }
-    : undefined;
+  const featuresForNav: FeatureFlagsLike = {
+    prepEnabled: interviewFeatures?.prepEnabled,
+    codingEnabled: interviewFeatures?.codingEnabled,
+    ragEnabled: interviewFeatures?.ragEnabled,
+    autoApplyEnabled: interviewFeatures?.autoApplyEnabled === true,
+  };
 
   const navGroups = getVisibleNavGroups(user?.isAdmin === true, featuresForNav);
 
@@ -365,7 +364,8 @@ function AccountShell({ children }: { children: ReactNode }) {
 
   const { data: health, isLoading, isError } = useHealthQuery();
 
-  const statusBadge = isLoading ? (
+  // Developer health indicator: administrators only.
+  const statusBadge = user?.isAdmin !== true ? null : isLoading ? (
     <Badge variant="outline">
       <Spinner />
       Checking API...
@@ -553,7 +553,7 @@ function AccountShell({ children }: { children: ReactNode }) {
               <Menu className="h-4 w-4" />
             </Button>
             <CommandSearch isAdmin={user?.isAdmin === true} interviewFeatures={featuresForNav} />
-            <span className="hidden md:inline-flex">{statusBadge}</span>
+            {statusBadge && <span className="hidden md:inline-flex">{statusBadge}</span>}
           </div>
 
           <div className="flex items-center gap-2">

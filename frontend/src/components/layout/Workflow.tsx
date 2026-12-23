@@ -4,9 +4,11 @@ import { useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { GuideSchema } from '@jobpilot/shared';
 import { authorized } from '@/api/client';
+import { useAutoApplyEnabled } from '@/components/interview/useInterview';
 export function Workflow({ id }: { id: string }) {
   const { pathname } = useLocation(),
     client = useQueryClient();
+  const autoApply = useAutoApplyEnabled();
   const { data: g, isError } = useQuery({
     queryKey: ['workflow', id, pathname],
     queryFn: async () => GuideSchema.parse(await authorized('/jobs/workflow')),
@@ -35,9 +37,9 @@ export function Workflow({ id }: { id: string }) {
       hint: g?.matched ? 'Create a draft' : 'Run matches',
     },
     {
-      label: 'Review & Automate',
+      label: autoApply ? 'Review & Automate' : 'Review drafts',
       done: g?.review,
-      path: g?.review ? '/automation' : '/applications',
+      path: autoApply && g?.review ? '/automation' : '/applications',
       hint: 'Review draft',
     },
   ];
