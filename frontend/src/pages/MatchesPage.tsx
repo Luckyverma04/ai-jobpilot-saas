@@ -12,6 +12,7 @@ import {
   Bookmark,
   CheckCircle2,
   Compass,
+  FileText,
   RefreshCw,
   SlidersHorizontal,
   Sparkles,
@@ -38,7 +39,9 @@ import { Field, FieldGroup, PageHeader, Section, StatCard } from '@/components/u
 import { Apply } from './JobsPage';
 import { JobFeedback } from '@/components/discovery/JobFeedback';
 import { JobReport } from '@/components/discovery/JobReport';
+import { SourceBadge } from '@/components/discovery/SourceBadge';
 import {
+  AlsoListedOn,
   EligibilityChips,
   FreshnessBadge,
   RiskNotice,
@@ -349,10 +352,11 @@ function Detail({
             Turn matched & missing skills into a tailored interview prep plan.
           </span>
           <Button asChild size="sm" variant="secondary">
-            <a href={prepHref}>Prepare for Interview</a>
+            <Link to={prepHref}>Prepare for Interview</Link>
           </Button>
         </div>
       )}
+      <AlsoListedOn job={data.job} />
       <h3 className="font-semibold text-foreground">Job description</h3>
       <p className="whitespace-pre-line leading-6 text-muted-foreground">{data.job.description}</p>
       {data.job.requirements.length > 0 && (
@@ -1107,16 +1111,6 @@ export function MatchesPage() {
                             className="truncate text-sm text-muted-foreground"
                           >
                             {[m.job.companyName, m.job.location].filter(Boolean).join(' · ')}
-                            {m.job.sourcePlatform === 'REMOTIVE' && (
-                              <a
-                                className="ml-2 text-primary underline"
-                                href={m.job.jobUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                              >
-                                Via Remotive
-                              </a>
-                            )}
                           </p>
                         </div>
                       </div>
@@ -1124,6 +1118,7 @@ export function MatchesPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      <SourceBadge job={m.job} />
                       <MatchBadge level={m.recommendation} />
                       <span className="text-xs text-muted-foreground">
                         {m.matchedSkills.length} matched · {m.missingSkills.length} skill gaps
@@ -1163,43 +1158,22 @@ export function MatchesPage() {
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      aria-expanded={open === m.jobId}
-                      onClick={() => setOpen(open === m.jobId ? '' : m.jobId)}
+                  <div className="space-y-2 border-t border-border pt-3">
+                    <div
+                      role="group"
+                      aria-label={'Next steps for ' + m.job.title}
+                      className="flex flex-wrap items-center gap-2"
                     >
-                      {open === m.jobId ? 'Hide details' : 'View details & skill gaps'}
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={action.isPending}
-                      loading={
-                        action.isPending &&
-                        action.variables.m.jobId === m.jobId &&
-                        action.variables.remove === false
-                      }
-                      onClick={() => action.mutate({ m, remove: false })}
-                    >
-                      <Bookmark
-                        size={14}
-                        className={m.isSaved ? 'fill-current text-primary' : ''}
-                      />
-                      {m.isSaved ? 'Unsave' : 'Save'}
-                    </Button>
-                    <JobFeedback
-                      jobId={m.jobId}
-                      company={m.job.companyName}
-                      feedback={m.job.feedback}
-                    />
-                    <JobReport jobId={m.jobId} />
-                    <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+                      <Button asChild variant="secondary" size="sm">
+                        <Link to={'/resumes?job=' + m.jobId}>
+                          <FileText size={14} />
+                          Tailor CV
+                        </Link>
+                      </Button>
                       {prepEnabled && (
                         <Button asChild variant="secondary" size="sm">
-                          <a
-                            href={
+                          <Link
+                            to={
                               '/interview/jobs/' +
                               m.jobId +
                               (activeResume
@@ -1208,13 +1182,46 @@ export function MatchesPage() {
                             }
                           >
                             Prepare for Interview
-                          </a>
+                          </Link>
                         </Button>
                       )}
                       <Button asChild variant="secondary" size="sm">
-                        <a href={'/applications?job=' + m.jobId}>Prepare Application</a>
+                        <Link to={'/applications?job=' + m.jobId}>Prepare Application</Link>
                       </Button>
                       <Apply job={m.job} />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        aria-expanded={open === m.jobId}
+                        onClick={() => setOpen(open === m.jobId ? '' : m.jobId)}
+                      >
+                        {open === m.jobId ? 'Hide details' : 'View details & skill gaps'}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={action.isPending}
+                        loading={
+                          action.isPending &&
+                          action.variables.m.jobId === m.jobId &&
+                          action.variables.remove === false
+                        }
+                        onClick={() => action.mutate({ m, remove: false })}
+                      >
+                        <Bookmark
+                          size={14}
+                          className={m.isSaved ? 'fill-current text-primary' : ''}
+                        />
+                        {m.isSaved ? 'Unsave' : 'Save'}
+                      </Button>
+                      <JobFeedback
+                        jobId={m.jobId}
+                        company={m.job.companyName}
+                        feedback={m.job.feedback}
+                      />
+                      <JobReport jobId={m.jobId} />
                       <Button
                         size="sm"
                         variant="ghost"

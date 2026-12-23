@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { Fragment, useEffect, useId, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, useLocation, useSearchParams } from 'react-router-dom';
 import { z } from 'zod';
@@ -27,6 +27,7 @@ import { authorized, useSession } from '@/api/client';
 import { Sheet } from '@/components/ResultTools';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { INTERVIEW_SECTIONS, interviewSectionOf } from '@/config/nav';
 import { cn } from '@/utils/cn';
 import { useInterviewDashboard, useInterviewFeatures } from './useInterview';
 
@@ -45,10 +46,15 @@ const DrawerAnalyticsSchema = z.object({
 interface ModuleItem {
   to: string;
   label: string;
-  group: 'Core' | 'Practice' | 'Insights' | 'Library';
+  group: (typeof INTERVIEW_SECTIONS)[number]['label'];
   description: string;
   icon: typeof GraduationCap;
   end?: boolean;
+}
+
+/** Heading a module sits under: the same section as in the main menu. */
+function sectionLabel(path: string) {
+  return INTERVIEW_SECTIONS.find((s) => s.id === interviewSectionOf(path))?.label ?? 'Prepare';
 }
 
 function useModules(key: string | null, visit?: string) {
@@ -174,51 +180,24 @@ export function InterviewSubNav({
   useEffect(()=>{if(!sidebarClose)document.querySelector('[aria-label="Interview Preparation sections"] [aria-current=page]')?.scrollIntoView?.({block:"nearest",inline:"nearest"})},[pathname,sidebarClose,features]);const showCoding=features?.codingEnabled!==false;
   const showRag = features?.ragEnabled!==false;
 
+  // Listed in section order: Prepare, Practice, Progress.
   const sharedTabs: ModuleItem[] = [
     {
       to: '/interview',
       label: 'Overview',
-      group: 'Core',
       description: 'Profiles, resume intelligence & readiness overview',
       icon: GraduationCap,
       end: true,
     },
     {
-      to: '/interview/questions',
-      label: 'Questions',
-      group: 'Practice',
-      description: 'Personalized role & resume question bank',
-      icon: HelpCircle,
-    },
-    {
       to: '/interview/projects',
       label: 'Projects',
-      group: 'Core',
       description: '15-section project deep dives & 3-language defense scripts',
       icon: FolderGit2,
     },
-    ...(showCoding
-      ? [
-          {
-            to: '/interview/coding',
-            label: 'Coding',
-            group: 'Practice' as const,
-            description: 'DSA, SQL & backend coding practice with review',
-            icon: Code2,
-          },
-          {
-            to: '/interview/system-design',
-            label: 'System Design',
-            group: 'Practice' as const,
-            description: 'Scalability, caching & architecture design scenarios',
-            icon: Network,
-          },
-        ]
-      : []),
     {
       to: '/interview/companies',
       label: 'Companies',
-      group: 'Practice',
       description: 'Company-style technical, HR & managerial rounds',
       icon: Building2,
     },
@@ -227,60 +206,75 @@ export function InterviewSubNav({
           {
             to: '/interview/library',
             label: 'Library',
-            group: 'Library' as const,
             description: 'Private & shared indexed RAG notes and citations',
             icon: BookOpen,
           },
         ]
       : []),
     {
+      to: '/interview/questions',
+      label: 'Questions',
+      description: 'Personalized role & resume question bank',
+      icon: HelpCircle,
+    },
+    {
       to: '/interview/mock',
       label: 'Mock',
-      group: 'Practice',
       description: 'Adaptive turn-by-turn mock sessions & answer grading',
       icon: MessageSquare,
     },
+    ...(showCoding
+      ? [
+          {
+            to: '/interview/coding',
+            label: 'Coding',
+            description: 'DSA, SQL & backend coding practice with review',
+            icon: Code2,
+          },
+          {
+            to: '/interview/system-design',
+            label: 'System Design',
+            description: 'Scalability, caching & architecture design scenarios',
+            icon: Network,
+          },
+        ]
+      : []),
     {
       to: '/interview/roadmap',
       label: 'Roadmap',
-      group: 'Core',
       description: '3 to 30-day adaptive learning roadmap & tasks',
       icon: CalendarCheck2,
     },
     {
       to: '/interview/analytics',
       label: 'Analytics',
-      group: 'Insights',
       description: 'Readiness dimensions, weak topics & quota meter',
       icon: BarChart3,
     },
     {
       to: '/interview/history',
       label: 'History',
-      group: 'Insights',
       description: 'Past mock sessions & coding attempts',
       icon: History,
     },
-  ];
+  ].map((item) => ({ ...item, group: sectionLabel(item.to) }));
 
-  const allModules: ModuleItem[] = [
-    ...sharedTabs.map((item) =>
-      item.to === '/interview/mock'
-        ? { ...item, label: 'Mock Interview' }
-        : item.to === '/interview/roadmap'
-          ? { ...item, label: 'Study Plan' }
-          : item.to === '/interview/library'
-            ? { ...item, label: 'Learning Library' }
-            : item,
-    ),
-    {
-      to: '/interview/jobs',
-      label: 'Job Prep',
-      group: 'Core',
-      description: 'Job skill-gap analysis & targeted preparation',
-      icon: BriefcaseBusiness,
-    },
-  ];
+  const allModules: ModuleItem[] = sharedTabs.map((item) =>
+    item.to === '/interview/mock'
+      ? { ...item, label: 'Mock Interview' }
+      : item.to === '/interview/roadmap'
+        ? { ...item, label: 'Study Plan' }
+        : item.to === '/interview/library'
+          ? { ...item, label: 'Learning Library' }
+          : item,
+  );
+  allModules.splice(1, 0, {
+    to: '/interview/jobs',
+    label: 'Job Prep',
+    group: sectionLabel('/interview/jobs'),
+    description: 'Job skill-gap analysis & targeted preparation',
+    icon: BriefcaseBusiness,
+  });
 
   const quick = (paths: string[]) => paths.flatMap((to) => allModules.filter((m) => m.to === to));
   const progress = analytics.data?.learning;
@@ -302,6 +296,62 @@ export function InterviewSubNav({
     null;
   const studyNext = analytics.data?.learning?.next ?? null;
 
+  const moduleRow = (mod: ModuleItem) => {
+    const Icon = mod.icon;
+    return (
+      <div key={mod.to} className="flex items-center gap-1">
+        <NavLink
+          to={mod.to}
+          end={mod.end}
+          onClick={() => {
+            setModuleQuery('');
+            setDrawerOpen(false);
+          }}
+          className={({ isActive }) =>
+            cn(
+              'flex min-w-0 flex-1 items-center justify-between gap-2 rounded-xl border p-3 transition-colors',
+              isActive
+                ? 'border-primary/40 bg-primary/10 text-foreground'
+                : 'border-border bg-card hover:border-primary/30 hover:bg-muted/50',
+            )
+          }
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+              <Icon className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="break-words text-sm font-semibold text-foreground">
+                {mod.label}
+              </p>
+              <p className="break-words text-xs text-muted-foreground">
+                {mod.description}
+              </p>
+            </div>
+          </div>
+          <Badge
+            variant="outline"
+            className="hidden shrink-0 text-[10px] sm:inline-flex"
+          >
+            {mod.group}
+          </Badge>
+        </NavLink>
+        <button
+          type="button"
+          aria-label={'Pin ' + mod.label}
+          aria-pressed={pins.items.includes(mod.to)}
+          className="rounded-lg border border-border p-3 text-primary aria-pressed:bg-primary/15"
+          onClick={() => pins.toggle(mod.to)}
+        >
+          <Pin
+            size={16}
+            fill={pins.items.includes(mod.to) ? 'currentColor' : 'none'}
+          />
+        </button>
+      </div>
+    );
+  };
+
   return (
     <>
       {!sidebarClose && (
@@ -310,25 +360,29 @@ export function InterviewSubNav({
           className="flex min-w-0 items-center justify-between gap-2 rounded-2xl border border-border bg-card p-2 shadow-sm"
         >
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pb-0.5">
-            {sharedTabs.map((tab) => {
+            {sharedTabs.map((tab, index) => {
               const Icon = tab.icon;
               return (
-                <NavLink
-                  key={tab.to}
-                  to={tab.to}
-                  end={tab.end}
-                  className={({ isActive }) =>
-                    cn(
-                      'inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors sm:text-sm',
-                      isActive
-                        ? 'bg-primary text-primary-foreground shadow-sm'
-                        : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
-                    )
-                  }
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span>{tab.label}</span>
-                </NavLink>
+                <Fragment key={tab.to}>
+                  {index > 0 && tab.group !== sharedTabs[index - 1]!.group && (
+                    <span aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-border" />
+                  )}
+                  <NavLink
+                    to={tab.to}
+                    end={tab.end}
+                    className={({ isActive }) =>
+                      cn(
+                        'inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors sm:text-sm',
+                        isActive
+                          ? 'bg-primary text-primary-foreground shadow-sm'
+                          : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
+                      )
+                    }
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span>{tab.label}</span>
+                  </NavLink>
+                </Fragment>
               );
             })}
           </div>
@@ -571,64 +625,15 @@ export function InterviewSubNav({
                 <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
                   No Interview Prep modules match &ldquo;{moduleQuery}&rdquo;.
                 </p>
+              ) : needle ? (
+                <div className="space-y-1.5">{filteredModules.map(moduleRow)}</div>
               ) : (
-                <div className="space-y-1.5">
-                  {filteredModules.map((mod) => {
-                    const Icon = mod.icon;
-                    return (
-                      <div key={mod.to} className="flex items-center gap-1">
-                        <NavLink
-                          to={mod.to}
-                          end={mod.end}
-                          onClick={() => {
-                            setModuleQuery('');
-                            setDrawerOpen(false);
-                          }}
-                          className={({ isActive }) =>
-                            cn(
-                              'flex min-w-0 flex-1 items-center justify-between gap-2 rounded-xl border p-3 transition-colors',
-                              isActive
-                                ? 'border-primary/40 bg-primary/10 text-foreground'
-                                : 'border-border bg-card hover:border-primary/30 hover:bg-muted/50',
-                            )
-                          }
-                        >
-                          <div className="flex min-w-0 items-center gap-3">
-                            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
-                              <Icon className="h-4 w-4" />
-                            </span>
-                            <div className="min-w-0">
-                              <p className="break-words text-sm font-semibold text-foreground">
-                                {mod.label}
-                              </p>
-                              <p className="break-words text-xs text-muted-foreground">
-                                {mod.description}
-                              </p>
-                            </div>
-                          </div>
-                          <Badge
-                            variant="outline"
-                            className="hidden shrink-0 text-[10px] sm:inline-flex"
-                          >
-                            {mod.group}
-                          </Badge>
-                        </NavLink>
-                        <button
-                          type="button"
-                          aria-label={'Pin ' + mod.label}
-                          aria-pressed={pins.items.includes(mod.to)}
-                          className="rounded-lg border border-border p-3 text-primary aria-pressed:bg-primary/15"
-                          onClick={() => pins.toggle(mod.to)}
-                        >
-                          <Pin
-                            size={16}
-                            fill={pins.items.includes(mod.to) ? 'currentColor' : 'none'}
-                          />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
+                INTERVIEW_SECTIONS.map(({ id, label }) => (
+                  <section key={id} aria-label={label + ' modules'} className="space-y-1.5">
+                    <h3 className="pt-1 text-xs font-semibold text-foreground">{label}</h3>
+                    {allModules.filter((m) => m.group === label).map(moduleRow)}
+                  </section>
+                ))
               )}
             </section>
           </div>

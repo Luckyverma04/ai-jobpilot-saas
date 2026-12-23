@@ -618,6 +618,9 @@ describe('Phase 33A onboarding wizard and trial credits', () => {
         await page.getByText('Backend Engineer').first().waitFor({ state: 'visible', timeout: 15_000 });
         await page.getByRole('button', { name: /View all matches/ }).click();
         await page.waitForURL('**/matches', { timeout: 15_000 });
+        await page.getByRole('link', { name: 'Via Remotive' }).waitFor({ state: 'visible' });
+        await page.getByRole('link', { name: 'Tailor CV' }).click();
+        await page.waitForURL(/\/resumes\?job=/, { timeout: 15_000 });
       } finally {
         env.corsOrigins.pop();
         try {

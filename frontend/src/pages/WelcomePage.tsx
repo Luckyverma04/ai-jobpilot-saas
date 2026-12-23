@@ -31,6 +31,7 @@ import {
 } from '@jobpilot/shared';
 import { authorized, useSession } from '@/api/client';
 import { DeterministicNotice } from '@/components/privacy/DeterministicNotice';
+import { SourceBadge } from '@/components/discovery/SourceBadge';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Loader } from '@/components/ui/Loader';
@@ -789,6 +790,7 @@ export function WelcomePage() {
                       <p className="text-xs text-muted-foreground">
                         {m.job.companyName} · {m.job.location || 'Remote'}
                       </p>
+                      <SourceBadge job={m.job} />
                       {m.matchedSkills.length > 0 && (
                         <div className="flex flex-wrap gap-1 pt-1">
                           {m.matchedSkills.slice(0, 4).map((skill) => (

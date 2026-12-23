@@ -27,6 +27,14 @@ import {
   WalletCards,
 } from 'lucide-react';
 
+export type InterviewSection = 'prepare' | 'practice' | 'progress';
+
+export const INTERVIEW_SECTIONS = [
+  { id: 'prepare', label: 'Prepare' },
+  { id: 'practice', label: 'Practice' },
+  { id: 'progress', label: 'Progress' },
+] as const;
+
 export interface NavEntry {
   to: string;
   label: string;
@@ -35,6 +43,8 @@ export interface NavEntry {
   adminOnly?: boolean;
   featureFlag?: 'codingEnabled' | 'ragEnabled' | 'autoApplyEnabled' | 'setupWizardOpen';
   end?: boolean;
+  /** Sub-heading within the Interview group. */
+  section?: InterviewSection;
 }
 
 export interface NavGroup {
@@ -56,8 +66,8 @@ export interface FeatureFlagsLike {
 
 export const NAV_GROUPS: NavGroup[] = [
   {
-    id: 'overview',
-    label: 'Overview',
+    id: 'home',
+    label: 'Home',
     items: [
       {
         to: '/dashboard',
@@ -66,35 +76,35 @@ export const NAV_GROUPS: NavGroup[] = [
         keywords: ['home', 'analytics', 'kpis', 'metrics', 'activity', 'summary'],
       },
       {
+        to: '/agent',
+        label: 'Career Agent',
+        icon: Sparkles,
+        keywords: ['agent', 'career agent', 'assistant', 'roadmap', 'plan', 'memory', 'chat'],
+      },
+      {
         to: '/welcome',
         label: 'Setup Wizard',
         icon: Sparkles,
         featureFlag: 'setupWizardOpen',
         keywords: ['welcome', 'onboarding', 'setup', 'wizard', 'getting started'],
       },
-      {
-        to: '/agent',
-        label: 'Career Agent',
-        icon: Sparkles,
-        keywords: ['agent', 'career agent', 'assistant', 'roadmap', 'plan', 'memory', 'chat'],
-      },
     ],
   },
   {
-    id: 'find-jobs',
-    label: 'Find Jobs',
+    id: 'jobs',
+    label: 'Jobs',
     items: [
-      {
-        to: '/jobs',
-        label: 'Job Discovery',
-        icon: Briefcase,
-        keywords: ['jobs', 'boards', 'search', 'india', 'sync', 'catalog', 'sources'],
-      },
       {
         to: '/matches',
         label: 'Job Matches',
         icon: Target,
         keywords: ['matches', 'skill gap', 'recommendations', 'score', 'career coach'],
+      },
+      {
+        to: '/jobs',
+        label: 'Job Discovery',
+        icon: Briefcase,
+        keywords: ['jobs', 'boards', 'search', 'india', 'sync', 'catalog', 'sources'],
       },
     ],
   },
@@ -119,11 +129,12 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     id: 'interview',
-    label: 'Interview Copilot',
+    label: 'Interview',
     collapsible: true,
     requiresInterviewPrep: true,
     items: [
       {
+        section: 'prepare',
         to: '/interview',
         label: 'Overview',
         icon: GraduationCap,
@@ -131,44 +142,28 @@ export const NAV_GROUPS: NavGroup[] = [
         end: true,
       },
       {
+        section: 'prepare',
         to: '/interview/jobs',
         label: 'Job Prep & Skill Gaps',
         icon: BriefcaseBusiness,
         keywords: ['job prep', 'skill gaps', 'manual jd', 'target job'],
       },
       {
-        to: '/interview/questions',
-        label: 'Question Bank',
-        icon: HelpCircle,
-        keywords: ['questions', 'technical', 'behavioral', 'hr', 'bookmarks'],
-      },
-      {
+        section: 'prepare',
         to: '/interview/projects',
         label: 'Project Deep-Dive',
         icon: FolderGit2,
         keywords: ['projects', 'architecture', 'pitch', 'walkthrough'],
       },
       {
-        to: '/interview/coding',
-        label: 'Coding',
-        icon: Code2,
-        keywords: ['coding', 'dsa', 'sql', 'algorithms', 'practice'],
-        featureFlag: 'codingEnabled',
-      },
-      {
-        to: '/interview/system-design',
-        label: 'System Design',
-        icon: Network,
-        keywords: ['system design', 'scalability', 'architecture', 'cache'],
-        featureFlag: 'codingEnabled',
-      },
-      {
+        section: 'prepare',
         to: '/interview/companies',
         label: 'Companies',
         icon: Building2,
         keywords: ['companies', 'rounds', 'razorpay', 'google', 'amazon'],
       },
       {
+        section: 'prepare',
         to: '/interview/library',
         label: 'Knowledge Library',
         icon: BookOpen,
@@ -176,24 +171,51 @@ export const NAV_GROUPS: NavGroup[] = [
         featureFlag: 'ragEnabled',
       },
       {
+        section: 'practice',
+        to: '/interview/questions',
+        label: 'Question Bank',
+        icon: HelpCircle,
+        keywords: ['questions', 'technical', 'behavioral', 'hr', 'bookmarks'],
+      },
+      {
+        section: 'practice',
         to: '/interview/mock',
         label: 'Mock Interview',
         icon: MessageSquare,
         keywords: ['mock', 'voice', 'rubric', 'feedback', 'turn'],
       },
       {
+        section: 'practice',
+        to: '/interview/coding',
+        label: 'Coding',
+        icon: Code2,
+        keywords: ['coding', 'dsa', 'sql', 'algorithms', 'practice'],
+        featureFlag: 'codingEnabled',
+      },
+      {
+        section: 'practice',
+        to: '/interview/system-design',
+        label: 'System Design',
+        icon: Network,
+        keywords: ['system design', 'scalability', 'architecture', 'cache'],
+        featureFlag: 'codingEnabled',
+      },
+      {
+        section: 'progress',
         to: '/interview/roadmap',
         label: 'Study Roadmap',
         icon: CalendarCheck2,
         keywords: ['roadmap', 'study plan', 'schedule', 'reminders', 'tasks'],
       },
       {
+        section: 'progress',
         to: '/interview/analytics',
         label: 'Readiness Analytics',
         icon: BarChart3,
         keywords: ['readiness', 'progress', 'weak topics', 'analytics', 'score'],
       },
       {
+        section: 'progress',
         to: '/interview/history',
         label: 'History',
         icon: History,
@@ -202,8 +224,8 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    id: 'my-data',
-    label: 'My Data',
+    id: 'profile',
+    label: 'Profile & CV',
     items: [
       {
         to: '/resumes',
@@ -241,6 +263,12 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: Settings,
         keywords: ['settings', 'password', 'verification', 'delete account', 'theme'],
       },
+    ],
+  },
+  {
+    id: 'admin',
+    label: 'Admin',
+    items: [
       {
         to: '/admin',
         label: 'Admin',
@@ -259,6 +287,12 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
 ];
+
+/** Section of an Interview page; detail pages (e.g. /interview/mock/:id) use their parent's. */
+export function interviewSectionOf(path: string): InterviewSection | undefined {
+  const base = path.split('/').slice(0, 3).join('/');
+  return NAV_GROUPS.flatMap((g) => g.items).find((i) => i.to === base)?.section;
+}
 
 export function getVisibleNavGroups(
   isAdmin: boolean,
@@ -299,9 +333,10 @@ export function getSearchablePages(
   const out: Array<NavEntry & { groupLabel: string }> = [];
   for (const g of groups) {
     for (const item of g.items) {
+      const section = INTERVIEW_SECTIONS.find((x) => x.id === item.section);
       out.push({
         ...item,
-        groupLabel: g.label,
+        groupLabel: section ? g.label + ' · ' + section.label : g.label,
         label: g.id === 'interview' && item.to === '/interview' ? 'Interview Overview' : item.label,
       });
     }

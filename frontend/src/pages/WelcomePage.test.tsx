@@ -280,6 +280,10 @@ describe('WelcomePage and Phase 33A onboarding', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save & find matches/ }));
     expect(await screen.findByText('3. Your first job matches')).toBeVisible();
     expect(await screen.findByText('Platform Engineer')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Via Remotive' })).toHaveAttribute(
+      'href',
+      'https://example.org/jobs/1',
+    );
     expect(screen.getByText(/AI privacy settings/i)).toBeInTheDocument();
     expect(savedPrefsPayload).toMatchObject({
       jobTitles: ['Senior Backend Engineer'],

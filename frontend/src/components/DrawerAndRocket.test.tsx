@@ -188,6 +188,22 @@ describe('InterviewSubNav drawer & primary strip', () => {
     expect(screen.getByRole('searchbox')).toHaveValue('');
     expect(screen.getByRole('searchbox')).toHaveFocus();
   });
+
+  it('lists the drawer modules under Prepare, Practice and Progress', () => {
+    signIn();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => jsonResponse({})),
+    );
+    renderWithClient(<InterviewSubNav />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open Interview Prep menu' }));
+    const modules = (name: string) => within(screen.getByRole('region', { name }));
+    expect(modules('Prepare modules').getByRole('link', { name: /^Job Prep/ })).toBeInTheDocument();
+    expect(
+      modules('Practice modules').getByRole('link', { name: /^Mock Interview/ }),
+    ).toBeInTheDocument();
+    expect(modules('Progress modules').getByRole('link', { name: /^Analytics/ })).toBeInTheDocument();
+  });
 });
 
 describe('RocketLaunch & login integration', () => {

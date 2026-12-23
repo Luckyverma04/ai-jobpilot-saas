@@ -1,6 +1,6 @@
 import { useModal } from './useModal';
 import { useMemo } from 'react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { OnboardingSchema } from '@jobpilot/shared';
@@ -35,7 +35,13 @@ import { WorkflowActionContext } from '@/components/ui/PagePrimitives';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/Loader';
-import { getVisibleNavGroups, type FeatureFlagsLike } from '@/config/nav';
+import {
+  getVisibleNavGroups,
+  interviewSectionOf,
+  INTERVIEW_SECTIONS,
+  type FeatureFlagsLike,
+  type NavEntry,
+} from '@/config/nav';
 import { useHealthQuery } from '@/hooks/useHealthQuery';
 import { cn } from '@/utils/cn';
 
@@ -195,6 +201,31 @@ function SidebarNav({
   collapse: () => void;
   onLinkClick?: () => void;
 }) {
+  // The sidebar and the mobile drawer both render this, so heading ids need their own prefix.
+  const sectionIdPrefix = useId();
+  const subLink = (item: NavEntry) => {
+    const Icon = item.icon;
+    return (
+      <NavLink
+        key={item.to}
+        to={item.to}
+        end={item.end}
+        aria-label={item.label}
+        onClick={onLinkClick}
+        className={({ isActive }) =>
+          cn(
+            'flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors',
+            isActive
+              ? 'bg-primary/15 text-primary font-semibold'
+              : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+          )
+        }
+      >
+        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span className="truncate">{item.label}</span>
+      </NavLink>
+    );
+  };
   return (
     <nav
       className="min-h-0 flex-1 space-y-4 overflow-y-auto px-2 pb-4"
@@ -246,27 +277,25 @@ function SidebarNav({
               </div>
               {expanded && interviewOpen && (
                 <div className="ml-3 space-y-0.5 border-l border-border pl-2">
-                  {group.items.map((item) => {
-                    const Icon = item.icon;
+                  {INTERVIEW_SECTIONS.map((section) => {
+                    const items = group.items.filter((item) => item.section === section.id);
+                    if (!items.length) return null;
+                    const headingId = sectionIdPrefix + section.id;
                     return (
-                      <NavLink
-                        key={item.to}
-                        to={item.to}
-                        end={item.end}
-                        aria-label={item.label}
-                        onClick={onLinkClick}
-                        className={({ isActive }) =>
-                          cn(
-                            'flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors',
-                            isActive
-                              ? 'bg-primary/15 text-primary font-semibold'
-                              : 'text-muted-foreground hover:bg-accent hover:text-foreground',
-                          )
-                        }
+                      <div
+                        key={section.id}
+                        role="group"
+                        aria-labelledby={headingId}
+                        className="space-y-0.5"
                       >
-                        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        <span className="truncate">{item.label}</span>
-                      </NavLink>
+                        <p
+                          id={headingId}
+                          className="px-2.5 pt-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
+                        >
+                          {section.label}
+                        </p>
+                        {items.map(subLink)}
+                      </div>
                     );
                   })}
                 </div>
@@ -614,6 +643,9 @@ function AccountShell({ children }: { children: ReactNode }) {
                     Interview
                   </NavLink>{' '}
                   /{' '}
+                  {INTERVIEW_SECTIONS.filter(
+                    (x) => x.id === interviewSectionOf(location.pathname),
+                  ).map((x) => x.label + ' / ')}
                   {
                     navGroups
                       .flatMap((g) => g.items)

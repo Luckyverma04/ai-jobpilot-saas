@@ -36,6 +36,7 @@ import { PageHeader, Section } from '@/components/ui/PagePrimitives';
 import { DeadlineBadge } from '@/components/discovery/deadline';
 import { JobFeedback } from '@/components/discovery/JobFeedback';
 import { JobReport } from '@/components/discovery/JobReport';
+import { SourceBadge } from '@/components/discovery/SourceBadge';
 import {
   AlsoListedOn,
   EligibilityChips,
@@ -84,15 +85,7 @@ export function JobInfo({ job }: { job: JobListingDto }) {
   return (
     <div className="min-w-0 space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge className="source-pill" data-source={job.sourcePlatform} variant="secondary">
-          {job.sourcePlatform === 'REMOTIVE' ? (
-            <a href={job.jobUrl} target="_blank" rel="noopener noreferrer" className="underline">
-              Via Remotive
-            </a>
-          ) : (
-            display(job.sourcePlatform)
-          )}
-        </Badge>
+        <SourceBadge job={job} />
         {mode && (
           <Badge className="mode-pill" data-mode={mode}>
             {mode}
