@@ -74,13 +74,18 @@ export function GuestRoute() {
   return useSession() ? <Navigate to="/" replace /> : <Outlet />;
 }
 const Public = lazy(() => import('@/pages/Public'));
+const Legal = lazy(() => import('@/pages/legal'));
+/** Public for everyone, signed in or not, with no session check. */
+const LEGAL_PATHS = new Set(['/privacy', '/terms', '/refunds', '/contact']);
 
 export function AppRouter() {
   const { pathname } = useLocation();
   const path = pathname.toLowerCase().replace(/\/+$/, '');
   return (
     <Suspense fallback={<Loader label="Opening workspace…" />}>
-      {path === '/demo' || path === '/help' ? (
+      {LEGAL_PATHS.has(path) ? (
+        <Legal path={path} />
+      ) : path === '/demo' || path === '/help' ? (
         <Public page={path === '/demo' ? 'demo' : 'help'} />
       ) : (
         <SessionRoutes />

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { INR_AMOUNTS_PAISE } from '@jobpilot/shared';
 import { Brand } from '@/components/Brand';
+import { LegalLinks } from '@/components/LegalLinks';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/Loader';
 import { loadAuthPage } from '@/routes/preload';
@@ -427,6 +428,7 @@ export default function Public({ page }: { page: 'landing' | 'help' | 'demo' }) 
               Help center
             </Link>
           </div>
+          <LegalLinks className="w-full" />
         </div>
       </footer>
     </div>

@@ -11,5 +11,7 @@ it('publishes the production address in the static SEO files', () => {
   expect(html).toContain('<meta property="og:url" content="' + SITE_URL + '/" />');
   expect(robots).toContain('Sitemap: ' + SITE_URL + '/sitemap.xml');
   // Only pages that exist are listed.
-  expect([...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map((m) => m[1])).toEqual([SITE_URL + '/']);
+  expect([...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map((m) => m[1])).toEqual(
+    ['/', '/privacy', '/terms', '/refunds', '/contact'].map((path) => SITE_URL + path),
+  );
 });
