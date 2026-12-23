@@ -14,7 +14,12 @@ import {
   redactUrl,
   resolveDatabaseUrl,
 } from './_db-guard.mjs';
-import { compareTableCounts, countRowsInDump, parseDumpSourceMajor } from './backup-helpers.mjs';
+import {
+  compareTableCounts,
+  countRowsInDump,
+  parseDumpSourceMajor,
+  sanitizePgToolStderr,
+} from './backup-helpers.mjs';
 
 dotenv.config({ path: path.resolve('backend/.env') });
 const require = createRequire(import.meta.url);
@@ -96,8 +101,21 @@ const restoreRes = spawnSync(
     `--dbname=${targetEnv.PGDATABASE}`,
     dumpFile,
   ],
-  { stdio: 'inherit', env: targetEnv },
+  // stderr is captured and filtered: raw PostgreSQL errors can contain row data, and the
+  // Actions logs of this public repository are public. --raw-errors shows it unfiltered locally.
+  {
+    stdio: ['ignore', 'inherit', 'pipe'],
+    env: targetEnv,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  },
 );
+if (restoreRes.stderr) {
+  const shown = argv.includes('--raw-errors')
+    ? restoreRes.stderr
+    : sanitizePgToolStderr(restoreRes.stderr);
+  if (shown) console.error(shown);
+}
 if (restoreRes.error) {
   console.error(`pg_restore failed to start (${restoreRes.error.message}).`);
   process.exit(1);

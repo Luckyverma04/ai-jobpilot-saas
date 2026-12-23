@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import { assertSafeTarget, getArg, pgSpawnEnv, redactUrl, resolveDatabaseUrl } from './_db-guard.mjs';
+import { sanitizePgToolStderr } from './backup-helpers.mjs';
 
 dotenv.config({ path: path.resolve('backend/.env') });
 
@@ -85,8 +86,19 @@ const res = spawnSync(
   'pg_dump',
   ['--format=custom', '--no-owner', '--no-privileges', `--file=${outFile}`],
   // Connection details travel in PG* variables, never in the argument list.
-  { stdio: 'inherit', env: pgSpawnEnv(sourceUrl) },
+  // stderr is captured and filtered: raw PostgreSQL errors can contain row data, and the
+  // Actions logs of this public repository are public. --raw-errors shows it unfiltered locally.
+  {
+    stdio: ['ignore', 'inherit', 'pipe'],
+    env: pgSpawnEnv(sourceUrl),
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  },
 );
+if (res.stderr) {
+  const shown = argv.includes('--raw-errors') ? res.stderr : sanitizePgToolStderr(res.stderr);
+  if (shown) console.error(shown);
+}
 
 if (res.error) {
   console.error(`pg_dump failed to start (${res.error.message}). Install PostgreSQL client tools.`);

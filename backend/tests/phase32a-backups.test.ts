@@ -20,6 +20,7 @@ import {
   normalizeSqlForHazardCheck,
   parseDumpSourceMajor,
   selectReleasesToDelete,
+  sanitizePgToolStderr,
 } from '../scripts/backup-helpers.mjs';
 
 const tempDirs: string[] = [];
@@ -489,5 +490,41 @@ describe('Phase 32A hardening: workflows', () => {
     );
     expect(yml.match(/persist-credentials: false/g)).toHaveLength(2);
     expect(read('backup.yml')).toContain('persist-credentials: false');
+  });
+});
+
+describe('sanitizePgToolStderr (public Actions logs)', () => {
+  const raw = [
+    'pg_restore: error: could not execute query: ERROR:  duplicate key value violates unique constraint "User_email_key"',
+    'DETAIL:  Key (email)=(priya.sharma@example.com) already exists.',
+    'CONTEXT:  COPY User, line 3: "3\tpriya.sharma@example.com\t$2b$10$abc"',
+    'pg_restore: detail: Key (email)=(priya.sharma@example.com) already exists.',
+    "pg_restore: error: could not execute query: ERROR:  invalid input syntax for type uuid: 'secret-value-123'",
+    'Command was: COPY public."User" (id, email) FROM stdin;',
+    'pg_restore: warning: errors ignored on restore: 2',
+  ].join('\n');
+
+  it('keeps the error type but never the row data', () => {
+    const out = sanitizePgToolStderr(raw);
+    expect(out).toContain('duplicate key value violates unique constraint "User_email_key"');
+    expect(out).toContain('errors ignored on restore: 2');
+    expect(out).not.toContain('priya.sharma@example.com');
+    expect(out).not.toContain('secret-value-123');
+    expect(out).not.toContain('$2b$10$abc');
+    expect(out).not.toContain('Command was');
+    expect(out).toMatch(/hidden to keep data out of public logs/);
+  });
+
+  it('caps the number and length of lines', () => {
+    const many = Array.from({ length: 50 }, (_, i) => `pg_dump: error: problem ${i} ${'x'.repeat(500)}`).join('\n');
+    const out = sanitizePgToolStderr(many, { maxLines: 5, maxLineLength: 80 });
+    const lines = out.split('\n');
+    expect(lines).toHaveLength(6);
+    expect(lines[0].length).toBeLessThanOrEqual(81);
+    expect(lines[5]).toContain('45 more line(s)');
+  });
+
+  it('returns nothing for empty output', () => {
+    expect(sanitizePgToolStderr('')).toBe('');
   });
 });

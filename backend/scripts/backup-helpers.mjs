@@ -328,3 +328,37 @@ export function parseDumpSourceMajor(listOutput) {
 export function isPrivateBackupRepo(status, body) {
   return status === 200 && body?.private === true;
 }
+
+/**
+ * Reduces pg_dump / pg_restore stderr to lines that are safe for a PUBLIC GitHub Actions log.
+ * PostgreSQL error output can carry row data (e.g. `detail: Key (email)=(someone@x.com) already
+ * exists`, `CONTEXT: COPY "User", line 3: "..."`, or a quoted value inside the error itself).
+ * Kept: the tool's own `error:` / `warning:` lines (and the summary such as
+ * "errors ignored on restore: 2"), with quoted literals and `(...)=(...)` key values redacted
+ * and each line capped. Dropped: detail / hint / context / "Command was:" lines and anything
+ * else. At most `maxLines` lines are returned, plus a count of what was hidden.
+ */
+export function sanitizePgToolStderr(text, { maxLines = 30, maxLineLength = 300 } = {}) {
+  const kept = [];
+  let hidden = 0;
+  for (const rawLine of String(text || '').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const toolLine = /^(pg_dump|pg_restore|pg_dumpall):\s+(error|warning|fatal):/i.test(line);
+    const summaryLine = /^(pg_dump|pg_restore):\s+.*errors? ignored on restore:\s*\d+/i.test(line);
+    if (!toolLine && !summaryLine) {
+      hidden += 1;
+      continue;
+    }
+    let safe = line
+      .replace(/\b(DETAIL|CONTEXT|HINT|LINE \d+):.*$/i, '$1: [hidden]')
+      .replace(/\(([^()]*)\)=\(([^()]*)\)/g, '($1)=([hidden])')
+      .replace(/'(?:[^']|'')*'/g, "'[hidden]'")
+      .replace(/"(?:[^"]|"")*"/g, (m) => (m.length <= 66 ? m : '"[hidden]"'));
+    if (safe.length > maxLineLength) safe = `${safe.slice(0, maxLineLength)}…`;
+    if (kept.length < maxLines) kept.push(safe);
+    else hidden += 1;
+  }
+  if (hidden > 0) kept.push(`(${hidden} more line(s) of database output hidden to keep data out of public logs)`);
+  return kept.join('\n');
+}
