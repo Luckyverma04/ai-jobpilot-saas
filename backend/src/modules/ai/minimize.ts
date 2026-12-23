@@ -65,7 +65,7 @@ function redactName(value: string, fullName: string): string {
 export function minimizeText(value: string, context: { fullName?: string | null } = {}): string {
   // Record identifiers are not personal data and must survive (citations rely on them).
   const ids: string[] = [];
-  let text = value.replace(UUID, (id) => `\u0000${ids.push(id) - 1}\u0000`);
+  let text = value.replace(UUID, (id) => `\uE000${ids.push(id) - 1}\uE000`);
   text = text
     .replace(EMAIL, '[email]')
     .replace(URL_LIKE, '[link]')
@@ -76,7 +76,7 @@ export function minimizeText(value: string, context: { fullName?: string | null 
   for (const phone of PHONES) text = text.replace(phone, '[phone]');
   text = text.replace(PIN, '[pin]');
   if (context.fullName) text = redactName(text, context.fullName);
-  return text.replace(/\u0000(\d+)\u0000/g, (_, i: string) => ids[Number(i)]!);
+  return text.replace(/\uE000(\d+)\uE000/g, (_, i: string) => ids[Number(i)]!);
 }
 
 /** JSON payloads are minimized value by value so keys and numbers stay intact. */
