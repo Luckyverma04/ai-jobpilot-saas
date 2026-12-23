@@ -10,6 +10,24 @@ AI JobPilot brings your resume, job search, applications, and interview practice
 
 > The screenshots use sample data from a local build. Your workspace starts with your own data. Available features depend on the deployment, account and plan.
 
+![React](https://img.shields.io/badge/React-20232A?logo=react&logoColor=61DAFB)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-339933?logo=nodedotjs&logoColor=white)
+![Express](https://img.shields.io/badge/Express-000000?logo=express&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
+![Prisma](https://img.shields.io/badge/Prisma-2D3748?logo=prisma&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis_%2F_BullMQ-DC382D?logo=redis&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
+
+## What it does
+
+- **Résumé parsing:** upload a PDF or DOCX and review the extracted skills, roles and experience.
+- **Job discovery:** search public job boards, save roles or import a job description you already have.
+- **Job matching:** score each job against your résumé on role, skills, experience, location, salary and recency, with the evidence and missing skills shown.
+- **Application tracking:** keep every application and its status in one pipeline on the dashboard.
+- **Interview prep:** role-specific prep reports, mock interviews with feedback, progress tracking and a study plan.
+- **Built like a real SaaS:** JWT authentication, plans and credits, background queues with retries, shared Zod contracts between frontend and API, and Docker support.
+
 ## Product tour
 
 Imagine you're looking for a **backend engineering role in Bengaluru**. You know Node.js and PostgreSQL, but a posting also asks for Redis. Here's how you'd use JobPilot to decide what to do next.
