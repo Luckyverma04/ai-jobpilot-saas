@@ -7,6 +7,7 @@ import { setSession } from '@/api/client';
 import { OnboardingCard } from '@/components/OnboardingCard';
 import { ThemeProvider } from '@/components/theme/ThemeProvider';
 import { UsageMeter } from '@/components/UsageMeter';
+import { getVisibleNavGroups } from '@/config/nav';
 import { AppRouter } from '@/routes/AppRouter';
 import BillingPage from './BillingPage';
 import { WelcomePage } from './WelcomePage';
@@ -283,9 +284,10 @@ describe('WelcomePage and Phase 33A onboarding', () => {
     expect(savedPrefsPayload).toMatchObject({
       jobTitles: ['Senior Backend Engineer'],
       locations: ['Bengaluru'],
-      remotePreference: RemotePreference.REMOTE,
       experienceLevels: [ExperienceLevel.SENIOR],
     });
+    // "Yes, include remote" matches the saved ANY, so the preference is left alone.
+    expect(savedPrefsPayload).not.toHaveProperty('remotePreference');
 
     fireEvent.click(screen.getByRole('button', { name: /View all matches/ }));
     expect(await screen.findByText('Matches Destination')).toBeVisible();
@@ -511,5 +513,180 @@ describe('WelcomePage and Phase 33A onboarding', () => {
       '/welcome',
     );
     expect(await screen.findAllByText('15 trial credits · expires in 7 days')).toHaveLength(2);
+  });
+});
+
+type Stub = {
+  step?: number;
+  prefs?: Record<string, unknown>;
+  completedAt?: string | null;
+  storesNothing?: boolean;
+  scoreFails?: boolean;
+};
+
+/** A minimal API for the wizard that records what it was asked to do. */
+function stubWizard(options: Stub = {}) {
+  let step = options.step ?? 1;
+  const calls = { score: 0, puts: [] as Record<string, unknown>[] };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const dto = () =>
+        ok(makeOnboardingDto({ step, completedAt: options.completedAt ?? null }));
+      if (url.endsWith('/onboarding')) return dto();
+      if (url.endsWith('/onboarding/step')) {
+        // Without its table the server answers every save with step 1.
+        if (!options.storesNothing) step = JSON.parse(String(init?.body)).step;
+        return dto();
+      }
+      if (url.endsWith('/resumes/limits')) return ok({ maxMB: 4 });
+      if (url.endsWith('/resumes')) return ok([]);
+      if (url.endsWith('/job-preferences')) {
+        if (init?.method === 'PUT') calls.puts.push(JSON.parse(String(init.body)));
+        return ok({ ...defaultPrefs, ...options.prefs });
+      }
+      if (url.endsWith('/matches/score')) {
+        calls.score++;
+        if (options.scoreFails) {
+          return {
+            status: 429,
+            json: async () => ({
+              success: false,
+              error: { code: 'QUOTA_EXCEEDED', message: 'Daily match run limit reached' },
+            }),
+          };
+        }
+        return ok({
+          evaluated: 0,
+          computed: 0,
+          reused: 0,
+          aboveMinimum: 0,
+          creditsUsed: 0,
+          aiEvaluated: 0,
+          guidance: null,
+          privacyReason: null,
+        });
+      }
+      if (url.includes('/matches?'))
+        return ok({ items: [], total: 0, page: 1, limit: 5, minScore: 70 });
+      return ok({});
+    }),
+  );
+  return calls;
+}
+
+function renderWizard() {
+  return render(
+    <QueryClientProvider client={makeQueryClient()}>
+      <MemoryRouter initialEntries={['/welcome']}>
+        <Routes>
+          <Route path="/welcome" element={<WelcomePage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+const manyPrefs = {
+  jobTitles: ['Go Developer', 'SRE', 'Platform Engineer', 'DevOps Engineer'],
+  locations: ['Bengaluru, India'],
+  experienceLevels: [ExperienceLevel.MID, ExperienceLevel.SENIOR],
+  remotePreference: RemotePreference.HYBRID,
+};
+const save = () => fireEvent.click(screen.getByRole('button', { name: /Save & find matches/ }));
+
+describe('Phase 33A hardening', () => {
+  it('advances through every step while the server cannot store progress', async () => {
+    signIn();
+    stubWizard({ storesNothing: true, prefs: { jobTitles: ['Go Developer'] } });
+    renderWizard();
+    await screen.findByText('1. Upload your CV');
+    fireEvent.click(screen.getByRole('button', { name: /I’ll do this later/ }));
+    await waitFor(() => expect(screen.getByLabelText(/Target roles/)).toHaveValue('Go Developer'));
+    save();
+    expect(await screen.findByText('3. Your first job matches')).toBeVisible();
+  });
+
+  it('leaves untouched preferences alone, however many there are', async () => {
+    signIn();
+    const calls = stubWizard({ step: 2, prefs: manyPrefs });
+    renderWizard();
+    await waitFor(() =>
+      expect(screen.getByLabelText(/Target roles/)).toHaveValue(manyPrefs.jobTitles.join(', ')),
+    );
+    expect(screen.getByText(/You have 4 saved roles/)).toBeVisible();
+    expect(screen.getByLabelText('Experience level')).toHaveValue('KEEP');
+    expect(screen.getByText('Your saved Hybrid preference is kept.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, include remote' }));
+    save();
+    expect(await screen.findByText('3. Your first job matches')).toBeVisible();
+    expect(calls.puts).toEqual([]);
+  });
+
+  it('saves only the changed field, and "include remote" means ANY', async () => {
+    signIn();
+    const calls = stubWizard({
+      step: 2,
+      prefs: { ...manyPrefs, remotePreference: RemotePreference.ONSITE },
+    });
+    renderWizard();
+    await waitFor(() => expect(screen.getByLabelText(/Target roles/)).not.toHaveValue(''));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, include remote' }));
+    save();
+    expect(await screen.findByText('3. Your first job matches')).toBeVisible();
+    expect(calls.puts).toEqual([{ remotePreference: RemotePreference.ANY }]);
+  });
+
+  it('runs matching by itself only once, then offers "Run again"', async () => {
+    signIn();
+    const calls = stubWizard({ step: 3 });
+    renderWizard();
+    expect(await screen.findByText(/Evaluated 0 jobs/)).toBeVisible();
+    cleanup();
+
+    renderWizard();
+    const again = await screen.findByRole('button', { name: 'Run again' });
+    expect(await screen.findByText('No matches in your feed yet')).toBeVisible();
+    expect(calls.score).toBe(1);
+    fireEvent.click(again);
+    await waitFor(() => expect(calls.score).toBe(2));
+  });
+
+  it('never starts a run once the wizard is completed', async () => {
+    signIn();
+    const calls = stubWizard({ step: 3, completedAt: new Date().toISOString() });
+    renderWizard();
+    expect(await screen.findByRole('button', { name: 'Run again' })).toBeVisible();
+    expect(await screen.findByText('No matches in your feed yet')).toBeVisible();
+    expect(calls.score).toBe(0);
+  });
+
+  it('shows the error without a stuck loading line when the run fails', async () => {
+    signIn();
+    stubWizard({ step: 3, scoreFails: true });
+    renderWizard();
+    expect(await screen.findByText('Daily match run limit reached')).toBeVisible();
+    expect(await screen.findByText('No matches in your feed yet')).toBeVisible();
+    expect(screen.queryByText('Loading top matches…')).toBeNull();
+  });
+
+  it('moves focus to the new step heading and announces the progress', async () => {
+    signIn();
+    stubWizard();
+    renderWizard();
+    await screen.findByText('1. Upload your CV');
+    fireEvent.click(screen.getByRole('button', { name: /I’ll do this later/ }));
+    await waitFor(() => expect(screen.getByText('2. Target roles & city')).toHaveFocus());
+    expect(screen.getByRole('progressbar', { name: 'Onboarding progress' })).toHaveAttribute(
+      'aria-valuetext',
+      'Step 2 of 3',
+    );
+  });
+
+  it('hides the Setup Wizard nav item once the wizard is closed', () => {
+    const paths = (setupWizardOpen: boolean) =>
+      getVisibleNavGroups(false, { setupWizardOpen }).flatMap((g) => g.items.map((i) => i.to));
+    expect(paths(true)).toContain('/welcome');
+    expect(paths(false)).not.toContain('/welcome');
   });
 });

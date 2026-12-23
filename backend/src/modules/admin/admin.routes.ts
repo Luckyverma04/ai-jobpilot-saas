@@ -23,6 +23,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { actor, db, isAdmin, lock, requireAdmin, requireAuth } from '../auth/session.js';
 import { event, getConfiguredPlans, resolvePlanTier } from '../billing/ledger.js';
+import { clampTrialToBonusInTx } from '../billing/trialCredits.js';
 import { initialize } from '../job-preferences/preferences.service.js';
 import { contains } from '../jobs/jobs.service.js';
 import {
@@ -286,6 +287,7 @@ async function access(admin: string, userId: string, q: AccessDto) {
         where,
         data: { monthlyUsed, bonusRemaining, aiCreditsRemaining: balance },
       });
+      await clampTrialToBonusInTx(tx, userId);
       if (
         q.planCode ||
         q.maxApplicationsPerDay !== undefined ||

@@ -210,6 +210,9 @@ export async function remove(userId: string) {
     .userOnboarding.deleteMany({ where: { userId } })
     .catch(() => {});
   await db()
+    .trialCreditHold.deleteMany({ where: { userId } })
+    .catch(() => {});
+  await db()
     .trialCreditGrant.deleteMany({ where: { userId } })
     .catch(() => {});
   await afterCommit(db(), userId);

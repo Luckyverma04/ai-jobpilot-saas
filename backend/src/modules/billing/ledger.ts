@@ -14,11 +14,14 @@ import { assertOwnership } from '../../utils/assertOwnership.js';
 import { AppError } from '../../utils/AppError.js';
 import { db, lock } from '../auth/session.js';
 import {
+  clampTrialToBonusInTx,
   consumeTrialPortionInTx,
+  recordTrialHoldInTx,
+  returnTrialHoldInTx,
+  takeTrialHoldInTx,
   expireTrialGrantInTx,
   insertTrialGrantSafe,
   isMissingSchema,
-  restoreTrialPortionInTx,
   TRIAL_CREDITS_AMOUNT,
   TRIAL_CREDITS_DAYS,
 } from './trialCredits.js';
@@ -462,8 +465,8 @@ export async function refresh(tx: Tx, userId: string, plan: Subscription, credit
       credit.aiCreditsRemaining,
     );
   }
-  const expiredTrial = await expireTrialGrantInTx(tx, userId, now);
-  if (expiredTrial > 0) {
+  // With no bonus balance there is nothing a trial could remove; maintenance closes the grant.
+  if (credit.bonusRemaining > 0 && (await expireTrialGrantInTx(tx, userId, now)) > 0) {
     credit = await tx.usageCredit.findUniqueOrThrow({ where });
   }
   return credit;
@@ -593,7 +596,8 @@ export async function reserveCredits(
       const credit = await refresh(tx, userId, plan, current);
       if (credit.aiCreditsRemaining < amount) return { reserved: false };
       const fromBonus = Math.max(0, amount - (credit.aiCreditsRemaining - credit.bonusRemaining));
-      if (fromBonus > 0) await consumeTrialPortionInTx(tx, userId, fromBonus);
+      const fromTrial = await consumeTrialPortionInTx(tx, userId, fromBonus);
+      await recordTrialHoldInTx(tx, userId, options.idempotencyKey, fromTrial);
       const updated = await tx.usageCredit.update({
         where,
         data: {
@@ -645,6 +649,8 @@ export async function settleCredits(
         ...(meta.model ? { model: meta.model } : {}),
       },
     });
+    // The charge is final: the trial part stays spent.
+    if (done.count === 1) await takeTrialHoldInTx(tx, userId, idempotencyKey);
     return done.count === 1;
   });
 }
@@ -660,10 +666,15 @@ async function releaseIn(tx: Tx, userId: string, idempotencyKey: string): Promis
   assertOwnership(userId, usage);
   // Refund exactly what was taken. If the monthly period rolled over since the reservation
   // the expired monthly portion is not restored (monthlyUsed was already reset to 0).
-  const bonus = Math.min(row.bonusPortion, row.creditsCharged);
-  const monthly = Math.min(row.creditsCharged - bonus, usage.monthlyUsed);
+  const bonusTaken = Math.min(row.bonusPortion, row.creditsCharged);
+  const monthly = Math.min(row.creditsCharged - bonusTaken, usage.monthlyUsed);
+  const held =
+    bonusTaken > 0
+      ? Math.min(await takeTrialHoldInTx(tx, userId, idempotencyKey), bonusTaken)
+      : 0;
+  // Trial credits whose trial has since expired are not refunded as permanent bonus.
+  const bonus = bonusTaken - (await returnTrialHoldInTx(tx, userId, held));
   const refund = bonus + monthly;
-  if (bonus > 0) await restoreTrialPortionInTx(tx, userId, bonus);
   const updated = await tx.usageCredit.update({
     where,
     data: {
@@ -781,6 +792,7 @@ export async function clawbackBonusCredits(
       aiCreditsRemaining: Math.max(0, usage.aiCreditsRemaining - clawTotal),
     },
   });
+  await clampTrialToBonusInTx(tx, userId);
   await event(
     tx,
     userId,
@@ -798,7 +810,9 @@ export async function clawbackBonusCredits(
  * Safe when the TrialCreditGrant table has not been migrated yet.
  */
 export async function grantTrialCreditsIfEligible(userId: string): Promise<boolean> {
-  return db().$transaction(
+  // Thrown to roll back the grant row when its credits were already recorded.
+  const alreadyRecorded = new Error('trial credits already recorded');
+  const granting = db().$transaction(
     async (tx) => {
       await lock(tx, userId);
       const now = new Date();
@@ -820,7 +834,7 @@ export async function grantTrialCreditsIfEligible(userId: string): Promise<boole
       });
       if (seen) {
         assertOwnership(userId, seen);
-        return false;
+        throw alreadyRecorded;
       }
       const updated = await tx.usageCredit.update({
         where: { userId },
@@ -843,6 +857,10 @@ export async function grantTrialCreditsIfEligible(userId: string): Promise<boole
     },
     { timeout: 15000 },
   );
+  return granting.catch((error) => {
+    if (error === alreadyRecorded) return false;
+    throw error;
+  });
 }
 
 /** Expires overdue trial credit grants in batches without touching purchased or paid credits. */
@@ -850,12 +868,14 @@ export async function expireDueTrialCredits(limit = 100): Promise<number> {
   const now = new Date();
   let rows: Array<{ userId: string }> = [];
   try {
+    // Deleted accounts can never be locked: leave them out so they cannot fill every batch.
     rows = await db().$queryRaw<Array<{ userId: string }>>`
-      SELECT "userId"
-      FROM "TrialCreditGrant"
-      WHERE "expiredAt" IS NULL
-        AND "expiresAt" <= ${now}
-      ORDER BY "expiresAt" ASC
+      SELECT g."userId"
+      FROM "TrialCreditGrant" g
+      JOIN "User" u ON u."id" = g."userId" AND u."deletedAt" IS NULL
+      WHERE g."expiredAt" IS NULL
+        AND g."expiresAt" <= ${now}
+      ORDER BY g."expiresAt" ASC
       LIMIT ${limit}
     `;
   } catch (error) {

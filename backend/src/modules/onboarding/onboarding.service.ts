@@ -14,8 +14,25 @@ async function readWizardRowSafe(userId: string) {
   } catch (error) {
     if (isMissingSchema(error)) {
       logger.warn({ userId }, 'UserOnboarding table unavailable; falling back to default wizard state');
-      return null;
+      return 'MISSING' as const;
     }
+    throw error;
+  }
+}
+
+/**
+ * Accounts that existed when the Phase 33A migration ran are never sent into the wizard. The
+ * signal is the grant row that migration backfilled with granted = 0; new accounts have no row
+ * until they verify their email, and then one with granted > 0.
+ */
+async function isPreExistingAccount(userId: string): Promise<boolean> {
+  try {
+    const rows = await db().$queryRaw<unknown[]>`
+      SELECT 1 FROM "TrialCreditGrant" WHERE "userId" = ${userId}::uuid AND "granted" = 0
+    `;
+    return rows.length > 0;
+  } catch (error) {
+    if (isMissingSchema(error)) return true;
     throw error;
   }
 }
@@ -64,6 +81,7 @@ export async function onboarding(userId: string): Promise<OnboardingDto> {
     client.savedSearch.findFirst({ where: { userId }, select: { id: true } }),
     readWizardRowSafe(userId),
   ]);
+  const missing = wizardRow === 'MISSING';
   const done: Record<(typeof OnboardingStepKeys)[number], boolean> = {
     profile:
       !!profile &&
@@ -80,11 +98,15 @@ export async function onboarding(userId: string): Promise<OnboardingDto> {
     savedSearch: !!search,
   };
   const steps = OnboardingStepKeys.map((key) => ({ key, done: done[key] }));
+  const wizard = buildWizardState(missing ? null : wizardRow, done);
+  // Without the table nothing can be saved, so never send anyone into the wizard.
+  if (wizard.needsOnboarding && (missing || (await isPreExistingAccount(userId))))
+    wizard.needsOnboarding = false;
   return OnboardingSchema.parse({
     steps,
     completed: steps.filter((s) => s.done).length,
     total: steps.length,
-    wizard: buildWizardState(wizardRow, done),
+    wizard,
   });
 }
 

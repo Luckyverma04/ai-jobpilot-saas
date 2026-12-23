@@ -2,7 +2,8 @@ import { useModal } from './useModal';
 import { useMemo } from 'react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { OnboardingSchema } from '@jobpilot/shared';
 import {
   ChevronDown,
   ChevronRight,
@@ -16,7 +17,7 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
-import { logout, useSession } from '@/api/client';
+import { authorized, logout, useSession } from '@/api/client';
 import { Brand } from '@/components/Brand';
 import { LegalLinks } from '@/components/LegalLinks';
 import { TermsBanner } from '@/components/privacy/TermsBanner';
@@ -361,7 +362,18 @@ function AccountShell({ children }: { children: ReactNode }) {
 
   const expanded = pinned || hover;
 
+  const { data: onboarding } = useQuery({
+    queryKey: ['onboarding', user?.id],
+    enabled: Boolean(user?.id),
+    retry: false,
+    staleTime: 5 * 60_000,
+    queryFn: async ({ signal }) =>
+      OnboardingSchema.parse(await authorized('/onboarding', 'GET', undefined, signal)),
+  });
+  const wizard = onboarding?.wizard;
+
   const featuresForNav: FeatureFlagsLike = {
+    setupWizardOpen: Boolean(wizard && !wizard.completedAt && !wizard.skippedAt),
     prepEnabled: interviewFeatures?.prepEnabled,
     codingEnabled: interviewFeatures?.codingEnabled,
     ragEnabled: interviewFeatures?.ragEnabled,

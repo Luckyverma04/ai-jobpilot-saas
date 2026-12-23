@@ -33,7 +33,7 @@ export interface NavEntry {
   icon: LucideIcon;
   keywords: string[];
   adminOnly?: boolean;
-  featureFlag?: 'codingEnabled' | 'ragEnabled' | 'autoApplyEnabled';
+  featureFlag?: 'codingEnabled' | 'ragEnabled' | 'autoApplyEnabled' | 'setupWizardOpen';
   end?: boolean;
 }
 
@@ -50,6 +50,8 @@ export interface FeatureFlagsLike {
   codingEnabled?: boolean;
   ragEnabled?: boolean;
   autoApplyEnabled?: boolean;
+  /** False once the setup wizard is completed or skipped. */
+  setupWizardOpen?: boolean;
 }
 
 export const NAV_GROUPS: NavGroup[] = [
@@ -67,6 +69,7 @@ export const NAV_GROUPS: NavGroup[] = [
         to: '/welcome',
         label: 'Setup Wizard',
         icon: Sparkles,
+        featureFlag: 'setupWizardOpen',
         keywords: ['welcome', 'onboarding', 'setup', 'wizard', 'getting started'],
       },
       {

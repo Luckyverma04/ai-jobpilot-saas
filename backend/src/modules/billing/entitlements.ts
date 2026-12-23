@@ -212,11 +212,13 @@ const usageCounts = (client: Prisma.TransactionClient, userId: string) =>
 
 export async function getUsageMeter(userId: string): Promise<UsageMeterDto> {
   // Most visits need no reset, so read everything at once without the lock.
-  const [snapshot, [resumesUsed, savedJobsUsed], trialCredits] = await Promise.all([
+  const [snapshot, [resumesUsed, savedJobsUsed]] = await Promise.all([
     freshSnapshot(userId),
     usageCounts(db(), userId),
-    readActiveTrialSummarySafe(db(), userId),
   ]);
+  const trialCredits = snapshot
+    ? await readActiveTrialSummarySafe(db(), userId, snapshot.credit.bonusRemaining)
+    : null;
   if (snapshot)
     return meter({
       entitlements: snapshot.tier.effectiveEntitlements,
@@ -243,7 +245,7 @@ export async function getUsageMeter(userId: string): Promise<UsageMeterDto> {
         select: { maxApplicationsPerDay: true },
       });
       const [resumes, saved] = await usageCounts(tx, userId);
-      const activeTrial = await readActiveTrialSummarySafe(tx, userId);
+      const activeTrial = await readActiveTrialSummarySafe(tx, userId, credit.bonusRemaining);
       return meter({
         entitlements,
         planCode,

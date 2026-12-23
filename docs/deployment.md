@@ -373,3 +373,16 @@ Leave `ENABLE_MAINTENANCE_CRON` and `MAINTENANCE_URL` unset while portal ingesti
 - Links to LinkedIn, Naukri, Indeed and similar sites are never requested. Other career pages are read once, for software and preferred roles only, and only where `robots.txt` allows it.
 - Jobs are private to the mailbox owner, and are scored by rules only, never by an AI provider. Email references are deleted after `retentionDays`; companies and jobs stay. A job closes at its deadline or 60 days after the last alert that mentioned it.
 - The shared admin audit log records ingestion changes without company names or email addresses.
+
+## Phase 33A: guided setup and welcome trial (two migrations)
+
+Apply **both** with the **Migrate production** workflow (branch as `ref`) before merging, or right after:
+
+1. `20270105090000_phase33a_onboarding_trial`: `UserOnboarding` and `TrialCreditGrant`.
+2. `20270105100000_phase33a_trial_holds`: `TrialCreditHold`.
+
+The code runs without them, but:
+
+- Accounts that sign up after the deploy and before the first migration get **no trial credits**: the migration marks every account that already exists as ineligible.
+- Until then nobody is sent into the setup wizard, and its progress is not saved.
+- With only the first applied, a released AI reservation does not return credits to the trial, so those credits stop expiring.

@@ -11,7 +11,8 @@ import {
 } from './onboarding.service.js';
 
 const empty = z.strictObject({});
-const readLimit = limit(60);
+// Per account, not per address: many people can share one IP. requireAuth runs first.
+const readLimit = limit(60, false, { keyGenerator: (req) => actor(req).id });
 const writeLimit = limit(30);
 
 export const onboardingRouter = Router();

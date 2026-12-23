@@ -19,9 +19,16 @@ import {
   expireDueTrialCredits,
   grantBonusCredits,
   grantTrialCreditsIfEligible,
+  clawbackBonusCredits,
   releaseCredits,
   reserveCredits,
+  settleCredits,
 } from '../src/modules/billing/ledger.js';
+import {
+  readActiveTrialSummarySafe,
+  resetTrialSchemaCache,
+} from '../src/modules/billing/trialCredits.js';
+import { remove } from '../src/modules/profiles/profile.service.js';
 import { getUsageMeter } from '../src/modules/billing/entitlements.js';
 import { runMaintenanceCycle } from '../src/modules/job-sources/sources.service.js';
 import {
@@ -47,7 +54,7 @@ async function bootPglite(skipPhase33aMigration = false) {
   for (const name of readdirSync('prisma/migrations')
     .filter((n) => /^\d/.test(n))
     .sort()) {
-    if (skipPhase33aMigration && name === '20270105090000_phase33a_onboarding_trial') continue;
+    if (skipPhase33aMigration && name.includes('_phase33a_')) continue;
     await instance.exec(readFileSync('prisma/migrations/' + name + '/migration.sql', 'utf8'));
   }
   const port = randomInt(30000, 49000);
@@ -337,6 +344,212 @@ describe('Phase 33A onboarding wizard and trial credits', () => {
     expect(afterSpent.bonusRemaining).toBe(0);
   });
 
+  describe('trial holds and hardening', () => {
+    // Created directly: the signup route is rate limited.
+    const account = async (email: string) => {
+      const user = await db.user.create({
+        data: { email, passwordHash: '!', emailVerified: true },
+      });
+      expect(await grantTrialCreditsIfEligible(user.id)).toBe(true);
+      return { userId: user.id, auth: await createBearerForUser(user.id) };
+    };
+    const reserve = (userId: string, amount: number, key: string) =>
+      reserveCredits(userId, amount, { idempotencyKey: key, operation: 'TEST', description: 'Test' });
+    const buy = (userId: string, amount: number, ref: string) =>
+      serial(userId, (tx) =>
+        grantBonusCredits(tx, userId, amount, 'PURCHASE', 'Purchased', ref + ':' + userId),
+      );
+    const spend = (userId: string, amount: number) =>
+      serial(userId, async (tx) => expect(await debit(tx, userId, amount, 'Spend')).toBe(true));
+    const overdue = (userId: string) =>
+      db.trialCreditGrant.update({
+        where: { userId },
+        data: { expiresAt: new Date(Date.now() - 60_000) },
+      });
+    const holds = (userId: string) => db.trialCreditHold.findMany({ where: { userId } });
+    const balance = async (userId: string) => {
+      const c = await db.usageCredit.findUniqueOrThrow({ where: { userId } });
+      return [c.aiCreditsRemaining, c.bonusRemaining];
+    };
+    const trialLeft = async (userId: string) =>
+      (await db.trialCreditGrant.findUniqueOrThrow({ where: { userId } })).remaining;
+
+    it('never lets a released non-trial reservation refill the trial', async () => {
+      const { userId } = await account('hold-repro@example.org');
+      await buy(userId, 10, 'repro');
+      await spend(userId, 18);
+      await reserve(userId, 4, 'r');
+      expect(await holds(userId)).toEqual([]);
+      await releaseCredits(userId, 'r');
+      expect(await trialLeft(userId)).toBe(0);
+      await overdue(userId);
+      await expireDueTrialCredits(50);
+      expect(await balance(userId)).toEqual([10, 10]);
+    });
+
+    it('returns exactly the held trial credits, and drops the hold when settled', async () => {
+      const { userId } = await account('hold-exact@example.org');
+      await reserve(userId, 8, 'a');
+      expect(await holds(userId)).toMatchObject([{ idempotencyKey: 'a', amount: 5 }]);
+      await releaseCredits(userId, 'a');
+      expect(await trialLeft(userId)).toBe(15);
+      expect(await holds(userId)).toEqual([]);
+      await reserve(userId, 8, 'b');
+      await settleCredits(userId, 'b');
+      expect(await holds(userId)).toEqual([]);
+      expect(await trialLeft(userId)).toBe(10);
+    });
+
+    it('does not turn expired trial credits into permanent bonus on release', async () => {
+      for (const claimed of [true, false]) {
+        const { userId } = await account(`hold-late-${claimed}@example.org`);
+        await reserve(userId, 8, 'late');
+        await overdue(userId);
+        if (claimed) await expireDueTrialCredits(50);
+        await releaseCredits(userId, 'late');
+        await expireDueTrialCredits(50);
+        // Only the 3 monthly credits come back.
+        expect(await balance(userId)).toEqual([3, 0]);
+      }
+    });
+
+    it('expires once under concurrent runs', async () => {
+      const { userId } = await account('hold-race@example.org');
+      await buy(userId, 10, 'race');
+      await overdue(userId);
+      await Promise.all([expireDueTrialCredits(50), getUsageMeter(userId), expireDueTrialCredits(50)]);
+      expect(await balance(userId)).toEqual([13, 10]);
+      expect(await db.billingEvent.count({ where: { userId, kind: 'TRIAL_EXPIRED' } })).toBe(1);
+    });
+
+    it('never shows or expires more than the bonus left after a clawback', async () => {
+      const { userId } = await account('hold-claw@example.org');
+      await serial(userId, (tx) =>
+        clawbackBonusCredits(tx, userId, 9, 'CLAWBACK', 'Clawback', 'claw:' + userId),
+      );
+      expect((await getUsageMeter(userId)).trialCredits?.remaining).toBe(6);
+      expect(await trialLeft(userId)).toBe(6);
+      // A balance lowered some other way is still capped on screen.
+      await db.usageCredit.update({
+        where: { userId },
+        data: { bonusRemaining: 2, aiCreditsRemaining: 5 },
+      });
+      expect((await getUsageMeter(userId)).trialCredits?.remaining).toBe(2);
+      await serial(userId, (tx) =>
+        clawbackBonusCredits(tx, userId, 2, 'CLAWBACK', 'Clawback', 'claw2:' + userId),
+      );
+      await buy(userId, 10, 'after-claw');
+      await overdue(userId);
+      await expireDueTrialCredits(50);
+      expect(await balance(userId)).toEqual([13, 10]);
+    });
+
+    it('leaves no grant row behind when the credits were already recorded', async () => {
+      const user = await db.user.create({
+        data: { email: 'hold-seen@example.org', passwordHash: '!', emailVerified: true },
+      });
+      await db.billingEvent.create({
+        data: {
+          userId: user.id,
+          kind: 'TRIAL_GRANT',
+          description: 'Earlier',
+          delta: 15,
+          balance: 18,
+          externalEventId: 'trial-grant:' + user.id,
+        },
+      });
+      expect(await grantTrialCreditsIfEligible(user.id)).toBe(false);
+      expect(await db.trialCreditGrant.count({ where: { userId: user.id } })).toBe(0);
+    });
+
+    it('does not let deleted accounts block the expiry batch', async () => {
+      const gone = await account('hold-gone@example.org');
+      const next = await account('hold-next@example.org');
+      await db.trialCreditGrant.update({
+        where: { userId: gone.userId },
+        data: { expiresAt: new Date(0) },
+      });
+      await db.user.update({ where: { id: gone.userId }, data: { deletedAt: new Date() } });
+      await db.trialCreditGrant.update({
+        where: { userId: next.userId },
+        data: { expiresAt: new Date(1000) },
+      });
+      await expireDueTrialCredits(1);
+      expect(await balance(next.userId)).toEqual([3, 0]);
+    });
+
+    it('sends a new account to the wizard but never one that predates it', async () => {
+      const fresh = await account('wiz-new@example.org');
+      expect((await onboarding(fresh.userId)).wizard?.needsOnboarding).toBe(true);
+      const old = await db.user.create({
+        data: { email: 'wiz-old@example.org', passwordHash: '!', emailVerified: true },
+      });
+      // What the migration backfills for accounts that already existed.
+      await db.trialCreditGrant.create({
+        data: { userId: old.id, granted: 0, expiresAt: new Date(), expiredAt: new Date() },
+      });
+      expect((await onboarding(old.id)).wizard?.needsOnboarding).toBe(false);
+      expect((await saveOnboardingStep(old.id, 2)).wizard).toMatchObject({
+        step: 2,
+        needsOnboarding: false,
+      });
+    });
+
+    it('limits onboarding reads per account, not per address', async () => {
+      const a = await account('rate-a@example.org');
+      const b = await account('rate-b@example.org');
+      let status = 200;
+      for (let i = 0; i < 61 && status === 200; i++) {
+        status = (await api.get('/api/v1/onboarding').set('Authorization', a.auth)).status;
+      }
+      expect(status).toBe(429);
+      await api.get('/api/v1/onboarding').set('Authorization', b.auth).expect(200);
+    });
+
+    it('erases holds with the account', async () => {
+      const { userId } = await account('hold-erase@example.org');
+      await reserve(userId, 8, 'erase');
+      await remove(userId);
+      expect(await holds(userId)).toEqual([]);
+    });
+
+    it('keeps reserving and releasing while only the hold table is missing', async () => {
+      const { userId } = await account('hold-lag@example.org');
+      await pg.exec('ALTER TABLE "TrialCreditHold" RENAME TO "TrialCreditHoldPending"');
+      try {
+        expect((await reserve(userId, 8, 'x')).reserved).toBe(true);
+        expect(await releaseCredits(userId, 'x')).toBe(true);
+        expect((await reserve(userId, 8, 'y')).reserved).toBe(true);
+        expect(await settleCredits(userId, 'y')).toBe(true);
+        expect(await balance(userId)).toEqual([10, 10]);
+      } finally {
+        await pg.exec('ALTER TABLE "TrialCreditHoldPending" RENAME TO "TrialCreditHold"');
+      }
+    });
+
+    it('remembers a missing grant table only for a few minutes', async () => {
+      const { userId } = await account('hold-cache@example.org');
+      const read = () => readActiveTrialSummarySafe(db, userId, 15);
+      const clock = vi.spyOn(Date, 'now');
+      const start = new Date().getTime();
+      try {
+        await pg.exec('ALTER TABLE "TrialCreditGrant" RENAME TO "TrialCreditGrantPending"');
+        try {
+          clock.mockReturnValue(start);
+          expect(await read()).toBeNull();
+        } finally {
+          await pg.exec('ALTER TABLE "TrialCreditGrantPending" RENAME TO "TrialCreditGrant"');
+        }
+        expect(await read()).toBeNull();
+        clock.mockReturnValue(start + 6 * 60_000);
+        expect((await read())?.remaining).toBe(15);
+      } finally {
+        clock.mockRestore();
+        resetTrialSchemaCache();
+      }
+    });
+  });
+
   if (process.env.ROUTE_SMOKE === '1') {
     it('completes the production SPA signup -> verify -> welcome wizard -> matches flow', async () => {
       const site = express();
@@ -443,7 +656,7 @@ describe('Phase 33A table-missing schema-lag safety', () => {
       step: 1,
       completedAt: null,
       skippedAt: null,
-      needsOnboarding: true,
+      needsOnboarding: false,
     });
     expect((await saveOnboardingStep(user.id, 2)).wizard?.step).toBe(1);
     expect((await completeOnboarding(user.id)).wizard?.completedAt).toBeNull();

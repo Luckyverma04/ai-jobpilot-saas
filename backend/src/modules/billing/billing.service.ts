@@ -249,7 +249,7 @@ async function overview(
   catalog: Record<PlanCode, PlanTierDto>,
 ) {
   const where = { userId };
-  const [recent, resumesUsed, savedJobsUsed, trialCredits] = await Promise.all([
+  const [recent, resumesUsed, savedJobsUsed] = await Promise.all([
     tx.billingEvent.findMany({
       where,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -257,8 +257,8 @@ async function overview(
     }),
     tx.resume.count({ where: { userId, deletedAt: null } }),
     tx.savedJob.count({ where: { userId } }),
-    readActiveTrialSummarySafe(tx, userId),
   ]);
+  const trialCredits = await readActiveTrialSummarySafe(tx, userId, usage.bonusRemaining);
 
   const resolvedTier = resolvePlanTier(plan, catalog);
   const entitlements = resolvedTier.effectiveEntitlements;

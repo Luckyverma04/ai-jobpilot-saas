@@ -115,6 +115,7 @@ model User {
   loginThrottle    LoginThrottle?
   onboarding       UserOnboarding?
   trialCreditGrant TrialCreditGrant?
+  trialCreditHolds TrialCreditHold[]
 }
 
 model WorkspaceActivity {
@@ -2233,4 +2234,15 @@ model TrialCreditGrant {
   updatedAt DateTime  @updatedAt
 
   @@index([expiredAt, expiresAt])
+}
+
+/// Trial part of a reservation that is not yet settled, so a release returns exactly that.
+model TrialCreditHold {
+  userId         String   @db.Uuid
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  idempotencyKey String
+  amount         Int
+  createdAt      DateTime @default(now())
+
+  @@id([userId, idempotencyKey])
 }

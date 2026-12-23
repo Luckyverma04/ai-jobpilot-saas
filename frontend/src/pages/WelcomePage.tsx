@@ -27,6 +27,7 @@ import {
   type MatchRunDto,
   type OnboardingDto,
   type ResumeDetailDto,
+  type UpdateJobPreferenceDto,
 } from '@jobpilot/shared';
 import { authorized, useSession } from '@/api/client';
 import { DeterministicNotice } from '@/components/privacy/DeterministicNotice';
@@ -60,6 +61,26 @@ function inferExperienceLevel(years: number | null | undefined): ExperienceLevel
 function splitCommaList(value: string): string[] {
   return [...new Set(value.split(',').map((item) => item.trim()).filter(Boolean))];
 }
+
+// Step 3 starts a match run by itself only once: every run counts against the daily quota.
+const autoScoreKey = (id: string) => 'jobpilot:welcome-scored:' + id;
+function autoScored(id: string): boolean {
+  try {
+    return localStorage.getItem(autoScoreKey(id)) === '1';
+  } catch {
+    return false;
+  }
+}
+function rememberAutoScore(id: string) {
+  try {
+    localStorage.setItem(autoScoreKey(id), '1');
+  } catch {
+    /* Storage unavailable: the run is only remembered until the page is left. */
+  }
+}
+
+/** '' leaves the saved value alone, as does KEEP for several saved levels. */
+type ExperienceChoice = ExperienceLevelValue | '' | 'KEEP';
 
 function isSupportedResumeFile(file: File | undefined): boolean {
   if (!file) return false;
@@ -120,6 +141,13 @@ export function WelcomePage() {
   });
 
   const [step, setStep] = useState<number>(1);
+  const headingRef = useRef<HTMLSpanElement>(null);
+  const focusHeading = useRef(false);
+  useEffect(() => {
+    if (!focusHeading.current) return;
+    focusHeading.current = false;
+    headingRef.current?.focus();
+  }, [step]);
   const initializedStepFor = useRef<string | null>(null);
 
   useEffect(() => {
@@ -138,8 +166,9 @@ export function WelcomePage() {
   // Step 2 state
   const [rolesInput, setRolesInput] = useState('');
   const [citiesInput, setCitiesInput] = useState('');
-  const [remoteYes, setRemoteYes] = useState(true);
-  const [experienceLevel, setExperienceLevel] = useState<ExperienceLevelValue>(ExperienceLevel.MID);
+  // null until the user picks: an untouched answer never rewrites the saved preference.
+  const [remoteChoice, setRemoteChoice] = useState<boolean | null>(null);
+  const [experienceLevel, setExperienceLevel] = useState<ExperienceChoice>('');
   const [step2Error, setStep2Error] = useState('');
   const prefilledFor = useRef<string | null>(null);
   const [uploadedDetail, setUploadedDetail] = useState<ResumeDetailDto | null>(null);
@@ -156,13 +185,11 @@ export function WelcomePage() {
     const hasSavedPrefs =
       prefs.jobTitles.length > 0 || prefs.locations.length > 0 || prefs.experienceLevels.length > 0;
     if (hasSavedPrefs) {
-      if (prefs.jobTitles.length) setRolesInput(prefs.jobTitles.slice(0, 3).join(', '));
+      if (prefs.jobTitles.length) setRolesInput(prefs.jobTitles.join(', '));
       if (prefs.locations.length) setCitiesInput(prefs.locations.join(', '));
-      setRemoteYes(
-        prefs.remotePreference === RemotePreference.REMOTE ||
-          prefs.remotePreference === RemotePreference.ANY,
+      setExperienceLevel(
+        prefs.experienceLevels.length > 1 ? 'KEEP' : (prefs.experienceLevels[0] ?? ''),
       );
-      if (prefs.experienceLevels[0]) setExperienceLevel(prefs.experienceLevels[0]);
       prefilledFor.current = prefillKey;
       return;
     }
@@ -193,15 +220,21 @@ export function WelcomePage() {
   ]);
 
   const maxMB = limitsQuery.data?.maxMB ?? 4;
+  const saved = prefsQuery.data;
+  const savedRoles = saved?.jobTitles ?? [];
+  const savedLevels = saved?.experienceLevels ?? [];
+  const remoteYes = remoteChoice ?? saved?.remotePreference !== RemotePreference.ONSITE;
 
   const saveStep = useMutation({
     mutationFn: async (nextStep: number) =>
       OnboardingSchema.parse(
         await authorized('/onboarding/step', 'POST', { step: nextStep }),
       ),
-    onSuccess: (updated: OnboardingDto) => {
+    // Move to the step that was asked for: the server cannot store it while its table is missing.
+    onSuccess: (updated: OnboardingDto, nextStep) => {
       queryClient.setQueryData(['onboarding', user?.id], updated);
-      setStep(updated.wizard?.step ?? 1);
+      focusHeading.current = true;
+      setStep(nextStep);
     },
   });
 
@@ -248,13 +281,7 @@ export function WelcomePage() {
   });
 
   const savePrefsMutation = useMutation({
-    mutationFn: async (payload: {
-      jobTitles: string[];
-      locations: string[];
-      remotePreference: RemotePreference;
-      experienceLevels: ExperienceLevelValue[];
-      defaultResumeId?: string;
-    }) => JobPreferenceSchema.parse(await authorized('/job-preferences', 'PUT', payload)),
+    mutationFn: async (payload: UpdateJobPreferenceDto) => JobPreferenceSchema.parse(await authorized('/job-preferences', 'PUT', payload)),
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['job-preferences', user?.id] }),
@@ -266,7 +293,7 @@ export function WelcomePage() {
 
   // Step 3 match run + top matches
   const [matchRun, setMatchRun] = useState<MatchRunDto | null>(null);
-  const autoScoredForStep3 = useRef(false);
+  const autoScoreStarted = useRef(false);
 
   const scoreMutation = useMutation({
     mutationFn: async () =>
@@ -284,7 +311,7 @@ export function WelcomePage() {
 
   const topMatchesQuery = useQuery({
     queryKey: ['matches', user?.id, 'welcome-preview'],
-    enabled: Boolean(user?.id && step === 3 && (scoreMutation.isSuccess || matchRun !== null)),
+    enabled: Boolean(user?.id && step === 3 && !scoreMutation.isPending),
     queryFn: async ({ signal }) =>
       MatchPageSchema.parse(
         await authorized(
@@ -296,16 +323,15 @@ export function WelcomePage() {
       ),
   });
 
-  const { mutate: runMatchScore, isPending: isScoring } = scoreMutation;
+  const { mutate: runMatchScore } = scoreMutation;
+  const wizardCompleted = Boolean(onboardingQuery.data?.wizard?.completedAt);
   useEffect(() => {
-    if (step !== 3) {
-      autoScoredForStep3.current = false;
-      return;
-    }
-    if (autoScoredForStep3.current || isScoring) return;
-    autoScoredForStep3.current = true;
+    if (step !== 3 || !user?.id || autoScoreStarted.current) return;
+    if (wizardCompleted || autoScored(user.id)) return;
+    autoScoreStarted.current = true;
+    rememberAutoScore(user.id);
     runMatchScore();
-  }, [step, isScoring, runMatchScore]);
+  }, [step, user?.id, wizardCompleted, runMatchScore]);
 
   function handleSelectFile(file: File | undefined) {
     setFileError('');
@@ -341,19 +367,37 @@ export function WelcomePage() {
   function handleStep2Next(e: React.FormEvent) {
     e.preventDefault();
     setStep2Error('');
+    // Send only what differs from the saved preferences; everything else stays as it was.
+    const changes: UpdateJobPreferenceDto = {};
+    const rolesChanged = rolesInput.trim() !== savedRoles.join(', ');
     const roles = splitCommaList(rolesInput);
-    if (roles.length < 1 || roles.length > 3) {
-      setStep2Error('Enter 1 to 3 target roles (separated by commas).');
+    const maxRoles = Math.max(3, savedRoles.length);
+    if (roles.length < 1 || (rolesChanged && roles.length > maxRoles)) {
+      setStep2Error(`Enter 1 to ${maxRoles} target roles (separated by commas).`);
       return;
     }
-    const locations = splitCommaList(citiesInput);
-    savePrefsMutation.mutate({
-      jobTitles: roles,
-      locations,
-      remotePreference: remoteYes ? RemotePreference.REMOTE : RemotePreference.ONSITE,
-      experienceLevels: [experienceLevel],
-      ...(defaultResumeId ? { defaultResumeId } : {}),
-    });
+    if (rolesChanged) changes.jobTitles = roles;
+    if (citiesInput.trim() !== (saved?.locations ?? []).join(', ')) {
+      changes.locations = splitCommaList(citiesInput);
+    }
+    if (remoteChoice === false && saved?.remotePreference !== RemotePreference.ONSITE) {
+      changes.remotePreference = RemotePreference.ONSITE;
+    } else if (remoteChoice === true && saved?.remotePreference === RemotePreference.ONSITE) {
+      // "Include remote" widens the search; REMOTE would rank on-site roles down.
+      changes.remotePreference = RemotePreference.ANY;
+    }
+    if (
+      experienceLevel &&
+      experienceLevel !== 'KEEP' &&
+      !(savedLevels.length === 1 && savedLevels[0] === experienceLevel)
+    ) {
+      changes.experienceLevels = [experienceLevel];
+    }
+    if (uploadedDetail && uploadedDetail.id !== saved?.defaultResumeId) {
+      changes.defaultResumeId = uploadedDetail.id;
+    }
+    if (Object.keys(changes).length) savePrefsMutation.mutate(changes);
+    else saveStep.mutate(3);
   }
 
   if (onboardingQuery.isPending) {
@@ -403,6 +447,7 @@ export function WelcomePage() {
             aria-valuemin={1}
             aria-valuemax={3}
             aria-valuenow={step}
+            aria-valuetext={`Step ${step} of 3`}
             className="h-2 w-full overflow-hidden rounded-full bg-muted"
           >
             <div
@@ -445,7 +490,11 @@ export function WelcomePage() {
 
       {step === 1 && (
         <Section
-          title="1. Upload your CV"
+          title={
+            <span ref={headingRef} tabIndex={-1}>
+              1. Upload your CV
+            </span>
+          }
           description={`PDF or DOCX up to ${maxMB} MB. We extract skills and roles automatically so matching works right away.`}
         >
           <div className="space-y-4">
@@ -528,7 +577,11 @@ export function WelcomePage() {
 
       {step === 2 && (
         <Section
-          title="2. Target roles & city"
+          title={
+            <span ref={headingRef} tabIndex={-1}>
+              2. Target roles & city
+            </span>
+          }
           description={
             activeDetail
               ? 'Prefilled from your CV where available — edit anything before saving.'
@@ -540,7 +593,11 @@ export function WelcomePage() {
               <Field
                 label="Target roles (1–3)"
                 htmlFor="welcome-roles"
-                hint="Separate multiple roles with commas."
+                hint={
+                  savedRoles.length > 3
+                    ? `You have ${savedRoles.length} saved roles. All are kept unless you edit this list.`
+                    : 'Separate multiple roles with commas.'
+                }
                 error={step2Error || undefined}
               >
                 <input
@@ -578,8 +635,15 @@ export function WelcomePage() {
                   aria-label="Experience level"
                   className="field"
                   value={experienceLevel}
-                  onChange={(e) => setExperienceLevel(e.target.value as ExperienceLevelValue)}
+                  onChange={(e) => setExperienceLevel(e.target.value as ExperienceChoice)}
                 >
+                  {savedLevels.length > 1 ? (
+                    <option value="KEEP">
+                      Keep saved: {savedLevels.map((level) => EXPERIENCE_LABELS[level]).join(', ')}
+                    </option>
+                  ) : (
+                    savedLevels.length === 0 && <option value="">No preference</option>
+                  )}
                   {Object.entries(EXPERIENCE_LABELS).map(([value, label]) => (
                     <option key={value} value={value}>
                       {label}
@@ -588,14 +652,21 @@ export function WelcomePage() {
                 </select>
               </Field>
 
-              <Field label="Remote roles">
+              <Field
+                label="Remote roles"
+                hint={
+                  saved?.remotePreference === RemotePreference.HYBRID && remoteChoice !== false
+                    ? 'Your saved Hybrid preference is kept.'
+                    : undefined
+                }
+              >
                 <div className="flex gap-2" role="group" aria-label="Open to remote roles">
                   <Button
                     type="button"
                     size="sm"
                     variant={remoteYes ? 'default' : 'outline'}
                     aria-pressed={remoteYes}
-                    onClick={() => setRemoteYes(true)}
+                    onClick={() => setRemoteChoice(true)}
                   >
                     Yes, include remote
                   </Button>
@@ -604,7 +675,7 @@ export function WelcomePage() {
                     size="sm"
                     variant={!remoteYes ? 'default' : 'outline'}
                     aria-pressed={!remoteYes}
-                    onClick={() => setRemoteYes(false)}
+                    onClick={() => setRemoteChoice(false)}
                   >
                     No, on-site only
                   </Button>
@@ -643,7 +714,11 @@ export function WelcomePage() {
 
       {step === 3 && (
         <Section
-          title="3. Your first job matches"
+          title={
+            <span ref={headingRef} tabIndex={-1}>
+              3. Your first job matches
+            </span>
+          }
           description="Scoring live catalog roles against your CV and preferences."
         >
           <div className="space-y-4">
@@ -681,7 +756,13 @@ export function WelcomePage() {
               </div>
             )}
 
-            {topMatchesQuery.isPending && !topMatches.length && (
+            {matchRun === null && !scoreMutation.isPending && !scoreMutation.isError && (
+              <Button type="button" size="sm" variant="outline" onClick={() => runMatchScore()}>
+                Run again
+              </Button>
+            )}
+
+            {topMatchesQuery.isLoading && (
               <p role="status" className="text-sm text-muted-foreground">
                 Loading top matches…
               </p>
@@ -724,7 +805,8 @@ export function WelcomePage() {
               </ul>
             ) : (
               !scoreMutation.isPending &&
-              !topMatchesQuery.isPending && (
+              !topMatchesQuery.isLoading &&
+              !topMatchesQuery.isError && (
                 <div className="space-y-3 rounded-xl border border-dashed border-border bg-muted/30 p-5">
                   <div className="flex items-center gap-2 font-semibold text-foreground">
                     <Briefcase className="h-4 w-4 text-primary" aria-hidden="true" />
