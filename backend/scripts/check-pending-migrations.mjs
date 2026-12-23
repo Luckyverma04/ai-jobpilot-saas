@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { PrismaClient } from '@prisma/client';
+import { getArg } from './_db-guard.mjs';
 import { findPendingMigrations } from './backup-helpers.mjs';
 
 const url = process.env.DIRECT_URL || process.env.PROD_DIRECT_URL || process.env.DATABASE_URL;
@@ -8,7 +9,10 @@ if (!url) {
   process.exit(1);
 }
 
-const migrationsDir = path.resolve('backend/prisma/migrations');
+// --migrations-dir lets the workflow run main's copy of this guard against another ref's files.
+const migrationsDir = path.resolve(
+  getArg('migrations-dir') || process.env.MIGRATIONS_DIR || 'backend/prisma/migrations',
+);
 const allowDestructive = process.env.ALLOW_DESTRUCTIVE === 'yes';
 
 const prisma = new PrismaClient({ datasourceUrl: url });

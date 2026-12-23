@@ -1,9 +1,10 @@
+import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 
 /**
- * Replaces SQL comments (-- ... and nested /* ... * /), single-quoted literals ('...'),
- * and double-quoted identifiers ("...") so destructive SQL keyword checks never trigger
+ * Replaces SQL comments (-- ... and nested /* ... * /), string literals ('...' and E'...'),
+ * dollar-quoted bodies ($$...$$ and $tag$...$tag$) and double-quoted identifiers ("...") so destructive SQL keyword checks never trigger
  * false positives on comments, data strings, or column names.
  */
 export function normalizeSqlForHazardCheck(sql) {
@@ -40,6 +41,36 @@ export function normalizeSqlForHazardCheck(sql) {
       }
       out += ' ';
       continue;
+    }
+
+    // Escape string literal E'...' (backslash escapes as well as '')
+    if ((ch === 'E' || ch === 'e') && next === "'" && !/[\w$]/.test(sql[i - 1] ?? '')) {
+      i += 2;
+      while (i < n) {
+        if (sql[i] === '\\') {
+          i += 2;
+        } else if (sql[i] === "'" && sql[i + 1] === "'") {
+          i += 2;
+        } else if (sql[i] === "'") {
+          i += 1;
+          break;
+        } else {
+          i += 1;
+        }
+      }
+      out += "''";
+      continue;
+    }
+
+    // Dollar-quoted body ($$...$$ or $tag$...$tag$)
+    if (ch === '$' && !/[\w$]/.test(sql[i - 1] ?? '')) {
+      const tag = /^\$(?:[A-Za-z_]\w*)?\$/.exec(sql.slice(i))?.[0];
+      if (tag) {
+        const end = sql.indexOf(tag, i + tag.length);
+        i = end === -1 ? n : end + tag.length;
+        out += "''";
+        continue;
+      }
     }
 
     // Single-quoted string literal ('...' with '' escapes)
@@ -86,6 +117,21 @@ export function normalizeSqlForHazardCheck(sql) {
 export const DESTRUCTIVE_SQL_RULES = [
   { name: 'DROP TABLE', pattern: /\bDROP\s+TABLE\b/i },
   { name: 'DROP COLUMN', pattern: /\bDROP\s+COLUMN\b/i },
+  {
+    // PostgreSQL lets the COLUMN keyword be left out: ALTER TABLE "User" DROP "email".
+    name: 'DROP COLUMN',
+    pattern:
+      /\bALTER\s+TABLE\b[^;]*?\bDROP\b(?!\s*(?:COLUMN|CONSTRAINT|INDEX|DEFAULT|NOT|IDENTITY)\b)\s*["\w]/i,
+  },
+  { name: 'DROP TYPE', pattern: /\bDROP\s+TYPE\b/i },
+  { name: 'DROP SCHEMA', pattern: /\bDROP\s+SCHEMA\b/i },
+  { name: 'DROP DATABASE', pattern: /\bDROP\s+DATABASE\b/i },
+  { name: 'DELETE FROM', pattern: /\bDELETE\s+FROM\b/i },
+  {
+    // "ON DELETE CASCADE" on a foreign key is normal; only a cascading DROP is destructive.
+    name: 'DROP ... CASCADE',
+    pattern: /\bDROP\b(?:(?!\bON\s+(?:DELETE|UPDATE)\b)[^;])*?\bCASCADE\b/i,
+  },
   { name: 'RENAME', pattern: /\bRENAME\b/i },
   {
     name: 'ALTER COLUMN ... TYPE',
@@ -96,13 +142,10 @@ export const DESTRUCTIVE_SQL_RULES = [
 
 export function findDestructiveSql(sql) {
   const normalized = normalizeSqlForHazardCheck(sql);
-  const matches = [];
-  for (const rule of DESTRUCTIVE_SQL_RULES) {
-    if (rule.pattern.test(normalized)) {
-      matches.push(rule.name);
-    }
-  }
-  return matches;
+  const matches = DESTRUCTIVE_SQL_RULES.filter((rule) => rule.pattern.test(normalized)).map(
+    (rule) => rule.name,
+  );
+  return [...new Set(matches)];
 }
 
 export function findPendingMigrations(migrationsDir, appliedMigrationNames = []) {
@@ -213,4 +256,75 @@ export function compareTableCounts(sourceCounts, targetCounts) {
     }
   }
   return { ok: mismatches.length === 0, mismatches };
+}
+
+/**
+ * Counts data rows between "COPY ... FROM stdin;" and "\\." in pg_restore's SQL output.
+ * Splits on "\n" only: COPY escapes newlines, but other Unicode line separators are data.
+ */
+export function createCopyRowCounter() {
+  let rest = '';
+  let inBlock = false;
+  let blocks = 0;
+  let rows = 0;
+  const line = (value) => {
+    const text = value.endsWith('\r') ? value.slice(0, -1) : value;
+    if (inBlock) {
+      if (text === '\\.') inBlock = false;
+      else rows += 1;
+    } else if (/^COPY .* FROM stdin;$/.test(text)) {
+      inBlock = true;
+      blocks += 1;
+    }
+  };
+  return {
+    push(chunk) {
+      const parts = (rest + chunk).split('\n');
+      rest = parts.pop();
+      parts.forEach(line);
+    },
+    end() {
+      if (rest) line(rest);
+      rest = '';
+      if (blocks === 0 || inBlock) throw new Error('Dump has no complete data block for this table.');
+      return rows;
+    },
+  };
+}
+
+/** Row count of one table as stored inside a custom-format dump (streamed, not loaded at once). */
+export function countRowsInDump(dumpPath, tableName) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      'pg_restore',
+      ['--data-only', `--table=${tableName}`, '--file=-', dumpPath],
+      { stdio: ['ignore', 'pipe', 'inherit'] },
+    );
+    const counter = createCopyRowCounter();
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => counter.push(chunk));
+    child.on('error', (err) => reject(new Error(`pg_restore failed to start (${err.message}).`)));
+    child.on('close', (status) => {
+      if (status !== 0) {
+        reject(new Error(`pg_restore exited with status ${status} while counting "${tableName}".`));
+        return;
+      }
+      try {
+        resolve(counter.end());
+      } catch (err) {
+        reject(new Error(`${tableName}: ${err.message}`));
+      }
+    });
+  });
+}
+
+/** Major version of the database a dump was taken from (header of `pg_restore --list`). */
+export function parseDumpSourceMajor(listOutput) {
+  const match = /Dumped from database version:?\s+(\d+)/.exec(String(listOutput));
+  return match ? Number(match[1]) : null;
+}
+
+/** Backups may only be uploaded to a repository GitHub positively reports as private. */
+export function isPrivateBackupRepo(status, body) {
+  return status === 200 && body?.private === true;
 }

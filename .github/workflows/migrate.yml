@@ -22,13 +22,15 @@ permissions:
   contents: read
 
 concurrency:
-  group: production-migrate
+  group: production-database
   cancel-in-progress: false
 
 jobs:
   migrate:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # Waits for the required reviewer set on the "production" environment (see docs).
+    environment: production
     steps:
       - name: Validate confirmation and database secret
         env:
@@ -44,10 +46,15 @@ jobs:
             exit 1
           fi
           echo "::add-mask::$PROD_DIRECT_URL"
+          for name in PROD_DIRECT_URL; do
+            # Also mask the decoded password and the host, which tools can print on their own.
+            DB_URL="${!name}" node -e 'try{const u=new URL(process.env.DB_URL);for(const v of [u.password,decodeURIComponent(u.password),u.hostname])if(v)console.log("::add-mask::"+v.replace(/%/g,"%25").replace(/\r/g,"%0D").replace(/\n/g,"%0A"))}catch{}'
+          done
 
       - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.ref }}
+          persist-credentials: false
 
       - uses: actions/setup-node@v6
         with:
@@ -59,12 +66,20 @@ jobs:
           npm ci --include=dev
           npm run prisma:generate
 
+      # The guard itself always comes from main, so a branch cannot weaken its own check.
+      - name: Check out the destructive-SQL guard from main
+        uses: actions/checkout@v6
+        with:
+          ref: main
+          path: guard
+          persist-credentials: false
+
       - name: Guard pending migrations against destructive SQL
         env:
           DATABASE_URL: ${{ secrets.PROD_DIRECT_URL }}
           DIRECT_URL: ${{ secrets.PROD_DIRECT_URL }}
           ALLOW_DESTRUCTIVE: ${{ inputs.allow_destructive }}
-        run: node backend/scripts/check-pending-migrations.mjs
+        run: node guard/backend/scripts/check-pending-migrations.mjs --migrations-dir=backend/prisma/migrations
 
       - name: Inspect pending migration status
         env:

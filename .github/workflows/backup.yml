@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: nightly-backup
+  group: production-database
   cancel-in-progress: false
 
 jobs:
@@ -34,8 +34,14 @@ jobs:
               echo "::add-mask::$val"
             fi
           done
+          for name in PROD_DIRECT_URL STANDBY_DATABASE_URL; do
+            # Also mask the decoded password and the host, which tools can print on their own.
+            DB_URL="${!name}" node -e 'try{const u=new URL(process.env.DB_URL);for(const v of [u.password,decodeURIComponent(u.password),u.hostname])if(v)console.log("::add-mask::"+v.replace(/%/g,"%25").replace(/\r/g,"%0D").replace(/\n/g,"%0A"))}catch{}'
+          done
 
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v6
         with:
@@ -64,6 +70,7 @@ jobs:
           age --version
 
       - name: Dump production database and verify archive integrity
+        id: dump
         env:
           PROD_DIRECT_URL: ${{ secrets.PROD_DIRECT_URL }}
         run: |
@@ -74,37 +81,18 @@ jobs:
             --min-bytes=1024 \
             --i-understand
 
-      - name: Refresh standby database and verify row-count parity
-        env:
-          PROD_DIRECT_URL: ${{ secrets.PROD_DIRECT_URL }}
-          STANDBY_DATABASE_URL: ${{ secrets.STANDBY_DATABASE_URL }}
-        run: |
-          if [ -z "$STANDBY_DATABASE_URL" ]; then
-            echo "::notice::STANDBY_DATABASE_URL secret is not set; skipping standby refresh."
-            exit 0
-          fi
-          DUMP_FILE="$RUNNER_TEMP/jobpilot-backup.dump"
-          node backend/scripts/restore-verify.mjs \
-            --dump="$DUMP_FILE" \
-            --target-env=STANDBY_DATABASE_URL \
-            --source-env=PROD_DIRECT_URL \
-            --skip-schema-diff \
-            --i-understand
-
-      - name: Encrypt dump with age and remove plain-text dump
+      - name: Encrypt dump with age
         env:
           BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
         run: |
           DUMP_FILE="$RUNNER_TEMP/jobpilot-backup.dump"
           if [ -z "$BACKUP_AGE_RECIPIENT" ]; then
-            rm -f "$DUMP_FILE"
-            echo "::notice::BACKUP_AGE_RECIPIENT variable is not set; removed plain-text dump and skipping encryption/upload."
+            echo "::notice::BACKUP_AGE_RECIPIENT variable is not set; skipping encryption and upload."
             exit 0
           fi
           DATE_UTC=$(date -u +%Y-%m-%d)
           AGE_FILE="$RUNNER_TEMP/jobpilot-backup-${DATE_UTC}.dump.age"
           age -r "$BACKUP_AGE_RECIPIENT" -o "$AGE_FILE" "$DUMP_FILE"
-          rm -f "$DUMP_FILE"
           test -s "$AGE_FILE"
           echo "BACKUP_DATE_UTC=$DATE_UTC" >> "$GITHUB_ENV"
           echo "ENCRYPTED_BACKUP_FILE=$AGE_FILE" >> "$GITHUB_ENV"
@@ -123,8 +111,38 @@ jobs:
             --file="$ENCRYPTED_BACKUP_FILE" \
             --date="$BACKUP_DATE_UTC"
 
+      # Runs after the off-site upload, and even if that failed, so neither blocks the other.
+      - name: Refresh standby database and verify row-count parity
+        if: ${{ !cancelled() && steps.dump.outcome == 'success' }}
+        env:
+          PROD_DIRECT_URL: ${{ secrets.PROD_DIRECT_URL }}
+          STANDBY_DATABASE_URL: ${{ secrets.STANDBY_DATABASE_URL }}
+          STANDBY_IS_LIVE: ${{ vars.STANDBY_IS_LIVE }}
+        run: |
+          if [ "${STANDBY_IS_LIVE,,}" = "true" ]; then
+            echo "::warning::STANDBY_IS_LIVE is true: standby is serving live traffic; not overwriting it."
+            exit 0
+          fi
+          if [ -z "$STANDBY_DATABASE_URL" ]; then
+            echo "::notice::STANDBY_DATABASE_URL secret is not set; skipping standby refresh."
+            exit 0
+          fi
+          DUMP_FILE="$RUNNER_TEMP/jobpilot-backup.dump"
+          node backend/scripts/restore-verify.mjs \
+            --dump="$DUMP_FILE" \
+            --target-env=STANDBY_DATABASE_URL \
+            --source-env=PROD_DIRECT_URL \
+            --standby \
+            --require-target-host='\.supabase\.(co|com)$' \
+            --skip-schema-diff \
+            --i-understand
+
+      - name: Delete the plain-text dump
+        if: always()
+        run: rm -f "$RUNNER_TEMP/jobpilot-backup.dump"
+
       - name: Send 31D admin alert on backup failure
-        if: failure()
+        if: failure() || cancelled()
         env:
           MAINTENANCE_URL: ${{ secrets.MAINTENANCE_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
@@ -135,11 +153,20 @@ jobs:
           fi
           CLEAN_URL="${MAINTENANCE_URL%/}"
           ALERT_URL="${CLEAN_URL%/run}/alert"
-          curl -fsS --max-time 20 -X POST \
+          if ! RESPONSE=$(curl -fsS --max-time 20 -X POST \
             -H "Authorization: Bearer $CRON_SECRET" \
             -H "Content-Type: application/json" \
             -d '{"event":"backup-failed"}' \
-            "$ALERT_URL" || echo "::warning::Failed to deliver admin alert notification."
+            "$ALERT_URL"); then
+            echo "::warning::Failed to deliver admin alert notification."
+            exit 0
+          fi
+          # Print only the parsed yes/no, never the response itself.
+          NOTIFIED=$(printf '%s' "$RESPONSE" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let ok=false;try{ok=JSON.parse(s).data.notified===true}catch{}process.stdout.write(String(ok))})')
+          echo "Admin alert email sent: $NOTIFIED"
+          if [ "$NOTIFIED" != "true" ]; then
+            echo "::warning::Admin alert email was not sent (database may be down); GitHub's own failure email still goes to the repo owner."
+          fi
 
       - name: Delete temporary backup files unconditionally
         if: always()

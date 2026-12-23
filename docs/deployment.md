@@ -18,6 +18,13 @@ With Chromium installed, set `ROUTE_SMOKE=1` for the test command after building
 
 Before rollout, take a restorable database backup and rehearse the migration on a separate branch. Run once as a release job with the migration credentials.
 
+Set the database address in your terminal first (PowerShell shown; use a placeholder in notes, never save the real value):
+
+```powershell
+$env:DATABASE_URL="<DIRECT_DATABASE_URL>"
+$env:DIRECT_URL="<DIRECT_DATABASE_URL>"
+```
+
 ```sh
 cd backend
 npx prisma migrate status
@@ -316,13 +323,14 @@ aggregate counts on existing infrastructure after privacy review.
 
 ## Cloud Migrations & Nightly Backups (Phase 32A)
 
-- **Always run `.github/workflows/migrate.yml` ("Migrate production") with your feature branch as `ref` BEFORE merging to `main`**, because Vercel deploys automatically as soon as `main` changes. If new code reaches Vercel before its additive migration has been applied to Neon, live requests can fail against missing tables or columns.
+- **Always run `.github/workflows/migrate.yml` ("Migrate production") with your feature branch as `ref` BEFORE merging to `main`** (first update the branch from `main`, so it contains every migration and fix already merged), because Vercel deploys automatically as soon as `main` changes. If new code reaches Vercel before its additive migration has been applied to Neon, live requests can fail against missing tables or columns.
+- One-time setup: **Settings → Environments → New environment `production` → Required reviewers → Lucky**. Each migration then waits for that approval. The destructive-SQL check always runs from `main`'s copy of the script.
 - Required workflow inputs for **Migrate production**:
   - `ref`: branch or commit SHA containing the pending migration(s) (defaults to `main`)
   - `confirm`: must be `MIGRATE`
-  - `allow_destructive`: defaults to `no`; any pending migration containing `DROP TABLE`, `DROP COLUMN`, `RENAME`, `ALTER COLUMN ... TYPE`, or `TRUNCATE` blocks the run unless explicitly overridden with `yes`.
+  - `allow_destructive`: defaults to `no`; any pending migration containing `DROP TABLE`, a dropped column (with or without the word `COLUMN`), `DROP TYPE` / `SCHEMA` / `DATABASE`, `DROP ... CASCADE`, `DELETE FROM`, `RENAME`, `ALTER COLUMN ... TYPE`, or `TRUNCATE` blocks the run unless explicitly overridden with `yes`.
 - Required GitHub Actions secret: `PROD_DIRECT_URL` (Neon direct connection string).
-- Nightly backups (`.github/workflows/backup.yml`) run daily at `20:47 UTC` (`02:17 IST`) and verify dumps, refresh the Supabase standby, encrypt with `age` (`BACKUP_AGE_RECIPIENT`), upload to `BACKUP_REPO` using `BACKUP_REPO_TOKEN`, prune old releases (`14` daily + `8` weekly), and notify admins via the existing `MAINTENANCE_URL` / `CRON_SECRET` alert endpoint on failure. See [docs/disaster-recovery.md](disaster-recovery.md) for the one-time setup checklist and restore steps.
+- Nightly backups (`.github/workflows/backup.yml`) run daily at `20:47 UTC` (`02:17 IST`) and verify dumps, encrypt with `age` (`BACKUP_AGE_RECIPIENT`), upload to the private `BACKUP_REPO` using `BACKUP_REPO_TOKEN`, prune old releases (`14` daily + `8` weekly), refresh the Supabase standby (skipped while the `STANDBY_IS_LIVE` variable is `true`), and notify admins via the existing `MAINTENANCE_URL` / `CRON_SECRET` alert endpoint on failure. See [docs/disaster-recovery.md](disaster-recovery.md) for the one-time setup checklist and restore steps.
 
 ## Gmail job ingestion
 

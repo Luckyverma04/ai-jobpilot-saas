@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { selectReleasesToDelete } from './backup-helpers.mjs';
+import { isPrivateBackupRepo, selectReleasesToDelete } from './backup-helpers.mjs';
 import { getArg } from './_db-guard.mjs';
 
 const argv = process.argv.slice(2);
@@ -51,6 +51,16 @@ async function ghFetch(url, options = {}) {
     headers: { ...baseHeaders, ...options.headers },
   });
   return res;
+}
+
+// The releases of a public repository are downloadable by anyone, so refuse before any upload.
+const repoRes = await ghFetch(`https://api.github.com/repos/${repo}`);
+const repoInfo = repoRes.status === 200 ? await repoRes.json() : null;
+if (!isPrivateBackupRepo(repoRes.status, repoInfo)) {
+  console.error(
+    `Refusing to upload: BACKUP_REPO must be a PRIVATE repository the token can read (HTTP ${repoRes.status}).`,
+  );
+  process.exit(1);
 }
 
 const tag = `backup-${dateArg}`;

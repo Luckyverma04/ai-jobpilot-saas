@@ -4,14 +4,21 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   assertDistinctTargets,
+  assertNoSharedAddress,
   assertSafeTarget,
+  assertStandbyTargetAllowed,
+  pgEnvFromUrl,
+  pgSpawnEnv,
   redactUrl,
 } from '../scripts/_db-guard.mjs';
 import {
   compareTableCounts,
+  createCopyRowCounter,
   findDestructiveSql,
   findPendingMigrations,
+  isPrivateBackupRepo,
   normalizeSqlForHazardCheck,
+  parseDumpSourceMajor,
   selectReleasesToDelete,
 } from '../scripts/backup-helpers.mjs';
 
@@ -220,12 +227,12 @@ describe('Phase 32A database host and parity guards', () => {
     const backupYml = readFileSync(path.join(repoRoot, '.github/workflows/backup.yml'), 'utf8');
 
     expect(migrateYml).toContain('workflow_dispatch:');
-    expect(migrateYml).toContain('group: production-migrate');
+    expect(migrateYml).toContain('group: production-database');
     expect(migrateYml).toContain('backend/scripts/check-pending-migrations.mjs');
     expect(migrateYml).toContain('prisma migrate deploy');
 
     expect(backupYml).toContain("cron: '47 20 * * *'");
-    expect(backupYml).toContain('group: nightly-backup');
+    expect(backupYml).toContain('group: production-database');
     expect(backupYml).toContain('backend/scripts/pg-version.mjs');
     expect(backupYml).toContain('backend/scripts/backup.mjs');
     expect(backupYml).toContain('backend/scripts/restore-verify.mjs');
@@ -243,5 +250,244 @@ describe('Phase 32A database host and parity guards', () => {
     ]) {
       expect(existsSync(path.join(repoRoot, rel))).toBe(true);
     }
+  });
+});
+
+describe('Phase 32A hardening: host guards', () => {
+  const host = (h: string, db = 'neondb') => `postgresql://u:secret@${h}/${db}`;
+  const direct = 'ep-abc.us-east-2.aws.neon.tech';
+
+  it('treats pooler, trailing-dot and uppercase spellings as the same server', () => {
+    for (const alias of [
+      'ep-abc-pooler.us-east-2.aws.neon.tech',
+      `${direct}.`,
+      direct.toUpperCase(),
+      'EP-ABC-POOLER.us-east-2.aws.neon.tech.',
+    ]) {
+      expect(() => assertDistinctTargets(host(direct), host(alias, 'other'))).toThrow(
+        /equals production\/source host/i,
+      );
+      expect(() => assertDistinctTargets(host(alias), host(direct, 'other'))).toThrow();
+    }
+  });
+
+  it('keeps local drills working but refuses the same local database under another loopback name', () => {
+    expect(() =>
+      assertDistinctTargets(host('127.0.0.1:5432', 'src'), host('localhost:5432', 'dst')),
+    ).not.toThrow();
+    expect(() => assertDistinctTargets(host('[::1]', 'src'), host('localhost.', 'src'))).toThrow(
+      /identical/i,
+    );
+  });
+
+  it('refuses a host override parameter and never echoes an unparsable URL', () => {
+    expect(() => assertDistinctTargets(host(direct), `${host('other.example')}?host=${direct}`)).toThrow(
+      /override the host/,
+    );
+    let thrown: unknown;
+    try {
+      assertDistinctTargets('postgresql://u:topsecret@bad host/db', host(direct));
+    } catch (error) {
+      thrown = error;
+    }
+    expect((thrown as Error).message).toBe('Invalid database URL.');
+    expect(JSON.stringify(thrown, Object.getOwnPropertyNames(thrown))).not.toContain('topsecret');
+  });
+
+  it('allows only a non-Neon standby that matches the required host', () => {
+    const argv = ['--standby', '--require-target-host=\\.supabase\\.(co|com)$'];
+    for (const neon of [direct, `${direct.toUpperCase()}.`, 'ep-x-pooler.eu.aws.neon.tech']) {
+      expect(() => assertStandbyTargetAllowed(host(neon), ['--standby'])).toThrow(/Neon/);
+    }
+    for (const bad of ['db.example.com', 'x.supabase.com.evil.example']) {
+      expect(() => assertStandbyTargetAllowed(host(bad), argv)).toThrow(/required standby pattern/);
+    }
+    expect(() => assertStandbyTargetAllowed(host('db.ref.supabase.co'), argv)).not.toThrow();
+    expect(() =>
+      assertStandbyTargetAllowed(host('aws-0-ap-south-1.pooler.supabase.com:5432'), argv),
+    ).not.toThrow();
+    expect(() => assertStandbyTargetAllowed(host('a.supabase.co'), ['--require-target-host'])).toThrow(
+      /needs a pattern/,
+    );
+  });
+
+  it('refuses hosts that resolve to a shared address, tolerates DNS failure, skips loopback', async () => {
+    const lookup = async (name: string) =>
+      name === 'b.example' ? [{ address: '10.0.0.2' }] : [{ address: '10.0.0.1' }];
+    await expect(
+      assertNoSharedAddress(host('a.example'), host('10.0.0.1'), { lookup }),
+    ).rejects.toThrow(/same network address/);
+    await expect(
+      assertNoSharedAddress(host('a.example'), host('b.example'), { lookup }),
+    ).resolves.toBeUndefined();
+
+    const notices: string[] = [];
+    const failing = async () => {
+      throw new Error('ENOTFOUND');
+    };
+    await expect(
+      assertNoSharedAddress(host('a.example'), host('b.example'), {
+        lookup: failing,
+        log: (m: string) => notices.push(m),
+      }),
+    ).resolves.toBeUndefined();
+    expect(notices).toEqual([expect.stringContaining('::notice::')]);
+    await expect(
+      assertNoSharedAddress(host('localhost'), host('127.0.0.1'), { lookup: failing }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('runs every restore-verify guard before pg_restore can modify the target', () => {
+    const source = readFileSync(
+      path.resolve(import.meta.dirname, '..', 'scripts', 'restore-verify.mjs'),
+      'utf8',
+    );
+    const restoreAt = source.indexOf("'--clean'");
+    for (const guard of [
+      'assertStandbyTargetAllowed(targetUrl',
+      'assertDistinctTargets(url',
+      'await assertNoSharedAddress(',
+      'targetMajor < dumpMajor',
+    ]) {
+      expect(source.indexOf(guard)).toBeGreaterThan(0);
+      expect(source.indexOf(guard)).toBeLessThan(restoreAt);
+    }
+  });
+
+  it('turns a URL into PG* variables so it stays off the command line', () => {
+    const url =
+      'postgresql://us%40er:p%40ss%3Aw%2Frd@ep-abc.neon.tech/my%20db?sslmode=require&channel_binding=require';
+    expect(pgEnvFromUrl(url)).toEqual({
+      PGHOST: 'ep-abc.neon.tech',
+      PGPORT: '5432',
+      PGUSER: 'us@er',
+      PGPASSWORD: 'p@ss:w/rd',
+      PGDATABASE: 'my db',
+      PGSSLMODE: 'require',
+      PGCHANNELBINDING: 'require',
+    });
+    expect(pgEnvFromUrl('postgresql://u@[::1]:6000/d?options=endpoint%3Dx')).toEqual({
+      PGHOST: '::1',
+      PGPORT: '6000',
+      PGUSER: 'u',
+      PGDATABASE: 'd',
+      PGOPTIONS: 'endpoint=x',
+    });
+    expect(() => pgEnvFromUrl('postgresql://u@h/host%3Devil')).toThrow(/database name/);
+    const env = pgSpawnEnv('postgresql://u@h/d', { PGHOSTADDR: '1.2.3.4', PGOPTIONS: 'x', PATH: 'p' });
+    expect(env).toEqual({ PATH: 'p', PGHOST: 'h', PGPORT: '5432', PGUSER: 'u', PGDATABASE: 'd' });
+  });
+});
+
+describe('Phase 32A hardening: dump counts, versions and repository privacy', () => {
+  const count = (text: string, chunk = 7) => {
+    const counter = createCopyRowCounter();
+    for (let i = 0; i < text.length; i += chunk) counter.push(text.slice(i, i + chunk));
+    return counter.end();
+  };
+
+  it('counts COPY data lines, not backslash-dot look-alikes, across chunk boundaries', () => {
+    const rows = ['1\ta\\.b', '2\t\\\\.', '3\tline\u2028separator'];
+    const text = ['SET x;', 'COPY public."User" (id, name) FROM stdin;', ...rows, '\\.', '', ''].join('\n');
+    expect(count(text)).toBe(3);
+    expect(count(text, 1)).toBe(3);
+    expect(count('COPY public."Job" (id) FROM stdin;\n\\.\n')).toBe(0);
+    expect(() => count('SET x;\n')).toThrow(/no complete data block/);
+    expect(() => count('COPY public."Job" (id) FROM stdin;\n1\n')).toThrow(/no complete data block/);
+  });
+
+  it('reads the source major version from the dump header', () => {
+    expect(parseDumpSourceMajor(';     Dumped from database version: 17.2 (Debian)\n')).toBe(17);
+    expect(parseDumpSourceMajor(';     Dumped by pg_dump version: 17.2\n')).toBeNull();
+  });
+
+  it('accepts only a positively private backup repository', () => {
+    expect(isPrivateBackupRepo(200, { private: true })).toBe(true);
+    expect(isPrivateBackupRepo(200, { private: false })).toBe(false);
+    expect(isPrivateBackupRepo(200, {})).toBe(false);
+    expect(isPrivateBackupRepo(404, { private: true })).toBe(false);
+    expect(isPrivateBackupRepo(403, null)).toBe(false);
+  });
+});
+
+describe('Phase 32A hardening: stricter destructive SQL detector', () => {
+  it('flags the previously missed statements', () => {
+    expect(findDestructiveSql('ALTER TABLE "User" DROP "email";')).toEqual(['DROP COLUMN']);
+    expect(findDestructiveSql('ALTER TABLE "User" DROP IF EXISTS email;')).toEqual(['DROP COLUMN']);
+    expect(findDestructiveSql('ALTER TABLE "User" ADD "a" TEXT, DROP"b";')).toEqual(['DROP COLUMN']);
+    expect(findDestructiveSql('DROP TYPE "Role";')).toEqual(['DROP TYPE']);
+    expect(findDestructiveSql('DROP SCHEMA public;')).toEqual(['DROP SCHEMA']);
+    expect(findDestructiveSql('DROP DATABASE app;')).toEqual(['DROP DATABASE']);
+    expect(findDestructiveSql('delete from "User";')).toEqual(['DELETE FROM']);
+    expect(findDestructiveSql('DROP VIEW v CASCADE;')).toEqual(['DROP ... CASCADE']);
+    expect(findDestructiveSql('ALTER TABLE "A" DROP CONSTRAINT "c" CASCADE;')).toEqual([
+      'DROP ... CASCADE',
+    ]);
+  });
+
+  it('does not flag routine Prisma statements', () => {
+    for (const sql of [
+      'ALTER TABLE "A" ADD CONSTRAINT "f" FOREIGN KEY ("u") REFERENCES "U"("id") ON DELETE CASCADE ON UPDATE CASCADE;',
+      'ALTER TABLE "A" DROP CONSTRAINT "f";',
+      'ALTER TABLE "A" DROP CONSTRAINT "f", ADD CONSTRAINT "f" FOREIGN KEY ("u") REFERENCES "U"("id") ON DELETE CASCADE;',
+      'DROP INDEX "A_key";',
+      'ALTER TABLE "A" ALTER COLUMN "x" DROP DEFAULT;',
+      'ALTER TABLE "A" ALTER COLUMN "x" DROP NOT NULL, ALTER COLUMN "id" DROP IDENTITY;',
+    ]) {
+      expect(findDestructiveSql(sql), sql).toEqual([]);
+    }
+  });
+
+  it('treats escape strings and dollar-quoted bodies as opaque without hiding later statements', () => {
+    for (const literal of ["E'\\''", "E'a\\\\'", '$$ it\'s -- /* $$', "$fn$ ' $$ $fn$"]) {
+      expect(findDestructiveSql(`SELECT ${literal}; DROP TABLE "User";`), literal).toEqual([
+        'DROP TABLE',
+      ]);
+      expect(findDestructiveSql(`SELECT ${literal};`), literal).toEqual([]);
+    }
+    expect(findDestructiveSql("SELECT E'\\' DROP TABLE x';")).toEqual([]);
+  });
+
+  it('flags only the one existing migration that really drops a column', () => {
+    const migrations = path.resolve(import.meta.dirname, '..', 'prisma', 'migrations');
+    expect(findPendingMigrations(migrations, []).hazards).toEqual([
+      { migration: '20261230100000_gmail_sync_progress', rules: ['DROP COLUMN'] },
+    ]);
+  });
+});
+
+describe('Phase 32A hardening: workflows', () => {
+  const root = path.resolve(import.meta.dirname, '..', '..');
+  const read = (name: string) => readFileSync(path.join(root, '.github/workflows', name), 'utf8');
+
+  it('uploads off-site before the standby refresh and never blocks one on the other', () => {
+    const yml = read('backup.yml');
+    const order = [
+      'name: Dump production database',
+      'name: Encrypt dump',
+      'name: Upload encrypted release',
+      'name: Refresh standby',
+      'name: Delete the plain-text dump',
+      'name: Send 31D admin alert',
+      'name: Delete temporary backup files',
+    ].map((step) => yml.indexOf(step));
+    expect(order.every((at) => at > 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(yml).toContain("if: ${{ !cancelled() && steps.dump.outcome == 'success' }}");
+    expect(yml).toContain('vars.STANDBY_IS_LIVE');
+    expect(yml).toContain("--require-target-host='\\.supabase\\.(co|com)$'");
+    expect(yml).toContain('if: failure() || cancelled()');
+    expect(yml).toContain('Admin alert email was not sent');
+  });
+
+  it('protects the migration run', () => {
+    const yml = read('migrate.yml');
+    expect(yml).toContain('environment: production');
+    expect(yml).toContain('ref: main');
+    expect(yml).toContain(
+      'node guard/backend/scripts/check-pending-migrations.mjs --migrations-dir=backend/prisma/migrations',
+    );
+    expect(yml.match(/persist-credentials: false/g)).toHaveLength(2);
+    expect(read('backup.yml')).toContain('persist-credentials: false');
   });
 });

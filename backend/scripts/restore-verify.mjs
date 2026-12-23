@@ -6,12 +6,15 @@ import dotenv from 'dotenv';
 import { PrismaClient } from '@prisma/client';
 import {
   assertDistinctTargets,
+  assertNoSharedAddress,
   assertSafeTarget,
+  assertStandbyTargetAllowed,
   getArg,
+  pgSpawnEnv,
   redactUrl,
   resolveDatabaseUrl,
 } from './_db-guard.mjs';
-import { compareTableCounts } from './backup-helpers.mjs';
+import { compareTableCounts, countRowsInDump, parseDumpSourceMajor } from './backup-helpers.mjs';
 
 dotenv.config({ path: path.resolve('backend/.env') });
 const require = createRequire(import.meta.url);
@@ -26,6 +29,7 @@ const targetUrl = resolveDatabaseUrl(
 );
 const sourceUrl = resolveDatabaseUrl('source-url', 'source-env', [], argv);
 const skipSchemaDiff = argv.includes('--skip-schema-diff');
+const standby = argv.includes('--standby');
 
 if (!dumpFile || !existsSync(path.resolve(dumpFile))) {
   console.error('Pass --dump=<path-to-custom-dump-file> to verify.');
@@ -34,21 +38,65 @@ if (!dumpFile || !existsSync(path.resolve(dumpFile))) {
 
 assertSafeTarget('target restore database URL', targetUrl, argv);
 
-if (sourceUrl) {
-  assertDistinctTargets(sourceUrl, targetUrl);
+// Every guard below runs before pg_restore touches the target.
+if (standby || argv.some((a) => a.startsWith('--require-target-host'))) {
+  assertStandbyTargetAllowed(targetUrl, argv);
 }
-if (process.env.DATABASE_URL) {
-  assertDistinctTargets(process.env.DATABASE_URL, targetUrl);
+const protectedUrls = [sourceUrl, process.env.DATABASE_URL, process.env.DIRECT_URL].filter(Boolean);
+for (const url of protectedUrls) {
+  assertDistinctTargets(url, targetUrl);
 }
-if (process.env.DIRECT_URL) {
-  assertDistinctTargets(process.env.DIRECT_URL, targetUrl);
+for (const url of protectedUrls) {
+  await assertNoSharedAddress(url, targetUrl);
+}
+
+const targetEnv = pgSpawnEnv(targetUrl);
+if (!targetEnv.PGDATABASE) {
+  console.error('The target database URL must include a database name.');
+  process.exit(1);
+}
+
+if (standby) {
+  const list = spawnSync('pg_restore', ['--list', path.resolve(dumpFile)], { encoding: 'utf8' });
+  const dumpMajor = parseDumpSourceMajor(list.stdout);
+  const versionPrisma = new PrismaClient({ datasourceUrl: targetUrl });
+  let targetMajor;
+  try {
+    const rows = await versionPrisma.$queryRaw`SELECT current_setting('server_version') AS version`;
+    targetMajor = Number.parseInt(String(rows?.[0]?.version ?? ''), 10);
+  } finally {
+    await versionPrisma.$disconnect();
+  }
+  if (!dumpMajor || !targetMajor) {
+    console.error('Could not read the PostgreSQL versions of the dump and the standby; not restoring.');
+    process.exit(1);
+  }
+  if (targetMajor < dumpMajor) {
+    console.error(
+      `The standby runs PostgreSQL ${targetMajor} but production runs ${dumpMajor}. Upgrade the Supabase project (Project Settings -> Infrastructure -> Upgrade), then run the backup again.`,
+    );
+    process.exit(1);
+  }
+}
+
+// The standby is compared with what is INSIDE the dump; production keeps changing meanwhile.
+const dumpCounts = {};
+for (const table of ['User', 'Job', 'Application', 'ResumeVersion']) {
+  dumpCounts[table] = await countRowsInDump(path.resolve(dumpFile), table);
 }
 
 console.log(`Restoring ${dumpFile} into target database ${redactUrl(targetUrl)}...`);
 const restoreRes = spawnSync(
   'pg_restore',
-  ['--clean', '--if-exists', '--no-owner', '--no-privileges', `--dbname=${targetUrl}`, dumpFile],
-  { stdio: 'inherit' },
+  [
+    '--clean',
+    '--if-exists',
+    '--no-owner',
+    '--no-privileges',
+    `--dbname=${targetEnv.PGDATABASE}`,
+    dumpFile,
+  ],
+  { stdio: 'inherit', env: targetEnv },
 );
 if (restoreRes.error) {
   console.error(`pg_restore failed to start (${restoreRes.error.message}).`);
@@ -104,16 +152,24 @@ try {
   await targetPrisma.$disconnect();
 }
 
+const comparison = compareTableCounts(dumpCounts, targetCounts.critical);
+if (!comparison.ok) {
+  console.error(
+    'Row count mismatch between the dump (source) and the restored database (target):',
+    comparison.mismatches,
+  );
+  process.exit(1);
+}
+console.log('Verified row count parity with the dump:', dumpCounts);
+
 if (sourceUrl) {
+  // Information only: rows written after the dump are expected and are not a failure.
   const sourcePrisma = new PrismaClient({ datasourceUrl: sourceUrl });
   try {
     const sourceCounts = await readCoreCounts(sourcePrisma);
-    const comparison = compareTableCounts(sourceCounts.critical, targetCounts.critical);
-    if (!comparison.ok) {
-      console.error('Row count mismatch between source and standby databases:', comparison.mismatches);
-      process.exit(1);
-    }
-    console.log('Verified row count parity with source database:', sourceCounts.critical);
+    console.log('For information, live production now has these row counts:', sourceCounts.critical);
+  } catch {
+    console.log('For information: live production row counts could not be read.');
   } finally {
     await sourcePrisma.$disconnect();
   }
@@ -133,8 +189,8 @@ const diff = spawnSync(
     prismaCli,
     'migrate',
     'diff',
-    '--from-url',
-    targetUrl,
+    '--from-schema-datasource',
+    path.resolve('backend/prisma/schema.prisma'),
     '--to-schema-datamodel',
     path.resolve('backend/prisma/schema.prisma'),
     '--exit-code',
