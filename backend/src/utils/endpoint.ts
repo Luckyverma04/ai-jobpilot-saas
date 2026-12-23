@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import { rateLimit, type IncrementResponse, type Options, type Store } from 'express-rate-limit';
 import { Redis } from 'ioredis';
 import { env } from '../config/env.js';
+import { signalRateLimitFallback } from '../modules/monitoring/alerts.js';
 import { options as redisOptions, prefix as redisPrefix } from '../queues/redis.js';
 import { asyncHandler } from './asyncHandler.js';
 import { buildSuccessResponse } from './apiResponse.js';
@@ -45,8 +46,10 @@ function getRateLimitRedis(): Redis | null {
       .then(() => {
         redisHealthy = true;
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         redisHealthy = false;
+        // A connect already in progress is not a failure.
+        if (!String((error as Error)?.message).includes('already')) signalRateLimitFallback();
       });
   }
   return redisHealthy ? sharedClient : null;
@@ -100,6 +103,7 @@ export class ResilientRateLimitStore implements Store {
       return { totalHits, resetTime: new Date(Date.now() + ttl) };
     } catch {
       redisHealthy = false;
+      signalRateLimitFallback();
       return this.memIncrement(key);
     }
   }

@@ -16,6 +16,7 @@ import {
   type JobSyncSummaryDto,
 } from '@jobpilot/shared';
 import { AppError } from '../../utils/AppError.js';
+import { recordMaintenanceOutcome } from '../monitoring/alerts.js';
 import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
 import { db } from '../auth/session.js';
@@ -549,6 +550,21 @@ export async function claimMaintenanceRun(trigger: string, leaseMs: number) {
 
 export async function runMaintenanceCycle(
   options: { trigger?: string; deadlineMs?: number; leaseMs?: number } = {},
+) {
+  let outcome: Awaited<ReturnType<typeof lockedMaintenanceCycle>>;
+  try {
+    outcome = await lockedMaintenanceCycle(options);
+  } catch (error) {
+    await recordMaintenanceOutcome(false);
+    throw error;
+  }
+  // A skipped run (another one holds the lock) says nothing about health.
+  if (outcome.result) await recordMaintenanceOutcome(outcome.result.status === 'SUCCESS');
+  return outcome;
+}
+
+async function lockedMaintenanceCycle(
+  options: { trigger?: string; deadlineMs?: number; leaseMs?: number },
 ) {
   const started = Date.now();
   const deadline = options.deadlineMs === undefined ? undefined : started + options.deadlineMs;

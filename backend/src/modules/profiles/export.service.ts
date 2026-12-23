@@ -45,6 +45,7 @@ export const EXPORT_SKIPPED: Record<string, string> = {
   AiProviderUsage: 'service usage counters',
   AiCostHold: 'service budget records',
   MaintenanceRun: 'service run history',
+  SystemAlert: 'administrator alert cooldowns, not data about a user',
   InvoiceSequence: 'invoice numbering',
   Coupon: 'shared discount codes; redemptions are exported',
 };

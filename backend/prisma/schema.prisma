@@ -2178,3 +2178,10 @@ model AiPersonalDataApproval {
 
   @@id([targetType, targetId])
 }
+
+// Cooldown and failure streak for administrator alerts. Holds no user data.
+model SystemAlert {
+  key        String   @id @db.VarChar(64)
+  lastSentAt DateTime
+  count      Int      @default(0)
+}
