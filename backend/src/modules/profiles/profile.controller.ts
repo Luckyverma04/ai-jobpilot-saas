@@ -16,7 +16,7 @@ import { acceptTerms } from './terms.js';
 import { writeExport } from './export.service.js';
 import { privacyStatus, setAiConsent } from '../ai/privacy.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
-import { db, actor, lock, cookie, options } from '../auth/session.js';
+import { db, actor, lock, cookie, getCookieOptions } from '../auth/session.js';
 import { complete, update, change, remove, serialize } from './profile.service.js';
 
 import { endpoint } from '../../utils/endpoint.js';
@@ -67,12 +67,12 @@ export const getExport = asyncHandler(async (req, res) => {
 
 export const patchPassword = endpoint(async (req, res) => {
   await change(actor(req).id, ChangePasswordSchema.parse(req.body));
-  res.clearCookie(cookie, options);
+  res.clearCookie(cookie, getCookieOptions(req));
   return { ok: true };
 });
 export const deleteAccount = endpoint(async (req, res) => {
   await remove(actor(req).id);
-  res.clearCookie(cookie, options);
+  res.clearCookie(cookie, getCookieOptions(req));
   return { ok: true };
 });
 

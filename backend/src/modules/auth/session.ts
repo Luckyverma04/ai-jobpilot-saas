@@ -29,8 +29,32 @@ export const hash = (value: string) => createHash('sha256').update(value).digest
 export const active = { accountStatus: 'ACTIVE', deletedAt: null } as const;
 export const cookie = 'jobpilot_refresh';
 
+type CookieRequest = {
+  protocol?: string;
+  secure?: boolean;
+  get?: (name: string) => string | undefined;
+};
+/** True when the page that sent the request is served from another host than this API. */
+function isCrossOrigin(
+  req: CookieRequest,
+  { trustProxyHops, isAllowedCorsOrigin }: Pick<typeof env, 'trustProxyHops' | 'isAllowedCorsOrigin'>,
+) {
+  const origin = req.get?.('origin');
+  if (!origin || !isAllowedCorsOrigin(origin)) return false;
+  // The forwarded host counts only behind a trusted proxy, as for Express's own req.hostname.
+  const host =
+    (trustProxyHops ? req.get?.('x-forwarded-host')?.split(',')[0]?.trim() : undefined) ||
+    req.get?.('host');
+  try {
+    const page = new URL(origin);
+    return page.host !== new URL(page.protocol + '//' + host).host;
+  } catch {
+    return false;
+  }
+}
+
 export function getCookieOptions(
-  req?: { protocol?: string; secure?: boolean; get?: (name: string) => string | undefined },
+  req?: CookieRequest,
   runtimeEnv: Pick<
     typeof env,
     | 'SESSION_COOKIE_SECURE'
@@ -38,7 +62,8 @@ export function getCookieOptions(
     | 'SESSION_COOKIE_DOMAIN'
     | 'NODE_ENV'
     | 'APP_BASE_URL'
-  > = env,
+  > &
+    Partial<Pick<typeof env, 'trustProxyHops' | 'isAllowedCorsOrigin'>> = env,
 ) {
   const forwardedProto = req?.get?.('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
   const hasRequestTransport = req?.secure !== undefined || req?.protocol !== undefined;
@@ -57,7 +82,9 @@ export function getCookieOptions(
   const configured = runtimeEnv.SESSION_COOKIE_SAME_SITE;
   const sameSite: 'strict' | 'lax' | 'none' =
     configured === 'auto'
-      ? secure
+      ? // Lax for the app's own pages; None only where another allowed origin needs the cookie.
+        // Without a request there is nothing to compare, so the secure default stays None.
+        secure && (!req || isCrossOrigin(req, { ...env, ...runtimeEnv }))
         ? 'none'
         : 'lax'
       : configured === 'none' && !secure
@@ -73,7 +100,6 @@ export function getCookieOptions(
   } as const;
 }
 
-export const options = getCookieOptions();
 const seconds = (s: string) =>
   Number(s.slice(0, -1)) * ({ s: 1, m: 60, h: 3600, d: 86400 }[s.slice(-1)] ?? 1);
 const keys = { access: env.JWT_ACCESS_SECRET, refresh: env.JWT_REFRESH_SECRET };
