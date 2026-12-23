@@ -6,7 +6,6 @@ import { assertGeneric } from '../src/modules/ai/privacy.js';
 import { clearAiProviderCooldownsForTests } from '../src/modules/ai/provider.js';
 import {
   generateQuestionBatch,
-  genericQuestionPayload,
   type QuestionGenContext,
 } from '../src/modules/interview/question-generator.js';
 import { addProvider, makeUser, mockVendors, startDb } from './aiPrivacyHarness.js';
@@ -115,31 +114,13 @@ const run = async (userId: string) => {
   return { result, sent: vendors.calls.map((c) => c.body).join('') };
 };
 
-describe('interview questions: full or structural payload', () => {
-  it('sends the structural payload, without projects, when personal data is not allowed', async () => {
-    env.GROQ_API_KEY = 'groq-env';
-    const user = await makeUser(db, false);
-    const { sent } = await run(user.id);
-    expect(sent).toContain('Redis');
-    expect(sent).toContain('Platform Engineer');
-    expect(sent).not.toMatch(/Kestrel|confidential|Private summary|\\"projects\\"/);
-  });
-
-  it('includes projects when an approved provider and consent are in place', async () => {
-    await addProvider(db, 'groq', { key: 'groq-db', approved: true });
-    const user = await makeUser(db, true);
-    const { sent } = await run(user.id);
-    expect(sent).toContain('Kestrel Billing Migration');
-  });
-
-  it('sends nothing when the structural payload does not qualify', async () => {
+describe('interview questions use the user\'s own data, so they are personal', () => {
+  it('sends nothing to a free provider without consent and uses built-in questions', async () => {
     env.GROQ_API_KEY = 'groq-env';
     const user = await makeUser(db, false);
     const vendors = mockVendors();
-    const unsafe = { ...context, targetRole: 'Engineer, contact priya@example.org' };
-    expect(genericQuestionPayload(unsafe)).toBeNull();
     const result = await generateQuestionBatch({
-      context: unsafe,
+      context,
       allowAi: true,
       userId: user.id,
       pool: 'FREE',
@@ -151,5 +132,28 @@ describe('interview questions: full or structural payload', () => {
       fallbackReason: PRIVACY_FALLBACK_MESSAGE,
     });
     expect(result.questions.length).toBeGreaterThan(0);
+  });
+
+  it('sends nothing with consent when only an unapproved free key exists', async () => {
+    env.GROQ_API_KEY = 'groq-env';
+    const user = await makeUser(db, true);
+    const vendors = mockVendors();
+    const result = await generateQuestionBatch({
+      context,
+      allowAi: true,
+      userId: user.id,
+      pool: 'FREE',
+    });
+    expect(vendors.fetchMock).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ aiPersonalized: false, privacyReason: 'NO_APPROVED_PROVIDER' });
+    expect(result.questions.length).toBeGreaterThan(0);
+  });
+
+  it('includes projects when an approved provider and consent are in place', async () => {
+    await addProvider(db, 'groq', { key: 'groq-db', approved: true });
+    const user = await makeUser(db, true);
+    const { sent } = await run(user.id);
+    expect(sent).toContain('Kestrel Billing Migration');
+    expect(sent).toContain('Redis');
   });
 });

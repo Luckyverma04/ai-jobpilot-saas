@@ -16,6 +16,7 @@ import { env } from '../src/config/env.js';
 import { clearAiProviderCooldownsForTests } from '../src/modules/ai/provider.js';
 import { resetMemoryAiUsageForTests } from '../src/modules/ai/budget.js';
 import { docx } from './resumeFixtures.js';
+import { allowPersonalAi } from './aiPrivacyHarness.js';
 
 let db: PrismaClient;
 let pg: PGlite;
@@ -885,6 +886,8 @@ it('generates grounded deterministic & AI-batched questions, caches by tenant ha
     env.GEMINI_API_KEY = 'test-only-gemini-key';
     env.AI_PROVIDER_PRIORITY = ['gemini'];
     env.INTERVIEW_FREE_AI_BATCHES_PER_DAY = 1;
+    // Interview questions use personal data: consent plus an approved stored key.
+    await allowPersonalAi(db, [idA, idB], 'gemini', { key: 'test-only-gemini-key' });
 
     fetchSpy.mockResolvedValueOnce(
       Response.json({

@@ -38,10 +38,15 @@ export function AiPrivacySettings() {
             would send the relevant parts of your CV, profile, job history, messages and answers.
           </p>
           <p>
-            Free-tier AI services are never used for your personal data. It is only sent to a
-            provider an administrator has approved, with recorded data-handling terms, and only
-            while you allow it. Contact details are removed first, but the rest can still identify
-            you.
+            Your CV, the skills and target roles taken from it or from your profile, and anything
+            else derived from your own data count as personal data. Free-tier AI services are never
+            used for it. It is only sent to a provider an administrator has approved, with recorded
+            data-handling terms, and only while you allow it. Contact details are removed first, but
+            the rest can still identify you.
+          </p>
+          <p>
+            Free AI is used only for public information, such as facts about your public GitHub
+            repositories.
           </p>
           <p>
             You can withdraw at any time and it applies immediately. Without consent these features

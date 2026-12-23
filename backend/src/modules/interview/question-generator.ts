@@ -13,7 +13,7 @@ import {
 } from '@jobpilot/shared';
 import { env } from '../../config/env.js';
 import { structuredWithMeta } from '../ai/provider.js';
-import { aiRoute, assertGeneric, privacyReasonOf } from '../ai/privacy.js';
+import { aiRoute, privacyReasonOf } from '../ai/privacy.js';
 import { PRIVACY_FALLBACK_MESSAGE, type AiPrivacyReason } from '@jobpilot/shared';
 import { GeminiPoolExhaustedError } from '../ai/geminiPool.js';
 import type { BudgetPool } from '../ai/budget.js';
@@ -620,52 +620,6 @@ export function buildQuestionSetInputHash(params: {
     .digest('hex');
 }
 
-const GENERIC_KEYS = [
-  'targetRole',
-  'difficulty',
-  'count',
-  'requestedGroups',
-  'verifiedSkills',
-  'name',
-  'proficiency',
-  'isLearningOnly',
-  'evidenceType',
-  'jobContext',
-  'title',
-  'matchedSkills',
-  'missingSkills',
-] as const;
-
-/**
- * The payload without the candidate's own prose (no projects). Returns null when anything in it
- * is not clearly structural, in which case the request must be treated as PERSONAL.
- */
-export function genericQuestionPayload(context: QuestionGenContext) {
-  const payload = {
-    targetRole: context.targetRole,
-    difficulty: context.difficulty,
-    count: context.count,
-    requestedGroups: context.questionGroups,
-    // Bounded so the whole payload stays small.
-    verifiedSkills: effectiveSkills(context)
-      .slice(0, 10)
-      .map((s) => ({
-        name: s.name,
-        proficiency: s.proficiency,
-        isLearningOnly: s.isLearningOnly,
-        evidenceType: s.evidenceType,
-      })),
-    jobContext: context.jobTitle
-      ? {
-          title: context.jobTitle,
-          matchedSkills: context.matchedSkills.slice(0, 8),
-          missingSkills: context.missingSkills.slice(0, 8),
-        }
-      : null,
-  };
-  return assertGeneric(payload, GENERIC_KEYS) ? payload : null;
-}
-
 export async function generateQuestionBatch(params: {
   context: QuestionGenContext;
   allowAi: boolean;
@@ -724,11 +678,11 @@ export async function generateQuestionBatch(params: {
       : null,
   };
 
-  // Full context when personal data may be sent, otherwise structural values only.
+  // Target roles, CV skills and job-vs-CV skill gaps are derived from the user's own data, so the
+  // whole request is PERSONAL: it reaches AI only with an approved provider and consent.
   const route = await aiRoute(userId, 'PERSONAL');
-  const generic = route.allowed ? null : genericQuestionPayload(context);
-  const dataClass = generic ? 'GENERIC' : 'PERSONAL';
-  let privacyReason: AiPrivacyReason | null = generic ? null : privacyReasonOf(route);
+  const dataClass = 'PERSONAL';
+  let privacyReason: AiPrivacyReason | null = privacyReasonOf(route);
   const privacyFallback = () => ({
     questions: deterministic,
     aiPersonalized: false,
@@ -749,7 +703,7 @@ export async function generateQuestionBatch(params: {
         },
         {
           role: 'user',
-          content: JSON.stringify(generic ?? safePromptPayload),
+          content: JSON.stringify(safePromptPayload),
         },
       ],
       {

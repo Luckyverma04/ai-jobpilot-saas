@@ -47,7 +47,6 @@ import {
 import {
   buildQuestionSetInputHash,
   generateQuestionBatch,
-  genericQuestionPayload,
   type QuestionGenContext,
 } from './question-generator.js';
 import { buildJobPreparationReport } from './job-prep.js';
@@ -1264,7 +1263,7 @@ export async function generateQuestionSet(
     cost: AI_CREDIT_COSTS.AI_INTERVIEW_QUESTION_BATCH,
     idempotencyKey: opKey,
     operation: 'INTERVIEW_QUESTIONS',
-    dataClass: genericQuestionPayload(context) ? 'GENERIC' : 'PERSONAL',
+    dataClass: 'PERSONAL',
     description: 'Personalized interview questions batch',
     disabledMessage:
       'Interview AI personalization is disabled; generated deterministic questions.',
