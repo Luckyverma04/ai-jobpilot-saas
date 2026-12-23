@@ -4,21 +4,31 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { BASE_PLAN_CATALOG, INR_AMOUNTS_PAISE, TRIAL_CREDITS } from '@jobpilot/shared';
 import Public, { FAQ } from './Public';
 
+/** Only the numbers the landing page actually shows, not every value in the plan catalogue. */
 function buildAllowedNumbers(): Set<number> {
-  const allowed = new Set<number>([1, 2, 3, TRIAL_CREDITS.amount, TRIAL_CREDITS.days]);
-  for (const paise of Object.values(INR_AMOUNTS_PAISE)) {
-    allowed.add(paise);
-    allowed.add(paise / 100);
+  const free = BASE_PLAN_CATALOG.FREE;
+  const allowed = new Set<number>([
+    1, // steps 1-3
+    2,
+    3,
+    TRIAL_CREDITS.amount,
+    TRIAL_CREDITS.days,
+    0, // Free price
+    INR_AMOUNTS_PAISE.PRO / 100,
+    INR_AMOUNTS_PAISE.SCALE / 100,
+  ]);
+  // FREE entitlements quoted in the FAQ.
+  for (const value of [
+    free.quickSearchesPerDay,
+    free.matchRunsPerDay,
+    free.maxJobsPerMatchRun,
+    free.maxResumes,
+    free.maxSavedJobs,
+    free.monthlyAiCredits,
+  ]) {
+    if (typeof value === 'number') allowed.add(value);
   }
   for (const tier of Object.values(BASE_PLAN_CATALOG)) {
-    allowed.add(tier.monthlyPriceUsd);
-    allowed.add(tier.monthlyAiCredits);
-    allowed.add(tier.maxDailyApplications);
-    if (tier.quickSearchesPerDay !== undefined) allowed.add(tier.quickSearchesPerDay);
-    if (tier.matchRunsPerDay !== undefined) allowed.add(tier.matchRunsPerDay);
-    if (tier.maxJobsPerMatchRun !== undefined) allowed.add(tier.maxJobsPerMatchRun);
-    if (tier.maxResumes !== undefined) allowed.add(tier.maxResumes);
-    if (tier.maxSavedJobs !== undefined && tier.maxSavedJobs !== null) allowed.add(tier.maxSavedJobs);
     for (const feat of tier.features) {
       for (const m of feat.match(/\d+/g) ?? []) allowed.add(Number(m));
     }
@@ -51,8 +61,16 @@ describe('Public honest landing page and FAQ', () => {
     expect(container.querySelector('blockquote')).toBeNull();
     const main = container.querySelector('main');
     expect(main).not.toBeNull();
-    const text = main!.textContent ?? '';
-    expect(text).not.toMatch(/testimonial|trusted by|rated|★|users love/i);
+    // Visible text plus the labels read out by assistive technology or shown on hover.
+    const labels = [...main!.querySelectorAll('[aria-label], [title]')].flatMap((el) => [
+      el.getAttribute('aria-label') ?? '',
+      el.getAttribute('title') ?? '',
+    ]);
+    const text = [main!.textContent ?? '', ...labels].join(' ');
+    expect(text).not.toMatch(/testimonial|trusted by|\brated\b|★|users love/i);
+    expect(text).not.toMatch(
+      /\d[\d,.]*\s*[kK+]?\s*(users|people|job ?seekers|customers|members|candidates|hires|companies)|thousands|millions|⭐|\/5\b/i,
+    );
     expect(text).not.toContain('40k');
 
     const normalizedText = text.replace(/(?<=\d),(?=\d)/g, '');
@@ -77,5 +95,16 @@ describe('Public honest landing page and FAQ', () => {
     fireEvent.click(summary);
     expect(screen.getByText(/Download my data/i)).toBeVisible();
     expect(screen.queryByText('Where do I start?')).toBeNull();
+  });
+
+  it('keeps the existing guides searchable on /help alongside the FAQ', () => {
+    render(
+      <MemoryRouter>
+        <Public page="help" />
+      </MemoryRouter>,
+    );
+
+    fireEvent.change(screen.getByLabelText('Search help'), { target: { value: 'resume' } });
+    expect(screen.getByText('Where do I start?')).toBeVisible();
   });
 });

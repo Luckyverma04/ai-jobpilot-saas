@@ -57,7 +57,7 @@ export const FAQ: readonly FaqItem[] = [
   {
     q: 'Where do the jobs come from?',
     // source: backend/src/modules/job-sources/connectors.ts & frontend/src/pages/JobsPage.tsx
-    a: 'Listings are fetched from supported public job APIs and public company career boards (such as Greenhouse, Lever, Ashby, Remotive, Arbeitnow, Adzuna India, Jooble and JSearch). Every job card names its source, and Apply opens the original external listing.',
+    a: 'Listings are fetched from supported public job APIs and public company career boards (for example Greenhouse, Lever, Ashby and Remotive). Every job card names its source, and Apply opens the original external listing.',
   },
   {
     q: 'Does JobPilot apply for me?',
@@ -72,27 +72,27 @@ export const FAQ: readonly FaqItem[] = [
   {
     q: 'What happens to my CV with AI?',
     // source: frontend/src/components/privacy/AiPrivacySettings.tsx
-    a: 'Your CV, profile and derived skills count as personal data. Free-tier AI services are never used for personal data; it is sent only to an administrator-approved provider with recorded data-handling terms while your AI consent switch in Settings is on, with contact details stripped first. Without consent, features use built-in rules.',
+    a: 'Your CV, profile and derived skills count as personal data. Free-tier AI services are never used for personal data; it is sent only to an administrator-approved provider with recorded data-handling terms while your AI consent switch in Settings is on, with contact details stripped first, but the rest can still identify you. You can withdraw consent at any time. Without consent, features use built-in rules.',
   },
   {
     q: 'How do I download or delete my data?',
     // source: frontend/src/pages/legal/PrivacyPage.tsx ("Your choices and rights") & frontend/src/pages/ProfilePage.tsx
-    a: 'Open Settings to use “Download my data” for a JSON export of your account records, or “Delete account” to erase your personal data and uploaded files.',
+    a: 'Open Settings to use “Download my data” for a JSON export of your account records, or “Delete account” to erase your personal data and uploaded files. Billing and audit records are kept.',
   },
   {
     q: 'Is it for India?',
-    // source: packages/shared/src/billing.ts (INR_AMOUNTS_PAISE) & backend/src/modules/jobs/priority.ts (indiaBased)
-    a: 'Yes. Preview plan pricing is shown in INR, and discovery and matching prioritize India-based and remote-India roles alongside global remote listings.',
+    // source: packages/shared/src/billing.ts (INR_AMOUNTS_PAISE) & backend/src/modules/jobs/priority.ts (ranking()) & backend/src/modules/matching/engine.ts (location preference)
+    a: 'Yes. Plan prices are shown in INR, job search ranks roles in Indian cities higher, and remote roles open to India are tagged. You can also set India or Indian cities as your location preference.',
   },
   {
     q: 'What are trial credits?',
     // source: packages/shared/src/billing.ts (TRIAL_CREDITS) & backend/src/modules/billing/ledger.ts
-    a: `Newly verified accounts receive ${TRIAL_CREDITS.amount} trial AI credits valid for ${TRIAL_CREDITS.days} days for AI-assisted actions like CV tailoring, match reviews and interview practice. Any unused trial credits expire after ${TRIAL_CREDITS.days} days.`,
+    a: `New accounts get ${TRIAL_CREDITS.amount} trial AI credits when they verify their email (accounts that existed before this launch are not eligible). They can be spent on AI actions such as CV tailoring, match reviews and interview practice, which need your AI consent. Unused trial credits expire ${TRIAL_CREDITS.days} days after they are granted.`,
   },
   {
-    q: 'Is this a beta?',
-    // source: frontend/src/pages/legal/TermsPage.tsx & frontend/src/pages/legal/ContactPage.tsx
-    a: 'Yes, AI JobPilot is currently a private beta with preview plan tiers and no live payment collection, so features and allowances may evolve. Visit the Contact page if you need to reach us.',
+    q: 'Is JobPilot still in early access?',
+    // source: frontend/src/pages/legal/TermsPage.tsx (The service, Payments) & frontend/src/pages/legal/ContactPage.tsx
+    a: 'Yes. JobPilot is in early access, so features and allowances may change. Paid plans are only a preview and no payment is collected. Use the Contact page to reach us.',
   },
 ];
 
@@ -275,7 +275,7 @@ function HeroPreview() {
 const HOW_STEPS = [
   {
     title: 'Upload your CV',
-    detail: 'Add a PDF or DOCX resume to extract your skills and work history cleanly.',
+    detail: 'Add a PDF or DOCX resume to extract your skills and work history.',
   },
   {
     title: 'Set target roles and city',
@@ -315,7 +315,7 @@ const FEATURES = [
 ] as const;
 
 const NON_FEATURES = [
-  'It never applies for you — JobPilot does not apply for you and automatic applying is off.',
+  'It never applies for you: automatic applying is off, and you submit each application yourself on the employer’s site.',
   'No guarantee of interviews, callbacks or job offers.',
   'No free-tier AI on your personal data; AI on your CV or answers runs only with your explicit consent.',
   'Payments are not live yet — plans shown below are a preview and no money is collected.',
@@ -382,7 +382,10 @@ function Cover() {
         </ol>
       </section>
 
-      <section aria-label="Features" className="grid gap-4 lg:grid-cols-3">
+      <section aria-labelledby="features-title" className="grid gap-4 lg:grid-cols-3">
+        <h2 id="features-title" className="sr-only">
+          Features
+        </h2>
         {FEATURES.map(({ icon: Icon, title, detail, span }) => (
           <article key={title} className={cn('fd-surface fd-lift relative overflow-hidden p-6 sm:p-7', span)}>
             <span className="fd-icon-tile grid h-11 w-11 place-items-center rounded-xl">
@@ -435,11 +438,13 @@ function Cover() {
                   planKey === 'PRO' && 'fd-beam md:-translate-y-2',
                 )}
               >
-                <span className="text-sm font-semibold text-primary">{tier.name}</span>
-                <p className="mt-1 text-sm text-muted-foreground">{tier.tagline}</p>
-                <h3 className="mt-3 font-display text-3xl font-bold">
-                  ₹{inrMonthly.toLocaleString('en-IN')} / month
+                <h3>
+                  <span className="block text-sm font-semibold text-primary">{tier.name}</span>{' '}
+                  <span className="mt-1 block font-display text-3xl font-bold">
+                    ₹{inrMonthly.toLocaleString('en-IN')} / month
+                  </span>
                 </h3>
+                <p className="mt-2 text-sm text-muted-foreground">{tier.tagline}</p>
                 <ul className="mt-5 space-y-2 text-sm text-muted-foreground">
                   {tier.features.map((feat) => (
                     <li key={feat} className="flex items-start gap-2">
@@ -464,8 +469,7 @@ function Cover() {
           Ready to check your fit?
         </h2>
         <p className="mx-auto mt-3 max-w-[52ch] text-muted-foreground">
-          Upload your CV and see real job matches with skill evidence in minutes — or try the
-          read-only demo first.
+          Upload your CV to see job matches with skill evidence, or try the read-only demo first.
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-3">
           <Button asChild size="lg" variant="ai" className="h-12 rounded-2xl px-6 text-base">
