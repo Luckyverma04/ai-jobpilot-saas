@@ -10,11 +10,18 @@ import { JobPreferenceSchema, type UpdateJobPreferenceDto } from '@jobpilot/shar
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { db, lock } from '../auth/session.js';
 import { freshSnapshot } from '../billing/snapshot.js';
+import { env } from '../../config/env.js';
+import { autoApplyOff, effectiveMode } from '../automation/killSwitch.js';
 
-function dto(userId: string, row: JobPreference) {
+function stored(userId: string, row: JobPreference) {
   assertOwnership(userId, row);
   const { id, userId: owner, createdAt, updatedAt, ...values } = row;
   return JobPreferenceSchema.parse(values);
+}
+// Reads report what the app will actually do; writes start from the stored values.
+function dto(userId: string, row: JobPreference) {
+  const values = stored(userId, row);
+  return { ...values, submissionMode: effectiveMode(values.submissionMode) };
 }
 
 export async function initialize(tx: Prisma.TransactionClient, userId: string) {
@@ -64,6 +71,13 @@ export async function initialize(tx: Prisma.TransactionClient, userId: string) {
 }
 
 export async function preferences(userId: string, patch?: UpdateJobPreferenceDto) {
+  // automationState stays writable: it also gates matching and drafting, which keep running.
+  if (
+    !env.ENABLE_AUTO_APPLY &&
+    patch?.submissionMode &&
+    !['SEARCH_ONLY', 'FILL_ONLY'].includes(patch.submissionMode)
+  )
+    throw autoApplyOff();
   if (!patch) {
     // Reading needs the lock only when initialize() still has work to do.
     const snapshot = await freshSnapshot(userId);
@@ -72,8 +86,9 @@ export async function preferences(userId: string, patch?: UpdateJobPreferenceDto
   return db().$transaction(
     async (tx) => {
       await lock(tx, userId);
-      const current = dto(userId, await initialize(tx, userId));
-      if (!patch) return current;
+      const row = await initialize(tx, userId);
+      if (!patch) return dto(userId, row);
+      const current = stored(userId, row);
       // Validate the entire prospective range even when just one bound changes.
       const next = JobPreferenceSchema.parse({ ...current, ...patch });
       if (patch.maxApplicationsPerDay !== undefined) {

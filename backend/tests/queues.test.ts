@@ -44,6 +44,13 @@ const signup = (email: string) =>
 
 import { QueueName as Q, QueueStatusSchema } from '@jobpilot/shared';
 import { env } from '../src/config/env.js';
+// Browser automation is off by default. This suite exercises it, so switch it on here only.
+beforeAll(() => {
+  env.ENABLE_AUTO_APPLY = true;
+});
+afterAll(() => {
+  env.ENABLE_AUTO_APPLY = false;
+});
 import * as transport from '../src/queues/redis.js';
 import { processTask } from '../src/queues/processor.js';
 import { startWorkers } from '../src/queues/workers.js';

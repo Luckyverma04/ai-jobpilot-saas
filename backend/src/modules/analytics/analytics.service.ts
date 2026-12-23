@@ -11,6 +11,7 @@ import { AppError } from '../../utils/AppError.js';
 import { catalog } from '../jobs/jobs.service.js';
 import { preferences } from '../job-preferences/preferences.service.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
+import { effectiveMode } from '../automation/killSwitch.js';
 
 const day = 86400000;
 const round = (x: number) => Math.round(x * 10) / 10;
@@ -116,7 +117,7 @@ export async function dashboard(
       maxApplicationsPerDay: Math.max(0, pref.maxApplicationsPerDay),
       aiCreditsRemaining: Math.max(0, credit.aiCreditsRemaining),
       automationState: pref.automationState,
-      submissionMode: pref.submissionMode,
+      submissionMode: effectiveMode(pref.submissionMode),
     },
     hasResume: resumes > 0,
     statusBreakdown: Object.values(ApplicationStatus).map((status) => ({

@@ -45,6 +45,13 @@ const signup = (email: string) =>
 import { ApplicationSchema, AutomationFeedSchema, ApplicationPageSchema } from '@jobpilot/shared';
 import { splitName } from '../src/modules/automation/automation.service.js';
 import { env } from '../src/config/env.js';
+// Browser automation is off by default. This suite exercises it, so switch it on here only.
+beforeAll(() => {
+  env.ENABLE_AUTO_APPLY = true;
+});
+afterAll(() => {
+  env.ENABLE_AUTO_APPLY = false;
+});
 import { chromium, type BrowserContext } from 'playwright';
 import { existsSync } from 'node:fs';
 import { allowPersonalAi, removeProvider } from './aiPrivacyHarness.js';

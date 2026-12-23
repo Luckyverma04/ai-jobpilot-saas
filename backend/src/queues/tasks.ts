@@ -23,6 +23,7 @@ import {
 import { owned } from '../modules/resumes/resume.service.js';
 import { preferences } from '../modules/job-preferences/preferences.service.js';
 import { verify } from '../modules/automation/automation.service.js';
+import { assertAutoApply } from '../modules/automation/killSwitch.js';
 import { health, isOrphan, names, publish, unavailable, type Envelope } from './redis.js';
 
 export const schemas = {
@@ -74,6 +75,8 @@ export async function enqueue(
   raw: unknown,
 ): Promise<QueueReceiptDto> {
   const input = schemas[queue].parse(raw);
+  // Only browser runs are switched off; every other queue is unaffected.
+  if (queue === QueueName.BROWSER_AUTOMATION) assertAutoApply();
   const pref = await preferences(userId);
   if ('resumeId' in input && input.resumeId) await owned(db(), userId, input.resumeId);
   if ('applicationId' in input) await find(userId, input.applicationId);

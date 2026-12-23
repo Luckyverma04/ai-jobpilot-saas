@@ -1,4 +1,5 @@
 import { effective } from './controls.js';
+import { env } from '../../config/env.js';
 import type { NextFunction, Request, Response } from 'express';
 import { InterviewFeaturesSchema, type InterviewFeaturesDto } from '@jobpilot/shared';
 import { AppError } from '../../utils/AppError.js';
@@ -14,6 +15,7 @@ export function getPublicInterviewFeatures(): InterviewFeaturesDto {
     maxQuestions: features.INTERVIEW_MAX_QUESTIONS,
     maxAnswerLength: features.INTERVIEW_MAX_ANSWER_LENGTH,
     maxSessionMinutes: features.INTERVIEW_MAX_SESSION_MINUTES,
+    autoApplyEnabled: env.ENABLE_AUTO_APPLY,
   });
 }
 

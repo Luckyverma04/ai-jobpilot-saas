@@ -3,6 +3,7 @@ import request from 'supertest';
 import type { PrismaClient } from '@prisma/client';
 import { JobPreferenceSchema } from '@jobpilot/shared';
 import { createApp } from '../src/app.js';
+import { env } from '../src/config/env.js';
 
 export function preferenceTests(database: () => PrismaClient) {
   const api = request(createApp());
@@ -84,17 +85,23 @@ export function preferenceTests(database: () => PrismaClient) {
       .set('Authorization', a.token)
       .send({ jobTitles: [] })
       .expect(400);
-    for (const automationState of ['ACTIVE', 'PAUSED', 'STOPPED']) {
-      await api
-        .patch(path + '/automation-state')
-        .set('Authorization', a.token)
-        .send({ automationState, submissionMode: 'FILL_ONLY' })
-        .expect(200);
-      expect(await read(a.token)).toMatchObject({
-        ...patch,
-        automationState,
-        submissionMode: 'FILL_ONLY',
-      });
+    // Reads report FILL_ONLY as stored only while browser automation is switched on.
+    env.ENABLE_AUTO_APPLY = true;
+    try {
+      for (const automationState of ['ACTIVE', 'PAUSED', 'STOPPED']) {
+        await api
+          .patch(path + '/automation-state')
+          .set('Authorization', a.token)
+          .send({ automationState, submissionMode: 'FILL_ONLY' })
+          .expect(200);
+        expect(await read(a.token)).toMatchObject({
+          ...patch,
+          automationState,
+          submissionMode: 'FILL_ONLY',
+        });
+      }
+    } finally {
+      env.ENABLE_AUTO_APPLY = false;
     }
     expect((await read(b.token)).submissionMode).toBe('SEARCH_ONLY');
     expect(await db.automationTask.count({ where })).toBe(0);

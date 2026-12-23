@@ -18,6 +18,7 @@ import { readResume } from '../../services/storage/index.js';
 import { discard, saveShot } from './screenshots.js';
 import { execute, type Mode, type Outcome } from './browser.js';
 import { Pause, type FormDataSet } from './adapters.js';
+import { assertAutoApply } from './killSwitch.js';
 import { publicUrl } from '../job-sources/http.js';
 
 async function quota(tx: Prisma.TransactionClient, userId: string) {
@@ -120,6 +121,7 @@ export async function logs(userId: string, q: { page: number; limit: number }) {
   };
 }
 export async function verify(tx: Prisma.TransactionClient, userId: string, requested?: Mode) {
+  assertAutoApply();
   const p = await tx.jobPreference.findUnique({ where: { userId } });
   assertOwnership(userId, p);
   if (p.submissionMode === 'SEARCH_ONLY') throw conflict('SEARCH_ONLY blocks browser execution.');
@@ -198,6 +200,7 @@ export async function run(
   approve = false,
   expectedRevision?: string,
 ) {
+  assertAutoApply();
   const id = q.applicationId;
   await preferences(userId);
   await recoverRuns(userId);

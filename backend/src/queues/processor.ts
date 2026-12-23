@@ -5,6 +5,8 @@ import { AppError } from '../utils/AppError.js';
 import { assertOwnership } from '../utils/assertOwnership.js';
 import { serial, generate } from '../modules/applications/applications.service.js';
 import { run } from '../modules/automation/automation.service.js';
+import { assertAutoApply, autoApplyOff } from '../modules/automation/killSwitch.js';
+import { env } from '../config/env.js';
 import { score } from '../modules/matching/matching.service.js';
 import { syncOne, syncAll } from '../modules/job-sources/sources.service.js';
 import { envelope, record, schemas, stored } from './tasks.js';
@@ -27,6 +29,7 @@ export async function dispatch(userId: string, name: QueueName, raw: unknown, re
       await generate(userId, schemas.APPLICATION_PREP.parse(raw));
       break;
     case QueueName.BROWSER_AUTOMATION: {
+      assertAutoApply();
       const request = schemas.BROWSER_AUTOMATION.parse(raw);
       if (!revision || !request.modeOverride)
         throw new AppError(409, 'MISSING_REVIEW', 'Review this draft before scheduling again.');
@@ -88,6 +91,12 @@ export async function processTask(
       return;
     }
     if (!['QUEUED', 'DELAYED'].includes(row.status)) return;
+    // A browser run queued before the switch was turned off is refused, never executed.
+    if (name === QueueName.BROWSER_AUTOMATION && !env.ENABLE_AUTO_APPLY) {
+      const { message, code } = autoApplyOff();
+      await record(tx, ref, 'FAILED', `${message} (${code})`, attempt);
+      return;
+    }
     const p = await tx.jobPreference.findUnique({ where: { userId } });
     assertOwnership(userId, p);
     if (p.automationState !== 'ACTIVE') {

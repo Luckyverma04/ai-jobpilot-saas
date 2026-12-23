@@ -48,6 +48,13 @@ import {
   NotificationListResponseSchema,
 } from '@jobpilot/shared';
 import { env } from '../src/config/env.js';
+// Browser automation is off by default. This suite exercises it, so switch it on here only.
+beforeAll(() => {
+  env.ENABLE_AUTO_APPLY = true;
+});
+afterAll(() => {
+  env.ENABLE_AUTO_APPLY = false;
+});
 import { execute } from '../src/modules/automation/browser.js';
 vi.mock('../src/modules/automation/browser.js', () => ({ execute: vi.fn() }));
 const dashboard = '/api/v1/analytics/dashboard';

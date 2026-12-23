@@ -14,6 +14,14 @@ import { resumeCheckpoint } from '../src/modules/ai/checkpoints.js';
 import { processTask } from '../src/queues/processor.js';
 import { allowPersonalAi, setApproval } from './aiPrivacyHarness.js';
 
+// Browser automation is off by default. This suite exercises it, so switch it on here only.
+beforeAll(() => {
+  env.ENABLE_AUTO_APPLY = true;
+});
+afterAll(() => {
+  env.ENABLE_AUTO_APPLY = false;
+});
+
 let db: PrismaClient;
 let pg: PGlite;
 let server: PGLiteSocketServer;

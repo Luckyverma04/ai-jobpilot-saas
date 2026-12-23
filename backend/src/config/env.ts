@@ -180,6 +180,8 @@ const envSchema = z
       z.string().email().optional(),
     ),
     MAX_RESUME_SIZE_MB: intFlag(1, 25, 5),
+    // Kill switch for browser automation. Off unless explicitly enabled.
+    ENABLE_AUTO_APPLY: boolFlag('false'),
     S3_ENDPOINT: z
       .string()
       .trim()

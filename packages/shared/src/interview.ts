@@ -55,6 +55,8 @@ export const InterviewFeaturesSchema = z.strictObject({
   maxQuestions: z.number().int().min(1).max(20),
   maxAnswerLength: z.number().int().min(200).max(12000),
   maxSessionMinutes: z.number().int().min(5).max(120),
+  // App-wide flag served with these features so navigation can hide browser automation.
+  autoApplyEnabled: z.boolean().default(false),
 });
 export type InterviewFeaturesDto = z.infer<typeof InterviewFeaturesSchema>;
 
