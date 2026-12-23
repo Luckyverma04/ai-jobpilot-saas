@@ -106,6 +106,7 @@ export default function InterviewJobPrepPage() {
     isLoading: featuresLoading,
     isError: featuresError,
     refetch: refetchFeatures,
+    isFetching: featuresFetching,
   } = useInterviewFeatures();
 
   const canLoad = Boolean(user?.emailVerified && features?.prepEnabled);
@@ -113,6 +114,7 @@ export default function InterviewJobPrepPage() {
     data: dashboard,
     isError: dashboardError,
     refetch: refetchDashboard,
+    isFetching: dashboardFetching,
   } = useInterviewDashboard(canLoad);
   const {
     data: report,
@@ -120,6 +122,7 @@ export default function InterviewJobPrepPage() {
     isError: reportError,
     error: reportErrObj,
     refetch: refetchReport,
+    isFetching: reportFetching,
   } = useJobPrepReport(canLoad, jobId, resumeIdParam);
 
   const generatePrep = useGenerateJobPrep(jobId);
@@ -153,6 +156,7 @@ export default function InterviewJobPrepPage() {
       <PageError
         title="Interview Preparation unavailable"
         message="Could not load interview feature configuration."
+        retrying={featuresFetching}
         onRetry={() => void refetchFeatures()}
       />
     );
@@ -452,6 +456,7 @@ export default function InterviewJobPrepPage() {
                 {dashboardError ? (
                   <ErrorState
                     title="Could not load your recent prep sets"
+                    retrying={dashboardFetching}
                     onRetry={() => void refetchDashboard()}
                   />
                 ) : jobSets.length === 0 ? (
@@ -506,6 +511,7 @@ export default function InterviewJobPrepPage() {
                   : 'The job listing may be private, removed, or temporarily unreachable.',
               )
             }
+            retrying={reportFetching}
             onRetry={() => void refetchReport()}
           />
           <Button asChild variant="outline">

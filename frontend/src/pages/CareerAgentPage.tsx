@@ -1,5 +1,4 @@
-import { ErrorState } from '@/components/ui/States';
-import { EmptyState } from '@/components/ui/States';
+import { EmptyState, ErrorState } from '@/components/ui/States';
 import { DeterministicNotice, FallbackText } from '@/components/privacy/DeterministicNotice';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -472,21 +471,23 @@ export function CareerAgentPage() {
                 onClick={() => setTab(key)}
               >
                 <Icon size={15} />
-      {failedQueries.length > 0 && (
-        <ErrorState
-          title="Could not load parts of your Career Agent"
-          error={failedQueries[0]?.error}
-          onRetry={() => {
-            for (const failed of failedQueries) void failed.refetch();
-          }}
-        />
-      )}
                 {label}
               </Button>
             ))}
           </div>
         }
       />
+
+      {failedQueries.length > 0 && (
+        <ErrorState
+          title="Could not load parts of your Career Agent"
+          error={failedQueries[0]?.error}
+          retrying={failedQueries.some((q) => q.isFetching)}
+          onRetry={() => {
+            for (const failed of failedQueries) void failed.refetch();
+          }}
+        />
+      )}
 
       {tab === 'chat' && (
         <div className="grid gap-5 lg:grid-cols-[270px_minmax(0,1fr)]">

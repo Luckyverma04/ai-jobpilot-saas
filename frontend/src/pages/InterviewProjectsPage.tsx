@@ -55,6 +55,7 @@ export default function InterviewProjectsPage() {
     isLoading: featuresLoading,
     isError: featuresError,
     refetch: refetchFeatures,
+    isFetching: featuresFetching,
   } = useInterviewFeatures();
 
   const canLoad = Boolean(user?.emailVerified && features?.prepEnabled);
@@ -63,6 +64,7 @@ export default function InterviewProjectsPage() {
     isLoading: listLoading,
     isError: listError,
     refetch: refetchList,
+    isFetching: listFetching,
   } = useProjectDeepDives(canLoad);
 
   const generateMutation = useGenerateProjectDeepDive();
@@ -101,6 +103,7 @@ export default function InterviewProjectsPage() {
       <PageError
         title="Project Deep Dive unavailable"
         message="Could not load interview feature configuration."
+        retrying={featuresFetching}
         onRetry={() => void refetchFeatures()}
       />
     );
@@ -507,6 +510,7 @@ export default function InterviewProjectsPage() {
         <ErrorState
           title="Could not load your project guides"
           retryLabel="Retry loading guides"
+          retrying={listFetching}
           onRetry={() => void refetchList()}
         />
       ) : guides.length === 0 ? (

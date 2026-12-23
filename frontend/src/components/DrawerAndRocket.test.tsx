@@ -203,6 +203,9 @@ describe('InterviewSubNav drawer & primary strip', () => {
       modules('Practice modules').getByRole('link', { name: /^Mock Interview/ }),
     ).toBeInTheDocument();
     expect(modules('Progress modules').getByRole('link', { name: /^Analytics/ })).toBeInTheDocument();
+    // Rows already sit under their section heading, so they carry no group badge.
+    for (const link of modules('Prepare modules').getAllByRole('link'))
+      expect(within(link).queryByText(/^(Prepare|Practice|Progress)$/)).toBeNull();
   });
 });
 

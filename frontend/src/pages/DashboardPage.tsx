@@ -1,5 +1,4 @@
-import { ErrorState } from '@/components/ui/States';
-import { EmptyState } from '@/components/ui/States';
+import { EmptyState, ErrorState } from '@/components/ui/States';
 import { OnboardingCard } from '@/components/OnboardingCard';
 import { ToolDrawer } from '@/components/ToolDrawer';
 import { useInterviewFeatures } from '@/components/interview/useInterview';

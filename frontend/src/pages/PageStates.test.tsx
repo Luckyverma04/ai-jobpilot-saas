@@ -1,6 +1,6 @@
 // Every page, three ways: all requests fail, only page data fails, and requests never finish.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -67,7 +67,7 @@ const PAGES: Row[] = [
   ['/admin/ingestion', <IngestionPage />],
   ...INTERVIEW,
 ];
-// n/a rows, with the reason:
+// n/a rows for the loading check, with the reason:
 // - /settings is an account form drawn from the session; no request has to succeed to use it.
 const NO_REQUIRED_DATA = new Set(['/settings']);
 
@@ -107,13 +107,18 @@ function open([path, element, route]: Row) {
   );
 }
 
+const RETRY = { name: /retry|try again/i };
+
 async function expectRetryableError() {
   await waitFor(() => {
-    expect(screen.queryAllByRole('alert').length).toBeGreaterThan(0);
-    expect(
-      screen.queryAllByRole('button', { name: /retry|try again|reload/i }).length,
-    ).toBeGreaterThan(0);
+    const retryable = screen
+      .queryAllByRole('alert')
+      .filter((alert) => within(alert).queryAllByRole('button', RETRY).length > 0);
+    expect(retryable.length).toBeGreaterThan(0);
   });
+  expect(
+    document.querySelectorAll('[role=tab] [role=alert], button [role=alert]'),
+  ).toHaveLength(0);
   expect(screen.queryByText('This page could not load')).toBeNull();
 }
 
@@ -138,7 +143,7 @@ afterEach(() => {
 });
 
 describe('every request fails', () => {
-  it.each(PAGES.filter(([path]) => !NO_REQUIRED_DATA.has(path)))(
+  it.each(PAGES)(
     '%s shows an error with a retry',
     async (...row) => {
       vi.stubGlobal('fetch', vi.fn(async () => fail()));
@@ -192,4 +197,69 @@ it('a failed mock session list is an error, not an empty history', async () => {
   open(['/interview/mock', <InterviewMockPage />]);
   expect(await screen.findByText('Could not load your mock sessions')).toBeInTheDocument();
   expect(screen.queryByText(/No mock interview sessions recorded yet/)).toBeNull();
+});
+
+const calls = (fetch: ReturnType<typeof vi.fn>, path: string) =>
+  fetch.mock.calls.filter(([input]) => String(input).includes(path)).length;
+
+it('retrying the mock session list requests it again', async () => {
+  const fetch = vi.fn(async (input: RequestInfo | URL) =>
+    String(input).includes('/interview/features')
+      ? reply(200, { success: true, data: FEATURES })
+      : fail(),
+  );
+  vi.stubGlobal('fetch', fetch);
+  open(['/interview/mock', <InterviewMockPage />]);
+  const title = await screen.findByText('Could not load your mock sessions');
+  const before = calls(fetch, '/interview/sessions');
+  fireEvent.click(within(title.closest<HTMLElement>('[role=alert]')!).getByRole('button', RETRY));
+  await waitFor(() => expect(calls(fetch, '/interview/sessions')).toBeGreaterThan(before));
+});
+
+it('retrying billing invoices requests them again', async () => {
+  const now = new Date().toISOString();
+  const overview = {
+    sandbox: true,
+    availablePlans: [],
+    providers: { stripeEnabled: false, razorpayEnabled: false },
+    recentCreditEvents: [],
+    subscription: { planCode: 'FREE', status: 'ACTIVE', currentPeriodEnd: now },
+    usage: {
+      dailyApplicationsUsed: 0,
+      maxApplicationsPerDay: 10,
+      aiCreditsRemaining: 25,
+      monthlyUsed: 0,
+      bonusRemaining: 0,
+      dailyResetAt: now,
+    },
+  };
+  const fetch = vi.fn(async (input: RequestInfo | URL) =>
+    String(input).includes('/billing/overview')
+      ? reply(200, { success: true, data: overview })
+      : fail(),
+  );
+  vi.stubGlobal('fetch', fetch);
+  open(['/billing', <Billing />]);
+  const title = await screen.findByText('Could not load invoices');
+  const before = calls(fetch, 'invoices');
+  fireEvent.click(within(title.closest<HTMLElement>('[role=alert]')!).getByRole('button', RETRY));
+  await waitFor(() => expect(calls(fetch, 'invoices')).toBeGreaterThan(before));
+});
+
+it('shows one Career Agent error outside the tabs, and retry keeps the tab', async () => {
+  const fetch = vi.fn(async (_input: RequestInfo | URL) => fail());
+  vi.stubGlobal('fetch', fetch);
+  open(['/agent', <CareerAgentPage />]);
+  await screen.findByText('Could not load parts of your Career Agent');
+  await waitFor(() => expect(calls(fetch, '/agent/')).toBeGreaterThanOrEqual(4));
+  const alerts = screen.getAllByRole('alert');
+  expect(alerts).toHaveLength(1);
+  expect(document.querySelector('[role=tab] [role=alert]')).toBeNull();
+  const selected = () =>
+    screen.getAllByRole('tab').map((tab) => tab.getAttribute('aria-selected'));
+  const tabs = selected();
+  const before = calls(fetch, '/agent/');
+  fireEvent.click(within(alerts[0]!).getByRole('button', RETRY));
+  await waitFor(() => expect(calls(fetch, '/agent/')).toBeGreaterThan(before));
+  expect(selected()).toEqual(tabs);
 });

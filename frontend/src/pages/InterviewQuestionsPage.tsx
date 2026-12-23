@@ -1,7 +1,7 @@
 import { EmptyState, PageError, PageLoading } from '@/components/ui/States';
 import { FallbackText } from '@/components/privacy/DeterministicNotice';
 import { ToolDrawer } from '@/components/ToolDrawer';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type {
   InterviewDifficulty,
@@ -59,6 +59,7 @@ export default function InterviewQuestionsPage() {
     isLoading: featuresLoading,
     isError: featuresError,
     refetch: refetchFeatures,
+    isFetching: featuresFetching,
   } = useInterviewFeatures();
 
   const canLoad = Boolean(user?.emailVerified && features?.prepEnabled);
@@ -97,6 +98,8 @@ export default function InterviewQuestionsPage() {
   const [resumeFilter, setResumeFilter] = useState('');
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
 
+  const generateStart = useRef<HTMLSelectElement>(null);
+
   const [banner, setBanner] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -105,6 +108,7 @@ export default function InterviewQuestionsPage() {
     isLoading: questionsLoading,
     isError: questionsError,
     refetch: refetchQuestions,
+    isFetching: questionsFetching,
   } = useInterviewQuestions(canLoad, {
     search,
     topic: topicFilter,
@@ -128,6 +132,7 @@ export default function InterviewQuestionsPage() {
         title="Question bank unavailable"
         message="Could not load your interview questions."
         retryLabel="Try again"
+        retrying={featuresFetching || questionsFetching}
         onRetry={() => {
           void refetchFeatures();
           if (canLoad) void refetchQuestions();
@@ -263,6 +268,7 @@ export default function InterviewQuestionsPage() {
                 <label className="block space-y-1 text-xs">
                   <span className="font-medium text-muted-foreground">Preparation profile</span>
                   <select
+                    ref={generateStart}
                     aria-label="Preparation profile"
                     value={activeProfile?.id ?? ''}
                     onChange={(e) => {
@@ -560,8 +566,16 @@ export default function InterviewQuestionsPage() {
           className="py-8"
           title="No matching interview questions yet. Generate a set above to start practicing."
           action={
-            <Button asChild size="sm" variant="outline">
-              <Link to="/interview">Review your preparation profile</Link>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                generateStart.current?.scrollIntoView?.({ block: 'center' });
+                generateStart.current?.focus({ preventScroll: true });
+              }}
+            >
+              Go to the question generator
             </Button>
           }
         />

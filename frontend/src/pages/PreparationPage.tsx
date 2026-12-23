@@ -21,13 +21,21 @@ import { PageHeader } from '@/components/ui/PagePrimitives';
 const panel = 'rounded-2xl border border-border bg-card p-5 sm:p-6 shadow-sm space-y-4';
 const field = 'field';
 const link = 'font-semibold text-primary hover:underline underline-offset-4';
-function Failure({ error, retry }: { error: Error; retry?: () => void }) {
+function Failure({
+  error,
+  retry,
+  label = 'Retry',
+}: {
+  error: Error;
+  retry?: () => void;
+  label?: string;
+}) {
   return (
     <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-destructive">
       {error.message}{' '}
       {retry && (
         <button className={link} onClick={retry}>
-          Retry
+          {label}
         </button>
       )}
     </div>
@@ -89,7 +97,7 @@ function Roadmap() {
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return (
     <>
-      {save.error && <Failure error={save.error} retry={refresh} />}
+      {save.error && <Failure error={save.error} retry={refresh} label="Refresh" />}
       {(!plan || show) && (
         <form
           className={panel}
@@ -684,6 +692,7 @@ export default function PreparationPage() {
       <PageError
         title="Practice tools unavailable"
         message={flags.error.message}
+        retrying={flags.isFetching}
         onRetry={() => void flags.refetch()}
       />
     );

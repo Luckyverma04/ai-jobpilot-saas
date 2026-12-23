@@ -130,6 +130,7 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
       <PageError
         title="Progress unavailable"
         message="Could not load interview feature configuration."
+        retrying={features.isFetching}
         onRetry={() => void features.refetch()}
       />
     );
