@@ -1,8 +1,9 @@
 import { useEffect, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import type { LegalDetails } from '@jobpilot/shared';
 import { Brand } from '@/components/Brand';
 import { LegalLinks } from '@/components/LegalLinks';
+import { SITE_URL } from '@/config/site';
 
 export function LegalLayout({
   title,
@@ -13,6 +14,17 @@ export function LegalLayout({
   legal: LegalDetails;
   children: ReactNode;
 }) {
+  const { pathname } = useLocation();
+  // Each legal page is its own canonical URL, not a copy of the home page.
+  useEffect(() => {
+    const link = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!link) return;
+    const before = link.href;
+    link.href = SITE_URL + pathname;
+    return () => {
+      link.href = before;
+    };
+  }, [pathname]);
   useEffect(() => {
     const before = document.title;
     document.title = title + ' — ' + legal.productName;

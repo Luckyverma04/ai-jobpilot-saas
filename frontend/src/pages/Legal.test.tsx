@@ -182,3 +182,22 @@ it('asks for the password before downloading, without silently refreshing the se
   expect(calls).toEqual(['/api/v1/profile/export', '/api/v1/auth/login', '/api/v1/profile/export']);
   expect(click).toHaveBeenCalledTimes(1);
 });
+
+it('gives each legal page its own canonical address and restores the home one after', () => {
+  const link = document.createElement('link');
+  link.rel = 'canonical';
+  link.href = 'https://ai-jobpilot-saas.vercel.app/';
+  document.head.append(link);
+  try {
+    for (const path of Object.keys(LEGAL_PAGES) as (keyof typeof LEGAL_PAGES)[]) {
+      const Page = LEGAL_PAGES[path];
+      cleanup();
+      mount(<Page />, path);
+      expect(link.href).toBe('https://ai-jobpilot-saas.vercel.app' + path);
+    }
+    cleanup();
+    expect(link.href).toBe('https://ai-jobpilot-saas.vercel.app/');
+  } finally {
+    link.remove();
+  }
+});
