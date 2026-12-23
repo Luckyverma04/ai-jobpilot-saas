@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import { logout, useSession } from '@/api/client';
 import { Brand } from '@/components/Brand';
+import { LegalLinks } from '@/components/LegalLinks';
+import { TermsBanner } from '@/components/privacy/TermsBanner';
 import { Sheet } from '@/components/ResultTools';
 import { UsageMeter, useUsageMeter } from '@/components/UsageMeter';
 import { ActivityTracker } from '@/components/Workspace';
@@ -582,6 +584,7 @@ function AccountShell({ children }: { children: ReactNode }) {
         >
           <WorkflowActionContext.Provider value={renderWorkflowTrigger}>
             <div className="space-y-6">
+              <TermsBanner />
               {onInterview && location.pathname !== '/interview' && (
                 <nav aria-label="Breadcrumb" className="text-sm text-muted-foreground">
                   <NavLink to="/interview" className="font-medium hover:underline">
@@ -600,6 +603,9 @@ function AccountShell({ children }: { children: ReactNode }) {
             </div>
           </WorkflowActionContext.Provider>
         </main>
+        <footer className="border-t border-border/60 px-4 py-2 text-muted-foreground sm:px-6">
+          <LegalLinks className="mx-auto max-w-7xl" />
+        </footer>
       </div>
     </div>
   );

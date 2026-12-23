@@ -223,7 +223,9 @@ export async function authorized(
     if (
       !(error instanceof ApiClientError) ||
       error.status !== 401 ||
-      error.code === 'INVALID_PASSWORD'
+      error.code === 'INVALID_PASSWORD' ||
+      // Refreshing cannot satisfy this one: the password has to be typed again.
+      error.code === 'REAUTH_REQUIRED'
     ) {
       throw error;
     }

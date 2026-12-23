@@ -1,4 +1,5 @@
 import { AiPrivacySettings } from '@/components/privacy/AiPrivacySettings';
+import { DataExport } from '@/components/privacy/DataExport';
 import { Link } from 'react-router-dom';
 import { LogoutButton } from '@/components/WorkspaceTools';
 import { PracticePreferences } from '@/components/interview/PracticePreferences';
@@ -529,6 +530,7 @@ export function SettingsPage() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <AiPrivacySettings />
+        <DataExport />
 
         <Section
           title="Account & verification"
