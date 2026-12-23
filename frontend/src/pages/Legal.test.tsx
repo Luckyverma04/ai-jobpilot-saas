@@ -87,6 +87,13 @@ it('leaves pending details out and shows them only once they are set', () => {
   expect(view('/terms')).toContain('Paid plans are not yet available.');
   expect(view('/refunds')).toContain('within 7 days of the first payment');
   expect(view('/privacy')).toContain('at least 18 years old');
+  const privacy = document.body.textContent!;
+  expect(privacy).toContain('only if the administrator switches it on');
+  expect(privacy).toContain('without its query');
+  expect(privacy).toContain(
+    'CV text, form contents, cookies, headers, tokens and email addresses are removed first',
+  );
+  expect(privacy).not.toContain('Sentry is not in use');
   const set: LegalDetails = {
     ...LEGAL,
     jurisdiction: 'Sample City',

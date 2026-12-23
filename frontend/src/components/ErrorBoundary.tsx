@@ -1,8 +1,12 @@
 import { Component, type ReactNode } from 'react';
+import { reportError } from '@/monitoring/report';
 export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   override state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
+  }
+  override componentDidCatch(error: unknown) {
+    reportError(error);
   }
   override render() {
     if (!this.state.failed) return this.props.children;

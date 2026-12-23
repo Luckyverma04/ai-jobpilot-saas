@@ -79,7 +79,7 @@ export function PrivacyPage({ legal = LEGAL }: { legal?: LegalDetails }) {
             'Cache and rate limiting: Upstash Redis.',
             'AI services: Google Gemini, Groq and OpenRouter, subject to the AI rules above. The software also supports OpenAI, Together, DeepSeek and Mistral, which receive nothing unless an administrator sets them up.',
             'Connected accounts: Google and GitHub, only if you connect them.',
-            'Error monitoring: Sentry is not in use at present. It will be used only if it is switched on.',
+            'Error monitoring: optional, using Sentry, and only if the administrator switches it on. Then only technical error details are sent: the error type, a shortened message, the place in the code and the page or request path without its query. CV text, form contents, cookies, headers, tokens and email addresses are removed first; the message is also cut to one line and filtered, although no automatic filter is perfect. A report from your browser goes to Sentry directly, so it sees your IP address and browser type when receiving it; we ask it not to store the IP address.',
             legal.livePayments
               ? 'Payments: the payment provider shown at checkout.'
               : 'Payments: paid plans are not yet available, so no payment provider receives your data.',
