@@ -48,7 +48,7 @@ beforeAll(async () => {
   const account = (
     await api
       .post('/api/v1/auth/signup')
-      .send({ email: 'off@example.org', fullName: 'Test User', password: 'test-only-password' })
+      .send({ email: 'off@example.org', fullName: 'Test User', password: 'test-only-password', acceptedTerms: true, termsVersion: '2026-12-v1' })
       .expect(201)
   ).body.data;
   userId = account.user.id;

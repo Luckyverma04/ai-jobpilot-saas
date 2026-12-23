@@ -76,7 +76,7 @@ it('reads billing without the lock, and still applies a due daily reset', async 
   const session = (
     await api
       .post('/api/v1/auth/signup')
-      .send({ email: 'snapshot@example.org', fullName: 'Test User', password: 'test-only-password' })
+      .send({ email: 'snapshot@example.org', fullName: 'Test User', password: 'test-only-password', acceptedTerms: true, termsVersion: '2026-12-v1' })
       .expect(201)
   ).body.data;
   const userId = session.user.id as string;

@@ -12,6 +12,7 @@ import { actor, rotate, cookie, getCookieOptions, sendSession, denied } from './
 import { signup, login, consume, startRecovery } from './auth.service.js';
 
 import { endpoint } from '../../utils/endpoint.js';
+import { termsAccepted } from '../profiles/terms.js';
 
 export const postSignup = endpoint(
   async (req, res) => sendSession(res, await signup(req, SignupSchema.parse(req.body))),
@@ -20,7 +21,10 @@ export const postSignup = endpoint(
 export const postLogin = endpoint(async (req, res) =>
   sendSession(res, await login(req, LoginSchema.parse(req.body))),
 );
-export const getMe = endpoint(async (req) => actor(req));
+export const getMe = endpoint(async (req) => ({
+  ...actor(req),
+  termsAccepted: await termsAccepted(actor(req).id),
+}));
 export const postRefresh = endpoint(async (req, res) => {
   const result = await rotate(req);
   if (!result) throw denied();

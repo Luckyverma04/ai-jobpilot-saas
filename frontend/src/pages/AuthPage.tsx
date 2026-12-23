@@ -9,6 +9,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation } from '@tanstack/react-query';
 import { Brand } from '@/components/Brand';
+import { LegalLinks } from '@/components/LegalLinks';
 import { SceneArt } from '@/components/layout/PageBackground';
 import {
   AuthSessionSchema,
@@ -18,6 +19,7 @@ import {
   ForgotPasswordSchema,
   VerifyEmailSchema,
   ResetPasswordSchema,
+  LEGAL,
 } from '@jobpilot/shared';
 import {
   logoutUnconfirmed,
@@ -37,6 +39,8 @@ const actions = {
   'verify-email': ['Confirm your email', 'Verify email', VerifyEmailSchema],
 } as const;
 type Mode = keyof typeof actions;
+/** Text fields, plus the two signup checkboxes. */
+type Values = Record<string, string | boolean>;
 export function AuthPage({ mode }: { mode: Mode }) {
   const { hash } = useLocation();
   const user = useSession();
@@ -58,15 +62,17 @@ function AuthForm({ mode, hash }: { mode: Mode; hash: string }) {
     register,
     handleSubmit,
     formState: { errors },
-  } = useForm<Record<string, string>>({
-    resolver: zodResolver(schema as z.ZodType<Record<string, string>, Record<string, string>>),
+  } = useForm<Values>({
+    resolver: zodResolver(schema as z.ZodType<Values, Values>),
     defaultValues:
       mode === 'verify-email' || mode === 'reset-password'
         ? { token: new URLSearchParams(hash.slice(1)).get('token') ?? '' }
-        : {},
+        : mode === 'signup'
+          ? { acceptedTerms: false, aiConsent: false, termsVersion: LEGAL.version }
+          : {},
   });
   const action = useMutation({
-    mutationFn: async (data: Record<string, string>) => {
+    mutationFn: async (data: Values) => {
       const result = await publicPost(mode, data);
       if (mode === 'login' || mode === 'signup') {
         const session = AuthSessionSchema.parse(result);
@@ -152,6 +158,36 @@ function AuthForm({ mode, hash }: { mode: Mode; hash: string }) {
                   )}
                 </label>
               ))}
+              {mode === 'signup' && (
+                <div className="space-y-3 text-sm">
+                  <label className="flex items-start gap-3">
+                    <input type="checkbox" className="mt-1" {...register('acceptedTerms')} />
+                    <span>
+                      I agree to the{' '}
+                      <Link className="text-primary underline" to="/terms" target="_blank">
+                        Terms
+                      </Link>{' '}
+                      and{' '}
+                      <Link className="text-primary underline" to="/privacy" target="_blank">
+                        Privacy Policy
+                      </Link>
+                      , and I am at least {LEGAL.minimumAge} years old
+                    </span>
+                  </label>
+                  {errors.acceptedTerms && (
+                    <span role="alert" className="block text-xs text-destructive">
+                      {errors.acceptedTerms.message}
+                    </span>
+                  )}
+                  <label className="flex items-start gap-3 text-muted-foreground">
+                    <input type="checkbox" className="mt-1" {...register('aiConsent')} />
+                    <span>
+                      Optional: allow approved AI providers to process my personal data (CV, profile
+                      and answers). You can change this in Settings.
+                    </span>
+                  </label>
+                </div>
+              )}
               {errors.token && (
                 <p role="alert" className="text-sm text-destructive">
                   Invalid link. Open the complete link from your email.
@@ -184,6 +220,7 @@ function AuthForm({ mode, hash }: { mode: Mode; hash: string }) {
             )}
           </div>
         </section>
+        <LegalLinks className="mt-4 justify-center text-muted-foreground" />
       </div>
     </main>
   );

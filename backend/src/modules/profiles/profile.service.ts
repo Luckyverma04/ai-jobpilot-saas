@@ -194,9 +194,12 @@ export async function remove(userId: string) {
     },
     { timeout: 20000 },
   );
-  // Outside the transaction: the table may not exist yet while its migration is pending.
+  // Outside the transaction: these tables may not exist yet while their migrations are pending.
   await db()
     .userAiConsent.deleteMany({ where: { userId } })
+    .catch(() => {});
+  await db()
+    .userTermsAcceptance.deleteMany({ where: { userId } })
     .catch(() => {});
   await afterCommit(db(), userId);
 }

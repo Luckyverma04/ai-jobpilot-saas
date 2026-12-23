@@ -11,7 +11,15 @@ const password = z
 const token = z.string().regex(/^[a-f0-9]{64}$/, 'Invalid link');
 export const ForgotPasswordSchema = z.object({ email }).strict();
 export const LoginSchema = ForgotPasswordSchema.extend({ password: z.string().min(1).max(72) });
-export const SignupSchema = LoginSchema.extend({ fullName: text, password });
+export const SignupSchema = LoginSchema.extend({
+  fullName: text,
+  password,
+  acceptedTerms: z.literal(true, { message: 'Accept the Terms and Privacy Policy to continue' }),
+  termsVersion: z.string().max(32),
+  /** Optional, off by default: the same consent as Settings, "AI and your personal data". */
+  aiConsent: z.boolean().optional(),
+});
+export const AcceptTermsSchema = z.strictObject({ termsVersion: z.string().max(32) });
 export const VerifyEmailSchema = z.object({ token }).strict();
 export const ResetPasswordSchema = VerifyEmailSchema.extend({ password });
 export const ChangePasswordSchema = z
@@ -26,6 +34,8 @@ export const AuthUserSchema = z.object({
   accountStatus: z.nativeEnum(AccountStatus),
   emailVerified: z.boolean(),
   isAdmin: z.boolean().optional(),
+  /** Sent by GET /auth/me only: the current policy version has been accepted. */
+  termsAccepted: z.boolean().optional(),
 });
 export const AuthSessionSchema = z.object({ user: AuthUserSchema, accessToken: z.string().min(1) });
 export type AuthUserDto = z.infer<typeof AuthUserSchema>;

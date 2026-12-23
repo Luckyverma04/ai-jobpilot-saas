@@ -111,6 +111,7 @@ model User {
 
   @@index([deletedAt])
   aiConsent UserAiConsent?
+  termsAcceptance UserTermsAcceptance?
 }
 
 model WorkspaceActivity {
@@ -2158,6 +2159,14 @@ model UserAiConsent {
   consentedAt DateTime
   version     String   @db.VarChar(32)
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// A separate table, not User columns: existing User reads keep working before the migration runs.
+model UserTermsAcceptance {
+  userId     String   @id @db.Uuid
+  version    String   @db.VarChar(32)
+  acceptedAt DateTime
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model AiPersonalDataApproval {

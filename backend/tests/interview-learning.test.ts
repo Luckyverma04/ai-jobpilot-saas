@@ -52,7 +52,7 @@ const password = "test-only-password";
 const signup = (email: string) =>
   api
     .post("/api/v1/auth/signup")
-    .send({ email, fullName: "Interview User", password })
+    .send({ email, fullName: "Interview User", password, acceptedTerms: true, termsVersion: '2026-12-v1' })
     .expect(201);
 
 beforeEach(() => {

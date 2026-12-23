@@ -8,7 +8,12 @@ import {
   ExperienceSchema,
   AiPrivacyStatusSchema,
   UpdateAiPrivacySchema,
+  AcceptTermsSchema,
 } from '@jobpilot/shared';
+import { asyncHandler } from '../../utils/asyncHandler.js';
+import { logger } from '../../config/logger.js';
+import { acceptTerms } from './terms.js';
+import { writeExport } from './export.service.js';
 import { privacyStatus, setAiConsent } from '../ai/privacy.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { db, actor, lock, cookie, options } from '../auth/session.js';
@@ -33,6 +38,32 @@ export const putAiPrivacy = endpoint(async (req) =>
     await setAiConsent(actor(req).id, UpdateAiPrivacySchema.parse(req.body).consent),
   ),
 );
+
+export const postAcceptTerms = endpoint(async (req) =>
+  acceptTerms(actor(req).id, AcceptTermsSchema.parse(req.body).termsVersion),
+);
+
+export const getExport = asyncHandler(async (req, res) => {
+  const name = 'jobpilot-export-' + new Date().toISOString().slice(0, 10) + '.json';
+  try {
+    await writeExport(actor(req).id, (chunk) => {
+      // Headers wait for the first chunk, so an early failure is still a normal error response.
+      if (!res.headersSent)
+        res
+          .status(200)
+          .set('Content-Type', 'application/json; charset=utf-8')
+          .set('Content-Disposition', 'attachment; filename="' + name + '"')
+          .set('Cache-Control', 'no-store');
+      res.write(chunk);
+    });
+    res.end();
+  } catch (error) {
+    if (!res.headersSent) throw error;
+    // Part of the file is already sent: break the connection so it cannot pass for complete.
+    logger.error({ requestId: req.requestId }, 'Data export failed part way');
+    res.destroy();
+  }
+});
 
 export const patchPassword = endpoint(async (req, res) => {
   await change(actor(req).id, ChangePasswordSchema.parse(req.body));

@@ -8,6 +8,8 @@ import { logger } from '../../config/logger.js';
 import { AppError } from '../../utils/AppError.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { deliver } from './mail.js';
+import { recordTerms } from '../profiles/terms.js';
+import { setAiConsent } from '../ai/privacy.js';
 import { db, hash, lock, active, issue, denied, cookie, rotate } from './session.js';
 
 const txOptions = { timeout: 15000 };
@@ -29,7 +31,8 @@ async function makeToken(tx: Prisma.TransactionClient, userId: string, type: Ver
   return token;
 }
 const mailFailure = () => logger.warn('Email delivery failed');
-export async function signup(req: Request, { email, password, fullName }: SignupDto) {
+export async function signup(req: Request, input: SignupDto) {
+  const { email, password, fullName, termsVersion, aiConsent } = input;
   const passwordHash = await bcrypt.hash(password, 12);
   const { token, result } = await db().$transaction(async (tx) => {
     const user = await tx.user.create({
@@ -40,6 +43,15 @@ export async function signup(req: Request, { email, password, fullName }: Signup
       result: await issue(tx, user, req),
     };
   }, txOptions);
+  // After the commit: a pending migration must not undo the account. A missed terms record is
+  // asked for again in the app, and a missed AI consent leaves AI off.
+  await recordTerms(result.session.user.id, termsVersion).catch(() =>
+    logger.warn('Terms acceptance was not recorded at signup'),
+  );
+  if (aiConsent)
+    await setAiConsent(result.session.user.id, true).catch(() =>
+      logger.warn('AI consent was not recorded at signup'),
+    );
   await sendVerification(result.session.user.id, email, token);
   return result;
 }

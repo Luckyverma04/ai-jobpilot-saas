@@ -15,6 +15,7 @@ declare global {
     interface Request {
       user?: AuthUserDto;
       tokenIssuedAt?: number;
+      sessionFamily?: string;
     }
   }
 }
@@ -124,6 +125,22 @@ export const requireSession = asyncHandler(async (req, _res, next) => {
   if (!user) throw denied();
   req.user = sessionUser(user);
   req.tokenIssuedAt = iat;
+  req.sessionFamily = family;
+  next();
+});
+const FRESH_LOGIN_MS = 10 * 60 * 1000;
+/**
+ * The password must have been entered in the last ten minutes. The age of the access token is not
+ * enough, because a refresh mints a new one: what counts is when this session family was created.
+ */
+export const requireFreshLogin = asyncHandler(async (req, _res, next) => {
+  const first = await db().refreshToken.findFirst({
+    where: { userId: actor(req).id, familyId: req.sessionFamily },
+    orderBy: { createdAt: 'asc' },
+    select: { createdAt: true },
+  });
+  if (!first || Date.now() - first.createdAt.getTime() >= FRESH_LOGIN_MS)
+    throw new AppError(401, 'REAUTH_REQUIRED', 'Enter your password again to continue.');
   next();
 });
 // Pending sessions can only access explicitly selected auth endpoints.

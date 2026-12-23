@@ -11,7 +11,7 @@ export function preferenceTests(database: () => PrismaClient) {
   const signup = async (email: string) => {
     const response = await api
       .post('/api/v1/auth/signup')
-      .send({ email, fullName: 'Test User', password: 'test-only-password' })
+      .send({ email, fullName: 'Test User', password: 'test-only-password', acceptedTerms: true, termsVersion: '2026-12-v1' })
       .expect(201);
     return {
       userId: response.body.data.user.id as string,

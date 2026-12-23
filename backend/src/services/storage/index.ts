@@ -36,7 +36,11 @@ const s3 =
 export interface StorageService {
   put(userId: string, v: Stored, content: Buffer): Promise<void>;
   remove(userId: string, v: Omit<Stored, 'mimeType'>): Promise<void>;
-  sign(userId: string, v: Stored): Promise<{ url: string; local: boolean; expiresIn: number }>;
+  sign(
+    userId: string,
+    v: Stored,
+    expiresIn?: number,
+  ): Promise<{ url: string; local: boolean; expiresIn: number }>;
 }
 function key(v: Omit<Stored, 'storageKey' | 'mimeType'>) {
   return [v.userId, v.resumeId, v.id + '.' + v.fileType.toLowerCase()].join('/');
@@ -85,7 +89,7 @@ export const storage: StorageService = {
       });
     else await rm(dest.path, { force: true });
   },
-  async sign(uid, v) {
+  async sign(uid, v, seconds = ttl) {
     const dest = resolve(uid, v);
     if (dest.client) {
       const url = await getSignedUrl(
@@ -95,11 +99,11 @@ export const storage: StorageService = {
           ResponseContentDisposition:
             'attachment; filename="resume.' + v.fileType.toLowerCase() + '"',
         }),
-        { expiresIn: ttl },
+        { expiresIn: seconds },
       );
-      return { url, local: false, expiresIn: ttl };
+      return { url, local: false, expiresIn: seconds };
     }
-    const expiry = Date.now() + ttl * 1000;
+    const expiry = Date.now() + seconds * 1000;
     return {
       url:
         '/api/v1/resumes/' +
@@ -111,7 +115,7 @@ export const storage: StorageService = {
         '&signature=' +
         mac(v, expiry).toString('hex'),
       local: true,
-      expiresIn: ttl,
+      expiresIn: seconds,
     };
   },
 };

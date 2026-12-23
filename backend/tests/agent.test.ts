@@ -68,7 +68,7 @@ const api = request(createApp());
 async function createVerifiedUser(email: string) {
   const signup = await api
     .post('/api/v1/auth/signup')
-    .send({ email, fullName: 'Agent Candidate', password: 'test-only-password' })
+    .send({ email, fullName: 'Agent Candidate', password: 'test-only-password', acceptedTerms: true, termsVersion: '2026-12-v1' })
     .expect(201);
   const userId = signup.body.data.user.id as string;
   await db.user.update({ where: { id: userId }, data: { emailVerified: true } });

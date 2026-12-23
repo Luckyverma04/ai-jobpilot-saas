@@ -43,7 +43,7 @@ const password = 'test-only-password';
 const signup = (email: string) =>
   api
     .post(auth + 'signup')
-    .send({ email, fullName: 'Test User', password })
+    .send({ email, fullName: 'Test User', password, acceptedTerms: true, termsVersion: '2026-12-v1' })
     .expect(201);
 it('rejects forged ownership, inverted ranges and invalid dates', () => {
   expect(

@@ -42,7 +42,7 @@ beforeAll(async () => {
   vendors = mockVendors();
   const res = await api
     .post('/api/v1/auth/signup')
-    .send({ email: 'credits@example.org', fullName: 'Test Person', password: 'test-only-password' })
+    .send({ email: 'credits@example.org', fullName: 'Test Person', password: 'test-only-password', acceptedTerms: true, termsVersion: '2026-12-v1' })
     .expect(201);
   userId = res.body.data.user.id;
   auth = { Authorization: 'Bearer ' + res.body.data.accessToken };

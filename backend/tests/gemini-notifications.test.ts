@@ -87,7 +87,7 @@ beforeEach(async () => {
 const api = request(createApp());
 const password = 'test-only-password';
 const signup = (email: string, fullName = 'Test User') =>
-  api.post('/api/v1/auth/signup').send({ email, fullName, password }).expect(201);
+  api.post('/api/v1/auth/signup').send({ email, fullName, password, acceptedTerms: true, termsVersion: '2026-12-v1' }).expect(201);
 
 it('redacts raw Gemini and Bearer secrets before any mail leaves the server', () => {
   const dirty =

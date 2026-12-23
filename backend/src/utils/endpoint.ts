@@ -129,9 +129,15 @@ export function endpoint(fn: (req: Request, res: Response) => Promise<unknown>, 
   });
 }
 
-export const limit = (n: number, localOnly = false) =>
+export const limit = (
+  n: number,
+  localOnly = false,
+  /** Defaults to 15 minutes, counted per IP address. */
+  scope: { windowMs?: number; keyGenerator?: (req: Request) => string } = {},
+) =>
   rateLimit({
-    windowMs: 15 * 60 * 1000,
+    windowMs: scope.windowMs ?? 15 * 60 * 1000,
+    ...(scope.keyGenerator ? { keyGenerator: scope.keyGenerator } : {}),
     limit: n,
     standardHeaders: 'draft-7',
     legacyHeaders: false,

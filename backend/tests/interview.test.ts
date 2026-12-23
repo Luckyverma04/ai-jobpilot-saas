@@ -50,7 +50,7 @@ afterAll(async () => {
 const api = request(createApp());
 const password = 'test-only-password';
 const signup = (email: string) =>
-  api.post('/api/v1/auth/signup').send({ email, fullName: 'Interview User', password }).expect(201);
+  api.post('/api/v1/auth/signup').send({ email, fullName: 'Interview User', password, acceptedTerms: true, termsVersion: '2026-12-v1' }).expect(201);
 
 beforeEach(() => {
   env.ENABLE_INTERVIEW_PREP = false;

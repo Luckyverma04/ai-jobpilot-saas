@@ -95,11 +95,11 @@ describe('Resumable AI checkpoints & safe recovery after Gemini key rotation', (
 
       const adminRes = await api
         .post('/api/v1/auth/signup')
-        .send({ email: 'cp-admin@example.org', fullName: 'Checkpoint Admin', password })
+        .send({ email: 'cp-admin@example.org', fullName: 'Checkpoint Admin', password, acceptedTerms: true, termsVersion: '2026-12-v1' })
         .expect(201);
       const userRes = await api
         .post('/api/v1/auth/signup')
-        .send({ email: 'cp-user@example.org', fullName: 'Candidate Two', password })
+        .send({ email: 'cp-user@example.org', fullName: 'Candidate Two', password, acceptedTerms: true, termsVersion: '2026-12-v1' })
         .expect(201);
 
       const adminId = adminRes.body.data.user.id as string;

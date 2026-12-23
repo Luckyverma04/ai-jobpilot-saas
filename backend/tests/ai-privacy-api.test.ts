@@ -34,7 +34,7 @@ afterAll(async () => {
 async function signup(email: string) {
   const res = await api
     .post('/api/v1/auth/signup')
-    .send({ email, fullName: 'Test Person', password: 'test-only-password' })
+    .send({ email, fullName: 'Test Person', password: 'test-only-password', acceptedTerms: true, termsVersion: '2026-12-v1' })
     .expect(201);
   const id = res.body.data.user.id as string;
   await db.user.update({ where: { id }, data: { emailVerified: true } });

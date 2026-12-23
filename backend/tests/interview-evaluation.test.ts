@@ -45,7 +45,7 @@ afterAll(async () => {
 const api = request(createApp());
 const password = 'test-only-password';
 const signup = (email: string) =>
-  api.post('/api/v1/auth/signup').send({ email, fullName: 'Eval Candidate', password }).expect(201);
+  api.post('/api/v1/auth/signup').send({ email, fullName: 'Eval Candidate', password, acceptedTerms: true, termsVersion: '2026-12-v1' }).expect(201);
 
 it('evaluates answers across separate rubrics, penalizes keyword stuffing, detects incorrect claims, supports retry comparison, and isolates tenants', async () => {
   const prevPrep = env.ENABLE_INTERVIEW_PREP;

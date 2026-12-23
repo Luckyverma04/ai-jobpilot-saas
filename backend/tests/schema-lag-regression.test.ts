@@ -61,6 +61,8 @@ describe('Schema lag & null-state resilience for core dashboard endpoints', () =
           email: 'lag-test@example.org',
           fullName: 'Schema Lag User',
           password: 'test-only-password',
+          acceptedTerms: true,
+          termsVersion: '2026-12-v1',
         })
         .expect(201);
 

@@ -40,7 +40,7 @@ const password = 'test-only-password';
 const signup = (email: string) =>
   api
     .post(auth + 'signup')
-    .send({ email, fullName: 'Test User', password })
+    .send({ email, fullName: 'Test User', password, acceptedTerms: true, termsVersion: '2026-12-v1' })
     .expect(201);
 it('blocks pending sessions and consumes either the OTP or link once, even concurrently', async () => {
   const account = await signup('otp@example.org');

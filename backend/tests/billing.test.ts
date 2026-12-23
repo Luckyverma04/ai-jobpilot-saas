@@ -39,7 +39,7 @@ const password = 'test-only-password';
 const signup = (email: string) =>
   api
     .post(auth + 'signup')
-    .send({ email, fullName: 'Test User', password })
+    .send({ email, fullName: 'Test User', password, acceptedTerms: true, termsVersion: '2026-12-v1' })
     .expect(201);
 
 import { createHmac } from 'node:crypto';
@@ -443,7 +443,7 @@ if (process.env.ROUTE_SMOKE === '1')
         if (r.status() >= 400) errors.push(new URL(r.url()).pathname + ' ' + r.status());
       });
       const signup = await page.request.post('/api/v1/auth/signup', {
-        data: { email: 'routes@example.org', fullName: 'Test User', password },
+        data: { email: 'routes@example.org', fullName: 'Test User', password, acceptedTerms: true, termsVersion: '2026-12-v1' },
       });
       expect(signup.status()).toBe(201);
       env.ADMIN_EMAILS = ['routes@example.org'];

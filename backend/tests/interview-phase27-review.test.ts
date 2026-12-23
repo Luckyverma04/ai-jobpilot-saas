@@ -73,7 +73,7 @@ const password = "test-only-password";
 async function verifiedUser(email: string, credits = 3) {
   const res = await api
     .post("/api/v1/auth/signup")
-    .send({ email, fullName: "Phase27 Candidate", password })
+    .send({ email, fullName: "Phase27 Candidate", password, acceptedTerms: true, termsVersion: '2026-12-v1' })
     .expect(201);
   const id = res.body.data.user.id as string;
   const token = `Bearer ${res.body.data.accessToken as string}`;
