@@ -11,6 +11,7 @@ const AppShell = lazy(async () => ({
 }));
 import { Button } from '@/components/ui/button';
 import { loadAuthPage } from '@/routes/preload';
+import { useCanonical } from '@/hooks/useCanonical';
 const AuthPage = lazy(async () => ({
   default: (await loadAuthPage()).AuthPage,
 }));
@@ -80,9 +81,13 @@ const Legal = lazy(() => import('@/pages/legal'));
 /** Public for everyone, signed in or not, with no session check. */
 const LEGAL_PATHS = new Set(['/privacy', '/terms', '/refunds', '/contact']);
 
+/** Public pages besides `/` and the legal ones that are their own canonical URL. */
+const CANONICAL_PATHS = new Set(['/help', '/demo', '/login']);
+
 export function AppRouter() {
   const { pathname } = useLocation();
   const path = pathname.toLowerCase().replace(/\/+$/, '');
+  useCanonical(CANONICAL_PATHS.has(path) ? path : null);
   return (
     <Suspense fallback={<Loader label="Opening workspace…" />}>
       {LEGAL_PATHS.has(path) ? (

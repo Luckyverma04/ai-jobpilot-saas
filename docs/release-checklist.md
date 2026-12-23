@@ -124,7 +124,7 @@ npm run build
 npm run check:bundle
 ```
 
-To measure local mobile Lighthouse scores (`performance`, `accessibility`, `best-practices`, `seo` >= 80) against the built `frontend/dist` without adding dependencies to `package.json`:
+To measure local mobile Lighthouse scores (`performance`, `accessibility`, `best-practices`, `seo` >= 80; `/` performance >= 85; median of 3 runs per route) against the built `frontend/dist` without adding dependencies to `package.json`:
 
 ```bash
 npm install --prefix test-results/lighthouse --no-save lighthouse@12
@@ -132,5 +132,5 @@ node frontend/scripts/lighthouse.mjs
 ```
 
 - Serves `frontend/dist` locally, stubs `POST /api/v1/auth/refresh` with `401` and other `/api/*` requests with `404`, and audits `/`, `/help`, and `/login` in mobile emulation.
-- Fails if any category score drops below `80`.
+- Fails if any category score drops below `80`, or `/` performance below `85`.
 - `test-results/` is gitignored and used solely as a throwaway local tool directory.

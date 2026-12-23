@@ -266,7 +266,8 @@
   initial-value: 0deg;
   inherits: false;
 }
-@media (prefers-reduced-motion: no-preference) {
+/* The beam repaints every frame, so phones and tablets get it static. */
+@media (prefers-reduced-motion: no-preference) and (min-width: 64rem) {
   .fd-beam::before {
     animation: fd-spin 6s linear infinite;
   }
