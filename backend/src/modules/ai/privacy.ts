@@ -81,8 +81,10 @@ export async function aiRoute(
   const personal = normalizeDataClass(dataClass) === 'PERSONAL';
   try {
     if (env.AI_PROVIDER === 'deterministic') return unavailable;
-    // PERSONAL decisions always re-read approvals so a revocation applies at once.
-    const config = await loadRuntimeAiConfig(personal);
+    // Preflight and status checks use the short-lived shared cache (approval changes bump the
+    // config version, which every instance checks). The actual dispatch in structuredWithMeta
+    // re-reads approvals, so a revocation still applies before any personal data is sent.
+    const config = await loadRuntimeAiConfig();
     if (personal && config.unavailable)
       return { allowed: false, reason: 'PRIVACY_CONFIG_UNAVAILABLE' };
     if (config.emergencyDisableExternalAi) return unavailable;
@@ -106,7 +108,7 @@ export async function aiRoute(
 export async function personalAiAvailable(): Promise<boolean> {
   try {
     if (env.AI_PROVIDER === 'deterministic') return false;
-    const config = await loadRuntimeAiConfig(true);
+    const config = await loadRuntimeAiConfig();
     if (config.unavailable || config.emergencyDisableExternalAi) return false;
     return config.providers.some(
       (p) =>
