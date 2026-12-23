@@ -14,7 +14,6 @@ declare global {
   namespace Express {
     interface Request {
       user?: AuthUserDto;
-      tokenIssuedAt?: number;
       sessionFamily?: string;
     }
   }
@@ -109,7 +108,7 @@ export const requireAdmin: RequestHandler = (req, _res, next) =>
     : next(new AppError(403, 'ADMIN_ONLY', 'Administrator access required'));
 export const requireSession = asyncHandler(async (req, _res, next) => {
   const header = req.get('authorization');
-  const { sub, family, iat } = verify(
+  const { sub, family } = verify(
     header?.startsWith('Bearer ') ? header.slice(7) : null,
     'access',
   );
@@ -124,22 +123,26 @@ export const requireSession = asyncHandler(async (req, _res, next) => {
   });
   if (!user) throw denied();
   req.user = sessionUser(user);
-  req.tokenIssuedAt = iat;
   req.sessionFamily = family;
   next();
 });
 const FRESH_LOGIN_MS = 10 * 60 * 1000;
 /**
- * The password must have been entered in the last ten minutes. The age of the access token is not
+ * Whether the password was entered in the last ten minutes. The age of the access token is not
  * enough, because a refresh mints a new one: what counts is when this session family was created.
  */
-export const requireFreshLogin = asyncHandler(async (req, _res, next) => {
+export async function hasFreshLogin(userId: string, family: string | undefined) {
+  // Without a family the query below would match any session of the user.
+  if (!family) return false;
   const first = await db().refreshToken.findFirst({
-    where: { userId: actor(req).id, familyId: req.sessionFamily },
+    where: { userId, familyId: family },
     orderBy: { createdAt: 'asc' },
     select: { createdAt: true },
   });
-  if (!first || Date.now() - first.createdAt.getTime() >= FRESH_LOGIN_MS)
+  return !!first && Date.now() - first.createdAt.getTime() < FRESH_LOGIN_MS;
+}
+export const requireFreshLogin = asyncHandler(async (req, _res, next) => {
+  if (!(await hasFreshLogin(actor(req).id, req.sessionFamily)))
     throw new AppError(401, 'REAUTH_REQUIRED', 'Enter your password again to continue.');
   next();
 });

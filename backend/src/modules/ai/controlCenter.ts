@@ -20,7 +20,7 @@ import {
 import { env } from '../../config/env.js';
 import { AppError } from '../../utils/AppError.js';
 import { health as redisHealth } from '../../queues/redis.js';
-import { db } from '../auth/session.js';
+import { db, hasFreshLogin } from '../auth/session.js';
 import { getConfiguredPlanAllowances } from '../billing/ledger.js';
 import {
   ALL_AI_VENDORS,
@@ -53,8 +53,10 @@ import {
   sendDailyGeminiRotationReminder,
 } from './geminiPool.js';
 
-const RECENT_AUTH_WINDOW_SECONDS = 900; // 15 minutes
-
+/**
+ * Passes with the administrator's correct password, or when this session was created by entering
+ * the password in the last ten minutes. A refreshed access token does not count.
+ */
 export async function verifyAdminSensitiveAction(
   req: Request,
   adminUserId: string,
@@ -71,10 +73,7 @@ export async function verifyAdminSensitiveAction(
     }
     return;
   }
-  const nowSec = Math.floor(Date.now() / 1000);
-  if (req.tokenIssuedAt && nowSec - req.tokenIssuedAt <= RECENT_AUTH_WINDOW_SECONDS) {
-    return;
-  }
+  if (await hasFreshLogin(adminUserId, req.sessionFamily)) return;
   throw new AppError(
     403,
     'RECENT_AUTH_REQUIRED',

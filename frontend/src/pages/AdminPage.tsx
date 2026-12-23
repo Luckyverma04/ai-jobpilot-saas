@@ -1317,7 +1317,7 @@ function AiControlCenterPanel() {
             Paid Providers Opt-in: {data.settings.paidProvidersEnabled ? 'ENABLED' : 'BLOCKED'}
           </Button>
           <label className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
-            Re-auth password (optional if recent)
+            Admin password (optional within 10 minutes of signing in)
             <input
               type="password"
               autoComplete="current-password"
