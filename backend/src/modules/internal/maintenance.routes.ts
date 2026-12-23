@@ -5,6 +5,7 @@ import { logger } from '../../config/logger.js';
 import { AppError } from '../../utils/AppError.js';
 import { endpoint, limit } from '../../utils/endpoint.js';
 import { runMaintenanceCycle } from '../job-sources/sources.service.js';
+import { sendAdminAlert } from '../monitoring/alerts.js';
 
 const digest = (value: string) => createHash('sha256').update(value).digest();
 
@@ -60,5 +61,30 @@ maintenanceRouter.all(
     } finally {
       clearTimeout(timer);
     }
+  }),
+);
+
+maintenanceRouter.all(
+  '/alert',
+  limit(10),
+  endpoint(async (req, res) => {
+    authorizeCron(req, res);
+    if (req.method !== 'POST') {
+      res.set('Allow', 'POST');
+      throw new AppError(405, 'METHOD_NOT_ALLOWED', 'Method not allowed');
+    }
+    const kind =
+      req.body && typeof req.body === 'object' && 'event' in req.body
+        ? String((req.body as { event?: unknown }).event ?? '')
+        : 'backup-failed';
+    if (kind !== 'backup-failed') {
+      throw new AppError(400, 'INVALID_ALERT_EVENT', 'Unsupported alert event');
+    }
+    const sent = await sendAdminAlert(
+      'nightly-backup',
+      'AI JobPilot: nightly database backup failed',
+      'The nightly GitHub Actions database backup workflow failed. Inspect the workflow logs in GitHub Actions and verify production/standby database health.',
+    );
+    return { notified: sent };
   }),
 );

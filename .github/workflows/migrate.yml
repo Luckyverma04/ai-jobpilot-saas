@@ -1,0 +1,85 @@
+name: Migrate production
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch, tag, or commit SHA to take migrations from'
+        required: true
+        default: 'main'
+        type: string
+      confirm:
+        description: 'Type MIGRATE to confirm running pending migrations on production'
+        required: true
+        type: string
+      allow_destructive:
+        description: 'Set to yes ONLY to permit destructive SQL (DROP/RENAME/ALTER TYPE/TRUNCATE)'
+        required: false
+        default: 'no'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-migrate
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Validate confirmation and database secret
+        env:
+          PROD_DIRECT_URL: ${{ secrets.PROD_DIRECT_URL }}
+          CONFIRM_INPUT: ${{ inputs.confirm }}
+        run: |
+          if [ "$CONFIRM_INPUT" != "MIGRATE" ]; then
+            echo "::error::Confirmation input must equal MIGRATE."
+            exit 1
+          fi
+          if [ -z "$PROD_DIRECT_URL" ]; then
+            echo "::error::PROD_DIRECT_URL secret is not set."
+            exit 1
+          fi
+          echo "::add-mask::$PROD_DIRECT_URL"
+
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies and generate Prisma client
+        run: |
+          npm ci --include=dev
+          npm run prisma:generate
+
+      - name: Guard pending migrations against destructive SQL
+        env:
+          DATABASE_URL: ${{ secrets.PROD_DIRECT_URL }}
+          DIRECT_URL: ${{ secrets.PROD_DIRECT_URL }}
+          ALLOW_DESTRUCTIVE: ${{ inputs.allow_destructive }}
+        run: node backend/scripts/check-pending-migrations.mjs
+
+      - name: Inspect pending migration status
+        env:
+          DATABASE_URL: ${{ secrets.PROD_DIRECT_URL }}
+          DIRECT_URL: ${{ secrets.PROD_DIRECT_URL }}
+        run: npx prisma migrate status --schema=backend/prisma/schema.prisma || true
+
+      - name: Deploy pending migrations
+        env:
+          DATABASE_URL: ${{ secrets.PROD_DIRECT_URL }}
+          DIRECT_URL: ${{ secrets.PROD_DIRECT_URL }}
+        run: npx prisma migrate deploy --schema=backend/prisma/schema.prisma
+
+      - name: Verify schema is up to date
+        env:
+          DATABASE_URL: ${{ secrets.PROD_DIRECT_URL }}
+          DIRECT_URL: ${{ secrets.PROD_DIRECT_URL }}
+        run: npx prisma migrate status --schema=backend/prisma/schema.prisma

@@ -314,6 +314,16 @@ aggregate counts on existing infrastructure after privacy review.
 - **Load Smoke & Backups:** `npm run load:smoke` runs local `autocannon` checks against an isolated PGlite database (`--full` via `npm run load:full`). `npm run db:backup` and `npm run db:restore-verify` enforce strict production host guards (`--i-understand` required for non-local targets; `RESTORE_VERIFY_DATABASE_URL` points only to a scratch DB).
 - **Caching & Containers:** `vercel.json` sets 1-year `immutable` caching on `/assets/(.*)` and `no-cache, no-store, must-revalidate` on `/` and `/index.html`. `docker-compose.yml` defines Postgres and Redis healthchecks alongside the `Dockerfile` `/health` probe.
 
+## Cloud Migrations & Nightly Backups (Phase 32A)
+
+- **Always run `.github/workflows/migrate.yml` ("Migrate production") with your feature branch as `ref` BEFORE merging to `main`**, because Vercel deploys automatically as soon as `main` changes. If new code reaches Vercel before its additive migration has been applied to Neon, live requests can fail against missing tables or columns.
+- Required workflow inputs for **Migrate production**:
+  - `ref`: branch or commit SHA containing the pending migration(s) (defaults to `main`)
+  - `confirm`: must be `MIGRATE`
+  - `allow_destructive`: defaults to `no`; any pending migration containing `DROP TABLE`, `DROP COLUMN`, `RENAME`, `ALTER COLUMN ... TYPE`, or `TRUNCATE` blocks the run unless explicitly overridden with `yes`.
+- Required GitHub Actions secret: `PROD_DIRECT_URL` (Neon direct connection string).
+- Nightly backups (`.github/workflows/backup.yml`) run daily at `20:47 UTC` (`02:17 IST`) and verify dumps, refresh the Supabase standby, encrypt with `age` (`BACKUP_AGE_RECIPIENT`), upload to `BACKUP_REPO` using `BACKUP_REPO_TOKEN`, prune old releases (`14` daily + `8` weekly), and notify admins via the existing `MAINTENANCE_URL` / `CRON_SECRET` alert endpoint on failure. See [docs/disaster-recovery.md](disaster-recovery.md) for the one-time setup checklist and restore steps.
+
 ## Gmail job ingestion
 
 Finds recruitment senders in an administrator's own Gmail, extracts each job, and sends a weekly digest. Page: `/admin/ingestion`.
