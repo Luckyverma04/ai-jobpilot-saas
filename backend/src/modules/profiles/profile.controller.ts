@@ -6,7 +6,10 @@ import {
   UserSkillSchema,
   EducationSchema,
   ExperienceSchema,
+  AiPrivacyStatusSchema,
+  UpdateAiPrivacySchema,
 } from '@jobpilot/shared';
+import { privacyStatus, setAiConsent } from '../ai/privacy.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { db, actor, lock, cookie, options } from '../auth/session.js';
 import { complete, update, change, remove, serialize } from './profile.service.js';
@@ -20,6 +23,15 @@ const key = (req: Request) => ({
 export const getProfile = endpoint(async (req) => complete(actor(req).id));
 export const putProfile = endpoint(async (req) =>
   update(actor(req).id, UpdateUserProfileSchema.parse(req.body)),
+);
+
+export const getAiPrivacy = endpoint(async (req) =>
+  AiPrivacyStatusSchema.parse(await privacyStatus(actor(req).id)),
+);
+export const putAiPrivacy = endpoint(async (req) =>
+  AiPrivacyStatusSchema.parse(
+    await setAiConsent(actor(req).id, UpdateAiPrivacySchema.parse(req.body).consent),
+  ),
 );
 
 export const patchPassword = endpoint(async (req, res) => {

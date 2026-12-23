@@ -7,6 +7,8 @@ profileRouter.use(requireAuth);
 profileRouter.get('/', controller.getProfile);
 profileRouter.put('/', controller.putProfile);
 profileRouter.patch('/password', limit(10), controller.patchPassword);
+profileRouter.get('/ai-privacy', controller.getAiPrivacy);
+profileRouter.put('/ai-privacy', limit(20), controller.putAiPrivacy);
 profileRouter.delete('/account', controller.deleteAccount);
 profileRouter.get('/skills', controller.getSkills);
 profileRouter.get('/skills/:id', controller.getSkillsId);

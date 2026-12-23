@@ -39,6 +39,14 @@ import {
 } from './provider.js';
 import { getEligibleCheckpointCounts } from './checkpoints.js';
 import {
+  approvalKey,
+  grantApproval,
+  loadApprovals,
+  revokeApproval,
+  type ApprovalTarget,
+} from './approvals.js';
+import { PERSONAL_NEVER } from './privacy.js';
+import {
   createGeminiPoolKeyRecord,
   listGeminiPoolOverview,
   safePoolKeyAuditSummary,
@@ -97,6 +105,51 @@ export async function recordAdminAudit(params: {
       summary: params.summary.slice(0, 300),
       metadata: (params.metadata as object) ?? undefined,
     },
+  });
+}
+
+/** Some vendors' free and default terms allow training on prompts: never approvable. */
+function assertApprovable(vendor: AiVendor, input: { personalDataApproved?: boolean }) {
+  if (input.personalDataApproved && PERSONAL_NEVER.includes(vendor))
+    throw new AppError(
+      400,
+      'PERSONAL_DATA_NOT_ALLOWED',
+      'This provider can never be approved for personal data.',
+    );
+}
+
+/** Records or withdraws an admin's approval, with its own audit entry. */
+async function applyApproval(
+  adminUserId: string,
+  target: { type: ApprovalTarget; id: string; vendor: AiVendor; keyMask: string | null },
+  input: { personalDataApproved?: boolean; personalDataTermsRef?: string | null },
+) {
+  if (input.personalDataApproved === undefined) return;
+  const approved = input.personalDataApproved;
+  const termsRef = approved ? (input.personalDataTermsRef ?? '').trim() : null;
+  await db()
+    .$transaction(async (tx) => {
+      // Locking the pool key keeps a withdrawal from racing an in-flight reservation.
+      if (target.type === 'GEMINI_KEY')
+        await tx.$queryRaw`SELECT "id" FROM "GeminiApiKey" WHERE "id"=${target.id}::uuid FOR UPDATE`;
+      if (termsRef) await grantApproval(tx, target.type, target.id, termsRef, adminUserId);
+      else
+        await tx.aiPersonalDataApproval.deleteMany({
+          where: { targetType: target.type, targetId: target.id },
+        });
+    })
+    .catch((err) => {
+      if (isMissingSchemaError(err))
+        throw new AppError(503, 'MIGRATION_PENDING', 'Apply the pending database migration first.');
+      throw err;
+    });
+  await recordAdminAudit({
+    adminUserId,
+    action: 'AI_PERSONAL_DATA_APPROVAL',
+    targetType: target.type === 'PROVIDER' ? 'AI_PROVIDER' : 'GEMINI_KEY_POOL',
+    targetId: target.id,
+    summary: `${approved ? 'Approved' : 'Withdrew approval of'} ${VENDOR_SPECS[target.vendor].name} ${target.keyMask ?? ''} for personal data`,
+    metadata: { vendor: target.vendor, keyMask: target.keyMask, termsRef, approved },
   });
 }
 
@@ -378,6 +431,7 @@ export async function getAiControlCenterOverview() {
     }),
   ]);
 
+  const approvals = await loadApprovals();
   const dbByVendor = new Map(dbConfigs.map((c) => [c.vendor, c]));
   const monthlyByVendor = new Map(
     monthlyAgg.map((m) => [m.vendor, Number((m._sum.estimatedCostUsd ?? 0).toFixed(6))]),
@@ -444,7 +498,11 @@ export async function getAiControlCenterOverview() {
         ? ('PRIMARY' as const)
         : ('BACKUP' as const);
 
+    const termsRef = approvals.get(approvalKey('PROVIDER', p.vendor)) ?? null;
     return {
+      personalDataAllowed: !PERSONAL_NEVER.includes(p.vendor),
+      personalDataApproved: termsRef !== null,
+      personalDataTermsRef: termsRef,
       vendor: p.vendor,
       name: spec.name,
       enabled: p.enabled,
@@ -566,6 +624,8 @@ export async function setProviderApiKey(
   const baseUrl =
     vendor === 'ollama' ? validateOllamaLoopbackUrl(input.baseUrl || input.apiKey) : null;
 
+  // A new credential may belong to a different project: it must be approved again.
+  await revokeApproval('PROVIDER', vendor);
   await db().aiProviderConfig.upsert({
     where: { vendor },
     create: {
@@ -630,11 +690,13 @@ export async function updateProviderConfig(
   if (
     input.enabled !== undefined ||
     input.selectedModel !== undefined ||
-    input.baseUrl !== undefined
+    input.baseUrl !== undefined ||
+    input.personalDataApproved !== undefined
   ) {
     await verifyAdminSensitiveAction(req, adminUserId, input.confirmPassword);
   }
 
+  assertApprovable(vendor, input);
   const spec = VENDOR_SPECS[vendor];
   if (
     vendor === 'openrouter' &&
@@ -655,7 +717,11 @@ export async function updateProviderConfig(
         ? null
         : undefined;
 
-  await db().aiProviderConfig.upsert({
+  // A different server is a different data processor.
+  if (vendor === 'ollama' && input.baseUrl !== undefined)
+    await revokeApproval('PROVIDER', vendor);
+
+  const saved = await db().aiProviderConfig.upsert({
     where: { vendor },
     create: {
       vendor,
@@ -690,6 +756,11 @@ export async function updateProviderConfig(
     },
   });
 
+  await applyApproval(
+    adminUserId,
+    { type: 'PROVIDER', id: vendor, vendor, keyMask: saved.keyMask },
+    input,
+  );
   await bumpConfigVersion();
   const changedFields = Object.keys(input)
     .filter((k) => k !== 'confirmPassword')
@@ -1097,6 +1168,9 @@ export async function updateGeminiPoolKey(
     keyMask = maskSecret(input.apiKey);
   }
 
+  if (keyFingerprint && keyFingerprint !== row.keyFingerprint)
+    await revokeApproval('GEMINI_KEY', keyId);
+
   await db()
     .geminiApiKey.update({
       where: { id: keyId, keyFingerprint: row.keyFingerprint },
@@ -1127,6 +1201,11 @@ export async function updateGeminiPoolKey(
       },
     })
     .catch(poolWriteError);
+  await applyApproval(
+    adminUserId,
+    { type: 'GEMINI_KEY', id: keyId, vendor: 'gemini', keyMask: keyMask ?? row.keyMask },
+    input,
+  );
 
   resetProviderCircuitBreaker('gemini');
   const [configVersion, resumable] = await Promise.all([
@@ -1165,6 +1244,7 @@ export async function deleteGeminiPoolKey(
   await db()
     .geminiApiKey.delete({ where: { id: keyId, keyFingerprint: row.keyFingerprint } })
     .catch(poolWriteError);
+  await revokeApproval('GEMINI_KEY', keyId);
   await bumpConfigVersion();
   await recordAdminAudit({
     adminUserId,

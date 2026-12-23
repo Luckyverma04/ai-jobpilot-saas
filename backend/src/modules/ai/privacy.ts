@@ -7,6 +7,7 @@
 import { PRIVACY_FALLBACK_MESSAGE, type AiPrivacyReason, type AiVendor } from '@jobpilot/shared';
 import { env } from '../../config/env.js';
 import { getPrismaClient } from '../../config/prisma.js';
+import { AppError } from '../../utils/AppError.js';
 import {
   isCoolingDown,
   isProviderConfigured,
@@ -142,4 +143,38 @@ export function assertGeneric(payload: unknown, allowedKeys: readonly string[]):
     return false;
   };
   return visit(payload);
+}
+
+/** What the signed-in user is told. Availability is a yes/no with no provider detail. */
+export async function privacyStatus(userId: string) {
+  const row = await getPrismaClient()
+    ?.userAiConsent.findUnique({ where: { userId } })
+    .catch(() => null);
+  const current = row?.version === CURRENT_AI_CONSENT_VERSION;
+  return {
+    consented: current,
+    consentVersion: row?.version ?? null,
+    currentVersion: CURRENT_AI_CONSENT_VERSION,
+    personalAiAvailable: await personalAiAvailable(),
+  };
+}
+
+export async function setAiConsent(userId: string, consent: boolean) {
+  const db = getPrismaClient();
+  if (!db) throw new AppError(503, 'DATABASE_UNAVAILABLE', 'Database is not available.');
+  const data = { consentedAt: new Date(), version: CURRENT_AI_CONSENT_VERSION };
+  try {
+    if (consent)
+      await db.userAiConsent.upsert({
+        where: { userId },
+        create: { userId, ...data },
+        update: data,
+      });
+    else await db.userAiConsent.deleteMany({ where: { userId } });
+  } catch (err) {
+    if (err && typeof err === 'object' && 'code' in err && err.code === 'P2021')
+      throw new AppError(503, 'MIGRATION_PENDING', 'AI privacy settings are not available yet.');
+    throw err;
+  }
+  return privacyStatus(userId);
 }
