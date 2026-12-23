@@ -1,3 +1,4 @@
+import { privacyReasonField } from './privacy.js';
 import { z } from 'zod';
 import { ApplicationStatus, SubmissionMode, AutomationState } from './enums.js';
 import { MatchEngineMode } from './matching.js';
@@ -143,6 +144,7 @@ export const ApplicationSchema = z.strictObject({
   stageUpdatedAt: time.nullable().optional(),
   applicationDeadline: time.nullable().optional(),
   deadlineSource: z.enum(['SOURCE', 'PARSED']).nullable().optional(),
+  privacyReason: privacyReasonField,
 });
 export const ApplicationDetailSchema = ApplicationSchema;
 export const ApplicationPageSchema = z.strictObject({

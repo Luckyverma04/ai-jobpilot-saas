@@ -8,6 +8,7 @@ import { afterCommit } from '../../services/storage/cleanup.js';
 import { storage, storageKey, eraseFiles } from '../../services/storage/index.js';
 import { markCheckpointCompleted, recordRecoverableCheckpoint } from '../ai/checkpoints.js';
 import { parseResume } from '../ai/resumeParser.service.js';
+import { currentPrivacyReason } from '../ai/privacy.js';
 import { db, lock } from '../auth/session.js';
 import { assertResumeStorageQuota } from '../billing/entitlements.js';
 import { extract } from './upload.js';
@@ -90,8 +91,13 @@ export async function detail(userId: string, id: string) {
   });
   assertOwnership(userId, row);
   const { versions, ...rest } = row;
+  // Explain a built-in-rules extraction when AI is currently off for this user's data.
+  const privacyReason = versions.some((v) => v.aiModel === 'DETERMINISTIC_FALLBACK')
+    ? await currentPrivacyReason(userId)
+    : null;
   return {
     ...present(userId, rest),
+    ...(privacyReason ? { privacyReason } : {}),
     versions: versions.map(({ parsedData, ...version }) => {
       if (parsedData) assertOwnership(userId, parsedData);
       return {

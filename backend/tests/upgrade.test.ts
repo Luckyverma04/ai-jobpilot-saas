@@ -49,6 +49,7 @@ import { selected } from '../src/modules/ai/provider.js';
 import { parseResume } from '../src/modules/ai/resumeParser.service.js';
 import { sample } from './resumeFixtures.js';
 import { JobPageSchema, CreateJobSourceSchema, ImportPreviewResultSchema } from '@jobpilot/shared';
+import { allowPersonalAi, makeUser, removeProvider } from './aiPrivacyHarness.js';
 it('normalizes new public listings, rejects unsafe links and reports missing India configuration', async () => {
   const listing = {
     title: 'Developer',
@@ -178,23 +179,30 @@ it('uses provider priority and rejects invented facts without forwarding to anot
     env.OPENAI_API_KEY = 'o';
     expect(selected()?.vendor).toBe('gemini');
     env.OPENAI_API_KEY = '';
-    expect((await parseResume(text)).data).toEqual(sample);
+    // Personal data: a consented user plus approved stored credentials.
+    const owner = (await makeUser(db, true)).id;
+    await allowPersonalAi(db, [owner], 'gemini', { key: 'g', priority: 10 });
+    await allowPersonalAi(db, [owner], 'groq', { key: 'q', priority: 20 });
+    const parse = (value: string) => parseResume(value, true, { userId: owner });
+    expect((await parse(text)).data).toEqual(sample);
     expect(mock.mock.calls[0]![0]).toContain('generativelanguage.googleapis.com');
     expect(
       JSON.parse(mock.mock.calls[0]![1].body).generationConfig.responseJsonSchema,
     ).toBeDefined();
     env.AI_PROVIDER = 'groq';
-    expect((await parseResume(text)).data).toEqual(sample);
+    expect((await parse(text)).data).toEqual(sample);
     expect(mock.mock.calls[1]![0]).toContain('api.groq.com');
-    expect((await parseResume(text)).model).toBe('DETERMINISTIC_FALLBACK');
+    expect((await parse(text)).model).toBe('DETERMINISTIC_FALLBACK');
     env.AI_PROVIDER = 'deterministic';
-    expect((await parseResume('Skills: SQL, TypeScript')).data.skills.map((v) => v.name)).toEqual([
+    expect((await parse('Skills: SQL, TypeScript')).data.skills.map((v) => v.name)).toEqual([
       'SQL',
       'TypeScript',
     ]);
     expect(mock).toHaveBeenCalledTimes(3);
   } finally {
     Object.assign(env, previous);
+    await removeProvider(db, 'gemini');
+    await removeProvider(db, 'groq');
     vi.unstubAllGlobals();
   }
 });

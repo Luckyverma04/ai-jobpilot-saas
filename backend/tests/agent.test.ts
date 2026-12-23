@@ -15,6 +15,7 @@ import { createApp } from '../src/app.js';
 import { env } from '../src/config/env.js';
 import { selectedAsync, structuredWithMeta } from '../src/modules/ai/provider.js';
 import { classifyIntentDeterministic } from '../src/modules/agent/intent.js';
+import { allowPersonalAi } from './aiPrivacyHarness.js';
 
 let db: PrismaClient;
 let pg: PGlite;
@@ -601,6 +602,8 @@ describe('Phase 26 — Personal AI Career Agent', () => {
 
     // 5. AI Mode: strips invalid citations, blocks private-github content from AI prompts, releases credit on failure, charges 1 credit on success, enforces daily allowance
     vi.mocked(selectedAsync).mockResolvedValue('gemini');
+    // Personal data: consent plus an approved stored credential (calls themselves are mocked).
+    await allowPersonalAi(db, [user.userId], 'gemini', { key: 'agent-test-key' });
     // Test failure releases credit (credits remain 3)
     vi.mocked(structuredWithMeta).mockResolvedValueOnce(null);
     const failAiRes = await api

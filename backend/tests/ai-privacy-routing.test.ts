@@ -17,6 +17,7 @@ import {
 import {
   addPoolKey,
   addProvider,
+  setApproval,
   makeUser,
   mockVendors,
   startDb,
@@ -273,7 +274,7 @@ describe('fail closed and immediate withdrawal', () => {
     await addProvider(db, 'groq', { key: 'groq-db', approved: true });
     const user = await makeUser(db, true);
     const vendors = mockVendors();
-    vi.spyOn(db.user, 'findUnique').mockRejectedValue(new Error('database down'));
+    vi.spyOn(db.userAiConsent, 'findUnique').mockRejectedValue(new Error('database down'));
     const { result, failures } = await call('PERSONAL', user.id);
     expect(result).toBeNull();
     expect(failures[0]?.reason).toBe('PRIVACY_CONFIG_UNAVAILABLE');
@@ -301,16 +302,10 @@ describe('fail closed and immediate withdrawal', () => {
     const user = await makeUser(db, true);
     const vendors = mockVendors();
     expect((await call('PERSONAL', user.id)).result).not.toBeNull();
-    await db.aiProviderConfig.update({
-      where: { vendor: 'groq' },
-      data: { personalDataApproved: false },
-    });
+    await setApproval(db, 'PROVIDER', 'groq', null);
     expect((await call('PERSONAL', user.id)).result).toBeNull();
     await addProvider(db, 'groq', { key: 'groq-db', approved: true });
-    await db.user.update({
-      where: { id: user.id },
-      data: { aiProcessingConsentAt: null, aiProcessingConsentVersion: null },
-    });
+    await db.userAiConsent.deleteMany({ where: { userId: user.id } });
     expect((await call('PERSONAL', user.id)).result).toBeNull();
     expect(vendors.fetchMock).toHaveBeenCalledTimes(1);
   });

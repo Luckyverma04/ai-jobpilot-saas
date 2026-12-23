@@ -33,7 +33,55 @@ export async function startDb() {
 }
 
 export const TERMS = 'https://terms.example/paid-project (no training)';
-export const approval = { personalDataApproved: true, personalDataTermsRef: TERMS };
+
+/** Records an approval, or removes it when `termsRef` is null. */
+export async function setApproval(
+  db: PrismaClient,
+  targetType: 'PROVIDER' | 'GEMINI_KEY',
+  targetId: string,
+  termsRef: string | null = TERMS,
+) {
+  await db.aiPersonalDataApproval.deleteMany({ where: { targetType, targetId } });
+  if (termsRef !== null)
+    await db.aiPersonalDataApproval.create({
+      data: { targetType, targetId, termsRef, approvedAt: new Date() },
+    });
+}
+
+/** Consent for each user, plus an admin-approved stored credential for one vendor. */
+export async function allowPersonalAi(
+  db: PrismaClient,
+  userIds: string[],
+  vendor: string,
+  options: { key: string; priority?: number; model?: string; budget?: number },
+) {
+  for (const userId of userIds)
+    await db.userAiConsent.upsert({
+      where: { userId },
+      create: { userId, consentedAt: new Date(), version: CURRENT_AI_CONSENT_VERSION },
+      update: { version: CURRENT_AI_CONSENT_VERSION },
+    });
+  useEncryption();
+  const fields = {
+    enabled: true,
+    priority: options.priority ?? 10,
+    selectedModel: options.model ?? '',
+    dailyRequestBudget: options.budget ?? 100,
+    encryptedApiKey: encryptSecret(options.key),
+    keyMask: maskSecret(options.key),
+  };
+  await db.aiProviderConfig.upsert({
+    where: { vendor },
+    create: { vendor, ...fields },
+    update: fields,
+  });
+  await setApproval(db, 'PROVIDER', vendor);
+}
+
+export async function removeProvider(db: PrismaClient, vendor: string) {
+  await setApproval(db, 'PROVIDER', vendor, null);
+  await db.aiProviderConfig.deleteMany({ where: { vendor } });
+}
 
 export function useEncryption() {
   env.AI_CONFIG_ENCRYPTION_KEY ||= randomBytes(32).toString('hex');
@@ -50,11 +98,19 @@ export async function makeUser(
       email: randomUUID() + '@example.org',
       passwordHash: '!',
       fullName,
+      emailVerified: true,
+      subscription: { create: {} },
+      usageCredit: {
+        create: { dailyResetAt: new Date(Date.now() + 86_400_000), aiCreditsRemaining: 50 },
+      },
       ...(consent
         ? {
-            aiProcessingConsentAt: new Date(),
-            aiProcessingConsentVersion:
-              consent === 'stale' ? '2000-01-v0' : CURRENT_AI_CONSENT_VERSION,
+            aiConsent: {
+              create: {
+                consentedAt: new Date(),
+                version: consent === 'stale' ? '2000-01-v0' : CURRENT_AI_CONSENT_VERSION,
+              },
+            },
           }
         : {}),
     },
@@ -86,9 +142,13 @@ export async function addProvider(
     dailyRequestBudget: 100,
     encryptedApiKey: data.key ? encryptSecret(data.key) : null,
     keyMask: data.key ? maskSecret(data.key) : null,
-    personalDataApproved: data.approved ?? false,
-    personalDataTermsRef: data.termsRef !== undefined ? data.termsRef : data.approved ? TERMS : null,
   };
+  await setApproval(
+    db,
+    'PROVIDER',
+    vendor,
+    data.approved ? (data.termsRef !== undefined ? data.termsRef : TERMS) : null,
+  );
   return db.aiProviderConfig.upsert({
     where: { vendor },
     create: { vendor, ...fields },
@@ -103,16 +163,17 @@ export async function addPoolKey(
   priority = 1,
 ) {
   useEncryption();
+  const id = randomUUID();
+  await setApproval(db, 'GEMINI_KEY', id, approved ? TERMS : null);
   return db.geminiApiKey.create({
     data: {
-      id: randomUUID(),
+      id,
       label: 'pool ' + priority,
       encryptedApiKey: encryptSecret(key),
       keyMask: maskSecret(key),
       keyFingerprint: fingerprintSecret(key),
       dailyLimit: 50,
       priority,
-      ...(approved ? approval : {}),
     },
   });
 }

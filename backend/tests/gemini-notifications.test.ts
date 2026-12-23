@@ -277,15 +277,16 @@ it('sends daily Gemini rotation summary (deduplicated), instant 429 admin alerts
     await db.userSkill.create({ data: { userId, name: 'TypeScript' } });
 
     // The application package is personal data: consent plus approved pool keys.
-    await db.user.update({
-      where: { id: userId },
-      data: {
-        aiProcessingConsentAt: new Date(),
-        aiProcessingConsentVersion: CURRENT_AI_CONSENT_VERSION,
-      },
+    await db.userAiConsent.create({
+      data: { userId, consentedAt: new Date(), version: CURRENT_AI_CONSENT_VERSION },
     });
-    await db.geminiApiKey.updateMany({
-      data: { personalDataApproved: true, personalDataTermsRef: 'https://terms.example/paid' },
+    await db.aiPersonalDataApproval.createMany({
+      data: (await db.geminiApiKey.findMany()).map((k) => ({
+        targetType: 'GEMINI_KEY',
+        targetId: k.id,
+        termsRef: 'https://terms.example/paid',
+        approvedAt: new Date(),
+      })),
     });
 
     sendSystemEmailMock.mockClear();

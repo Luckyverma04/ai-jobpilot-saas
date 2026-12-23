@@ -23,7 +23,7 @@ import { skillMentioned, canonicalSkillKey } from '../jobs/relevance.js';
 import { technology, consistency, normalizeSkill } from '../projects/reports.js';
 import { getPoolForUser } from '../billing/entitlements.js';
 import { AI_CREDIT_COSTS } from '../billing/ledger.js';
-import { loadRuntimeAiConfig } from '../ai/provider.js';
+import { aiRoute, privacyReasonOf } from '../ai/privacy.js';
 import { serialized, owned, version, type VersionKey } from './resume.service.js';
 import { score, parseLines, diff, improve, bullet } from './ats.js';
 import { draft, rewrite, validateAccepted, rephrase } from './tailoring.js';
@@ -239,20 +239,8 @@ export function save(userId: string, resumeId: string, input: z.infer<typeof Der
 export async function listDerived(userId: string, resumeId: string) {
   await owned(db(), userId, resumeId);
   const { paid, limit } = await policy(userId);
-  const config =
-    paid && env.AI_PROVIDER !== 'deterministic'
-      ? await loadRuntimeAiConfig().catch(() => null)
-      : null;
-  const aiAvailable =
-    !!config &&
-    !config.emergencyDisableExternalAi &&
-    config.providers.some(
-      (p) =>
-        p.enabled &&
-        p.key &&
-        !p.isPaid &&
-        (env.AI_PROVIDER === 'auto' || env.AI_PROVIDER === p.vendor),
-    );
+  const route = paid ? await aiRoute(userId, 'PERSONAL', { freeOnly: true }) : null;
+  const privacyReason = route ? privacyReasonOf(route) : null;
   const versions = await db().resumeDerivedVersion.findMany({
     where: { userId, base: { userId, resumeId } },
     select: {
@@ -269,7 +257,8 @@ export async function listDerived(userId: string, resumeId: string) {
     versions,
     limit,
     used: await db().resumeDerivedVersion.count({ where: { userId } }),
-    aiAvailable,
+    aiAvailable: !!route?.allowed,
+    ...(privacyReason ? { privacyReason } : {}),
     cost: AI_CREDIT_COSTS.AI_RESUME_TAILOR,
   });
 }

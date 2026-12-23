@@ -1,3 +1,4 @@
+import { approvalKey, loadApprovals } from './approvals.js';
 import { reserveProviderBudget, type ReservationResult } from './budget.js';
 import { randomUUID } from 'node:crypto';
 
@@ -59,6 +60,7 @@ export async function listActiveGeminiPoolKeys(): Promise<ActiveGeminiPoolKey[]>
       orderBy: [{ priority: 'asc' }, { createdAt: 'asc' }],
     });
 
+    const approvals = await loadApprovals();
     const usable: ActiveGeminiPoolKey[] = [];
     for (const row of rows) {
       const effectiveRequests = row.dateKey === today ? row.requestsToday : 0;
@@ -76,8 +78,8 @@ export async function listActiveGeminiPoolKeys(): Promise<ActiveGeminiPoolKey[]>
           priority: row.priority,
           dailyLimit: row.dailyLimit,
           requestsToday: effectiveRequests,
-          personalDataApproved: row.personalDataApproved,
-          personalDataTermsRef: row.personalDataTermsRef,
+          personalDataApproved: approvals.has(approvalKey('GEMINI_KEY', row.id)),
+          personalDataTermsRef: approvals.get(approvalKey('GEMINI_KEY', row.id)) ?? null,
         });
       } catch {
         logger.warn({ keyId: row.id }, 'Could not decrypt Gemini pool key, skipping');
@@ -99,6 +101,7 @@ export async function listGeminiPoolOverview(): Promise<GeminiPoolKeyCardDto[]> 
     const rows = await prisma.geminiApiKey.findMany({
       orderBy: [{ priority: 'asc' }, { createdAt: 'asc' }],
     });
+    const approvals = await loadApprovals();
     return rows.map((row) => {
       const requestsToday = row.dateKey === today ? row.requestsToday : 0;
       const healthStatus: GeminiPoolKeyCardDto['healthStatus'] = !row.enabled
@@ -128,8 +131,8 @@ export async function listGeminiPoolOverview(): Promise<GeminiPoolKeyCardDto[]> 
         lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
         lastErrorKind: row.lastErrorKind ?? null,
         lastAdminAlertAt: row.lastAdminAlertAt?.toISOString() ?? null,
-        personalDataApproved: row.personalDataApproved,
-        personalDataTermsRef: row.personalDataTermsRef,
+        personalDataApproved: approvals.has(approvalKey('GEMINI_KEY', row.id)),
+        personalDataTermsRef: approvals.get(approvalKey('GEMINI_KEY', row.id)) ?? null,
       };
     });
   } catch (err) {
@@ -165,6 +168,11 @@ export async function reserveGeminiPoolKeySlot(
     const row = await tx.geminiApiKey.findUnique({ where: { id: keyId } });
     const now = new Date(),
       dateKey = poolDay(now);
+    const approval = requirePersonalApproval
+      ? await tx.aiPersonalDataApproval.findUnique({
+          where: { targetType_targetId: { targetType: 'GEMINI_KEY', targetId: keyId } },
+        })
+      : null;
     if (
       !row ||
       !row.enabled ||
@@ -172,8 +180,7 @@ export async function reserveGeminiPoolKeySlot(
       row.healthStatus === 'INVALID_CREDENTIALS' ||
       (row.cooldownUntil && row.cooldownUntil > now) ||
       // Re-checked under the row lock so a revocation cannot race a personal request.
-      (requirePersonalApproval &&
-        !(row.personalDataApproved && row.personalDataTermsRef?.trim()))
+      (requirePersonalApproval && !approval?.termsRef.trim())
     )
       return denied;
     const current = row.dateKey === dateKey ? row.requestsToday : 0;

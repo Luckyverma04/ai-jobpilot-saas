@@ -5,6 +5,7 @@ import type { AtsReport, StudioLine, StudioDraft } from '@jobpilot/shared';
 import { skillMentioned } from '../jobs/relevance.js';
 import { AppError } from '../../utils/AppError.js';
 import { structuredWithMeta } from '../ai/provider.js';
+import { aiRoute, privacyReasonOf } from '../ai/privacy.js';
 import {
   AI_CREDIT_COSTS,
   reserveCredits,
@@ -34,6 +35,8 @@ export async function rewrite(
   text: string,
 ) {
   if (text === rephrase(text) || text.length > 2000 || /\S+@\S+/.test(text)) return null;
+  // A privacy block never reserves a credit.
+  if (privacyReasonOf(await aiRoute(userId, 'PERSONAL', { freeOnly: true }))) return null;
   const idempotencyKey = operation + ':' + randomUUID();
   let reserved = false;
   try {

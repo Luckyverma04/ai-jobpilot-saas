@@ -3,7 +3,9 @@ import { z } from 'zod';
 import { ParsedResumeContentSchema, type ParsedResumeContent } from '@jobpilot/shared';
 import { AI_CREDIT_COSTS, releaseCredits, reserveCredits, settleCredits } from '../billing/ledger.js';
 import { getPoolForUser } from '../billing/entitlements.js';
-import { structuredWithMeta, type StructuredFailureInfo } from '../ai/provider.js';
+import { loadFullName, structuredWithMeta, type StructuredFailureInfo } from '../ai/provider.js';
+import { aiRoute, privacyFailure, privacyReasonOf } from './privacy.js';
+import { restoreResume } from './restore.js';
 
 // Strict Structured Outputs requires every property to be present. Optional facts accept null.
 export const outputSchema = z.toJSONSchema(ParsedResumeContentSchema, {
@@ -76,6 +78,15 @@ export async function parseResume(
 
   let reserveKey: string | null = null;
   let owned = false;
+  let aiFailure: StructuredFailureInfo | null = null;
+  if (canUseAI) {
+    // Decided before reserving: a privacy block never touches the balance or the ledger.
+    const reason = privacyReasonOf(await aiRoute(options?.userId, 'PERSONAL'));
+    if (reason) {
+      canUseAI = false;
+      aiFailure = privacyFailure(reason);
+    }
+  }
   if (canUseAI && options?.userId) {
     // Reserve before the provider call so parallel parses cannot overspend the balance.
     const key = options.idempotencyKey ?? 'resume-parse:' + randomUUID();
@@ -98,7 +109,6 @@ export async function parseResume(
     }
   }
 
-  let aiFailure: StructuredFailureInfo | null = null;
   let aiResult = null;
   if (canUseAI) {
     try {
@@ -139,7 +149,14 @@ export async function parseResume(
 
   if (aiResult) {
     try {
-      const checked = checkEvidence(JSON.parse(aiResult.content), text);
+      // Contact details never left the server; put them back from the original text.
+      const name = options?.userId
+        ? await loadFullName(options.userId).catch(() => undefined)
+        : undefined;
+      const checked = checkEvidence(
+        restoreResume(JSON.parse(aiResult.content), text, name?.split('\n') ?? []),
+        text,
+      );
       let billed = true;
       if (options?.userId && reserveKey) {
         if (owned)

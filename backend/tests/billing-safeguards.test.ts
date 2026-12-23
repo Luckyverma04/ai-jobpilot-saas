@@ -17,6 +17,7 @@ import {
 } from '../src/modules/billing/ledger.js';
 import { coach as runCoach } from '../src/modules/ai/coach.js';
 import { runMaintenanceCycle } from '../src/modules/job-sources/sources.service.js';
+import { allowPersonalAi, removeProvider } from './aiPrivacyHarness.js';
 
 let db: PrismaClient;
 let pg: PGlite;
@@ -447,6 +448,8 @@ it('lets exactly one of ten parallel coach requests call the provider with one c
     budget: env.OPENAI_DAILY_BUDGET,
   };
   env.OPENAI_API_KEY = 'mock';
+  // Personal data: consent plus an approved stored credential.
+  await allowPersonalAi(db, [userId], 'openai', { key: 'mock' });
   env.ENABLE_PAID_AI_PROVIDERS = true;
   env.OPENAI_DAILY_BUDGET = 20;
   const pick = {
@@ -482,6 +485,7 @@ it('lets exactly one of ten parallel coach requests call the provider with one c
     ).toBe(1);
   } finally {
     env.OPENAI_API_KEY = prev.key;
+    await removeProvider(db, 'openai');
     env.ENABLE_PAID_AI_PROVIDERS = prev.paid;
     env.OPENAI_DAILY_BUDGET = prev.budget;
   }

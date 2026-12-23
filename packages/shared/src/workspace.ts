@@ -1,3 +1,4 @@
+import { privacyReasonField } from './privacy.js';
 import { z } from 'zod';
 export const ActivityInput = z.strictObject({
   route: z.enum([
@@ -111,4 +112,5 @@ export const CoachResponse = z.strictObject({
   steps: z.array(z.string()),
   path: z.enum(['/jobs', '/resumes', '/matches', '/preferences']),
   jobId: z.string().optional(),
+  privacyReason: privacyReasonField,
 });

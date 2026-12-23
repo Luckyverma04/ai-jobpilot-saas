@@ -3,10 +3,10 @@ import type { Job, UserProfile } from '@prisma/client';
 import { applicationDefaults, type GenerateApplicationPackage } from '@jobpilot/shared';
 import {
   activeFailureReasonAsync,
-  selectedAsync,
   structuredWithMeta,
   type StructuredFailureInfo,
 } from '../ai/provider.js';
+import { aiRoute, privacyFailure, privacyReasonOf } from '../ai/privacy.js';
 import { GeminiPoolExhaustedError } from '../ai/geminiPool.js';
 import type { BudgetPool } from '../ai/budget.js';
 import { evaluate, mentioned } from '../matching/engine.js';
@@ -35,7 +35,10 @@ async function select(
   options?: { userId?: string; pool?: BudgetPool },
 ): Promise<SelectOutcome | undefined> {
   if (!facts.length) return;
-  if (!(await selectedAsync())) {
+  const route = await aiRoute(options?.userId, 'PERSONAL');
+  if (!route.allowed) {
+    const reason = privacyReasonOf(route);
+    if (reason) return { ok: false, failed: privacyFailure(reason) };
     const failed = await activeFailureReasonAsync();
     return failed ? { ok: false, failed } : undefined;
   }

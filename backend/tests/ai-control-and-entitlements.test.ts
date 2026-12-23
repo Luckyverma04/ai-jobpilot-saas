@@ -104,17 +104,9 @@ beforeEach(async () => {
   }
 });
 
-const personalApproval = {
-  personalDataApproved: true,
-  personalDataTermsRef: 'https://terms.example/paid-project',
-};
 const grantAiConsent = (id: string) =>
-  db.user.update({
-    where: { id },
-    data: {
-      aiProcessingConsentAt: new Date(),
-      aiProcessingConsentVersion: CURRENT_AI_CONSENT_VERSION,
-    },
+  db.userAiConsent.create({
+    data: { userId: id, consentedAt: new Date(), version: CURRENT_AI_CONSENT_VERSION },
   });
 
 const api = request(createApp());
@@ -299,7 +291,14 @@ it('charges credits provider-independently for Gemini/Groq on success only, prev
         selectedModel: 'gemini-3.6-flash',
         dailyRequestBudget: 20,
         encryptedApiKey: encryptSecret('gem-test-key'),
-        ...personalApproval,
+      },
+    });
+    await db.aiPersonalDataApproval.create({
+      data: {
+        targetType: 'PROVIDER',
+        targetId: 'gemini',
+        termsRef: 'https://terms.example/paid-project',
+        approvedAt: new Date(),
       },
     });
 

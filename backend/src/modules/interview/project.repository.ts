@@ -213,6 +213,7 @@ export async function createOrUpdateProjectDeepDive(
     cost: AI_CREDIT_COSTS.AI_INTERVIEW_PROJECT_GUIDE,
     idempotencyKey: opKey,
     operation: 'INTERVIEW_PROJECT_DEEP_DIVE',
+    dataClass: 'PERSONAL',
     description: 'Interview Project Deep Dive enrichment',
     disabledMessage: 'Interview AI personalization is disabled; generated deterministic guide.',
     insufficientMessage: 'Insufficient AI credits; generated deterministic project deep dive.',
@@ -230,6 +231,7 @@ export async function createOrUpdateProjectDeepDive(
     const usedAi = generated.aiPersonalized && reservation.allowed;
     if (!usedAi) await reservation.release();
     const effectiveFallback = reservation.fallbackReason ?? generated.fallbackReason;
+    const privacyReason = reservation.privacyReason ?? generated.privacyReason;
     const creditCharged = usedAi ? AI_CREDIT_COSTS.AI_INTERVIEW_PROJECT_GUIDE : 0;
     const finalMode: 'DETERMINISTIC' | 'AI_BATCHED' = usedAi ? 'AI_BATCHED' : 'DETERMINISTIC';
     const effectiveHash = buildProjectDeepDiveInputHash(userId, source, usedAi);
@@ -286,6 +288,7 @@ export async function createOrUpdateProjectDeepDive(
         aiPersonalized: finalMode === 'AI_BATCHED',
         creditCharged,
         fallbackReason: effectiveFallback,
+        ...(privacyReason ? { privacyReason } : {}),
       };
     });
 

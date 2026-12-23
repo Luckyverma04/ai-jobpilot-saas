@@ -1,3 +1,4 @@
+import type { AiPrivacyReason } from '@jobpilot/shared';
 import type {
   AgentActionType,
   AgentCitationDto,
@@ -138,4 +139,5 @@ export interface AgentAnswerDraft {
   engine: 'DETERMINISTIC' | 'AI';
   tokens?: number | null;
   aiFallbackReason?: string | null;
+  privacyReason?: AiPrivacyReason;
 }

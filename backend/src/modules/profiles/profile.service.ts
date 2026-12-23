@@ -186,8 +186,6 @@ export async function remove(userId: string) {
           email: randomUUID() + '@deleted.invalid',
           passwordHash: '!',
           fullName: null,
-          aiProcessingConsentAt: null,
-          aiProcessingConsentVersion: null,
           emailVerified: false,
           emailVerifiedAt: null,
           accountStatus: 'SUSPENDED',
@@ -196,5 +194,9 @@ export async function remove(userId: string) {
     },
     { timeout: 20000 },
   );
+  // Outside the transaction: the table may not exist yet while its migration is pending.
+  await db()
+    .userAiConsent.deleteMany({ where: { userId } })
+    .catch(() => {});
   await afterCommit(db(), userId);
 }

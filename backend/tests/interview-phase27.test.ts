@@ -11,6 +11,7 @@ import { clearAiProviderCooldownsForTests } from '../src/modules/ai/provider.js'
 import { evaluateQuestionBankAnswer } from '../src/modules/interview/evaluation.repository.js';
 import { analyzeStarAnswer } from '../src/modules/interview/coaching.js';
 import { computeSm2Next } from '../src/modules/interview/spaced-repetition.js';
+import { allowPersonalAi } from './aiPrivacyHarness.js';
 
 let db: PrismaClient;
 let pg: PGlite;
@@ -108,6 +109,7 @@ describe('Phase 27 — Advanced Interview Preparation', () => {
   it('P0: enforces reserve -> call -> settle/release credits without overspending under concurrency', async () => {
     const uZero = await verifiedUser('p27-zero@example.org', 0);
     const uOne = await verifiedUser('p27-one@example.org', 1);
+    await allowPersonalAi(db, [uZero.id, uOne.id], 'gemini', { key: env.GEMINI_API_KEY! });
 
     const setRes = (
       await api

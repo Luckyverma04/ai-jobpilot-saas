@@ -51,6 +51,8 @@ import {
   QuickSearchResultSchema,
 } from '@jobpilot/shared';
 import { docx } from './resumeFixtures.js';
+import { allowPersonalAi, removeProvider } from './aiPrivacyHarness.js';
+import { CURRENT_AI_CONSENT_VERSION } from '../src/modules/ai/privacy.js';
 const completion = vi.hoisted(() => vi.fn());
 vi.mock('openai', () => ({
   default: class {
@@ -511,6 +513,14 @@ it('isolates the feed, scores, saved state and verified model charges', async ()
   const A = 'Bearer ' + a.body.data.accessToken;
   const B = 'Bearer ' + (await signup('b@example.org')).body.data.accessToken;
   await db.user.update({where:{email:'b@example.org'},data:{emailVerified:true}});
+  // The second user's summary reports AI availability, which needs their own consent.
+  await db.userAiConsent.create({
+    data: {
+      user: { connect: { email: 'b@example.org' } },
+      consentedAt: new Date(),
+      version: CURRENT_AI_CONSENT_VERSION,
+    },
+  });
   const url = 'https://example.org/job';
   const source = await db.jobSource.create({
     data: { type: 'GREENHOUSE', name: 'Board', baseUrl: url },
@@ -585,6 +595,8 @@ it('isolates the feed, scores, saved state and verified model charges', async ()
   const prevBudget = env.OPENAI_DAILY_BUDGET;
   try {
     env.OPENAI_API_KEY = 'mock';
+    // Personal data: consent plus an approved stored credential.
+    await allowPersonalAi(db, [userId], 'openai', { key: 'mock' });
     env.ENABLE_PAID_AI_PROVIDERS = true;
     env.OPENAI_DAILY_BUDGET = 20;
     const response = (strength: string) => ({
@@ -619,6 +631,7 @@ it('isolates the feed, scores, saved state and verified model charges', async ()
     expect(await summary(B)).toEqual({ ...before, aiEnabled: true });
   } finally {
     env.OPENAI_API_KEY = key;
+    await removeProvider(db, 'openai');
     env.ENABLE_PAID_AI_PROVIDERS = prevPaid;
     env.OPENAI_DAILY_BUDGET = prevBudget;
   }

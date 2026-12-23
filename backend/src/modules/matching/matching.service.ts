@@ -29,6 +29,7 @@ import {
   recordRecoverableCheckpoint,
 } from '../ai/checkpoints.js';
 import { activeFailureReasonAsync } from '../ai/provider.js';
+import { aiRoute, currentPrivacyReason, privacyReasonOf } from '../ai/privacy.js';
 import { GeminiPoolExhaustedError } from '../ai/geminiPool.js';
 import { env } from '../../config/env.js';
 import { snapshot, hasEvidence } from './candidate.js';
@@ -205,7 +206,8 @@ export async function summary(userId: string): Promise<MatchSummaryDto> {
     typeof stats._avg?.score === 'number' && Number.isFinite(stats._avg.score)
       ? Math.round(stats._avg.score)
       : 0;
-  const aiEnabled = !!(await providerAsync());
+  const aiEnabled = !!(await providerAsync(userId));
+  const privacyReason = env.ENABLE_MATCH_AI ? await currentPrivacyReason(userId) : null;
   return MatchSummarySchema.parse({
     totalMatched,
     strongMatchCount,
@@ -217,6 +219,7 @@ export async function summary(userId: string): Promise<MatchSummaryDto> {
     hasCandidateEvidence: hasEvidence(candidate),
     aiEnabled,
     creditsRemaining,
+    ...(privacyReason ? { privacyReason } : {}),
   });
 }
 const running = new Set<string>();
@@ -358,9 +361,14 @@ async function run(
       ],
     });
   }
-  const model = candidate.emailVerified === false ? null : await providerAsync();
-  const aiUnavailableFailure =
+  const model = candidate.emailVerified === false ? null : await providerAsync(userId);
+  // A privacy block is not a provider failure: it is reported to the user and never queued for retry.
+  let privacyReason =
     candidate.emailVerified !== false && env.ENABLE_MATCH_AI && !model
+      ? privacyReasonOf(await aiRoute(userId, 'PERSONAL'))
+      : null;
+  const aiUnavailableFailure =
+    candidate.emailVerified !== false && env.ENABLE_MATCH_AI && !model && !privacyReason
       ? await activeFailureReasonAsync()
       : null;
   const creditsAvailable = model ? await balance(userId) : 0;
@@ -480,6 +488,7 @@ async function run(
       }
     }
   }
+  privacyReason ??= reviewOutcome.aiFailure?.reason ?? null;
   const reviewByJobId = new Map<string, Evaluation>();
   for (const [idx, reviewed] of reviewOutcome.accepted.entries()) {
     const target = eligible[idx];
@@ -595,6 +604,7 @@ ON CONFLICT ("userId","jobId") DO UPDATE SET
     aboveMinimum,
     creditsUsed,
     aiEvaluated: reviewByJobId.size,
+    ...(privacyReason ? { privacyReason } : {}),
     guidance: !jobs.length
       ? q.roleQuery
         ? 'No active jobs matched "' + q.roleQuery + '". Try Quick Search or another keyword.'

@@ -7,7 +7,9 @@ import type {
 import { z } from 'zod';
 import { env } from '../../config/env.js';
 import { db, lock } from '../auth/session.js';
-import { structuredWithMeta, selectedAsync } from '../ai/provider.js';
+import { PRIVACY_FALLBACK_MESSAGE, type AiPrivacyReason } from '@jobpilot/shared';
+import { structuredWithMeta } from '../ai/provider.js';
+import { aiRoute, privacyReasonOf } from '../ai/privacy.js';
 import { AI_CREDIT_COSTS, releaseCredits, reserveCredits, settleCredits } from '../billing/ledger.js';
 import { proposeActionsFromTools } from './actions.js';
 import type { AgentAnswerDraft, ToolExecutionBundle } from './agent.types.js';
@@ -330,8 +332,15 @@ export async function buildAgentAnswer(params: {
 
   if (!useAi) return deterministic;
 
-  const provider = await selectedAsync();
-  if (!provider) {
+  const privacyAnswer = (privacyReason: AiPrivacyReason) => ({
+    ...deterministic,
+    privacyReason,
+    aiFallbackReason: PRIVACY_FALLBACK_MESSAGE,
+  });
+  const route = await aiRoute(userId, 'PERSONAL');
+  if (!route.allowed) {
+    const reason = privacyReasonOf(route);
+    if (reason) return privacyAnswer(reason);
     return { ...deterministic, aiFallbackReason: 'No external AI provider available; used built-in mode.' };
   }
 
@@ -388,6 +397,7 @@ export async function buildAgentAnswer(params: {
   }
 
   let settled = false;
+  let blocked: AiPrivacyReason | null = null;
   try {
     const safeContext = buildSanitizedAiContext({ bundle, memories, memoryEnabled });
     const boundedHistory = recentHistory.slice(-8).map((m) => ({
@@ -432,12 +442,16 @@ export async function buildAgentAnswer(params: {
         userId,
         dataClass: 'PERSONAL',
         operation: 'CAREER_AGENT',
+        onFailure: (failure) => {
+          blocked = failure.reason ?? null;
+        },
       },
     );
 
     if (!aiResult) {
       await releaseCredits(userId, reserveKey).catch(() => {});
       await releaseDailySlot();
+      if (blocked) return privacyAnswer(blocked);
       return {
         ...deterministic,
         aiFallbackReason: 'AI provider unavailable; used built-in mode without charging credits.',

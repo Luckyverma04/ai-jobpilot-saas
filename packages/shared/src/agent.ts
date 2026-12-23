@@ -1,3 +1,4 @@
+import { privacyReasonField } from './privacy.js';
 import { z } from 'zod';
 
 export const AgentIntent = z.enum([
@@ -114,6 +115,7 @@ export const AgentSettingsSchema = z.strictObject({
   aiDailyLimit: z.number().int().nonnegative(),
   aiCreditsRemaining: z.number().int().nonnegative(),
   aiCreditCost: z.number().int().nonnegative(),
+  privacyReason: privacyReasonField,
 });
 export type AgentSettingsDto = z.infer<typeof AgentSettingsSchema>;
 
@@ -180,6 +182,7 @@ export const SendAgentMessageResponseSchema = z.strictObject({
   suggestedMemories: z.array(AgentSuggestedMemorySchema),
   engine: AgentEngine,
   aiFallbackReason: z.string().nullable().optional(),
+  privacyReason: privacyReasonField,
 });
 export type SendAgentMessageResponseDto = z.infer<typeof SendAgentMessageResponseSchema>;
 

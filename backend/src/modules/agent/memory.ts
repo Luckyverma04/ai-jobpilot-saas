@@ -11,7 +11,7 @@ import { assertOwnership } from '../../utils/assertOwnership.js';
 import { db, lock } from '../auth/session.js';
 import { getConfiguredPlans, resolvePlanTier } from '../billing/ledger.js';
 import { env } from '../../config/env.js';
-import { selectedAsync } from '../ai/provider.js';
+import { aiRoute, privacyReasonOf } from '../ai/privacy.js';
 import { AI_CREDIT_COSTS } from '../billing/ledger.js';
 
 export const MAX_AGENT_MEMORIES = 50;
@@ -53,13 +53,13 @@ export async function ensureAgentSettings(userId: string) {
 }
 
 export async function getAgentSettingsSummary(userId: string) {
-  const [settings, memoryCount, plan, credit, catalog, provider] = await Promise.all([
+  const [settings, memoryCount, plan, credit, catalog, route] = await Promise.all([
     ensureAgentSettings(userId),
     db().agentMemory.count({ where: { userId } }),
     db().subscription.findUnique({ where: { userId } }),
     db().usageCredit.findUnique({ where: { userId } }),
     getConfiguredPlans(),
-    selectedAsync(),
+    aiRoute(userId, 'PERSONAL'),
   ]);
   const today = todayKey();
   const resolved = plan
@@ -96,7 +96,8 @@ export async function getAgentSettingsSummary(userId: string) {
     memoryEnabled: settings.memoryEnabled,
     memoryCount,
     maxMemories: MAX_AGENT_MEMORIES,
-    aiAvailable: Boolean(provider) && aiDailyLimit > 0,
+    aiAvailable: route.allowed && aiDailyLimit > 0,
+    ...(privacyReasonOf(route) ? { privacyReason: privacyReasonOf(route) } : {}),
     aiDailyUsed,
     aiDailyLimit,
     aiCreditsRemaining: credit?.aiCreditsRemaining ?? 0,

@@ -11,6 +11,7 @@ import { createApp } from '../src/app.js';
 import { env } from '../src/config/env.js';
 import { clearAiProviderCooldownsForTests } from '../src/modules/ai/provider.js';
 import { docx } from './resumeFixtures.js';
+import { allowPersonalAi } from './aiPrivacyHarness.js';
 
 let db: PrismaClient;
 let pg: PGlite;
@@ -294,6 +295,7 @@ it('handles optional AI-assisted evaluation, invalid AI output fallback without 
     const idA = userA.user.id as string;
     await db.user.update({ where: { id: idA }, data: { emailVerified: true } });
     const tokenA = `Bearer ${userA.accessToken}`;
+    await allowPersonalAi(db, [idA], 'gemini', { key: env.GEMINI_API_KEY });
 
     const sessionRes = (
       await api

@@ -215,6 +215,7 @@ async function reserveEvaluationCredits(userId: string, useAi: boolean, idempote
     idempotencyKey,
     operation: 'INTERVIEW_EVALUATION',
     description,
+    dataClass: 'PERSONAL',
     disabledMessage:
       'External AI evaluation is disabled; generated limited deterministic feedback.',
     insufficientMessage:
@@ -568,6 +569,7 @@ export async function evaluateSessionTurn(
   );
 
   const fallbackReason = reservation.fallbackReason ?? hybrid.fallbackReason ?? null;
+  const privacyReason = reservation.privacyReason ?? hybrid.privacyReason;
 
   return {
     evaluation: evaluationDto,
@@ -577,6 +579,7 @@ export async function evaluateSessionTurn(
     aiAssisted: evaluationDto.evaluationMode === 'AI_ASSISTED',
     creditCharged: persistedResult.chargedCredits,
     fallbackReason,
+    ...(privacyReason ? { privacyReason } : {}),
     isRetry: persistedResult.isRetry,
   };
 }
@@ -814,5 +817,8 @@ export async function evaluateQuestionBankAnswer(
     aiAssisted: persisted.created.evaluationMode === 'AI_ASSISTED',
     creditCharged: persisted.chargedCredits,
     fallbackReason: reservation.fallbackReason ?? hybrid.fallbackReason,
+    ...((reservation.privacyReason ?? hybrid.privacyReason)
+      ? { privacyReason: reservation.privacyReason ?? hybrid.privacyReason }
+      : {}),
   };
 }

@@ -8,6 +8,8 @@ import { actor, db, lock, requireAdmin, requireVerified } from '../auth/session.
 import { getUserEntitlementsAndPool } from '../billing/entitlements.js';
 import { entitlementsOf, freshSnapshot } from '../billing/snapshot.js';
 import { reserveCredits, settleCredits, releaseCredits } from '../billing/ledger.js';
+import { PRIVACY_FALLBACK_MESSAGE, type AiPrivacyReason } from '@jobpilot/shared';
+import { aiRoute, privacyReasonOf, type AiDataClass } from '../ai/privacy.js';
 import { AppError } from '../../utils/AppError.js';
 import { endpoint, limit } from '../../utils/endpoint.js';
 import { Router } from 'express';
@@ -214,6 +216,7 @@ export async function reserve(userId: string, kind: 'batch' | 'eval', dailyLimit
 export type InterviewCreditReservation = {
   allowed: boolean;
   fallbackReason: string | null;
+  privacyReason?: AiPrivacyReason;
   quotaPool: 'FREE' | 'PREMIUM';
   dailyLimit: number;
   settle: (meta?: { vendor?: string | null; model?: string | null }) => Promise<number>;
@@ -231,6 +234,8 @@ export async function reserveInterviewAi(params: {
   disabledMessage: string;
   insufficientMessage: string;
   dailyLimitReachedMessage: (dailyLimit: number) => string;
+  /** Class of the payload this reservation pays for. */
+  dataClass: AiDataClass;
 }): Promise<InterviewCreditReservation> {
   const { pool, limits } = await allowance(params.userId);
   const dailyLimit = params.quotaKind === 'eval' ? limits.evaluations : limits.batches;
@@ -252,6 +257,20 @@ export async function reserveInterviewAi(params: {
     return {
       allowed: false,
       fallbackReason: params.disabledMessage,
+      quotaPool: pool,
+      dailyLimit,
+      settle: noopSettle,
+      release: noopRelease,
+    };
+  }
+
+  // Decided before any quota or credit is reserved.
+  const privacyReason = privacyReasonOf(await aiRoute(params.userId, params.dataClass));
+  if (privacyReason) {
+    return {
+      allowed: false,
+      fallbackReason: PRIVACY_FALLBACK_MESSAGE,
+      privacyReason,
       quotaPool: pool,
       dailyLimit,
       settle: noopSettle,

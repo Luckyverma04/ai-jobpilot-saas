@@ -44,7 +44,12 @@ import {
   extractResumeIntelligence,
   packStructuredProfileJson,
 } from './resume-intelligence.js';
-import { buildQuestionSetInputHash, generateQuestionBatch } from './question-generator.js';
+import {
+  buildQuestionSetInputHash,
+  generateQuestionBatch,
+  genericQuestionPayload,
+  type QuestionGenContext,
+} from './question-generator.js';
 import { buildJobPreparationReport } from './job-prep.js';
 
 const ANALYSIS_VERSION = 1;
@@ -1235,6 +1240,22 @@ export async function generateQuestionSet(
     }
   }
 
+  const context: QuestionGenContext = {
+    targetRole,
+    experienceLevel: profileRow?.experienceLevel ?? null,
+    difficulty: input.difficulty,
+    category: input.category,
+    questionGroups,
+    count: cappedCount,
+    intelligence: mappedProfile?.intelligence ?? null,
+    userCorrections: mappedProfile?.userCorrections ?? null,
+    selectedProject,
+    jobTitle: jobRow?.title ?? null,
+    matchedSkills,
+    missingSkills,
+    priorTopics: recentQuestions.filter((q) => q.practicedAt != null).map((q) => q.topic),
+    existingQuestions: input.forceRegenerate ? recentQuestions.map((q) => q.questionText) : [],
+  };
   const opKey = idempotencyKey ? `qbatch:${idempotencyKey}` : `qbatch:${hashFor(input.useAi)}:${randomUUID()}`;
   const reservation = await reserveInterviewAi({
     userId,
@@ -1243,6 +1264,7 @@ export async function generateQuestionSet(
     cost: AI_CREDIT_COSTS.AI_INTERVIEW_QUESTION_BATCH,
     idempotencyKey: opKey,
     operation: 'INTERVIEW_QUESTIONS',
+    dataClass: genericQuestionPayload(context) ? 'GENERIC' : 'PERSONAL',
     description: 'Personalized interview questions batch',
     disabledMessage:
       'Interview AI personalization is disabled; generated deterministic questions.',
@@ -1260,22 +1282,7 @@ export async function generateQuestionSet(
 
   try {
     const generated = await generateQuestionBatch({
-      context: {
-        targetRole,
-        experienceLevel: profileRow?.experienceLevel ?? null,
-        difficulty: input.difficulty,
-        category: input.category,
-        questionGroups,
-        count: cappedCount,
-        intelligence: mappedProfile?.intelligence ?? null,
-        userCorrections: mappedProfile?.userCorrections ?? null,
-        selectedProject,
-        jobTitle: jobRow?.title ?? null,
-        matchedSkills,
-        missingSkills,
-        priorTopics: recentQuestions.filter((q) => q.practicedAt != null).map((q) => q.topic),
-        existingQuestions: input.forceRegenerate ? recentQuestions.map((q) => q.questionText) : [],
-      },
+      context,
       allowAi: reservation.allowed,
       userId,
       pool: reservation.quotaPool,
@@ -1287,6 +1294,7 @@ export async function generateQuestionSet(
       throw exhausted('Daily question');
     }
     const effectiveFallback = reservation.fallbackReason ?? generated.fallbackReason;
+    const privacyReason = reservation.privacyReason ?? generated.privacyReason;
     const setTitle =
       input.title?.trim() ||
       (jobRow
@@ -1351,6 +1359,7 @@ export async function generateQuestionSet(
         aiPersonalized: finalMode === 'AI_BATCHED',
         creditCharged: chargedCredits,
         fallbackReason: effectiveFallback,
+        ...(privacyReason ? { privacyReason } : {}),
       };
     });
 
@@ -1675,6 +1684,7 @@ export async function prepareForJob(
     aiPersonalized: generated.aiPersonalized,
     creditCharged: generated.creditCharged,
     fallbackReason: generated.fallbackReason,
+    ...(generated.privacyReason ? { privacyReason: generated.privacyReason } : {}),
   };
 }
 

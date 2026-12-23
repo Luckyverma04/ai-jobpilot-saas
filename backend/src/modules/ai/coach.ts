@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { CoachResponse, type CoachRequest } from '@jobpilot/shared';
+import {
+  CoachResponse,
+  PRIVACY_FALLBACK_MESSAGE,
+  type AiPrivacyReason,
+  type CoachRequest,
+} from '@jobpilot/shared';
+import { aiRoute, privacyReasonOf } from './privacy.js';
 import { snapshot, hasEvidence } from '../matching/candidate.js';
 import { evaluate } from '../matching/engine.js';
 import { catalog } from '../jobs/jobs.service.js';
@@ -8,7 +14,7 @@ import { ranking, experienceInfo } from '../jobs/priority.js';
 import { db } from '../auth/session.js';
 import { AI_CREDIT_COSTS, releaseCredits, reserveCredits, settleCredits } from '../billing/ledger.js';
 import { getPoolForUser } from '../billing/entitlements.js';
-import { selectedAsync, structuredWithMeta } from './provider.js';
+import { structuredWithMeta } from './provider.js';
 import { GeminiPoolExhaustedError } from './geminiPool.js';
 
 const decision = z.strictObject({
@@ -58,12 +64,17 @@ export async function coach(userId: string, input: z.infer<typeof CoachRequest>,
   const replay = idempotencyKey && await db().aiOperationLedger.findFirst({
     where: { userId, idempotencyKey, status: { not: 'RELEASED' } },
   });
-  const provider = replay ? undefined : await selectedAsync();
-  let reason = replay ? 'Already charged for this request. Showing local evidence.' : 'No AI model available. Using local match evidence.',
+  const route = replay ? undefined : await aiRoute(userId, 'PERSONAL');
+  let privacyReason: AiPrivacyReason | null = route ? privacyReasonOf(route) : null;
+  let reason = replay
+      ? 'Already charged for this request. Showing local evidence.'
+      : privacyReason
+        ? PRIVACY_FALLBACK_MESSAGE
+        : 'No AI model available. Using local match evidence.',
     index = 0,
     focus = 'strength';
 
-  if (provider) {
+  if (route?.allowed) {
     // Credits are reserved before the provider call so parallel requests cannot overspend.
     const reserveKey = idempotencyKey ?? 'coach:' + randomUUID();
     const reservation = await reserveCredits(userId, AI_CREDIT_COSTS.AI_CAREER_COACH, {
@@ -125,6 +136,12 @@ export async function coach(userId: string, input: z.infer<typeof CoachRequest>,
             pool,
             dataClass: 'PERSONAL',
             operation: 'CAREER_COACH',
+            onFailure: (failure) => {
+              if (failure.reason) {
+                privacyReason = failure.reason;
+                reason = PRIVACY_FALLBACK_MESSAGE;
+              }
+            },
           },
         );
 
@@ -202,5 +219,6 @@ export async function coach(userId: string, input: z.infer<typeof CoachRequest>,
     steps,
     path: '/matches',
     jobId: job.id,
+    ...(privacyReason ? { privacyReason } : {}),
   });
 }

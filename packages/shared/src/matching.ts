@@ -1,3 +1,4 @@
+import { privacyReasonField } from './privacy.js';
 import { z } from 'zod';
 import { JobListingSchema } from './discovery.js';
 
@@ -97,6 +98,7 @@ export const MatchSummarySchema = z
     hasCandidateEvidence: z.boolean(),
     aiEnabled: z.boolean(),
     creditsRemaining: count,
+    privacyReason: privacyReasonField,
   })
   .strict();
 export type MatchSummaryDto = z.infer<typeof MatchSummarySchema>;
@@ -119,6 +121,7 @@ export const MatchRunSchema = z
     creditsUsed: count,
     aiEvaluated: count,
     guidance: z.string().nullable(),
+    privacyReason: privacyReasonField,
   })
   .strict();
 export type MatchRunDto = z.infer<typeof MatchRunSchema>;

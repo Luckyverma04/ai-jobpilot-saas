@@ -1,14 +1,21 @@
--- Phase 31A: privacy-aware AI routing. Additive only; every default means
--- "not approved" / "no consent", so existing rows fail closed.
-ALTER TABLE "User" ADD COLUMN "aiProcessingConsentAt" TIMESTAMP(3),
-ADD COLUMN "aiProcessingConsentVersion" VARCHAR(32);
+-- Phase 31A: privacy-aware AI routing. New tables only, so existing queries are unaffected
+-- and the absence of a row means "no consent" / "not approved".
+CREATE TABLE "UserAiConsent" (
+    "userId" UUID NOT NULL,
+    "consentedAt" TIMESTAMP(3) NOT NULL,
+    "version" VARCHAR(32) NOT NULL,
 
-ALTER TABLE "GeminiApiKey" ADD COLUMN "personalDataApproved" BOOLEAN NOT NULL DEFAULT false,
-ADD COLUMN "personalDataTermsRef" VARCHAR(300),
-ADD COLUMN "personalDataApprovedAt" TIMESTAMP(3),
-ADD COLUMN "personalDataApprovedById" UUID;
+    CONSTRAINT "UserAiConsent_pkey" PRIMARY KEY ("userId")
+);
 
-ALTER TABLE "AiProviderConfig" ADD COLUMN "personalDataApproved" BOOLEAN NOT NULL DEFAULT false,
-ADD COLUMN "personalDataTermsRef" VARCHAR(300),
-ADD COLUMN "personalDataApprovedAt" TIMESTAMP(3),
-ADD COLUMN "personalDataApprovedById" UUID;
+CREATE TABLE "AiPersonalDataApproval" (
+    "targetType" VARCHAR(16) NOT NULL,
+    "targetId" VARCHAR(64) NOT NULL,
+    "termsRef" VARCHAR(300) NOT NULL,
+    "approvedAt" TIMESTAMP(3) NOT NULL,
+    "approvedById" UUID,
+
+    CONSTRAINT "AiPersonalDataApproval_pkey" PRIMARY KEY ("targetType","targetId")
+);
+
+ALTER TABLE "UserAiConsent" ADD CONSTRAINT "UserAiConsent_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;

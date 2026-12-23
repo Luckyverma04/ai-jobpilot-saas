@@ -47,6 +47,7 @@ import { splitName } from '../src/modules/automation/automation.service.js';
 import { env } from '../src/config/env.js';
 import { chromium, type BrowserContext } from 'playwright';
 import { existsSync } from 'node:fs';
+import { allowPersonalAi, removeProvider } from './aiPrivacyHarness.js';
 
 const completion = vi.hoisted(() => vi.fn());
 vi.mock('openai', () => ({
@@ -144,6 +145,8 @@ it('creates grounded drafts and protects answers, logs and screenshots', async (
   const prevBudget = env.OPENAI_DAILY_BUDGET;
   try {
     env.OPENAI_API_KEY = 'mock';
+    // Personal data: consent plus an approved stored credential.
+    await allowPersonalAi(db, [userId], 'openai', { key: 'mock' });
     env.ENABLE_PAID_AI_PROVIDERS = true;
     env.OPENAI_DAILY_BUDGET = 20;
     for (const i of [88, 0]) {
@@ -163,6 +166,7 @@ it('creates grounded drafts and protects answers, logs and screenshots', async (
     );
   } finally {
     env.OPENAI_API_KEY = key;
+    await removeProvider(db, 'openai');
     env.ENABLE_PAID_AI_PROVIDERS = prevPaid;
     env.OPENAI_DAILY_BUDGET = prevBudget;
   }

@@ -19,8 +19,6 @@ enum AccountStatus {
 }
 
 model User {
-  aiProcessingConsentAt      DateTime?
-  aiProcessingConsentVersion String?   @db.VarChar(32)
   resumeAnalyses ResumeAnalysis[]
   derivedVersions ResumeDerivedVersion[]
  gitHubConnection GitHubConnection?
@@ -112,6 +110,7 @@ model User {
   profile UserProfile?
 
   @@index([deletedAt])
+  aiConsent UserAiConsent?
 }
 
 model WorkspaceActivity {
@@ -809,10 +808,6 @@ model AiProviderConfig {
   configVersion          Int       @default(1)
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt
-  personalDataApproved     Boolean   @default(false)
-  personalDataTermsRef     String?   @db.VarChar(300)
-  personalDataApprovedAt   DateTime?
-  personalDataApprovedById String?   @db.Uuid
 }
 
 model AiGlobalSettings {
@@ -849,10 +844,6 @@ model GeminiApiKey {
   lastAdminAlertDateKey String?   @db.VarChar(16)
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
-  personalDataApproved     Boolean   @default(false)
-  personalDataTermsRef     String?   @db.VarChar(300)
-  personalDataApprovedAt   DateTime?
-  personalDataApprovedById String?   @db.Uuid
 
   @@index([enabled, priority])
   @@index([dateKey])
@@ -2160,4 +2151,21 @@ model JobAlertDelivery {
   sentAt DateTime @default(now())
 
   @@unique([userId, jobKey])
+}
+
+model UserAiConsent {
+  userId      String   @id @db.Uuid
+  consentedAt DateTime
+  version     String   @db.VarChar(32)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model AiPersonalDataApproval {
+  targetType   String   @db.VarChar(16)
+  targetId     String   @db.VarChar(64)
+  termsRef     String   @db.VarChar(300)
+  approvedAt   DateTime
+  approvedById String?  @db.Uuid
+
+  @@id([targetType, targetId])
 }

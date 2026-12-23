@@ -1,3 +1,4 @@
+import { privacyReasonField } from './privacy.js';
 import { z } from 'zod';
 const id = z.string().uuid();
 export const AnalysisInput = z.strictObject({ jobId: id.optional() });
@@ -89,6 +90,7 @@ export const StudioListSchema = z.object({
   used: z.number(),
   aiAvailable: z.boolean(),
   cost: z.number(),
+  privacyReason: privacyReasonField,
 });
 export type StudioList = z.infer<typeof StudioListSchema>;
 export type BulletResult = { issues: string[]; suggestion: string; aiUsed: boolean };

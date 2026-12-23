@@ -1,3 +1,4 @@
+import { approvalKey, loadApprovals } from './approvals.js';
 import OpenAI from 'openai';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { AiPrivacyReason, AiVendor } from '@jobpilot/shared';
@@ -163,6 +164,8 @@ export async function loadRuntimeAiConfig(force = false): Promise<RuntimeAiConfi
 
   let allGeminiPoolKeys: Awaited<ReturnType<typeof listGeminiPoolOverview>> = [];
 
+  const approvals = await loadApprovals();
+
   if (prisma) {
     try {
       [dbProviders, globalRow, allGeminiPoolKeys] = await Promise.all([
@@ -267,16 +270,16 @@ export async function loadRuntimeAiConfig(force = false): Promise<RuntimeAiConfi
       premiumPoolDailyBudget,
       monthlySpendLimitUsd,
       cooldownUntil,
-      personalDataApproved: row?.personalDataApproved ?? false,
-      personalDataTermsRef: row?.personalDataTermsRef ?? null,
+      personalDataApproved: approvals.has(approvalKey('PROVIDER', vendor)),
+      personalDataTermsRef: approvals.get(approvalKey('PROVIDER', vendor)) ?? null,
       poolPersonalApproved:
         vendor === 'gemini' &&
         allGeminiPoolKeys.some(
           (k) =>
             k.enabled &&
             isPersonalEligible('gemini', {
-              approved: k.personalDataApproved === true,
-              termsRef: k.personalDataTermsRef,
+              approved: approvals.has(approvalKey('GEMINI_KEY', k.id)),
+              termsRef: approvals.get(approvalKey('GEMINI_KEY', k.id)),
             }),
         ),
     });
@@ -815,7 +818,7 @@ async function markProviderHealth(
 }
 
 /** Names to redact from personal payloads. */
-async function loadFullName(userId: string): Promise<string | undefined> {
+export async function loadFullName(userId: string): Promise<string | undefined> {
   const user = await getPrismaClient()!.user.findUnique({
     where: { id: userId },
     select: { fullName: true, profile: { select: { fullName: true } } },

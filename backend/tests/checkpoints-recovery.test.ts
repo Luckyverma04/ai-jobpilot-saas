@@ -12,6 +12,7 @@ import { clearAiProviderCooldownsForTests } from '../src/modules/ai/provider.js'
 import { resetMemoryAiUsageForTests } from '../src/modules/ai/budget.js';
 import { resumeCheckpoint } from '../src/modules/ai/checkpoints.js';
 import { processTask } from '../src/queues/processor.js';
+import { allowPersonalAi, setApproval } from './aiPrivacyHarness.js';
 
 let db: PrismaClient;
 let pg: PGlite;
@@ -103,6 +104,12 @@ describe('Resumable AI checkpoints & safe recovery after Gemini key rotation', (
         data: { emailVerified: true },
       });
       await api.get('/api/v1/billing/usage-meter').set('Authorization', userToken).expect(200);
+      // Personal data: consent plus an approved stored credential.
+      await allowPersonalAi(db, [userId], 'gemini', {
+        key: env.GEMINI_API_KEY,
+        model: env.GEMINI_MODEL,
+        budget: env.GEMINI_DAILY_BUDGET,
+      });
       await db.usageCredit.update({
         where: { userId },
         data: { aiCreditsRemaining: 25 },
@@ -197,6 +204,8 @@ describe('Resumable AI checkpoints & safe recovery after Gemini key rotation', (
         .expect(200);
 
       expect(keySave.body.data.resumableSummary.total).toBe(3);
+      // A rotated credential has to be approved for personal data again.
+      await setApproval(db, 'PROVIDER', 'gemini');
       const keyAudit = await db.adminAuditEvent.findFirst({
         where: { action: 'AI_KEY_SET' },
         orderBy: { createdAt: 'desc' },

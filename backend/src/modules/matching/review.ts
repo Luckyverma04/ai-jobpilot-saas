@@ -7,6 +7,7 @@ import {
   structuredWithMeta,
   type StructuredFailureInfo,
 } from '../ai/provider.js';
+import { aiRoute, privacyFailure, privacyReasonOf } from '../ai/privacy.js';
 import { GeminiPoolExhaustedError } from '../ai/geminiPool.js';
 import type { BudgetPool } from '../ai/budget.js';
 import type { Evaluation } from './engine.js';
@@ -34,8 +35,8 @@ export function provider() {
   return o ? o.vendor + ':' + o.model : null;
 }
 
-export async function providerAsync() {
-  if (!env.ENABLE_MATCH_AI) return null;
+export async function providerAsync(userId: string | undefined) {
+  if (!env.ENABLE_MATCH_AI || !(await aiRoute(userId, 'PERSONAL')).allowed) return null;
   const o = await selectedAsync();
   return o ? o.vendor + ':' + o.model : null;
 }
@@ -70,8 +71,18 @@ export async function reviewBatchWithMeta(
   aiFailure: StructuredFailureInfo | null;
 }> {
   const accepted = new Map<number, Evaluation>();
-  if (!entries.length || !(await providerAsync())) {
+  if (!entries.length || !env.ENABLE_MATCH_AI) {
     return { accepted, vendor: null, model: null, aiFailure: null };
+  }
+  const route = await aiRoute(options?.userId, 'PERSONAL');
+  if (!route.allowed) {
+    const reason = privacyReasonOf(route);
+    return {
+      accepted,
+      vendor: null,
+      model: null,
+      aiFailure: reason ? privacyFailure(reason) : null,
+    };
   }
   const input = entries.map(({ title, result }, index) => ({
     index,

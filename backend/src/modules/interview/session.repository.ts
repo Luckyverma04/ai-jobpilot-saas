@@ -153,6 +153,7 @@ export async function createMockSession(
     aiPersonalized: generated.aiPersonalized,
     creditCharged: generated.creditCharged,
     fallbackReason: generated.fallbackReason,
+    ...(generated.privacyReason ? { privacyReason: generated.privacyReason } : {}),
   };
 }
 

@@ -14,6 +14,7 @@ import {
 import { env } from '../../config/env.js';
 import type { BudgetPool } from '../ai/budget.js';
 import { structuredWithMeta } from '../ai/provider.js';
+import { PRIVACY_FALLBACK_MESSAGE, type AiPrivacyReason } from '@jobpilot/shared';
 import { GeminiPoolExhaustedError } from '../ai/geminiPool.js';
 
 export const PROJECT_DEEP_DIVE_VERSION = 'pdd-v1';
@@ -49,6 +50,7 @@ export interface GeneratedProjectDeepDive {
   vendor?: string;
   model?: string;
   fallbackReason: string | null;
+  privacyReason?: AiPrivacyReason;
 }
 
 const FUTURE_PROPOSALS_DISCLAIMER =
@@ -506,6 +508,7 @@ export async function generateProjectDeepDive(params: {
     };
   }
 
+  let privacyReason: AiPrivacyReason | null = null;
   try {
     const res = await structuredWithMeta(
       'interview_project_deep_dive',
@@ -528,10 +531,15 @@ export async function generateProjectDeepDive(params: {
         pool,
         dataClass: 'PERSONAL',
         operation: 'INTERVIEW_PROJECT_DEEP_DIVE',
+        onFailure: (failure) => {
+          privacyReason = failure.reason ?? null;
+        },
       },
     );
 
     if (!res) {
+      if (privacyReason)
+        return { ...deterministic, privacyReason, fallbackReason: PRIVACY_FALLBACK_MESSAGE };
       return {
         ...deterministic,
         fallbackReason: 'AI provider unavailable or budget exhausted; used deterministic deep dive.',

@@ -12,6 +12,7 @@ import type {
 import type { BudgetPool } from '../ai/budget.js';
 import { GeminiPoolExhaustedError } from '../ai/geminiPool.js';
 import { structuredWithMeta } from '../ai/provider.js';
+import { PRIVACY_FALLBACK_MESSAGE, type AiPrivacyReason } from '@jobpilot/shared';
 
 interface RubricDimensionSpec {
   dimension: string;
@@ -512,7 +513,11 @@ export async function evaluateAnswerHybrid(params: {
   allowAi: boolean;
   userId: string;
   pool: BudgetPool;
-}): Promise<{ evaluation: AnswerEvaluationResult; fallbackReason: string | null }> {
+}): Promise<{
+  evaluation: AnswerEvaluationResult;
+  fallbackReason: string | null;
+  privacyReason?: AiPrivacyReason;
+}> {
   const deterministic = buildDeterministicEvaluation(params.input);
 
   if (!params.allowAi) {
@@ -534,6 +539,7 @@ export async function evaluateAnswerHybrid(params: {
     candidateAnswer: params.input.answer.slice(0, 4000),
   };
 
+  let privacyReason: AiPrivacyReason | null = null;
   try {
     const aiRes = await structuredWithMeta(
       'interview_answer_evaluation',
@@ -556,11 +562,16 @@ export async function evaluateAnswerHybrid(params: {
         pool: params.pool,
         dataClass: 'PERSONAL',
         operation: 'INTERVIEW_EVALUATION',
+        onFailure: (failure) => {
+          privacyReason = failure.reason ?? null;
+        },
         validateJson: (raw) => AiAnswerEvaluationSchema.safeParse(raw).success,
       },
     );
 
     if (!aiRes) {
+      if (privacyReason)
+        return { evaluation: deterministic, privacyReason, fallbackReason: PRIVACY_FALLBACK_MESSAGE };
       return {
         evaluation: deterministic,
         fallbackReason:

@@ -104,6 +104,51 @@ export function minimizeMessages(
   }));
 }
 
+/** What each placeholder may stand for when restoring from the user's own text. */
+export const PLACEHOLDER_PATTERNS = {
+  '[email]': EMAIL.source,
+  '[link]': URL_LIKE.source,
+  '[phone]': String.raw`\+?\(?\d[\d ().-]{6,18}\d`,
+  '[pin]': String.raw`\d{3} ?\d{3}`,
+  '[id]': String.raw`(?:[A-Z]{5}\d{4}[A-Z]|\d{4}[ -]?\d{4}[ -]?\d{4})`,
+} as const;
+
+const HEADINGS = /\b(resume|curriculum|vitae|profile|summary|objective|experience|skills)\b/i;
+
+/** Contact details read locally and deterministically, exactly as written. */
+export function extractContacts(text: string, names: string[] = []) {
+  const email = text.match(new RegExp(EMAIL.source, 'u'))?.[0];
+  const links = text.match(new RegExp(URL_LIKE.source, 'gi')) ?? [];
+  const phone = PHONES.map((p) => new RegExp(p.source, p.flags.replace('g', '')).exec(text))
+    .filter((m): m is RegExpExecArray => !!m)
+    .sort((a, b) => a.index - b.index || b[0].length - a[0].length)[0]?.[0];
+  const known = names
+    .filter((n) => n.trim())
+    .map((n) =>
+      text.match(new RegExp(n.trim().split(/\s+/).map(escape).join(String.raw`[ \t]+`), 'i'))?.[0],
+    )
+    .find(Boolean);
+  const header = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .find(Boolean);
+  const fullName =
+    known ??
+    (header && /^\p{Lu}[\p{L}.'-]*(?: \p{Lu}[\p{L}.'-]*){1,3}$/u.test(header) && !HEADINGS.test(header)
+      ? header
+      : undefined);
+  const linkedinUrl = links.find((l) => /linkedin\.com\//i.test(l));
+  const githubUrl = links.find((l) => /github\.com\/[^/]+\/?$/i.test(l));
+  return {
+    fullName,
+    email,
+    phone,
+    linkedinUrl,
+    githubUrl,
+    portfolioUrl: links.find((l) => !/linkedin\.com|github\.com/i.test(l)),
+  };
+}
+
 /** Diagnostics text: identifiers removed and bounded. */
 export function safeErrorText(value: string, max = 300): string {
   return minimizeText(value.slice(0, 2000)).slice(0, max);

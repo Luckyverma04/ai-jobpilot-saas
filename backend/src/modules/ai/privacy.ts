@@ -56,11 +56,8 @@ export function privacyFailure(reason: AiPrivacyReason) {
 export async function hasCurrentConsent(userId: string): Promise<boolean> {
   const db = getPrismaClient();
   if (!db) throw new Error('Consent store unavailable');
-  const row = await db.user.findUnique({
-    where: { id: userId },
-    select: { aiProcessingConsentAt: true, aiProcessingConsentVersion: true },
-  });
-  return !!row?.aiProcessingConsentAt && row.aiProcessingConsentVersion === CURRENT_AI_CONSENT_VERSION;
+  const row = await db.userAiConsent.findUnique({ where: { userId } });
+  return row?.version === CURRENT_AI_CONSENT_VERSION;
 }
 
 /** Why a PERSONAL call may not proceed on consent grounds, or null when consent is in place. */
@@ -124,4 +121,25 @@ export async function personalAiAvailable(): Promise<boolean> {
 /** The privacy reason currently affecting this user's personal AI features, if any. */
 export async function currentPrivacyReason(userId: string): Promise<AiPrivacyReason | null> {
   return privacyReasonOf(await aiRoute(userId, 'PERSONAL'));
+}
+
+/**
+ * A GENERIC payload holds only short structural values: no long text, no identifiers,
+ * and only keys the caller listed. Anything else must be handled as PERSONAL.
+ */
+export function assertGeneric(payload: unknown, allowedKeys: readonly string[]): boolean {
+  let leaves = 0;
+  const visit = (value: unknown): boolean => {
+    if (value === null || typeof value === 'boolean') return true;
+    if (typeof value === 'number') return Number.isFinite(value) && Math.abs(value) < 10000;
+    if (typeof value === 'string')
+      return ++leaves <= 60 && value.length <= 80 && !/@|http|www\.|\d{5}/i.test(value);
+    if (Array.isArray(value)) return value.every(visit);
+    if (typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype)
+      return Object.entries(value as Record<string, unknown>).every(
+        ([key, item]) => allowedKeys.includes(key) && (item === undefined || visit(item)),
+      );
+    return false;
+  };
+  return visit(payload);
 }

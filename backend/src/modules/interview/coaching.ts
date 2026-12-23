@@ -13,6 +13,7 @@ const RepoFactsContainerSchema = z.object({
   facts: z.array(ProjectFactSchema).catch([]),
 });
 import { structuredWithMeta } from '../ai/provider.js';
+import { PRIVACY_FALLBACK_MESSAGE, type AiPrivacyReason } from '@jobpilot/shared';
 import { AI_CREDIT_COSTS } from '../billing/ledger.js';
 import { db } from '../auth/session.js';
 import { canonicalSkillKey } from '../jobs/relevance.js';
@@ -337,6 +338,7 @@ export async function analyzeStarWithOptionalAi(params: {
     idempotencyKey: opKey,
     operation: 'INTERVIEW_EVALUATION',
     description: 'AI STAR behavioral coaching tip',
+    dataClass: 'PERSONAL',
     disabledMessage: 'External AI coaching is disabled; returned deterministic STAR analysis.',
     insufficientMessage: 'Insufficient AI credits; returned deterministic STAR analysis.',
     dailyLimitReachedMessage: (limit) =>
@@ -347,8 +349,11 @@ export async function analyzeStarWithOptionalAi(params: {
     return {
       ...deterministic,
       fallbackReason: reservation.fallbackReason,
+      ...(reservation.privacyReason ? { privacyReason: reservation.privacyReason } : {}),
     };
   }
+
+  let privacyReason: AiPrivacyReason | null = null;
 
   try {
     const aiRes = await structuredWithMeta(
@@ -378,12 +383,17 @@ export async function analyzeStarWithOptionalAi(params: {
         pool: reservation.quotaPool,
         dataClass: 'PERSONAL',
         operation: 'INTERVIEW_EVALUATION',
+        onFailure: (failure) => {
+          privacyReason = failure.reason ?? null;
+        },
         validateJson: (raw) => StarAiTipSchema.safeParse(raw).success,
       },
     );
 
     if (!aiRes) {
       await reservation.release();
+      if (privacyReason)
+        return { ...deterministic, privacyReason, fallbackReason: PRIVACY_FALLBACK_MESSAGE };
       return {
         ...deterministic,
         fallbackReason: 'AI STAR coach unavailable; returned deterministic STAR analysis.',

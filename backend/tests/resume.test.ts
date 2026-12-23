@@ -1,4 +1,15 @@
-import { it, expect, vi } from 'vitest';
+import { it, expect, vi, beforeAll, afterAll } from 'vitest';
+import type { PrismaClient } from '@prisma/client';
+import { allowPersonalAi, makeUser, startDb } from './aiPrivacyHarness.js';
+let db: PrismaClient;
+let stop: () => Promise<void>;
+vi.mock('../src/config/prisma.js', () => ({ getPrismaClient: () => db }));
+beforeAll(async () => {
+  ({ db, stop } = await startDb());
+}, 60000);
+afterAll(async () => {
+  await stop?.();
+});
 
 import { PDFDocument } from 'pdf-lib';
 import { resumeMime } from '@jobpilot/shared';
@@ -53,11 +64,14 @@ it('requires a key and checks the model response against the source', async () =
   env.OPENAI_API_KEY = 'test-only';
   env.ENABLE_PAID_AI_PROVIDERS = true;
   env.OPENAI_DAILY_BUDGET = 20;
+  // Personal data: a consented user plus an approved stored credential.
+  const userId = (await makeUser(db, true)).id;
+  await allowPersonalAi(db, [userId], 'openai', { key: 'test-only' });
   try {
     create.mockResolvedValue({
       choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(sample) } }],
     });
-    expect((await parseResume(source)).data).toEqual(sample);
+    expect((await parseResume(source, true, { userId })).data).toEqual(sample);
     expect(create.mock.calls[0]?.[0].response_format.json_schema.strict).toBe(true);
     expect(() => checkEvidence(sample, 'London')).toThrow();
     expect(() =>

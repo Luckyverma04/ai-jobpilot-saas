@@ -24,6 +24,7 @@ import {
   markCheckpointCompleted,
   recordRecoverableCheckpoint,
 } from '../ai/checkpoints.js';
+import { currentPrivacyReason } from '../ai/privacy.js';
 import { ParsedResumeContentSchema } from '@jobpilot/shared';
 export const conflict = (message: string) => new AppError(409, 'APPLICATION_CONFLICT', message);
 export const serial = <T>(userId: string, fn: (tx: Prisma.TransactionClient) => Promise<T>) =>
@@ -179,7 +180,8 @@ async function loadAppCheckpoints(
 }
 export async function detail(userId: string, id: string) {
   const row = await find(userId, id);
-  const [logs, cpMap] = await Promise.all([
+  const [privacyReason, logs, cpMap] = await Promise.all([
+    row.engineMode === 'DETERMINISTIC_FALLBACK' ? currentPrivacyReason(userId) : null,
     db().automationLog.findMany({
       where: {
         userId,
@@ -193,6 +195,7 @@ export async function detail(userId: string, id: string) {
   ]);
   return {
     ...dto(userId, row, cpMap.get(id) ?? null),
+    ...(privacyReason ? { privacyReason } : {}),
     automationLogs: logs.map((r) => logDto(userId, r)),
   };
 }
@@ -226,9 +229,15 @@ export async function list(userId: string, q: ApplicationListQuery) {
     userId,
     items.map((r) => r.id),
   );
+  const privacyReason = items.some((r) => r.engineMode === 'DETERMINISTIC_FALLBACK')
+    ? await currentPrivacyReason(userId)
+    : null;
   return {
     total,
-    items: items.map((r) => dto(userId, r, cpMap.get(r.id) ?? null)),
+    items: items.map((r) => ({
+      ...dto(userId, r, cpMap.get(r.id) ?? null),
+      ...(privacyReason && r.engineMode === 'DETERMINISTIC_FALLBACK' ? { privacyReason } : {}),
+    })),
     counts: Object.fromEntries(stats.map((r) => [r.status, r._count])),
   };
 }
@@ -283,10 +292,12 @@ export async function generate(userId: string, q: GenerateApplicationPackage) {
   const credit = await db().usageCredit.findUnique({ where: { userId } });
   assertOwnership(userId, credit);
   const pool = await getPoolForUser(userId);
+  // Decided before reserving: a privacy block never touches the balance or the ledger.
+  const blocked = await currentPrivacyReason(userId);
   const idempotencyKey = `app-pkg:${userId}:${jobId}:${prior?.updatedAt.getTime() ?? 'new'}`;
   // Reserve before the provider call so parallel drafts cannot overspend the balance.
   const reservation =
-    credit.aiCreditsRemaining >= AI_CREDIT_COSTS.AI_APPLICATION_PACKAGE
+    !blocked && credit.aiCreditsRemaining >= AI_CREDIT_COSTS.AI_APPLICATION_PACKAGE
       ? await reserveCredits(userId, AI_CREDIT_COSTS.AI_APPLICATION_PACKAGE, {
           idempotencyKey,
           operation: 'APPLICATION_DRAFT',

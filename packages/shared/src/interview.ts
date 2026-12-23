@@ -1,3 +1,4 @@
+import { privacyReasonField } from './privacy.js';
 import { z } from 'zod';
 import { ExperienceLevel } from './enums.js';
 
@@ -404,6 +405,7 @@ export const InterviewQuestionGenerateResponseSchema = z.strictObject({
   aiPersonalized: z.boolean(),
   creditCharged: z.number().int().min(0),
   fallbackReason: z.string().nullable(),
+  privacyReason: privacyReasonField,
 });
 export type InterviewQuestionGenerateResponseDto = z.infer<
   typeof InterviewQuestionGenerateResponseSchema
@@ -474,6 +476,7 @@ export const StarAnalysisSchema = z.strictObject({
   aiAssisted: z.boolean().optional(),
   creditCharged: z.number().int().min(0).optional(),
   fallbackReason: z.string().max(320).nullable().optional(),
+  privacyReason: privacyReasonField,
 });
 export type StarAnalysisDto = z.infer<typeof StarAnalysisSchema>;
 
@@ -764,6 +767,7 @@ export const GenerateJobPrepResponseSchema = z.strictObject({
   aiPersonalized: z.boolean(),
   creditCharged: z.number().int().min(0),
   fallbackReason: z.string().nullable(),
+  privacyReason: privacyReasonField,
 });
 export type GenerateJobPrepResponseDto = z.infer<typeof GenerateJobPrepResponseSchema>;
 
@@ -1034,6 +1038,7 @@ export const GenerateProjectDeepDiveResponseSchema = z.strictObject({
   aiPersonalized: z.boolean(),
   creditCharged: z.number().int().min(0),
   fallbackReason: z.string().nullable(),
+  privacyReason: privacyReasonField,
 });
 export type GenerateProjectDeepDiveResponseDto = z.infer<typeof GenerateProjectDeepDiveResponseSchema>;
 
@@ -1072,6 +1077,7 @@ export const CreateInterviewSessionResponseSchema = z.strictObject({
   aiPersonalized: z.boolean(),
   creditCharged: z.number().int().min(0),
   fallbackReason: z.string().nullable(),
+  privacyReason: privacyReasonField,
 });
 export type CreateInterviewSessionResponseDto = z.infer<typeof CreateInterviewSessionResponseSchema>;
 
@@ -1106,6 +1112,7 @@ export const EvaluateTurnResponseSchema = z.strictObject({
   aiAssisted: z.boolean(),
   creditCharged: z.number().int().min(0),
   fallbackReason: z.string().nullable(),
+  privacyReason: privacyReasonField,
 });
 export type EvaluateTurnResponseDto = z.infer<typeof EvaluateTurnResponseSchema>;
 

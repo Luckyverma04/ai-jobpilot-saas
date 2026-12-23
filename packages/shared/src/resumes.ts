@@ -1,3 +1,4 @@
+import { privacyReasonField } from './privacy.js';
 import { z } from 'zod';
 export enum ResumeParseStatus {
   PENDING = 'PENDING',
@@ -158,6 +159,7 @@ export const ResumeSchema = z
   .strict();
 export const ResumeDetailSchema = ResumeSchema.extend({
   versions: z.array(ResumeVersionSchema),
+  privacyReason: privacyReasonField,
 }).strict();
 export type ResumeDto = z.infer<typeof ResumeSchema>;
 export type ResumeVersionDto = z.infer<typeof ResumeVersionSchema>;

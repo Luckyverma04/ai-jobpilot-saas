@@ -15,7 +15,7 @@ import { z } from 'zod';
 import { AppError } from '../../utils/AppError.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { db, lock } from '../auth/session.js';
-import { selectedAsync } from '../ai/provider.js';
+import { aiRoute } from '../ai/privacy.js';
 import { presentPendingAction, storePendingActions } from './actions.js';
 import { classifyIntent } from './intent.js';
 import { ensureAgentSettings, listMemories } from './memory.js';
@@ -247,11 +247,11 @@ export async function sendMessage(
       take: 8,
       select: { role: true, content: true },
     }),
-    input.useAi ? selectedAsync() : Promise.resolve(undefined),
+    input.useAi ? aiRoute(userId, 'PERSONAL') : Promise.resolve(undefined),
   ]);
 
   const cleanText = sanitizeUntrustedText(input.text, 2000);
-  const intent = await classifyIntent(cleanText, Boolean(input.useAi && aiProvider), userId);
+  const intent = await classifyIntent(cleanText, Boolean(input.useAi && aiProvider?.allowed), userId);
   const bundle = await collectToolBundle(userId, intent, cleanText);
 
   const answer = await buildAgentAnswer({
@@ -322,5 +322,6 @@ export async function sendMessage(
     suggestedMemories: answer.suggestedMemories,
     engine: answer.engine,
     aiFallbackReason: answer.aiFallbackReason ?? null,
+    ...(answer.privacyReason ? { privacyReason: answer.privacyReason } : {}),
   });
 }
