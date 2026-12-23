@@ -1187,13 +1187,15 @@ export function MatchesPage() {
                       aria-label={'Next steps for ' + m.job.title}
                       className="flex flex-wrap items-center gap-2"
                     >
-                      <Button asChild variant="secondary" size="sm">
-                        <Link to={'/resumes?job=' + m.jobId}>
-                          <FileText size={14} />
-                          Tailor CV
-                        </Link>
-                      </Button>
-                      {prepEnabled && (
+                      {!m.job.isExpired && (
+                        <Button asChild variant="secondary" size="sm">
+                          <Link to={'/resumes?job=' + m.jobId}>
+                            <FileText size={14} />
+                            Tailor CV
+                          </Link>
+                        </Button>
+                      )}
+                      {prepEnabled && !m.job.isExpired && (
                         <Button asChild variant="secondary" size="sm">
                           <Link
                             to={

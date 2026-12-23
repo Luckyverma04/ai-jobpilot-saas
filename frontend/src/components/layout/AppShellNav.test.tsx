@@ -63,3 +63,38 @@ it('groups Interview pages by section in the sidebar, mobile drawer and breadcru
   fireEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
   sections(screen.getByRole('dialog', { name: 'Mobile navigation' }));
 });
+
+it('names a flag-disabled page in the breadcrumb', () => {
+  setSession({
+    accessToken: 'fixture',
+    user: {
+      id: '550e8400-e29b-41d4-a716-446655440000',
+      fullName: 'User',
+      email: 'user@example.org',
+      role: UserRole.USER,
+      accountStatus: AccountStatus.ACTIVE,
+      emailVerified: true,
+    },
+  });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => ({ status: 200, json: async () => ({ success: true, data: {} }) })),
+  );
+  // Coding is off until the features answer says otherwise.
+  render(
+    <ThemeProvider>
+      <MemoryRouter initialEntries={['/interview/coding']}>
+        <QueryClientProvider
+          client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+        >
+          <AppShell>
+            <p>Coding page</p>
+          </AppShell>
+        </QueryClientProvider>
+      </MemoryRouter>
+    </ThemeProvider>,
+  );
+  expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent(
+    'Interview / Practice / Coding',
+  );
+});

@@ -123,7 +123,7 @@ describe('job cards', () => {
     mountJobs();
     fireEvent.click(await screen.findByRole('button', { name: 'View details' }));
     const section = await screen.findByRole('region', { name: 'Also listed on' });
-    expect(within(section).getByRole('link', { name: 'Adzuna In' })).toHaveAttribute('href', 'https://agg.example/1');
+    expect(within(section).getByRole('link', { name: 'Adzuna India' })).toHaveAttribute('href', 'https://agg.example/1');
   });
   it('follows and unfollows the company from its name', async () => {
     const mock = mountJobs();

@@ -1,3 +1,4 @@
+import { sourceLabel } from '@/components/discovery/SourceBadge';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -147,12 +148,6 @@ export function WhyRecommended({ job }: { job: JobListingDto }) {
   );
 }
 
-const platformNames = (value: string) =>
-  value
-    .toLowerCase()
-    .split('_')
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(' ');
 export function AlsoListedOn({ job }: { job: JobListingDto }) {
   if (!job.alsoListedOn?.length) return null;
   return (
@@ -169,7 +164,7 @@ export function AlsoListedOn({ job }: { job: JobListingDto }) {
               target="_blank"
               rel="noopener noreferrer"
             >
-              {platformNames(entry.sourcePlatform)}
+              {sourceLabel(entry.sourcePlatform)}
             </a>
           </li>
         ))}

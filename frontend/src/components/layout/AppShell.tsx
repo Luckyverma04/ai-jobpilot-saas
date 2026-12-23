@@ -37,6 +37,7 @@ import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/Loader';
 import {
   getVisibleNavGroups,
+  NAV_GROUPS,
   interviewSectionOf,
   INTERVIEW_SECTIONS,
   type FeatureFlagsLike,
@@ -647,7 +648,8 @@ function AccountShell({ children }: { children: ReactNode }) {
                     (x) => x.id === interviewSectionOf(location.pathname),
                   ).map((x) => x.label + ' / ')}
                   {
-                    navGroups
+                    // A page hidden by a feature flag still gets its name.
+                    [...navGroups, ...NAV_GROUPS]
                       .flatMap((g) => g.items)
                       .find((i) => i.to === location.pathname.split('/').slice(0, 3).join('/'))
                       ?.label

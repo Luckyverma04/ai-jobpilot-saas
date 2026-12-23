@@ -296,7 +296,7 @@ export function InterviewSubNav({
     null;
   const studyNext = analytics.data?.learning?.next ?? null;
 
-  const moduleRow = (mod: ModuleItem) => {
+  const moduleRow = (mod: ModuleItem, showGroup: boolean) => {
     const Icon = mod.icon;
     return (
       <div key={mod.to} className="flex items-center gap-1">
@@ -329,12 +329,11 @@ export function InterviewSubNav({
               </p>
             </div>
           </div>
-          <Badge
-            variant="outline"
-            className="hidden shrink-0 text-[10px] sm:inline-flex"
-          >
-            {mod.group}
-          </Badge>
+          {showGroup && (
+            <Badge variant="outline" className="hidden shrink-0 text-[10px] sm:inline-flex">
+              {mod.group}
+            </Badge>
+          )}
         </NavLink>
         <button
           type="button"
@@ -626,12 +625,14 @@ export function InterviewSubNav({
                   No Interview Prep modules match &ldquo;{moduleQuery}&rdquo;.
                 </p>
               ) : needle ? (
-                <div className="space-y-1.5">{filteredModules.map(moduleRow)}</div>
+                <div className="space-y-1.5">{filteredModules.map((mod) => moduleRow(mod, true))}</div>
               ) : (
                 INTERVIEW_SECTIONS.map(({ id, label }) => (
                   <section key={id} aria-label={label + ' modules'} className="space-y-1.5">
                     <h3 className="pt-1 text-xs font-semibold text-foreground">{label}</h3>
-                    {allModules.filter((m) => m.group === label).map(moduleRow)}
+                    {allModules
+                      .filter((m) => m.group === label)
+                      .map((mod) => moduleRow(mod, false))}
                   </section>
                 ))
               )}

@@ -43,7 +43,11 @@ const listing = {
   isExpired: false,
   isSaved: false,
 };
-function mount(many = false, privacyReason?: string) {
+function mount(
+  many = false,
+  privacyReason?: string,
+  { expired = false, prep = false } = {},
+) {
   setSession({
     user: {
       id,
@@ -51,7 +55,7 @@ function mount(many = false, privacyReason?: string) {
       email: 'user@example.org',
       role: UserRole.USER,
       accountStatus: AccountStatus.ACTIVE,
-      emailVerified: false,
+      emailVerified: prep,
     },
     accessToken: 'test',
   });
@@ -62,7 +66,18 @@ function mount(many = false, privacyReason?: string) {
   });
   const mock = vi.fn(async (url: string) => {
     let data: unknown;
-    if (url.endsWith('/summary'))
+    if (prep && url.endsWith('/interview/features'))
+      data = {
+        prepEnabled: true,
+        aiEnabled: false,
+        ragEnabled: false,
+        voiceEnabled: false,
+        codingEnabled: false,
+        maxQuestions: 10,
+        maxAnswerLength: 4000,
+        maxSessionMinutes: 60,
+      };
+    else if (url.endsWith('/summary'))
       data = {
         totalMatched: many ? 45 : 0,
         strongMatchCount: many ? 2 : 0,
@@ -111,7 +126,7 @@ function mount(many = false, privacyReason?: string) {
             engineMode: 'DETERMINISTIC_FALLBACK',
             computedAt: new Date().toISOString(),
             isSaved: false,
-            job: listing,
+            job: { ...listing, isExpired: expired },
           },
         ],
       };
@@ -386,4 +401,17 @@ it('shows the job source and groups the next steps for each match', async () => 
   expect(steps.getByText('Direct apply')).toBeInTheDocument();
   // Interview Prep is off for this unverified account.
   expect(screen.queryByText('Prepare for Interview')).toBeNull();
+});
+
+it.each([
+  [false, 1],
+  [true, 0],
+])('offers Tailor and Prepare only while the job is open (expired: %s)', async (expired, count) => {
+  mount(false, undefined, { expired, prep: true });
+  await screen.findByText('Test Engineer');
+  const steps = within(screen.getByRole('group', { name: 'Next steps for Test Engineer' }));
+  await waitFor(() =>
+    expect(steps.queryAllByRole('link', { name: 'Prepare for Interview' })).toHaveLength(count),
+  );
+  expect(steps.queryAllByRole('link', { name: 'Tailor CV' })).toHaveLength(count);
 });
