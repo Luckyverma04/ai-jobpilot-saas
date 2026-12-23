@@ -16,7 +16,7 @@ function original(value: string, text: string, names: string[]): string {
     .filter((p) => p.length >= 3)
     .map(escape);
   const candidate = nameParts.length
-    ? `(?:${nameParts.join('|')})(?:\\s+(?:${nameParts.join('|')}))*`
+    ? `(?:${nameParts.join('|')})(?:[ \\t]+(?:${nameParts.join('|')}))*`
     : '(?!)';
   const pattern = value
     .split(TOKEN)

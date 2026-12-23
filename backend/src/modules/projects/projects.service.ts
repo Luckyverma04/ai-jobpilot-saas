@@ -18,6 +18,7 @@ import { AppError } from '../../utils/AppError.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { logger } from '../../config/logger.js';
 import { structuredWithMeta, selectedAsync } from '../ai/provider.js';
+import { safeErrorText } from '../ai/minimize.js';
 import { db, lock } from '../auth/session.js';
 import { getPoolForUser, getUserEntitlementsAndPool } from '../billing/entitlements.js';
 import {
@@ -505,7 +506,7 @@ export async function aiSummary(userId: string, id: string): Promise<ProjectAiSu
     }
   } catch (error) {
     logger.warn(
-      { userId, err: error instanceof Error ? error.message : 'unknown' },
+      { userId, err: error instanceof Error ? safeErrorText(error.message) : 'unknown' },
       'repository AI write-up failed',
     );
   } finally {

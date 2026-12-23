@@ -1,3 +1,4 @@
+import { safeErrorText } from './minimize.js';
 import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import {
@@ -76,7 +77,7 @@ export async function recordRecoverableCheckpoint(params: {
   if (!prisma) return;
   const runtime = await loadRuntimeAiConfig().catch(() => null);
   const safeMessage = params.errorMessage
-    ? redactMailSecrets(params.errorMessage).slice(0, 290)
+    ? safeErrorText(redactMailSecrets(params.errorMessage), 290)
     : null;
   try {
     await prisma.aiTaskCheckpoint.upsert({

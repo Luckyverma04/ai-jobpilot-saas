@@ -6,6 +6,7 @@ import { getPoolForUser } from '../billing/entitlements.js';
 import { loadFullName, structuredWithMeta, type StructuredFailureInfo } from '../ai/provider.js';
 import { aiRoute, privacyFailure, privacyReasonOf } from './privacy.js';
 import { restoreResume } from './restore.js';
+import { safeErrorText } from './minimize.js';
 
 // Strict Structured Outputs requires every property to be present. Optional facts accept null.
 export const outputSchema = z.toJSONSchema(ParsedResumeContentSchema, {
@@ -141,7 +142,7 @@ export async function parseResume(
           errorKind: 'QUOTA',
           httpStatus: 503,
           vendor: 'gemini',
-          message: err instanceof Error ? err.message : 'AI provider quota exhausted.',
+          message: err instanceof Error ? safeErrorText(err.message) : 'AI provider quota exhausted.',
         };
       }
     }
