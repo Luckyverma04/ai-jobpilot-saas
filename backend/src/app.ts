@@ -117,6 +117,9 @@ export function createApp(): express.Express {
   const globalLimit = limit(1800);
   const probeLimit = limit(600, true);
   app.use((req, res, next) => {
+    // Payment webhooks have their own, separate limit in billing.routes.ts.
+    if (req.method === 'POST' && /^\/api\/v1\/billing\/webhooks\/(?:stripe|razorpay)\/?$/i.test(req.path))
+      return next();
     const probe = /^(?:\/api(?:\/v1)?)?\/(?:ready|health)\/?$/i.test(req.path);
     return (probe ? probeLimit : globalLimit)(req, res, next);
   });

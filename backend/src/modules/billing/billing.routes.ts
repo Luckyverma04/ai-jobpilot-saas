@@ -169,10 +169,12 @@ billingRouter.post(
     return billing(actor(req).id);
   }),
 );
-const webhookThrottle = limit(120);
+// Payment providers send bursts from a few addresses. The global limit does not count these two
+// routes (see app.ts), and every delivery is still signature-checked.
+const webhookLimit = limit(1000);
 billingRouter.post(
   '/webhooks/stripe',
-  webhookThrottle,
+  webhookLimit,
   endpoint(async (req) =>
     handleStripeWebhook(
       (req as Request & { rawBody?: Buffer }).rawBody,
@@ -182,7 +184,7 @@ billingRouter.post(
 );
 billingRouter.post(
   '/webhooks/razorpay',
-  webhookThrottle,
+  webhookLimit,
   endpoint(async (req) =>
     handleRazorpayWebhook(
       (req as Request & { rawBody?: Buffer }).rawBody,
