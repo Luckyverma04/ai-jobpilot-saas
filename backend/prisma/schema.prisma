@@ -112,6 +112,7 @@ model User {
   @@index([deletedAt])
   aiConsent UserAiConsent?
   termsAcceptance UserTermsAcceptance?
+  loginThrottle LoginThrottle?
 }
 
 model WorkspaceActivity {
@@ -2184,4 +2185,13 @@ model SystemAlert {
   key        String   @id @db.VarChar(64)
   lastSentAt DateTime
   count      Int      @default(0)
+}
+
+/// Wrong-password count and temporary lock for one account. Its own table, so that no User read
+/// depends on it while the migration is pending.
+model LoginThrottle {
+  userId      String    @id @db.Uuid
+  failedCount Int       @default(0)
+  lockedUntil DateTime?
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

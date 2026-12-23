@@ -8,11 +8,13 @@ import { logger } from '../../config/logger.js';
 import { AppError } from '../../utils/AppError.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { deliver } from './mail.js';
+import { clearLoginFailures, isLoginLocked, recordLoginFailure } from './loginThrottle.js';
 import { recordTerms } from '../profiles/terms.js';
 import { setAiConsent } from '../ai/privacy.js';
 import { db, hash, lock, active, issue, denied, cookie, rotate } from './session.js';
 
 const txOptions = { timeout: 15000 };
+const NO_USER = '00000000-0000-0000-0000-000000000000';
 async function makeToken(tx: Prisma.TransactionClient, userId: string, type: VerificationType) {
   const token = randomBytes(32).toString('hex');
   await tx.verificationToken.updateMany({
@@ -58,7 +60,14 @@ export async function signup(req: Request, input: SignupDto) {
 export async function login(req: Request, { email, password }: LoginDto) {
   const user = await db().user.findUnique({ where: { email } });
   const valid = await bcrypt.compare(password, user?.passwordHash ?? '$2b$12$' + 'a'.repeat(53));
-  if (!user || !valid || Buffer.byteLength(password) > 72) throw denied();
+  // Also read for unknown addresses, so that both kinds of attempt do the same work.
+  const locked = await isLoginLocked(user?.id ?? NO_USER);
+  // A locked account answers exactly like a wrong password, even when the password is right.
+  if (!user || locked) throw denied();
+  if (!valid || Buffer.byteLength(password) > 72) {
+    await recordLoginFailure(user.id);
+    throw denied();
+  }
   if (req.cookies?.[cookie])
     await rotate(req, true).catch((e) => {
       if (!(e instanceof AppError && e.statusCode === 401)) throw e;
@@ -68,6 +77,7 @@ export async function login(req: Request, { email, password }: LoginDto) {
     if (current.passwordHash !== user.passwordHash) throw denied();
     return issue(tx, current, req);
   }, txOptions);
+  await clearLoginFailures(user.id);
   // Only successful password login may request a replacement. Refresh never sends mail.
   if (!result.session.user.emailVerified) {
     try {
@@ -136,6 +146,8 @@ export async function consume(token: string, password?: string) {
         data: { emailVerified: true, emailVerifiedAt: new Date() },
       });
   }, txOptions);
+  // After the commit: a pending migration must not undo the new password.
+  if (passwordHash) await clearLoginFailures(userId);
 }
 export function startRecovery(email: string) {
   return forgot(email).catch(mailFailure);

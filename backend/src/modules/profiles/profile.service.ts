@@ -11,6 +11,7 @@ import {
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { AppError } from '../../utils/AppError.js';
 import { db, active, lock, denied } from '../auth/session.js';
+import { clearLoginFailures } from '../auth/loginThrottle.js';
 import { setPassword } from '../auth/auth.service.js';
 import { cancelStripeSubscriptionNow, stripeCancelable } from '../billing/stripe.js';
 
@@ -75,6 +76,7 @@ export async function change(userId: string, data: ChangePasswordDto) {
     },
     { timeout: 15000 },
   );
+  await clearLoginFailures(userId);
 }
 export async function remove(userId: string) {
   // Stop recurring billing first: if Stripe cannot be reached nothing is deleted.
@@ -197,6 +199,9 @@ export async function remove(userId: string) {
   // Outside the transaction: these tables may not exist yet while their migrations are pending.
   await db()
     .userAiConsent.deleteMany({ where: { userId } })
+    .catch(() => {});
+  await db()
+    .loginThrottle.deleteMany({ where: { userId } })
     .catch(() => {});
   await db()
     .userTermsAcceptance.deleteMany({ where: { userId } })
