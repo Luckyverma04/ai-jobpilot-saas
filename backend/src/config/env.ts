@@ -179,7 +179,7 @@ const envSchema = z
       (raw) => (typeof raw === 'string' && raw.trim() === '' ? undefined : typeof raw === 'string' ? raw.trim() : raw),
       z.string().email().optional(),
     ),
-    MAX_RESUME_SIZE_MB: intFlag(1, 25, 5),
+    MAX_RESUME_SIZE_MB: intFlag(1, 25, 4),
     // Kill switch for browser automation. Off unless explicitly enabled.
     ENABLE_AUTO_APPLY: boolFlag('false'),
     S3_ENDPOINT: z
@@ -511,6 +511,10 @@ export function parseEnv(source: Record<string, string | undefined>) {
 
   return {
     ...result.data,
+    // Vercel rejects request bodies above 4.5 MB, so a larger upload limit cannot be honoured there.
+    MAX_RESUME_SIZE_MB: source.VERCEL
+      ? Math.min(result.data.MAX_RESUME_SIZE_MB, 4)
+      : result.data.MAX_RESUME_SIZE_MB,
     trustProxyHops,
     corsOrigins,
     isAllowedCorsOrigin,

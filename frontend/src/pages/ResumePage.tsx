@@ -56,7 +56,8 @@ function UploadDialog({
     )
       return setWarning('Choose a PDF or DOCX file.');
     if (!value.size || value.size > limit * 1024 * 1024)
-      return setWarning('Choose a non-empty file up to ' + limit + ' MB.');
+      // Same wording as the server's rejection.
+      return setWarning('Upload one PDF or DOCX up to ' + limit + ' MB');
     setFile(value);
   }
   return (
@@ -355,7 +356,7 @@ export function ResumePage() {
       {target && (
         <UploadDialog
           target={target}
-          limit={limits.data?.maxMB ?? 5}
+          limit={limits.data?.maxMB ?? 4}
           busy={busy}
           error={action.error?.message}
           onClose={() => {
