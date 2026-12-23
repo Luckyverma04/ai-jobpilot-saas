@@ -43,6 +43,7 @@ import { adminRetryFailedAiCheckpoints } from '../ai/checkpoints.js';
 import { checkSystemHealth } from '../health/health.service.js';
 import { health as redisHealth } from '../../queues/redis.js';
 import { footprintReport } from './activity.js';
+import { getFreeLimitsReport } from '../monitoring/limits.js';
 import { getMetricsSnapshot } from '../monitoring/metrics.js';
 import { getReconciliationReport } from '../billing/invoices.js';
 import { getAdminCostPerUserAnalytics } from '../billing/analytics.js';
@@ -550,4 +551,9 @@ adminRouter.post(
 adminRouter.get(
   '/metrics',
   endpoint(async () => getMetricsSnapshot()),
+);
+
+adminRouter.get(
+  '/free-limits',
+  endpoint(async () => getFreeLimitsReport(db())),
 );

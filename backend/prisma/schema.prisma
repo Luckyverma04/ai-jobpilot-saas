@@ -2195,3 +2195,16 @@ model LoginThrottle {
   lockedUntil DateTime?
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
+
+/// Global daily count of successfully sent emails by provider (`brevo`, `smtp_primary`, `smtp_backup`).
+/// Contains no user IDs, recipient addresses, or message content.
+model EmailSendDaily {
+  id        String   @id @default(uuid()) @db.Uuid
+  day       DateTime @db.Date
+  provider  String   @db.VarChar(32)
+  count     Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@unique([day, provider])
+  @@index([day])
+}

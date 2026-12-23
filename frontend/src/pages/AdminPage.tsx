@@ -1,6 +1,7 @@
 import { PersonalDataApproval } from '@/components/privacy/PersonalDataApproval';
 import { ToolDrawer } from '@/components/ToolDrawer';
 import { AdminFootprintPanel } from '@/components/AdminFootprintPanel';
+import { FreeLimitsCard } from '@/components/FreeLimitsCard';
 import { Sheet } from '@/components/ResultTools';
 import { InterviewControls } from './InterviewControls';
 import { ActivityPanel } from '@/components/ActivityPanel';
@@ -1697,6 +1698,7 @@ function SystemAndSourcesPanel() {
 
   return (
     <div className="space-y-6">
+      <FreeLimitsCard />
       <ChannelPostsPanel />
       {sysQuery.data && (
         <>

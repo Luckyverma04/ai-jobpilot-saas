@@ -209,6 +209,7 @@ const envSchema = z
     JOB_SYNC_INTERVAL_MINUTES: intFlag(1, 10080, 60),
     DIGEST_MAX_EMAILS_PER_RUN: intFlag(1, 500, 50),
     DIGEST_MAX_EMAILS_PER_DAY: intFlag(1, 5000, 250),
+    EMAIL_DAILY_LIMIT: intFlag(0, 100000, 300),
     // Phase 25: fixed INR conversion table for approximate salary normalization (no live FX calls).
     SALARY_FX_USD: fxFlag(84),
     SALARY_FX_EUR: fxFlag(91),
@@ -402,7 +403,7 @@ const envSchema = z
       Boolean(data.SMTP_BACKUP_HOST) !== Boolean(data.SMTP_BACKUP_FROM) ||
       Boolean(data.SMTP_BACKUP_USER) !== Boolean(data.SMTP_BACKUP_PASS) ||
       (!!data.SMTP_BACKUP_USER && !data.SMTP_BACKUP_HOST) ||
-      (!!data.SMTP_BACKUP_HOST && !data.SMTP_HOST) ||
+      (!!data.SMTP_BACKUP_HOST && !data.SMTP_HOST && !data.BREVO_API_KEY) ||
       Boolean(data.SMTP_USER) !== Boolean(data.SMTP_PASS) ||
       (!!data.SMTP_HOST && !data.SMTP_FROM) ||
       (!!data.BREVO_API_KEY && !(data.BREVO_FROM || data.SMTP_FROM)) ||
