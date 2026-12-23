@@ -41,6 +41,7 @@ export default function InterviewLibraryPage() {
     isLoading: featuresLoading,
     isError: featuresError,
     refetch: refetchFeatures,
+    isFetching: featuresFetching,
   } = useInterviewFeatures();
 
   const canLoad = Boolean(user?.emailVerified && features?.prepEnabled && features?.ragEnabled);
@@ -49,6 +50,7 @@ export default function InterviewLibraryPage() {
     isLoading: libLoading,
     isError: libError,
     refetch: refetchLib,
+    isFetching: libFetching,
   } = useKnowledgeLibrary(canLoad);
 
   const addMutation = useAddKnowledgeDocument();
@@ -84,6 +86,7 @@ export default function InterviewLibraryPage() {
       <PageError
         title="Learning Library unavailable"
         message="Could not load interview feature configuration."
+        retrying={featuresFetching}
         onRetry={() => void refetchFeatures()}
       />
     );
@@ -504,6 +507,7 @@ export default function InterviewLibraryPage() {
             <ErrorState
               title="Could not load your library"
               retryLabel="Retry loading library"
+              retrying={libFetching}
               onRetry={() => void refetchLib()}
             />
           ) : filteredDocs.length === 0 ? (

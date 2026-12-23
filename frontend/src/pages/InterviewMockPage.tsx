@@ -107,6 +107,7 @@ export function InterviewMockPage() {
     isLoading: featuresLoading,
     isError: featuresError,
     refetch: refetchFeatures,
+    isFetching: featuresFetching,
   } = useInterviewFeatures();
   const enabled = Boolean(features?.prepEnabled && user?.emailVerified);
 
@@ -260,6 +261,7 @@ export function InterviewMockPage() {
       <PageError
         title="Mock Interview unavailable"
         message="Could not load interview feature configuration."
+        retrying={featuresFetching}
         onRetry={() => void refetchFeatures()}
       />
     );

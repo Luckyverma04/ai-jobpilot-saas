@@ -1,5 +1,4 @@
-import { ErrorState } from '@/components/ui/States';
-import { EmptyState } from '@/components/ui/States';
+import { EmptyState, ErrorState } from '@/components/ui/States';
 import { DeterministicNotice } from '@/components/privacy/DeterministicNotice';
 import { Distribution } from '@/components/WorkspaceTools';
 import { Results, Pick, Sheet } from '@/components/ResultTools';
@@ -639,7 +638,7 @@ export default function ApplicationsPage() {
           </Button>
         </section>
       )}
-      {!id && (list.error || resumes.error) ? (
+      {!id && (list.error || resumes.error) && (
         <ErrorState
           title="Could not load applications"
           error={list.error ?? resumes.error}
@@ -649,8 +648,9 @@ export default function ApplicationsPage() {
             void resumes.refetch();
           }}
         />
-      ) : (
-        !id && error && <p role="alert">{error.message}</p>
+      )}
+      {!id && (action.error ?? detail.error) && (
+        <p role="alert">{(action.error ?? detail.error)!.message}</p>
       )}
       {move.error && <p role="alert">{move.error.message}</p>}
       {calendarError && <p role="status">Calendar download failed. Try again.</p>}

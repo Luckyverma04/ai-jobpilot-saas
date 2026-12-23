@@ -454,6 +454,7 @@ export function WelcomePage() {
         <ErrorState
           title="Could not load your saved setup details"
           error={failedQueries[0]?.error}
+          retrying={failedQueries.some((q) => q.isFetching)}
           onRetry={() => {
             for (const failed of failedQueries) void failed.refetch();
           }}

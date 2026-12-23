@@ -283,7 +283,7 @@ function Evidence({ repo }: { repo: Repo }) {
 
 export default function RepositoryPage() {
   const { id } = useParams();
-  const { data: repo, isLoading, isError, refetch } = useRepository(id);
+  const { data: repo, isLoading, isError, isFetching, refetch } = useRepository(id);
   const [tab, setTab] = useState<Tab>('Overview');
   const panelId = useId();
 
@@ -306,6 +306,7 @@ export default function RepositoryPage() {
         <ErrorState
           title="Repository unavailable"
           error={new Error('It may have been deleted, or could not be loaded.')}
+          retrying={isFetching}
           onRetry={() => void refetch()}
         />
       ) : null}

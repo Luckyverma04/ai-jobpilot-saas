@@ -46,6 +46,7 @@ export default function InterviewPage() {
     isLoading: featuresLoading,
     isError: featuresError,
     refetch: refetchFeatures,
+    isFetching: featuresFetching,
   } = useInterviewFeatures();
 
   const canLoadDashboard = Boolean(user?.emailVerified && features?.prepEnabled);
@@ -54,6 +55,7 @@ export default function InterviewPage() {
     isLoading: dashboardLoading,
     isError: dashboardError,
     refetch: refetchDashboard,
+    isFetching: dashboardFetching,
   } = useInterviewDashboard(canLoadDashboard);
 
   const createProfile = useCreateInterviewProfile();
@@ -79,6 +81,7 @@ export default function InterviewPage() {
         title="Interview workspace unavailable"
         message="Could not load interview preparation details."
         retryLabel="Try again"
+        retrying={featuresFetching || dashboardFetching}
         onRetry={() => {
           void refetchFeatures();
           if (canLoadDashboard) void refetchDashboard();

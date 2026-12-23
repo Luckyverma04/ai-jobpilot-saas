@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AiPrivacyStatusSchema } from '@jobpilot/shared';
 import { authorized, useSession } from '@/api/client';
 import { Section } from '@/components/ui/PagePrimitives';
+import { ErrorState } from '@/components/ui/States';
 
 export function AiPrivacySettings() {
   const user = useSession();
@@ -68,10 +69,16 @@ export function AiPrivacySettings() {
               processed with built-in rules.
             </p>
           )}
-          {(status.isError || save.isError) && (
+          {status.isError && (
+            <ErrorState
+              title="Could not load your AI privacy setting. Please try again."
+              retrying={status.isFetching}
+              onRetry={() => void status.refetch()}
+            />
+          )}
+          {save.isError && (
             <p role="alert" className="text-destructive">
-              Could not {save.isError ? 'save your choice' : 'load your AI privacy setting'}. Please
-              try again.
+              Could not save your choice. Please try again.
             </p>
           )}
         </div>
