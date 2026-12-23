@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { useLocation, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { restore, useSession } from '@/api/client';
+import { PostAuthDestination } from '@/components/onboarding/PostAuthDestination';
 const AppShell = lazy(async () => ({
   default: (await import('@/components/layout/AppShell')).AppShell,
 }));
@@ -35,6 +36,7 @@ const JobsPage = lazy(async () => ({
 const DashboardPage = lazy(async () => ({
   default: (await import('@/pages/DashboardPage')).DashboardPage,
 }));
+const WelcomePage = lazy(() => import('@/pages/WelcomePage'));
 const PrintResume = lazy(async () => ({
   default: (await import('@/components/resumes/PrintResume')).PrintResume,
 }));
@@ -134,7 +136,7 @@ function SessionRoutes() {
       <Routes>
         <Route
           path="/"
-          element={user ? <Navigate to="/dashboard" replace /> : <Public page="landing" />}
+          element={user ? <PostAuthDestination /> : <Public page="landing" />}
         />
         <Route element={<GuestRoute />}>
           <Route path="/login" element={<AuthPage mode="login" />} />
@@ -144,6 +146,7 @@ function SessionRoutes() {
         <Route path="/reset-password" element={<AuthPage mode="reset-password" />} />
         <Route path="/verify-email" element={<AuthPage mode="verify-email" />} />
         <Route element={<ProtectedRoute />}>
+          <Route path="/welcome" element={<WelcomePage />} />
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/agent" element={<CareerAgentPage />} />
           <Route path="/jobs" element={<JobsPage />} />

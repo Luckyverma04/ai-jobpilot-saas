@@ -223,6 +223,14 @@ export const CancelSubscriptionResultSchema = z.strictObject({
   cancelAtPeriodEnd: z.literal(true),
   currentPeriodEnd: z.string().datetime().nullable(),
 });
+export const TrialCreditsSummarySchema = z.strictObject({
+  granted: count,
+  remaining: count,
+  expiresAt: date,
+  daysLeft: count,
+});
+export type TrialCreditsSummaryDto = z.infer<typeof TrialCreditsSummarySchema>;
+
 export const OverLimitWarningSchema = z.strictObject({
   resource: z.enum(['RESUMES', 'SAVED_JOBS']),
   current: count,
@@ -273,6 +281,7 @@ export const BillingOverviewSchema = z.strictObject({
     scheduledMatching: z.boolean().optional(),
     resetTimezone: z.string().optional(),
     creditCosts: z.record(z.string(), count).optional(),
+    trialCredits: TrialCreditsSummarySchema.nullable().optional(),
   }),
   availablePlans: z.array(PlanTierSchema),
   recentCreditEvents: z.array(BillingEventSchema),
@@ -303,6 +312,7 @@ export const UsageMeterSchema = z.strictObject({
   dailyResetAt: date,
   currentPeriodEnd: date,
   resetTimezone: z.string(),
+  trialCredits: TrialCreditsSummarySchema.nullable().optional(),
 });
 export type UsageMeterDto = z.infer<typeof UsageMeterSchema>;
 

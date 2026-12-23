@@ -2,7 +2,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { backfillBatch } from '../jobs/search.js';
 import { checkStorage, housekeep, jobRetentionDays } from '../../services/storage/housekeeping.js';
 import { searchTargets } from './searchTargets.js';
-import { releaseStaleReservations } from '../billing/ledger.js';
+import { expireDueTrialCredits, releaseStaleReservations } from '../billing/ledger.js';
 import { processScheduledBillingTransitions } from '../billing/billing.service.js';
 import { settleMaturedReferrals } from '../billing/referrals.js';
 import { z } from 'zod';
@@ -609,7 +609,7 @@ async function lockedMaintenanceCycle(
         storage = { removed: drained.removed, failed: drained.failed };
       }
       let reservations = { released: 0 };
-      let billingMaintenance = { scheduledTransitions: 0, settledReferrals: 0 };
+      let billingMaintenance = { scheduledTransitions: 0, settledReferrals: 0, expiredTrials: 0 };
       let freeLimits = { checked: 0, warned: 0, full: 0, errors: 0 };
       if (passed()) stoppedEarly = true;
       else {
@@ -617,6 +617,7 @@ async function lockedMaintenanceCycle(
         billingMaintenance = {
           scheduledTransitions: await processScheduledBillingTransitions(50),
           settledReferrals: await settleMaturedReferrals(50),
+          expiredTrials: await expireDueTrialCredits(100),
         };
         freeLimits = await checkFreeLimitsAndAlert(db(), new Date(), deadline);
       }

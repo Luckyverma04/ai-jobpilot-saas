@@ -10,6 +10,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation } from '@tanstack/react-query';
 import { Brand } from '@/components/Brand';
 import { LegalLinks } from '@/components/LegalLinks';
+import { PostAuthDestination } from '@/components/onboarding/PostAuthDestination';
 import { SceneArt } from '@/components/layout/PageBackground';
 import {
   AuthSessionSchema,
@@ -47,7 +48,7 @@ export function AuthPage({ mode }: { mode: Mode }) {
   if (mode === 'verify-email' && !new URLSearchParams(hash.slice(1)).get('token')) {
     if (!user) return <Navigate to="/login" replace />;
     return user.emailVerified ? (
-      <Navigate to="/dashboard" replace />
+      <PostAuthDestination />
     ) : (
       <EmailCheck key={user.id} email={user.email} id={user.id} />
     );
@@ -210,10 +211,10 @@ function AuthForm({ mode, hash }: { mode: Mode; hash: string }) {
                 <Link to="/forgot-password">Forgot password?</Link>
               </>
             ) : (
-              <Link to={user ? (user.emailVerified ? '/dashboard' : '/verify-email') : '/login'}>
+              <Link to={user ? (user.emailVerified ? '/' : '/verify-email') : '/login'}>
                 {user
                   ? user.emailVerified
-                    ? 'Continue to dashboard'
+                    ? 'Continue to workspace'
                     : 'Enter verification code'
                   : 'Back to sign in'}
               </Link>

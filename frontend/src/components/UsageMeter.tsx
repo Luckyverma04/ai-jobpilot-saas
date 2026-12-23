@@ -101,6 +101,12 @@ export function UsageMeter({ compact = false }: { compact?: boolean }) {
           max={data.maxSearchesPerDay}
         />
         <MeterBar label="Match runs" used={data.dailyMatchRunsUsed} max={data.maxMatchRunsPerDay} />
+        {data.trialCredits && data.trialCredits.remaining > 0 && (
+          <p className="rounded-lg bg-primary/10 px-2 py-1 text-[11px] font-medium text-primary">
+            {data.trialCredits.remaining} trial credits · expires in {data.trialCredits.daysLeft}{' '}
+            {data.trialCredits.daysLeft === 1 ? 'day' : 'days'}
+          </p>
+        )}
         <p className="text-[11px] text-muted-foreground">
           Resets {resetText} ({data.resetTimezone})
         </p>
@@ -124,6 +130,12 @@ export function UsageMeter({ compact = false }: { compact?: boolean }) {
               Daily counters reset at {new Date(data.dailyResetAt).toLocaleString()} (
               {data.resetTimezone})
             </p>
+            {data.trialCredits && data.trialCredits.remaining > 0 && (
+              <p className="mt-1 inline-flex items-center rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+                {data.trialCredits.remaining} trial credits · expires in {data.trialCredits.daysLeft}{' '}
+                {data.trialCredits.daysLeft === 1 ? 'day' : 'days'}
+              </p>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-2">

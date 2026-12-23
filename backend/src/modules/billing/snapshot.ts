@@ -3,6 +3,7 @@ import type { PlanCode, PlanEntitlementsDto, PlanTierDto } from '@jobpilot/share
 import { db } from '../auth/session.js';
 import { logger } from '../../config/logger.js';
 import { getConfiguredPlans, refreshDue, resolvePlanTier } from './ledger.js';
+import { trialExpiryDueSafe } from './trialCredits.js';
 
 export type BillingSnapshot = {
   plan: Subscription;
@@ -23,15 +24,16 @@ export async function freshSnapshot(userId: string, now = new Date()): Promise<B
   const client = db();
   try {
     const where = { userId };
-    const [plan, credit, pref, catalog] = await Promise.all([
+    const [plan, credit, pref, catalog, trialDue] = await Promise.all([
       client.subscription.findUnique({ where }),
       client.usageCredit.findUnique({ where }),
       client.jobPreference.findUnique({ where }),
       getConfiguredPlans(client),
+      trialExpiryDueSafe(client, userId, now),
     ]);
     if (!plan || !credit || !pref) return null;
     if (plan.userId !== userId || credit.userId !== userId || pref.userId !== userId) return null;
-    if (refreshDue(plan, credit, now)) return null;
+    if (trialDue || refreshDue(plan, credit, now)) return null;
     const tier = resolvePlanTier(plan, catalog);
     if (pref.maxApplicationsPerDay > tier.maxDailyApplications) return null;
     return { plan, credit, pref, catalog, tier };

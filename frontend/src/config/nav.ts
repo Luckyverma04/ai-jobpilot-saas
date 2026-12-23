@@ -64,6 +64,12 @@ export const NAV_GROUPS: NavGroup[] = [
         keywords: ['home', 'analytics', 'kpis', 'metrics', 'activity', 'summary'],
       },
       {
+        to: '/welcome',
+        label: 'Setup Wizard',
+        icon: Sparkles,
+        keywords: ['welcome', 'onboarding', 'setup', 'wizard', 'getting started'],
+      },
+      {
         to: '/agent',
         label: 'Career Agent',
         icon: Sparkles,

@@ -13,6 +13,15 @@ import { getPrismaClient } from '../../config/prisma.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { AppError } from '../../utils/AppError.js';
 import { db, lock } from '../auth/session.js';
+import {
+  consumeTrialPortionInTx,
+  expireTrialGrantInTx,
+  insertTrialGrantSafe,
+  isMissingSchema,
+  restoreTrialPortionInTx,
+  TRIAL_CREDITS_AMOUNT,
+  TRIAL_CREDITS_DAYS,
+} from './trialCredits.js';
 
 export type Tx = Prisma.TransactionClient;
 
@@ -453,6 +462,10 @@ export async function refresh(tx: Tx, userId: string, plan: Subscription, credit
       credit.aiCreditsRemaining,
     );
   }
+  const expiredTrial = await expireTrialGrantInTx(tx, userId, now);
+  if (expiredTrial > 0) {
+    credit = await tx.usageCredit.findUniqueOrThrow({ where });
+  }
   return credit;
 }
 
@@ -518,6 +531,7 @@ export async function debit(
   const credit = await refresh(tx, userId, plan, current);
   if (credit.aiCreditsRemaining < amount) return false;
   const fromBonus = Math.max(0, amount - (credit.aiCreditsRemaining - credit.bonusRemaining));
+  if (fromBonus > 0) await consumeTrialPortionInTx(tx, userId, fromBonus);
   const updated = await tx.usageCredit.update({
     where,
     data: {
@@ -579,6 +593,7 @@ export async function reserveCredits(
       const credit = await refresh(tx, userId, plan, current);
       if (credit.aiCreditsRemaining < amount) return { reserved: false };
       const fromBonus = Math.max(0, amount - (credit.aiCreditsRemaining - credit.bonusRemaining));
+      if (fromBonus > 0) await consumeTrialPortionInTx(tx, userId, fromBonus);
       const updated = await tx.usageCredit.update({
         where,
         data: {
@@ -648,6 +663,7 @@ async function releaseIn(tx: Tx, userId: string, idempotencyKey: string): Promis
   const bonus = Math.min(row.bonusPortion, row.creditsCharged);
   const monthly = Math.min(row.creditsCharged - bonus, usage.monthlyUsed);
   const refund = bonus + monthly;
+  if (bonus > 0) await restoreTrialPortionInTx(tx, userId, bonus);
   const updated = await tx.usageCredit.update({
     where,
     data: {
@@ -775,4 +791,91 @@ export async function clawbackBonusCredits(
     externalEventId,
   );
   return true;
+}
+
+/**
+ * Grants the one-time 15-credit welcome trial on email verification for eligible new accounts.
+ * Safe when the TrialCreditGrant table has not been migrated yet.
+ */
+export async function grantTrialCreditsIfEligible(userId: string): Promise<boolean> {
+  return db().$transaction(
+    async (tx) => {
+      await lock(tx, userId);
+      const now = new Date();
+      const status = await insertTrialGrantSafe(tx, userId, now);
+      if (status !== 'GRANTED') return false;
+
+      const plan = await upsertSubscriptionSafe(tx, userId);
+      const resetAt = tomorrow(now);
+      const rawCredit = await tx.usageCredit.upsert({
+        where: { userId },
+        create: { userId, dailyResetAt: resetAt },
+        update: {},
+      });
+      const current = await refresh(tx, userId, plan, rawCredit);
+      const externalEventId = `trial-grant:${userId}`;
+      const seen = await tx.billingEvent.findUnique({
+        where: { externalEventId },
+        select: { id: true, userId: true },
+      });
+      if (seen) {
+        assertOwnership(userId, seen);
+        return false;
+      }
+      const updated = await tx.usageCredit.update({
+        where: { userId },
+        data: {
+          bonusRemaining: current.bonusRemaining + TRIAL_CREDITS_AMOUNT,
+          aiCreditsRemaining: current.aiCreditsRemaining + TRIAL_CREDITS_AMOUNT,
+        },
+      });
+      assertOwnership(userId, updated);
+      await event(
+        tx,
+        userId,
+        'TRIAL_GRANT',
+        `${TRIAL_CREDITS_AMOUNT} welcome trial credits (valid ${TRIAL_CREDITS_DAYS} days)`,
+        TRIAL_CREDITS_AMOUNT,
+        updated.aiCreditsRemaining,
+        externalEventId,
+      );
+      return true;
+    },
+    { timeout: 15000 },
+  );
+}
+
+/** Expires overdue trial credit grants in batches without touching purchased or paid credits. */
+export async function expireDueTrialCredits(limit = 100): Promise<number> {
+  const now = new Date();
+  let rows: Array<{ userId: string }> = [];
+  try {
+    rows = await db().$queryRaw<Array<{ userId: string }>>`
+      SELECT "userId"
+      FROM "TrialCreditGrant"
+      WHERE "expiredAt" IS NULL
+        AND "expiresAt" <= ${now}
+      ORDER BY "expiresAt" ASC
+      LIMIT ${limit}
+    `;
+  } catch (error) {
+    if (isMissingSchema(error)) return 0;
+    throw error;
+  }
+  let expiredUsers = 0;
+  for (const row of rows) {
+    try {
+      await db().$transaction(
+        async (tx) => {
+          await lock(tx, row.userId, true);
+          await expireTrialGrantInTx(tx, row.userId, now);
+        },
+        { timeout: 15000 },
+      );
+      expiredUsers++;
+    } catch {
+      /* Suspended/erased accounts or concurrent locks are retried on the next maintenance run. */
+    }
+  }
+  return expiredUsers;
 }

@@ -45,6 +45,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 function UsagePill({ show }: { show: () => void }) {
   const { data } = useUsageMeter();
+  const trialText =
+    data?.trialCredits && data.trialCredits.remaining > 0
+      ? ` · ${data.trialCredits.remaining} trial credits · expires in ${data.trialCredits.daysLeft} ${data.trialCredits.daysLeft === 1 ? 'day' : 'days'}`
+      : '';
   return (
     <Button
       type="button"
@@ -52,6 +56,7 @@ function UsagePill({ show }: { show: () => void }) {
       size="sm"
       aria-label="Plan and usage"
       aria-haspopup="dialog"
+      title={trialText ? `${data?.aiCreditsRemaining ?? 0} credits${trialText}` : undefined}
       onClick={show}
       className="h-9 gap-1.5 px-2.5 sm:px-3"
     >
@@ -59,6 +64,12 @@ function UsagePill({ show }: { show: () => void }) {
       <span className="hidden text-xs font-medium sm:inline">
         {data ? `${data.planCode} · ${data.aiCreditsRemaining} cr` : 'Plan & Usage'}
       </span>
+      {trialText && (
+        <span className="hidden rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary xl:inline">
+          {data!.trialCredits!.remaining} trial credits · expires in {data!.trialCredits!.daysLeft}{' '}
+          {data!.trialCredits!.daysLeft === 1 ? 'day' : 'days'}
+        </span>
+      )}
     </Button>
   );
 }

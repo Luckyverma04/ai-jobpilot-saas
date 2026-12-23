@@ -20,6 +20,7 @@ import {
 } from './ledger.js';
 import { db } from '../auth/session.js';
 import { freshSnapshot } from './snapshot.js';
+import { readActiveTrialSummarySafe } from './trialCredits.js';
 import { cancelStripeAtPeriodEnd, stripeCancelable } from './stripe.js';
 import { livePaymentsEnabled, razorpayConfigured, stripeConfigured } from './payments.js';
 import {
@@ -248,7 +249,7 @@ async function overview(
   catalog: Record<PlanCode, PlanTierDto>,
 ) {
   const where = { userId };
-  const [recent, resumesUsed, savedJobsUsed] = await Promise.all([
+  const [recent, resumesUsed, savedJobsUsed, trialCredits] = await Promise.all([
     tx.billingEvent.findMany({
       where,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -256,6 +257,7 @@ async function overview(
     }),
     tx.resume.count({ where: { userId, deletedAt: null } }),
     tx.savedJob.count({ where: { userId } }),
+    readActiveTrialSummarySafe(tx, userId),
   ]);
 
   const resolvedTier = resolvePlanTier(plan, catalog);
@@ -321,6 +323,7 @@ async function overview(
       scheduledMatching: entitlements.scheduledMatching,
       resetTimezone: env.USAGE_RESET_TIMEZONE,
       creditCosts: AI_CREDIT_COSTS,
+      trialCredits,
     },
     availablePlans: Object.values(catalog),
     recentCreditEvents: recent.map((row) => {

@@ -1,4 +1,4 @@
-import { UsageMeterSchema, type PlanEntitlementsDto, type UsageMeterDto } from '@jobpilot/shared';
+import { UsageMeterSchema, type PlanEntitlementsDto, type TrialCreditsSummaryDto, type UsageMeterDto } from '@jobpilot/shared';
 import type { Prisma, UsageCredit } from '@prisma/client';
 import { env } from '../../config/env.js';
 import { AppError } from '../../utils/AppError.js';
@@ -14,6 +14,7 @@ import {
 } from './ledger.js';
 import type { BudgetPool } from '../ai/budget.js';
 import { freshSnapshot } from './snapshot.js';
+import { readActiveTrialSummarySafe } from './trialCredits.js';
 
 export async function getUserEntitlementsAndPool(
   tx: Prisma.TransactionClient,
@@ -169,6 +170,7 @@ type MeterParts = {
   prefCap: number | undefined;
   resumesUsed: number;
   savedJobsUsed: number;
+  trialCredits: TrialCreditsSummaryDto | null;
 };
 
 function meter(p: MeterParts): UsageMeterDto {
@@ -198,6 +200,7 @@ function meter(p: MeterParts): UsageMeterDto {
     dailyResetAt: credit.dailyResetAt.toISOString(),
     currentPeriodEnd: p.currentPeriodEnd.toISOString(),
     resetTimezone: env.USAGE_RESET_TIMEZONE,
+    trialCredits: p.trialCredits,
   });
 }
 
@@ -209,9 +212,10 @@ const usageCounts = (client: Prisma.TransactionClient, userId: string) =>
 
 export async function getUsageMeter(userId: string): Promise<UsageMeterDto> {
   // Most visits need no reset, so read everything at once without the lock.
-  const [snapshot, [resumesUsed, savedJobsUsed]] = await Promise.all([
+  const [snapshot, [resumesUsed, savedJobsUsed], trialCredits] = await Promise.all([
     freshSnapshot(userId),
     usageCounts(db(), userId),
+    readActiveTrialSummarySafe(db(), userId),
   ]);
   if (snapshot)
     return meter({
@@ -224,6 +228,7 @@ export async function getUsageMeter(userId: string): Promise<UsageMeterDto> {
       prefCap: snapshot.pref.maxApplicationsPerDay,
       resumesUsed,
       savedJobsUsed,
+      trialCredits,
     });
   return db().$transaction(
     async (tx) => {
@@ -238,6 +243,7 @@ export async function getUsageMeter(userId: string): Promise<UsageMeterDto> {
         select: { maxApplicationsPerDay: true },
       });
       const [resumes, saved] = await usageCounts(tx, userId);
+      const activeTrial = await readActiveTrialSummarySafe(tx, userId);
       return meter({
         entitlements,
         planCode,
@@ -248,6 +254,7 @@ export async function getUsageMeter(userId: string): Promise<UsageMeterDto> {
         prefCap: pref?.maxApplicationsPerDay,
         resumesUsed: resumes,
         savedJobsUsed: saved,
+        trialCredits: activeTrial,
       });
     },
     { timeout: 15000 },

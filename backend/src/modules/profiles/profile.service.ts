@@ -206,5 +206,11 @@ export async function remove(userId: string) {
   await db()
     .userTermsAcceptance.deleteMany({ where: { userId } })
     .catch(() => {});
+  await db()
+    .userOnboarding.deleteMany({ where: { userId } })
+    .catch(() => {});
+  await db()
+    .trialCreditGrant.deleteMany({ where: { userId } })
+    .catch(() => {});
   await afterCommit(db(), userId);
 }

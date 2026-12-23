@@ -47,21 +47,30 @@ export function OnboardingCard({ discovered }: { discovered?: number }) {
       title="Get started with AI JobPilot"
       description={data.completed + ' of ' + data.total + ' steps done'}
       actions={
-        <button
-          type="button"
-          aria-label="Dismiss getting started"
-          className="rounded-md p-1 text-muted-foreground hover:bg-accent"
-          onClick={() => {
-            try {
-              localStorage.setItem(dismissKey(user.id), '1');
-            } catch {
-              /* Storage unavailable: dismiss for this visit only. */
-            }
-            setDismissed(true);
-          }}
-        >
-          <X size={16} />
-        </button>
+        <div className="flex items-center gap-2">
+          {!base?.wizard?.completedAt && (
+            <Link className="text-xs font-semibold text-primary underline" to="/welcome">
+              {base?.wizard && base.wizard.step > 1
+                ? `Resume setup (${base.wizard.step} of 3)`
+                : 'Start 3-step setup'}
+            </Link>
+          )}
+          <button
+            type="button"
+            aria-label="Dismiss getting started"
+            className="rounded-md p-1 text-muted-foreground hover:bg-accent"
+            onClick={() => {
+              try {
+                localStorage.setItem(dismissKey(user.id), '1');
+              } catch {
+                /* Storage unavailable: dismiss for this visit only. */
+              }
+              setDismissed(true);
+            }}
+          >
+            <X size={16} />
+          </button>
+        </div>
       }
     >
       <div

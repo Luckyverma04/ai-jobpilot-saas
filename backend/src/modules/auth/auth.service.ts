@@ -12,6 +12,7 @@ import { deliver } from './mail.js';
 import { clearLoginFailures, isLoginLocked, recordLoginFailure } from './loginThrottle.js';
 import { recordTerms } from '../profiles/terms.js';
 import { setAiConsent } from '../ai/privacy.js';
+import { grantTrialCreditsIfEligible } from '../billing/ledger.js';
 import { db, hash, lock, active, issue, denied, cookie, rotate } from './session.js';
 
 const txOptions = { timeout: 15000 };
@@ -134,6 +135,7 @@ export async function consume(token: string, password?: string) {
     throw invalid();
   const userId = record.userId;
   const passwordHash = password ? await bcrypt.hash(password, 12) : null;
+  let newlyVerified = false;
   await db().$transaction(async (tx) => {
     const user = await lock(tx, userId);
     assertOwnership(user.id, record);
@@ -143,14 +145,21 @@ export async function consume(token: string, password?: string) {
     });
     if (!used.count) throw invalid();
     if (passwordHash) await setPassword(tx, userId, passwordHash);
-    else
+    else {
+      newlyVerified = !user.emailVerified;
       await tx.user.update({
         where: { id: userId },
         data: { emailVerified: true, emailVerifiedAt: new Date() },
       });
+    }
   }, txOptions);
-  // After the commit: a pending migration must not undo the new password.
+  // After the commit: a pending migration must not undo the new password or verification.
   if (passwordHash) await clearLoginFailures(userId);
+  else if (newlyVerified) {
+    await grantTrialCreditsIfEligible(userId).catch((err) =>
+      logger.warn({ err, userId }, 'Welcome trial credits were not granted on link verification'),
+    );
+  }
 }
 export function startRecovery(email: string) {
   return forgot(email).catch(mailFailure);
@@ -277,4 +286,7 @@ export async function verifyCode(id: string, code: string) {
       'INVALID_CODE',
       'Incorrect or expired code. Use the latest email link or request a fresh code after five attempts.',
     );
+  await grantTrialCreditsIfEligible(id).catch((err) =>
+    logger.warn({ err, userId: id }, 'Welcome trial credits were not granted on code verification'),
+  );
 }

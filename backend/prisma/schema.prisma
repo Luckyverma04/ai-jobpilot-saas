@@ -110,9 +110,11 @@ model User {
   profile UserProfile?
 
   @@index([deletedAt])
-  aiConsent UserAiConsent?
-  termsAcceptance UserTermsAcceptance?
-  loginThrottle LoginThrottle?
+  aiConsent        UserAiConsent?
+  termsAcceptance  UserTermsAcceptance?
+  loginThrottle    LoginThrottle?
+  onboarding       UserOnboarding?
+  trialCreditGrant TrialCreditGrant?
 }
 
 model WorkspaceActivity {
@@ -2207,4 +2209,28 @@ model EmailSendDaily {
 
   @@unique([day, provider])
   @@index([day])
+}
+
+/// Tracks each user's 3-step first-run onboarding wizard progress.
+model UserOnboarding {
+  userId      String    @id @db.Uuid
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  step        Int       @default(1)
+  completedAt DateTime?
+  skippedAt   DateTime?
+  updatedAt   DateTime  @updatedAt
+}
+
+/// One-time 15-credit welcome trial granted upon email verification for new post-deploy accounts.
+model TrialCreditGrant {
+  userId    String    @id @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  granted   Int
+  remaining Int       @default(0)
+  expiresAt DateTime
+  expiredAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([expiredAt, expiresAt])
 }

@@ -62,7 +62,7 @@ export const UpdateNotificationPreferenceSchema = NotificationPreferenceSchema.p
   'Nothing to update',
 );
 
-// Phase 22B: onboarding checklist.
+// Phase 22B + 33A: onboarding checklist & guided wizard state.
 export const OnboardingStepKeys = [
   'profile',
   'resume',
@@ -70,9 +70,23 @@ export const OnboardingStepKeys = [
   'firstMatch',
   'savedSearch',
 ] as const;
+export const OnboardingWizardStepSchema = z.number().int().min(1).max(3);
+export const OnboardingWizardSchema = z.strictObject({
+  step: OnboardingWizardStepSchema,
+  completedAt: z.string().datetime().nullable(),
+  skippedAt: z.string().datetime().nullable(),
+  updatedAt: z.string().datetime().nullable(),
+  needsOnboarding: z.boolean(),
+});
+export const SaveOnboardingStepSchema = z.strictObject({
+  step: OnboardingWizardStepSchema,
+});
 export const OnboardingSchema = z.strictObject({
   steps: z.array(z.strictObject({ key: z.enum(OnboardingStepKeys), done: z.boolean() })),
   completed: z.number().int().nonnegative(),
   total: z.number().int().nonnegative(),
+  wizard: OnboardingWizardSchema.optional(),
 });
+export type OnboardingWizardDto = z.infer<typeof OnboardingWizardSchema>;
+export type SaveOnboardingStepDto = z.infer<typeof SaveOnboardingStepSchema>;
 export type OnboardingDto = z.infer<typeof OnboardingSchema>;
