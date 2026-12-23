@@ -24,6 +24,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { AlertTriangle, Check, Coins, FileText, Gauge, Printer, ReceiptText, Tag, WalletCards } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useAutoApplyEnabled } from '@/components/interview/useInterview';
 import { Sheet } from '@/components/ResultTools';
 import { PageHeader } from '@/components/ui/PagePrimitives';
 import { InvoicePrintModal, formatInrPaise } from '@/components/billing/InvoicePrintModal';
@@ -89,6 +90,8 @@ function Plan({
   canScheduleDowngrade?: boolean;
   couponDiscountPaise?: number;
 }) {
+  // Applications are never sent automatically while Auto-Apply is off, so no daily promise is made.
+  const autoApply = useAutoApplyEnabled();
   const featureLines = [
     plan.monthlyAiCredits + ' AI credits per month',
     ...(plan.quickSearchesPerDay !== undefined
@@ -105,7 +108,7 @@ function Plan({
     ...(plan.maxSavedJobs !== undefined
       ? [plan.maxSavedJobs === null ? 'Unlimited saved jobs' : plan.maxSavedJobs + ' saved jobs']
       : []),
-    'Up to ' + plan.maxDailyApplications + ' applications per day',
+    ...(autoApply ? ['Up to ' + plan.maxDailyApplications + ' applications per day'] : []),
     ...plan.features,
   ];
   const baseInrPaise =
@@ -192,6 +195,7 @@ function Plan({
   );
 }
 export default function BillingPage() {
+  const autoApply = useAutoApplyEnabled();
   const user = useSession(),
     client = useQueryClient();
   const key = ['billing', user?.id];
@@ -536,41 +540,43 @@ export default function BillingPage() {
               </form>
             )}
           </div>
-          <div className="space-y-3 rounded-xl border bg-card p-5">
-            <h3 className="text-sm text-muted-foreground">Daily applications</h3>
-            <strong className="block text-3xl">
-              {u.dailyApplicationsUsed} / {u.maxApplicationsPerDay}
-            </strong>
-            <progress
-              aria-label="Daily application usage"
-              value={u.dailyApplicationsUsed}
-              max={u.maxApplicationsPerDay}
-              className="h-2 w-full accent-blue-600"
-            />
-            <p className="text-xs">
-              Resets {date(u.dailyResetAt)} ({u.resetTimezone ?? 'UTC'}) ·{' '}
-              <Link className="underline" to="/preferences">
-                Edit cap
-              </Link>
-            </p>
-            {sandbox && (
-              <Button
-                variant="outline"
-                disabled={!enabled}
-                onClick={() =>
-                  ask({
-                    label: 'Reset daily quota',
-                    path: 'quota/reset-daily',
-                    body: {},
-                    detail:
-                      'Set today’s application usage to zero? This does not remove application records.',
-                  })
-                }
-              >
-                Reset daily quota
-              </Button>
-            )}
-          </div>
+          {autoApply && (
+            <div className="space-y-3 rounded-xl border bg-card p-5">
+              <h3 className="text-sm text-muted-foreground">Daily applications</h3>
+              <strong className="block text-3xl">
+                {u.dailyApplicationsUsed} / {u.maxApplicationsPerDay}
+              </strong>
+              <progress
+                aria-label="Daily application usage"
+                value={u.dailyApplicationsUsed}
+                max={u.maxApplicationsPerDay}
+                className="h-2 w-full accent-blue-600"
+              />
+              <p className="text-xs">
+                Resets {date(u.dailyResetAt)} ({u.resetTimezone ?? 'UTC'}) ·{' '}
+                <Link className="underline" to="/preferences">
+                  Edit cap
+                </Link>
+              </p>
+              {sandbox && (
+                <Button
+                  variant="outline"
+                  disabled={!enabled}
+                  onClick={() =>
+                    ask({
+                      label: 'Reset daily quota',
+                      path: 'quota/reset-daily',
+                      body: {},
+                      detail:
+                        'Set today’s application usage to zero? This does not remove application records.',
+                    })
+                  }
+                >
+                  Reset daily quota
+                </Button>
+              )}
+            </div>
+          )}
         </section>
       </ToolDrawer>
 
@@ -730,9 +736,12 @@ export default function BillingPage() {
                   detail:
                     'Your new balance will be ' +
                     (Math.max(0, plan.monthlyAiCredits - u.monthlyUsed) + u.bonusRemaining) +
-                    ' credits. The daily ceiling becomes ' +
-                    plan.maxDailyApplications +
-                    '. A lower custom cap is preserved.',
+                    ' credits.' +
+                    (autoApply
+                      ? ' The daily ceiling becomes ' +
+                        plan.maxDailyApplications +
+                        '. A lower custom cap is preserved.'
+                      : ''),
                 });
               }}
             />

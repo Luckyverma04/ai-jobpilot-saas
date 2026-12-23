@@ -8,7 +8,12 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { MemoryRouter } from 'react-router-dom';
 const id = '550e8400-e29b-41d4-a716-446655440000';
 
-function mount(sandbox = true, gateway = false, sub: Record<string, unknown> = {}) {
+function mount(
+  sandbox = true,
+  gateway = false,
+  sub: Record<string, unknown> = {},
+  autoApply?: boolean,
+) {
   setSession({
     user: {
       id,
@@ -33,7 +38,25 @@ function mount(sandbox = true, gateway = false, sub: Record<string, unknown> = {
   let planCode = 'FREE',
     bonus = 0;
   const mock = vi.fn(async (url: string, init: RequestInit) => {
-    const body = JSON.parse(String(init.body ?? '{}'));
+    if (autoApply !== undefined && url.endsWith('/interview/features'))
+      return {
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: {
+            prepEnabled: false,
+            aiEnabled: false,
+            ragEnabled: false,
+            voiceEnabled: false,
+            codingEnabled: false,
+            maxQuestions: 5,
+            maxAnswerLength: 4000,
+            maxSessionMinutes: 30,
+            autoApplyEnabled: autoApply,
+          },
+        }),
+      };
+    const body = JSON.parse(String(init?.body ?? '{}'));
     if (url.endsWith('/checkout'))
       return {
         status: 200,
@@ -184,4 +207,17 @@ it('hides cancellation for Razorpay and free plans', async () => {
   await screen.findByText('PRO · ACTIVE');
   fireEvent.click(screen.getByRole('button', { name: 'Subscription and account totals' }));
   expect(screen.queryByRole('button', { name: 'Cancel subscription' })).toBeNull();
+});
+
+it('makes no daily application promise while Auto-Apply is off', async () => {
+  mount(true, false, {}, false);
+  await screen.findAllByText(/AI credits per month/);
+  await new Promise((r) => setTimeout(r, 0));
+  expect(document.body.textContent).not.toMatch(/applications per day/);
+  expect(screen.queryByText('Daily applications')).toBeNull();
+  cleanup();
+  queryClient.clear();
+  mount(true, false, {}, true);
+  expect((await screen.findAllByText(/applications per day/)).length).toBeGreaterThan(0);
+  expect(await screen.findByText('Daily applications')).toBeInTheDocument();
 });
