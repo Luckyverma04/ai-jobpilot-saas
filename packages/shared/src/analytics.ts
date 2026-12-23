@@ -85,7 +85,7 @@ export const NotificationListResponseSchema = z.strictObject({
   page: count,
   limit: count,
 });
-export const FreeLimitStatusSchema = z.enum(['ok', 'warning', 'full', 'unknown']);
+export const FreeLimitStatusSchema = z.enum(['ok', 'warning', 'full', 'unknown', 'disabled']);
 export const FreeLimitMeterSchema = z.strictObject({
   key: z.string().min(1).max(64),
   name: z.string().min(1).max(120),

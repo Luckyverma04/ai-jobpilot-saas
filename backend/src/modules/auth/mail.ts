@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import nodemailer from 'nodemailer';
 import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
+import { keepAlive } from '../../config/monitoring.js';
 import { getPrismaClient } from '../../config/prisma.js';
 
 export type EmailProviderId = 'brevo' | 'smtp_primary' | 'smtp_backup';
@@ -14,6 +15,31 @@ interface MailTransportConfig {
 }
 
 const transportCache = new Map<string, MailTransportConfig>();
+
+/**
+ * Nodemailer pipes the message into the socket only once the server has answered DATA with 354,
+ * so the first pipe() marks the point after which a lost connection may still have delivered.
+ */
+const trackDataPhase: Parameters<ReturnType<typeof nodemailer.createTransport>['use']>[1] = (
+  mail,
+  done,
+) => {
+  const onDataStart = (mail.data as { onDataStart?: () => void }).onDataStart;
+  const message = mail.message;
+  if (onDataStart && message) {
+    const createReadStream = message.createReadStream.bind(message);
+    message.createReadStream = (...args) => {
+      const stream = createReadStream(...args);
+      const pipe = stream.pipe.bind(stream);
+      stream.pipe = ((destination, options) => {
+        onDataStart();
+        return pipe(destination, options);
+      }) as typeof stream.pipe;
+      return stream;
+    };
+  }
+  done();
+};
 
 function resolveSmtpConfig(role: 'smtp_primary' | 'smtp_backup'): MailTransportConfig | null {
   const host = role === 'smtp_primary' ? env.SMTP_HOST : env.SMTP_BACKUP_HOST;
@@ -37,6 +63,8 @@ function resolveSmtpConfig(role: 'smtp_primary' | 'smtp_backup'): MailTransportC
     socketTimeout: 10000,
     auth: user ? { user, pass } : undefined,
   });
+  // Optional call: test doubles may provide only sendMail.
+  transport.use?.('stream', trackDataPhase);
   const entry = { key: cacheKey, transport, from };
   transportCache.set(cacheKey, entry);
   return entry;
@@ -44,6 +72,7 @@ function resolveSmtpConfig(role: 'smtp_primary' | 'smtp_backup'): MailTransportC
 
 export function resetMailTransportCacheForTests(): void {
   transportCache.clear();
+  missingCounterTableLogged = false;
 }
 
 export function redactMailSecrets(value: string): string {
@@ -80,15 +109,19 @@ function sanitizeErrorReason(err: unknown): string {
       : undefined;
   const raw = err instanceof Error ? err.message : 'transport unavailable';
   const stripped = redactMailSecrets(raw)
-    .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[REDACTED_EMAIL]')
+    // Negated classes, so non-ASCII addresses (josé@…) are removed whole.
+    .replace(/[^\s@<>()"']+@[^\s@<>()"']+/gu, '[REDACTED_EMAIL]')
     .replace(/[\r\n]+/g, ' ')
     .slice(0, 120);
   return [code, responseCode, stripped].filter(Boolean).join(': ') || 'transport unavailable';
 }
 
+let missingCounterTableLogged = false;
+
 /**
- * Increments EmailSendDaily after an accepted send. Never throws or blocks mail delivery,
- * and skips quietly if the DB isn't initialized or the Phase 32B migration is pending.
+ * Increments EmailSendDaily after a send that was accepted, or was ambiguous (it probably was
+ * sent, and over-counting a free limit is the safer mistake). Callers do not await it. Never
+ * throws, and skips if the DB isn't initialized or the Phase 32B migration is pending.
  */
 async function recordEmailSendDaily(provider: EmailProviderId, count: number): Promise<void> {
   if (count <= 0) return;
@@ -103,16 +136,24 @@ async function recordEmailSendDaily(provider: EmailProviderId, count: number): P
       DO UPDATE SET "count" = "EmailSendDaily"."count" + ${count}, "updatedAt" = NOW()
     `;
   } catch (err) {
-    logger.warn?.(
-      { provider, code: (err as { code?: string })?.code },
-      'Email send counter skipped',
-    );
+    const failure = err as { code?: string; meta?: { code?: string } };
+    // 42P01 = the table does not exist yet. Say so once, not on every email.
+    if (failure?.meta?.code === '42P01') {
+      if (missingCounterTableLogged) return;
+      missingCounterTableLogged = true;
+    }
+    logger.warn?.({ provider, code: failure?.code }, 'Email send counter skipped');
   }
 }
 
+/**
+ * ambiguous: the provider may have accepted the message but never told us. It is not retried
+ * anywhere, because a missing email can be requested again and a duplicate cannot be recalled.
+ */
 type ProviderAttempt =
-  | { ok: true; acceptedCount: number; provider: EmailProviderId }
-  | { ok: false; provider: EmailProviderId; reason: string; status?: number };
+  | { outcome: 'accepted'; acceptedCount: number; provider: EmailProviderId }
+  | { outcome: 'ambiguous'; provider: EmailProviderId }
+  | { outcome: 'failed'; provider: EmailProviderId; reason: string; status?: number };
 
 // Use the transactional HTTP API first. Never log recipients, subjects, bodies or credentials.
 async function attemptBrevo(
@@ -141,13 +182,17 @@ async function attemptBrevo(
       }),
     });
     if (response.ok) {
-      return { ok: true, acceptedCount: recipients.length, provider: 'brevo' };
+      return { outcome: 'accepted', acceptedCount: recipients.length, provider: 'brevo' };
     }
     const reason =
       response.status === 429 ? 'Brevo rate/daily limit (HTTP 429)' : `Brevo HTTP ${response.status}`;
-    return { ok: false, provider: 'brevo', status: response.status, reason };
+    return { outcome: 'failed', provider: 'brevo', status: response.status, reason };
   } catch (err) {
-    return { ok: false, provider: 'brevo', reason: sanitizeErrorReason(err) };
+    const name = (err as { name?: string })?.name;
+    if (name === 'TimeoutError' || name === 'AbortError') {
+      return { outcome: 'ambiguous', provider: 'brevo' };
+    }
+    return { outcome: 'failed', provider: 'brevo', reason: sanitizeErrorReason(err) };
   }
 }
 
@@ -161,20 +206,31 @@ async function attemptSmtp(
   const cfg = resolveSmtpConfig(role);
   if (!cfg) return null;
 
+  let dataStarted = false;
   try {
-    const result = await cfg.transport.sendMail({
+    const options = {
       from: cfg.from,
       ...(bccMode ? { bcc: recipients } : { to: recipients[0] }),
       subject,
       text,
-    });
+      onDataStart: () => {
+        dataStarted = true;
+      },
+    };
+    const result = await cfg.transport.sendMail(options);
     const accepted = Array.isArray(result?.accepted) ? result.accepted.length : 0;
     if (accepted > 0) {
-      return { ok: true, acceptedCount: accepted, provider: role };
+      return { outcome: 'accepted', acceptedCount: accepted, provider: role };
     }
-    return { ok: false, provider: role, reason: 'SMTP rejected recipients (0 accepted)' };
+    return { outcome: 'failed', provider: role, reason: 'SMTP rejected recipients (0 accepted)' };
   } catch (err) {
-    return { ok: false, provider: role, reason: sanitizeErrorReason(err) };
+    // A server reply code is a definite answer. Without one, a failure once the message body
+    // was on its way (including a socket timeout, which nodemailer labels CONN) is ambiguous.
+    const failure = err as { command?: string; responseCode?: number };
+    if (!failure?.responseCode && (dataStarted || failure?.command === 'DATA')) {
+      return { outcome: 'ambiguous', provider: role };
+    }
+    return { outcome: 'failed', provider: role, reason: sanitizeErrorReason(err) };
   }
 }
 
@@ -189,6 +245,7 @@ async function sendViaFallbackChain(params: {
   delivered: boolean;
   recipients: number;
   provider: EmailProviderId | null;
+  ambiguous?: true;
 }> {
   const order: EmailProviderId[] = params.preferBackup
     ? ['brevo', 'smtp_backup', 'smtp_primary']
@@ -212,7 +269,23 @@ async function sendViaFallbackChain(params: {
     if (!attempt) continue;
     configuredCount += 1;
 
-    if (attempt.ok) {
+    if (attempt.outcome === 'ambiguous') {
+      logger.warn?.(
+        { provider: attempt.provider, priorFailures: failures },
+        `provider ${attempt.provider}: ambiguous (timeout), not retrying to avoid a duplicate`,
+      );
+      keepAlive(recordEmailSendDaily(attempt.provider, params.recipients.length));
+      // Reported as delivered so no caller releases its claim and sends it again.
+      return {
+        configured: true,
+        delivered: true,
+        ambiguous: true,
+        recipients: params.recipients.length,
+        provider: attempt.provider,
+      };
+    }
+
+    if (attempt.outcome === 'accepted') {
       logger.info?.(
         {
           provider: attempt.provider,
@@ -221,7 +294,8 @@ async function sendViaFallbackChain(params: {
         },
         'Email accepted by delivery provider',
       );
-      await recordEmailSendDaily(attempt.provider, attempt.acceptedCount);
+      // Not awaited: a slow database must not hold up the email.
+      keepAlive(recordEmailSendDaily(attempt.provider, attempt.acceptedCount));
       return {
         configured: true,
         delivered: true,
@@ -320,12 +394,19 @@ export async function deliver(
   setTimeout(() => preview.close(), 300000).unref();
 }
 
-const pendingMail = new Map<string, Promise<{ delivered: boolean; recipients: number }>>();
+/** `ambiguous` comes with `delivered: true`: treat it as sent and do not send it again. */
+export interface SystemEmailResult {
+  delivered: boolean;
+  recipients: number;
+  ambiguous?: true;
+}
+
+const pendingMail = new Map<string, Promise<SystemEmailResult>>();
 export async function sendSystemEmail(params: {
   to: string | string[];
   subject: string;
   text: string;
-}): Promise<{ delivered: boolean; recipients: number }> {
+}): Promise<SystemEmailResult> {
   const recipients = [
     ...new Set(
       (Array.isArray(params.to) ? params.to : [params.to])
@@ -342,7 +423,7 @@ export async function sendSystemEmail(params: {
   const existing = pendingMail.get(id);
   if (existing) return existing;
 
-  const work = (async () => {
+  const work = (async (): Promise<SystemEmailResult> => {
     const outcome = await sendViaFallbackChain({
       recipients,
       subject: safeSubject,
@@ -350,7 +431,11 @@ export async function sendSystemEmail(params: {
       bccMode: true,
     });
     if (outcome.delivered) {
-      return { delivered: true, recipients: outcome.recipients };
+      return {
+        delivered: true,
+        recipients: outcome.recipients,
+        ...(outcome.ambiguous ? { ambiguous: true as const } : {}),
+      };
     }
     if (!outcome.configured) {
       logger.info?.(

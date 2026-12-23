@@ -72,6 +72,15 @@ describe('FreeLimitsCard', () => {
           percent: null,
           status: 'unknown',
         },
+        {
+          key: 'ai_groq',
+          name: 'AI: Groq',
+          unit: 'requests',
+          used: 0,
+          limit: null,
+          percent: null,
+          status: 'disabled',
+        },
       ],
     });
 
@@ -85,10 +94,16 @@ describe('FreeLimitsCard', () => {
     expect(screen.getByText('1 / 2 requests (50%)')).toBeInTheDocument();
     expect(screen.getByText('ok')).toBeInTheDocument();
     expect(screen.getAllByText('not tracked yet').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByRole('progressbar', { name: 'Emails today' })).toHaveAttribute(
-      'aria-valuenow',
-      '80',
-    );
+    const emails = screen.getByRole('progressbar', { name: 'Emails today' });
+    expect(emails).toHaveAttribute('aria-valuenow', '80');
+    expect(emails).toHaveAttribute('aria-valuetext', '240 of 300 emails (80%)');
+    const unknown = screen.getByRole('progressbar', { name: 'Database storage' });
+    expect(unknown).not.toHaveAttribute('aria-valuenow');
+    expect(unknown).toHaveAttribute('aria-valuetext', 'not tracked yet');
+    const off = screen.getByRole('progressbar', { name: 'AI: Groq' });
+    expect(off).not.toHaveAttribute('aria-valuenow');
+    expect(off).toHaveAttribute('aria-valuetext', 'turned off');
+    expect(screen.getByText('disabled')).toBeInTheDocument();
   });
 
   it('shows an accessible error state when free-limits fails to load', async () => {
@@ -107,5 +122,6 @@ describe('FreeLimitsCard', () => {
 
     expect(await screen.findByText('Could not load free-limit meters right now.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load free-limit meters');
   });
 });

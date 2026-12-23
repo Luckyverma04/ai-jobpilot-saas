@@ -50,6 +50,19 @@ export async function sendAdminAlert(
   }
 }
 
+export const ALERT_TIMEOUT_MS = 8000;
+
+/** Waits for an alert at most 8 seconds, so a slow mail provider cannot hold maintenance open. */
+export async function boundedAlert(work: Promise<unknown>): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([
+    work,
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, ALERT_TIMEOUT_MS);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 /** Alerts when two maintenance runs in a row fail. A successful run resets the streak. */
 export async function recordMaintenanceOutcome(succeeded: boolean): Promise<void> {
   try {
@@ -68,18 +81,13 @@ export async function recordMaintenanceOutcome(succeeded: boolean): Promise<void
       data: { count: { increment: 1 }, lastSentAt: new Date() },
     });
     if (streak.count < 2) return;
-    // Bounded so a slow mail provider cannot hold the maintenance run open.
-    let timer: NodeJS.Timeout | undefined;
-    await Promise.race([
+    await boundedAlert(
       sendAdminAlert(
         'maintenance',
         'AI JobPilot: maintenance is failing',
         'The last two or more maintenance runs did not succeed. Check the server logs and the maintenance history in the Admin panel.',
       ),
-      new Promise((resolve) => {
-        timer = setTimeout(resolve, 8000);
-      }),
-    ]).finally(() => clearTimeout(timer));
+    );
   } catch {
     logger.warn('Maintenance outcome could not be recorded');
   }

@@ -618,7 +618,7 @@ async function lockedMaintenanceCycle(
           scheduledTransitions: await processScheduledBillingTransitions(50),
           settledReferrals: await settleMaturedReferrals(50),
         };
-        freeLimits = await checkFreeLimitsAndAlert(db());
+        freeLimits = await checkFreeLimitsAndAlert(db(), new Date(), deadline);
       }
       if (passed()) stoppedEarly = true;
       const summary = {

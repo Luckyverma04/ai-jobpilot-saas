@@ -122,7 +122,7 @@ Jooble reserves one unit per query (up to three per sync). Adzuna reserves one p
 
 Set BREVO_API_KEY in the backend environment only. Use a verified Brevo sender in BREVO_FROM or reuse SMTP_FROM. Set APP_BASE_URL to the public frontend origin (HTTPS in production). Restart or redeploy after changing server variables.
 
-Signup, resend, password resets and system alerts try Brevo first. On an HTTP error, connection failure or five-second timeout, configured SMTP takes over. A timeout can cause duplicate delivery if the provider already accepted the message. No fallback runs after acceptance. Check Brevo transactional logs for bounces or blocks. Confirm inbox delivery with a staging account before rollout. With neither provider configured, development uses a local preview for account mail and skips system alerts.
+Signup, resend, password resets and system alerts try Brevo first. On an HTTP error or connection failure, configured SMTP takes over. After a five-second Brevo timeout, or an SMTP connection lost while the message was being handed over, nothing else is tried, because the message may already have been accepted and would arrive twice. No fallback runs after acceptance. Check Brevo transactional logs for bounces or blocks. Confirm inbox delivery with a staging account before rollout. With neither provider configured, development uses a local preview for account mail and skips system alerts.
 
 ### Email verification before workspace access
 

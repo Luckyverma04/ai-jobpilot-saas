@@ -14,6 +14,8 @@ function badgeForStatus(status: FreeLimitMeterDto['status']) {
       return { variant: 'warning' as const, label: 'warning', barClass: 'bg-amber-500' };
     case 'ok':
       return { variant: 'success' as const, label: 'ok', barClass: 'bg-emerald-500' };
+    case 'disabled':
+      return { variant: 'outline' as const, label: 'disabled', barClass: 'bg-muted-foreground/40' };
     case 'unknown':
     default:
       return { variant: 'outline' as const, label: 'not tracked yet', barClass: 'bg-muted-foreground/40' };
@@ -21,6 +23,7 @@ function badgeForStatus(status: FreeLimitMeterDto['status']) {
 }
 
 function formatMeterText(meter: FreeLimitMeterDto): string {
+  if (meter.status === 'disabled') return 'turned off in the AI control center';
   if (meter.status === 'unknown' || meter.used === null || meter.limit === null || meter.percent === null) {
     if (meter.used !== null && meter.limit === null) {
       return `${meter.used} ${meter.unit} used — limit not tracked yet`;
@@ -28,6 +31,14 @@ function formatMeterText(meter: FreeLimitMeterDto): string {
     return 'not tracked yet';
   }
   return `${meter.used} / ${meter.limit} ${meter.unit} (${meter.percent}%)`;
+}
+
+function meterValueText(meter: FreeLimitMeterDto): string {
+  if (meter.status === 'disabled') return 'turned off';
+  if (meter.used === null || meter.limit === null || meter.percent === null) {
+    return 'not tracked yet';
+  }
+  return `${meter.used} of ${meter.limit} ${meter.unit} (${meter.percent}%)`;
 }
 
 export function FreeLimitsCard() {
@@ -64,7 +75,7 @@ export function FreeLimitsCard() {
       {query.isLoading && <Loader label="Loading free-tier usage limits…" />}
 
       {query.isError && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
           <span>Could not load free-limit meters right now.</span>
           <Button type="button" size="sm" variant="outline" onClick={() => void query.refetch()}>
             Retry
@@ -94,7 +105,8 @@ export function FreeLimitsCard() {
                   aria-label={meter.name}
                   aria-valuemin={0}
                   aria-valuemax={100}
-                  aria-valuenow={meter.percent ?? 0}
+                  aria-valuenow={meter.percent ?? undefined}
+                  aria-valuetext={meterValueText(meter)}
                   className="h-2 w-full overflow-hidden rounded-full bg-muted"
                 >
                   <div

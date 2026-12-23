@@ -14,6 +14,7 @@ import {
   resetMailTransportCacheForTests,
   sendSystemEmail,
 } from '../src/modules/auth/mail.js';
+import * as alerts from '../src/modules/monitoring/alerts.js';
 import { resetAlertThrottleForTests } from '../src/modules/monitoring/alerts.js';
 import {
   checkFreeLimitsAndAlert,
@@ -55,6 +56,8 @@ const savedEnv = {
   ADMIN_EMAILS: env.ADMIN_EMAILS,
   EMAIL_DAILY_LIMIT: env.EMAIL_DAILY_LIMIT,
   DB_STORAGE_LIMIT_MB: env.DB_STORAGE_LIMIT_MB,
+  GEMINI_API_KEY: env.GEMINI_API_KEY,
+  GROQ_API_KEY: env.GROQ_API_KEY,
 };
 
 beforeAll(async () => {
@@ -99,7 +102,10 @@ beforeEach(async () => {
   env.ADMIN_EMAILS = ['ops-admin@jobpilot.invalid'];
   env.EMAIL_DAILY_LIMIT = 300;
   env.DB_STORAGE_LIMIT_MB = 500;
+  env.GEMINI_API_KEY = savedEnv.GEMINI_API_KEY;
+  env.GROQ_API_KEY = savedEnv.GROQ_API_KEY;
 
+  await db.aiProviderConfig.deleteMany();
   await db.systemAlert.deleteMany();
   await db.$executeRaw`
     CREATE TABLE IF NOT EXISTS "EmailSendDaily" (
@@ -169,12 +175,15 @@ describe('Phase 32B unified email fallback chain & counters', () => {
     expect(smtpPrimarySend).toHaveBeenCalledTimes(3);
     expect(smtpBackupSend).toHaveBeenCalledTimes(2);
 
-    const rows = await db.emailSendDaily.findMany({ orderBy: { provider: 'asc' } });
-    expect(rows.map((r) => [r.provider, r.count])).toEqual([
-      ['brevo', 1],
-      ['smtp_backup', 2],
-      ['smtp_primary', 1],
-    ]);
+    // The counter is written after the send returns, so wait for it.
+    await vi.waitFor(async () => {
+      const rows = await db.emailSendDaily.findMany({ orderBy: { provider: 'asc' } });
+      expect(rows.map((r) => [r.provider, r.count])).toEqual([
+        ['brevo', 1],
+        ['smtp_backup', 2],
+        ['smtp_primary', 1],
+      ]);
+    });
   });
 
   it('never logs recipient addresses or bodies when providers fail', async () => {
@@ -261,7 +270,8 @@ describe('Phase 32B free-limit monitoring, alerts, and admin endpoint', () => {
 
     const summary = await checkFreeLimitsAndAlert(db);
     expect(summary.warned).toBeGreaterThanOrEqual(1);
-    expect(summary.errors).toBe(0);
+    // The one meter that could not be measured is counted.
+    expect(summary.errors).toBe(1);
     expect(await db.systemAlert.findUnique({ where: { key: 'free-limit:email' } })).toBeTruthy();
 
     querySpy.mockRestore();
@@ -271,6 +281,8 @@ describe('Phase 32B free-limit monitoring, alerts, and admin endpoint', () => {
     await api.get('/api/v1/admin/free-limits').expect(401);
 
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 201 }));
+    // A free AI vendor is only listed once it has a key.
+    env.GEMINI_API_KEY = 'test-only-gemini-key';
     const userRes = await api
       .post('/api/v1/auth/signup')
       .send({
@@ -321,5 +333,128 @@ describe('Phase 32B free-limit monitoring, alerts, and admin endpoint', () => {
     // Null DB safely returns 'unknown' rather than fake numbers
     const unknownMeters = await collectFreeLimitMeters(null);
     expect(unknownMeters.every((m) => m.status === 'unknown' && m.used === null)).toBe(true);
+  });
+});
+
+describe('Phase 32B hardening', () => {
+  const timeout = () => Object.assign(new Error('aborted'), { name: 'TimeoutError' });
+  const counts = async () =>
+    (await db.emailSendDaily.findMany({ orderBy: { provider: 'asc' } })).map((r) => [
+      r.provider,
+      r.count,
+    ]);
+  const meter = (key: string) => ({
+    key,
+    name: key,
+    unit: 'emails',
+    used: 300,
+    limit: 300,
+    percent: 100,
+    status: 'full' as const,
+  });
+
+  it('does not try another provider after a Brevo timeout, and reports it as sent', async () => {
+    const warnSpy = vi.spyOn(logger, 'warn');
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(timeout()));
+
+    await expect(deliver('a@example.org', 'reset-password', 't')).resolves.toBeUndefined();
+    // What a digest or dunning caller sees: delivered, so it keeps its claim.
+    await expect(
+      sendSystemEmail({ to: 'b@example.org', subject: 'Weekly digest', text: 'Body' }),
+    ).resolves.toEqual({ delivered: true, recipients: 1, ambiguous: true });
+
+    expect(smtpPrimarySend).not.toHaveBeenCalled();
+    expect(smtpBackupSend).not.toHaveBeenCalled();
+    expect(JSON.stringify(warnSpy.mock.calls)).toContain(
+      'provider brevo: ambiguous (timeout), not retrying to avoid a duplicate',
+    );
+    await vi.waitFor(async () => expect(await counts()).toEqual([['brevo', 2]]));
+  });
+
+  it('falls back after a definite Brevo 500', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 500 }));
+    smtpPrimarySend.mockResolvedValueOnce({ accepted: ['a@example.org'] });
+    await deliver('a@example.org', 'reset-password', 't');
+    expect(smtpPrimarySend).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not use the backup after an SMTP timeout in the DATA phase', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 500 }));
+    smtpPrimarySend.mockRejectedValueOnce(
+      Object.assign(new Error('Timeout'), { code: 'ETIMEDOUT', command: 'DATA' }),
+    );
+    await expect(
+      sendSystemEmail({ to: 'a@example.org', subject: 'S', text: 'B' }),
+    ).resolves.toEqual({ delivered: true, recipients: 1, ambiguous: true });
+    expect(smtpBackupSend).not.toHaveBeenCalled();
+    await vi.waitFor(async () => expect(await counts()).toEqual([['smtp_primary', 1]]));
+  });
+
+  it('returns without waiting for a slow counter', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 201 }));
+    const spy = vi.spyOn(db, '$executeRaw').mockReturnValue(new Promise(() => {}) as never);
+    await expect(deliver('a@example.org', 'reset-password', 't')).resolves.toBeUndefined();
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('warns about a missing counter table only once', async () => {
+    await db.$executeRaw`DROP TABLE "EmailSendDaily"`;
+    const warnSpy = vi.spyOn(logger, 'warn');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 201 }));
+    const skipped = () =>
+      warnSpy.mock.calls.filter((c) => c.includes('Email send counter skipped' as never)).length;
+    await deliver('a@example.org', 'reset-password', 't1');
+    await vi.waitFor(() => expect(skipped()).toBe(1));
+    await deliver('a@example.org', 'reset-password', 't2');
+    await db.$queryRaw`SELECT 1`;
+    expect(skipped()).toBe(1);
+  });
+
+  it('removes non-ASCII addresses from logged error reasons', async () => {
+    const warnSpy = vi.spyOn(logger, 'warn');
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('refused for josé@example.com')));
+    smtpPrimarySend.mockResolvedValueOnce({ accepted: ['a@example.org'] });
+    await deliver('a@example.org', 'reset-password', 't');
+    const logs = JSON.stringify(warnSpy.mock.calls);
+    expect(logs).toContain('refused for [REDACTED_EMAIL]');
+    expect(logs).not.toContain('jos');
+  });
+
+  it('waits at most 8 seconds for each alert and stops near the deadline', async () => {
+    const send = vi.spyOn(alerts, 'sendAdminAlert').mockReturnValue(new Promise(() => {}));
+    vi.useFakeTimers();
+    try {
+      const run = evaluateAndAlertMeters([meter('one'), meter('two')], Date.now() + 12_000);
+      await vi.advanceTimersByTimeAsync(8000);
+      await expect(run).resolves.toEqual({ checked: 1, warned: 0, full: 1, errors: 0 });
+      expect(send).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('counts unmeasurable meters as errors', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 201 }));
+    await db.$executeRaw`DROP TABLE "EmailSendDaily"`;
+    const summary = await checkFreeLimitsAndAlert(db);
+    expect(summary.errors).toBe(1);
+  });
+
+  it('omits free AI vendors without a key and marks a turned-off provider disabled', async () => {
+    env.GEMINI_API_KEY = '';
+    env.GROQ_API_KEY = 'test-only-groq-key';
+    let meters = await collectFreeLimitMeters(db);
+    expect(meters.some((m) => m.key === 'ai_gemini')).toBe(false);
+    expect(meters.find((m) => m.key === 'ai_groq')?.status).toBe('ok');
+
+    await db.aiProviderConfig.create({
+      data: { vendor: 'groq', enabled: false, priority: 2, selectedModel: 'test-model' },
+    });
+    meters = await collectFreeLimitMeters(db);
+    const groq = meters.find((m) => m.key === 'ai_groq');
+    expect(groq).toMatchObject({ status: 'disabled', limit: null, percent: null });
+    expect(
+      FreeLimitsResponseSchema.safeParse({ checkedAt: new Date().toISOString(), meters }).success,
+    ).toBe(true);
   });
 });
