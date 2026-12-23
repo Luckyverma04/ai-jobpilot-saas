@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/ui/States';
 import { DeterministicNotice } from '@/components/privacy/DeterministicNotice';
 import { ToolDrawer } from '@/components/ToolDrawer';
 import { Distribution } from '@/components/WorkspaceTools';
@@ -843,6 +844,20 @@ export function MatchesPage() {
           <Link to="/billing" className="font-semibold text-primary underline">
             View usage &amp; upgrade
           </Link>
+          {(summary.isError || feed.isError || resumes.isError) && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              loading={summary.isFetching || feed.isFetching || resumes.isFetching}
+              onClick={() => {
+                for (const failed of [summary, feed, resumes])
+                  if (failed.isError) void failed.refetch();
+              }}
+            >
+              Retry
+            </Button>
+          )}
         </div>
       )}
 
@@ -1040,14 +1055,18 @@ export function MatchesPage() {
       )}
 
       {s?.availableJobs === 0 ? (
-        <Section className="text-center">
-          <p className="py-6 text-sm text-muted-foreground">
-            No active jobs yet. Click <strong>Find &amp; Match Jobs</strong> above or{' '}
-            <Link className="font-medium text-primary underline" to="/jobs">
-              Sync a source in Job Discovery
-            </Link>
-            .
-          </p>
+        <Section>
+          <EmptyState
+            title={
+              <>
+                No active jobs yet. Click <strong>Find &amp; Match Jobs</strong> above or{' '}
+                <Link className="font-medium text-primary underline" to="/jobs">
+                  Sync a source in Job Discovery
+                </Link>
+                .
+              </>
+            }
+          />
         </Section>
       ) : (
         <>
@@ -1058,18 +1077,22 @@ export function MatchesPage() {
           )}
 
           {!progress && !busy && data && !data.items.length && (
-            <Section className="text-center">
-              <p className="py-6 text-sm text-muted-foreground">
-                {s?.totalMatched
-                  ? 'No results match your current threshold. Lower the minimum score or clear filters.'
-                  : 'Run matches to compare your profile with active jobs.'}
-              </p>
-              <Button
-                variant="outline"
-                onClick={() => (s?.totalMatched ? showGroup('') : setFiltersOpen(true))}
-              >
-                {s?.totalMatched ? 'Reset match filters' : 'Choose a target role'}
-              </Button>
+            <Section>
+              <EmptyState
+                title={
+                  s?.totalMatched
+                    ? 'No results match your current threshold. Lower the minimum score or clear filters.'
+                    : 'Run matches to compare your profile with active jobs.'
+                }
+                action={
+                  <Button
+                    variant="outline"
+                    onClick={() => (s?.totalMatched ? showGroup('') : setFiltersOpen(true))}
+                  >
+                    {s?.totalMatched ? 'Reset match filters' : 'Choose a target role'}
+                  </Button>
+                }
+              />
             </Section>
           )}
 

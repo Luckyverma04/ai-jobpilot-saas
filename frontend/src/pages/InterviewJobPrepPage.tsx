@@ -1,3 +1,4 @@
+import { ErrorState, PageError, PageLoading } from '@/components/ui/States';
 import { FallbackText } from '@/components/privacy/DeterministicNotice';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -108,7 +109,11 @@ export default function InterviewJobPrepPage() {
   } = useInterviewFeatures();
 
   const canLoad = Boolean(user?.emailVerified && features?.prepEnabled);
-  const { data: dashboard } = useInterviewDashboard(canLoad);
+  const {
+    data: dashboard,
+    isError: dashboardError,
+    refetch: refetchDashboard,
+  } = useInterviewDashboard(canLoad);
   const {
     data: report,
     isLoading: reportLoading,
@@ -140,27 +145,16 @@ export default function InterviewJobPrepPage() {
   const [manualUseAi, setManualUseAi] = useState(false);
 
   if (featuresLoading) {
-    return (
-      <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
-        <Skeleton className="h-10 w-64" />
-        <Skeleton className="h-64 w-full" />
-      </div>
-    );
+    return <PageLoading label="Loading job preparation" />;
   }
 
   if (featuresError || !features) {
     return (
-      <div className="mx-auto max-w-3xl p-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>Interview Preparation unavailable</CardTitle>
-            <CardDescription>Could not load interview feature configuration.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button onClick={() => void refetchFeatures()}>Retry</Button>
-          </CardContent>
-        </Card>
-      </div>
+      <PageError
+        title="Interview Preparation unavailable"
+        message="Could not load interview feature configuration."
+        onRetry={() => void refetchFeatures()}
+      />
     );
   }
 
@@ -455,7 +449,12 @@ export default function InterviewJobPrepPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-2 text-xs">
-                {jobSets.length === 0 ? (
+                {dashboardError ? (
+                  <ErrorState
+                    title="Could not load your recent prep sets"
+                    onRetry={() => void refetchDashboard()}
+                  />
+                ) : jobSets.length === 0 ? (
                   <p className="text-muted-foreground">No job preparation reports yet.</p>
                 ) : (
                   jobSets.map((set) => (
@@ -491,27 +490,28 @@ export default function InterviewJobPrepPage() {
       />
 
       {reportLoading ? (
-        <div className="space-y-4">
-          <Skeleton className="h-36 w-full" />
-          <Skeleton className="h-48 w-full" />
+        <div role="status" className="space-y-4">
+          <span className="sr-only">Loading job preparation report</span>
+          <Skeleton aria-hidden="true" className="h-36 w-full" />
+          <Skeleton aria-hidden="true" className="h-48 w-full" />
         </div>
       ) : reportError || !report ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Could not load job preparation report</CardTitle>
-            <CardDescription>
-              {reportErrObj instanceof ApiClientError
-                ? reportErrObj.message
-                : 'The job listing may be private, removed, or temporarily unreachable.'}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-2">
-            <Button onClick={() => void refetchReport()}>Retry</Button>
-            <Button asChild variant="outline">
-              <Link to="/interview/jobs">Paste another JD</Link>
-            </Button>
-          </CardContent>
-        </Card>
+        <div className="space-y-3">
+          <ErrorState
+            title="Could not load job preparation report"
+            error={
+              new Error(
+                reportErrObj instanceof ApiClientError
+                  ? reportErrObj.message
+                  : 'The job listing may be private, removed, or temporarily unreachable.',
+              )
+            }
+            onRetry={() => void refetchReport()}
+          />
+          <Button asChild variant="outline">
+            <Link to="/interview/jobs">Paste another JD</Link>
+          </Button>
+        </div>
       ) : (
         <>
           {/* Header summary & Match score */}

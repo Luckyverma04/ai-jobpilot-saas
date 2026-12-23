@@ -1,3 +1,5 @@
+import { ErrorState } from '@/components/ui/States';
+import { EmptyState } from '@/components/ui/States';
 import { OnboardingCard } from '@/components/OnboardingCard';
 import { ToolDrawer } from '@/components/ToolDrawer';
 import { useInterviewFeatures } from '@/components/interview/useInterview';
@@ -53,10 +55,15 @@ function Trend({ days }: { days: DashboardAnalyticsDto['dailyActivity'] }) {
   const point = days[index];
   if (!peak || !point)
     return (
-      <div className="rounded-xl border border-dashed border-border bg-muted/40 px-4 py-10 text-center text-sm text-muted-foreground">
-        No matches or applications in this period yet. Sync jobs and run matching to populate daily
-        trends.
-      </div>
+      <EmptyState
+        className="py-10"
+        title="No matches or applications in this period yet. Sync jobs and run matching to populate daily trends."
+        action={
+          <Button asChild size="sm" variant="outline">
+            <Link to="/jobs">Sync jobs</Link>
+          </Button>
+        }
+      />
     );
   const x = (i: number) => (100 * i) / (days.length - 1);
   return (
@@ -773,12 +780,11 @@ export function DashboardPage() {
 
       {query.isLoading && <LoadingCards kind="stats" label="Loading dashboard…" />}
       {query.isError && (
-        <p
-          role="alert"
-          className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive"
-        >
-          Could not refresh analytics. Please retry.
-        </p>
+        <ErrorState
+          title="Could not refresh analytics. Please retry."
+          retrying={query.isFetching}
+          onRetry={() => void query.refetch()}
+        />
       )}
 
       <OnboardingCard discovered={query.data?.kpis.totalDiscoveredJobs} />

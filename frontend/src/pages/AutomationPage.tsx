@@ -1,3 +1,4 @@
+import { ErrorState } from '@/components/ui/States';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bot, Cpu, Gauge, ShieldAlert } from 'lucide-react';
@@ -225,7 +226,7 @@ function QueuePanel({ active }: { active: boolean }) {
 
 export default function AutomationPage() {
   const [page, setPage] = useState(1);
-  const { data, isError } = useActivity(page);
+  const { data, isError, isFetching, refetch } = useActivity(page);
   const client = useQueryClient();
   const user = useSession();
   const action = useMutation({
@@ -286,12 +287,11 @@ export default function AutomationPage() {
       />
 
       {isError && (
-        <p
-          role="alert"
-          className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-        >
-          Unable to load automation settings.
-        </p>
+        <ErrorState
+          title="Unable to load automation settings."
+          retrying={isFetching}
+          onRetry={() => void refetch()}
+        />
       )}
       {action.error && (
         <p
@@ -502,7 +502,9 @@ export default function AutomationPage() {
       ) : (
         !isError && (
           <Section title="Loading automation settings">
-            <p className="text-sm text-muted-foreground">Loading activity…</p>
+            <p role="status" className="text-sm text-muted-foreground">
+              Loading activity…
+            </p>
           </Section>
         )
       )}

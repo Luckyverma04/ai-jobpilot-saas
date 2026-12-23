@@ -1,3 +1,4 @@
+import { EmptyState, ErrorState, PageError } from '@/components/ui/States';
 import { Quotas } from '@/components/WorkspaceTools';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -124,6 +125,14 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
     retry: false,
     queryFn: async () => schema.parse(await authorized('/interview/analytics')),
   });
+  if (features.isError)
+    return compact ? null : (
+      <PageError
+        title="Progress unavailable"
+        message="Could not load interview feature configuration."
+        onRetry={() => void features.refetch()}
+      />
+    );
   if (!enabled)
     return compact ? null : features.isLoading ? (
       <Loader label="Loading practice…" />
@@ -133,9 +142,13 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
   const d = query.data;
   if (!d)
     return query.isError ? (
-      <button disabled={query.isFetching} onClick={() => void query.refetch()}>
-        Retry loading progress
-      </button>
+      <ErrorState
+        title="Could not load your progress"
+        error={query.error}
+        retryLabel="Retry loading progress"
+        retrying={query.isFetching}
+        onRetry={() => void query.refetch()}
+      />
     ) : (
       <Loader label="Loading progress…" />
     );
@@ -244,12 +257,14 @@ export default function InterviewProgress({ compact = false }: { compact?: boole
             </CardHeader>
             <CardContent className="space-y-2">
               {!d.history.length ? (
-                <div className="rounded-xl border border-dashed border-border bg-muted/50 p-5 text-sm text-muted-foreground">
-                  No mock interviews yet.{' '}
-                  <Link className={link} to="/interview/mock">
-                    Start your first mock
-                  </Link>
-                </div>
+                <EmptyState
+                  title="No mock interviews yet."
+                  action={
+                    <Link className={link} to="/interview/mock">
+                      Start your first mock
+                    </Link>
+                  }
+                />
               ) : (
                 d.history.map((x) => (
                   <Link

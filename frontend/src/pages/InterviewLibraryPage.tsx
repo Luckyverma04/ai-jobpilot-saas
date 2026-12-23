@@ -1,3 +1,4 @@
+import { EmptyState, ErrorState, PageError, PageLoading } from '@/components/ui/States';
 import { ToolDrawer } from '@/components/ToolDrawer';
 import { useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
@@ -75,27 +76,16 @@ export default function InterviewLibraryPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (featuresLoading) {
-    return (
-      <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
-        <Skeleton className="h-10 w-64" />
-        <Skeleton className="h-56 w-full" />
-      </div>
-    );
+    return <PageLoading label="Loading learning library" />;
   }
 
   if (featuresError || !features) {
     return (
-      <div className="mx-auto max-w-3xl p-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>Learning Library unavailable</CardTitle>
-            <CardDescription>Could not load interview feature configuration.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button onClick={() => void refetchFeatures()}>Retry</Button>
-          </CardContent>
-        </Card>
-      </div>
+      <PageError
+        title="Learning Library unavailable"
+        message="Could not load interview feature configuration."
+        onRetry={() => void refetchFeatures()}
+      />
     );
   }
 
@@ -355,6 +345,7 @@ export default function InterviewLibraryPage() {
                       minLength={2}
                       maxLength={200}
                       placeholder="e.g. Redis Rate Limiting Notes"
+                      id="library-note-title"
                       value={noteTitle}
                       onChange={(e) => setNoteTitle(e.target.value)}
                       className="w-full rounded-lg border border-border px-2.5 py-2 text-sm"
@@ -505,13 +496,30 @@ export default function InterviewLibraryPage() {
         </CardHeader>
         <CardContent>
           {libLoading ? (
-            <Skeleton className="h-32 w-full" />
-          ) : libError ? (
-            <Button onClick={() => void refetchLib()}>Retry loading library</Button>
-          ) : filteredDocs.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
-              No learning documents indexed yet. Add study notes or upload a PDF/transcript above.
+            <div role="status">
+              <span className="sr-only">Loading library</span>
+              <Skeleton aria-hidden="true" className="h-32 w-full" />
             </div>
+          ) : libError ? (
+            <ErrorState
+              title="Could not load your library"
+              retryLabel="Retry loading library"
+              onRetry={() => void refetchLib()}
+            />
+          ) : filteredDocs.length === 0 ? (
+            <EmptyState
+              title="No learning documents indexed yet. Add study notes or upload a PDF/transcript above."
+              action={
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => document.getElementById('library-note-title')?.focus()}
+                >
+                  Write a study note
+                </Button>
+              }
+            />
           ) : (
             <div className="space-y-2.5">
               {filteredDocs.map((doc) => (

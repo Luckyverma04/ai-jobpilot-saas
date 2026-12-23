@@ -1,3 +1,5 @@
+import { ErrorState } from '@/components/ui/States';
+import { EmptyState } from '@/components/ui/States';
 import { DeterministicNotice } from '@/components/privacy/DeterministicNotice';
 import { Distribution } from '@/components/WorkspaceTools';
 import { Results, Pick, Sheet } from '@/components/ResultTools';
@@ -637,17 +639,31 @@ export default function ApplicationsPage() {
           </Button>
         </section>
       )}
-      {!id && error && <p role="alert">{error.message}</p>}
+      {!id && (list.error || resumes.error) ? (
+        <ErrorState
+          title="Could not load applications"
+          error={list.error ?? resumes.error}
+          retrying={list.isFetching || resumes.isFetching}
+          onRetry={() => {
+            void list.refetch();
+            void resumes.refetch();
+          }}
+        />
+      ) : (
+        !id && error && <p role="alert">{error.message}</p>
+      )}
       {move.error && <p role="alert">{move.error.message}</p>}
       {calendarError && <p role="status">Calendar download failed. Try again.</p>}
       {list.isLoading && <Loader label="Loading applications…" />}
       {data && !data.total && (
-        <p>
-          No applications found.{' '}
-          <Link className="underline" to="/jobs">
-            Find a job
-          </Link>
-        </p>
+        <EmptyState
+          title="No applications found."
+          action={
+            <Button asChild size="sm" variant="outline">
+              <Link to="/jobs">Find a job</Link>
+            </Button>
+          }
+        />
       )}
       {board && data && (
         <>

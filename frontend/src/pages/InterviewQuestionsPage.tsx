@@ -1,3 +1,4 @@
+import { EmptyState, PageError, PageLoading } from '@/components/ui/States';
 import { FallbackText } from '@/components/privacy/DeterministicNotice';
 import { ToolDrawer } from '@/components/ToolDrawer';
 import { useState, type FormEvent } from 'react';
@@ -118,36 +119,20 @@ export default function InterviewQuestionsPage() {
   const stateMutation = useUpdateInterviewQuestionState();
 
   if (featuresLoading) {
-    return (
-      <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
-        <Skeleton className="h-10 w-64" />
-        <Skeleton className="h-48 w-full" />
-      </div>
-    );
+    return <PageLoading label="Loading question bank" />;
   }
 
   if (featuresError || (canLoad && questionsError)) {
     return (
-      <div className="mx-auto max-w-3xl p-6">
-        <Card className="border-destructive/35">
-          <CardHeader>
-            <CardTitle>Question bank unavailable</CardTitle>
-            <CardDescription>Could not load your interview questions.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                void refetchFeatures();
-                if (canLoad) void refetchQuestions();
-              }}
-            >
-              Try again
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
+      <PageError
+        title="Question bank unavailable"
+        message="Could not load your interview questions."
+        retryLabel="Try again"
+        onRetry={() => {
+          void refetchFeatures();
+          if (canLoad) void refetchQuestions();
+        }}
+      />
     );
   }
 
@@ -566,13 +551,20 @@ export default function InterviewQuestionsPage() {
 
       {/* Question List */}
       {questionsLoading ? (
-        <Skeleton className="h-48 w-full" />
+        <div role="status">
+          <span className="sr-only">Loading questions</span>
+          <Skeleton aria-hidden="true" className="h-48 w-full" />
+        </div>
       ) : items.length === 0 ? (
-        <Card>
-          <CardContent className="p-8 text-center text-sm text-muted-foreground">
-            No matching interview questions yet. Generate a set above to start practicing.
-          </CardContent>
-        </Card>
+        <EmptyState
+          className="py-8"
+          title="No matching interview questions yet. Generate a set above to start practicing."
+          action={
+            <Button asChild size="sm" variant="outline">
+              <Link to="/interview">Review your preparation profile</Link>
+            </Button>
+          }
+        />
       ) : (
         <div className="space-y-6">
           {groupedByResume.map(([groupLabel, groupItems]) => (

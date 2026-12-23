@@ -1,3 +1,4 @@
+import { ErrorState, PageError } from '@/components/ui/States';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -409,6 +410,18 @@ export function WelcomePage() {
     );
   }
 
+  if (onboardingQuery.isError) {
+    return (
+      <PageError
+        title="Guided setup unavailable"
+        message={onboardingQuery.error.message}
+        retrying={onboardingQuery.isFetching}
+        onRetry={() => void onboardingQuery.refetch()}
+      />
+    );
+  }
+
+  const failedQueries = [limitsQuery, resumesQuery, prefsQuery].filter((q) => q.isError);
   const busy =
     uploadMutation.isPending ||
     savePrefsMutation.isPending ||
@@ -436,6 +449,16 @@ export function WelcomePage() {
           </Button>
         }
       />
+
+      {failedQueries.length > 0 && (
+        <ErrorState
+          title="Could not load your saved setup details"
+          error={failedQueries[0]?.error}
+          onRetry={() => {
+            for (const failed of failedQueries) void failed.refetch();
+          }}
+        />
+      )}
 
       <Section
         title={`Step ${step} of 3`}

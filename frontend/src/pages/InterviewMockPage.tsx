@@ -1,3 +1,4 @@
+import { EmptyState, ErrorState, PageError, PageLoading } from '@/components/ui/States';
 import { FallbackText } from '@/components/privacy/DeterministicNotice';
 import { ToolDrawer } from '@/components/ToolDrawer';
 import { Flight } from '@/components/Flight';
@@ -101,7 +102,12 @@ export function InterviewMockPage() {
   const navigate = useNavigate();
   const user = useSession();
 
-  const { data: features, isLoading: featuresLoading } = useInterviewFeatures();
+  const {
+    data: features,
+    isLoading: featuresLoading,
+    isError: featuresError,
+    refetch: refetchFeatures,
+  } = useInterviewFeatures();
   const enabled = Boolean(features?.prepEnabled && user?.emailVerified);
 
   const dashboard = useInterviewDashboard(enabled);
@@ -246,11 +252,16 @@ export function InterviewMockPage() {
   }
 
   if (featuresLoading) {
+    return <PageLoading label="Loading mock interview" />;
+  }
+
+  if (featuresError) {
     return (
-      <div className="space-y-4">
-        <Skeleton className="h-10 w-64" />
-        <Skeleton className="h-56 w-full" />
-      </div>
+      <PageError
+        title="Mock Interview unavailable"
+        message="Could not load interview feature configuration."
+        onRetry={() => void refetchFeatures()}
+      />
     );
   }
 
@@ -322,8 +333,23 @@ export function InterviewMockPage() {
         />
 
         {sessionQuery.isLoading ? (
-          <Skeleton className="h-64 w-full" />
-        ) : sessionQuery.isError || !activeSession ? (
+          <div role="status">
+            <span className="sr-only">Loading mock session</span>
+            <Skeleton aria-hidden="true" className="h-64 w-full" />
+          </div>
+        ) : sessionQuery.isError ? (
+          <div className="space-y-3">
+            <ErrorState
+              title="Mock session could not be loaded"
+              error={new Error('It may have been deleted or belongs to another account.')}
+              onRetry={() => void sessionQuery.refetch()}
+              retrying={sessionQuery.isFetching}
+            />
+            <Button asChild variant="secondary" size="sm">
+              <Link to="/interview/mock">Return to Mock Interview Setup</Link>
+            </Button>
+          </div>
+        ) : !activeSession ? (
           <Card className="border-destructive/35 bg-destructive/10">
             <CardHeader>
               <CardTitle className="text-destructive">Mock session could not be loaded</CardTitle>
@@ -881,7 +907,7 @@ export function InterviewMockPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleStartSession} className="space-y-4">
+            <form id="mock-setup" onSubmit={handleStartSession} className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="space-y-1 text-xs font-medium text-muted-foreground">
                   <span>Interview Profile (optional)</span>
@@ -1105,15 +1131,34 @@ export function InterviewMockPage() {
           </CardHeader>
           <CardContent className="space-y-3">
             {sessionsQuery.isLoading ? (
-              <div className="space-y-2">
-                <Skeleton className="h-16 w-full" />
-                <Skeleton className="h-16 w-full" />
+              <div role="status" className="space-y-2">
+                <span className="sr-only">Loading mock sessions</span>
+                <Skeleton aria-hidden="true" className="h-16 w-full" />
+                <Skeleton aria-hidden="true" className="h-16 w-full" />
               </div>
+            ) : sessionsQuery.isError ? (
+              <ErrorState
+                title="Could not load your mock sessions"
+                error={sessionsQuery.error}
+                onRetry={() => void sessionsQuery.refetch()}
+                retrying={sessionsQuery.isFetching}
+              />
             ) : sessions.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-border p-4 text-xs text-muted-foreground">
-                No mock interview sessions recorded yet. Configure your role and click Start Mock
-                Interview.
-              </p>
+              <EmptyState
+                title="No mock interview sessions recorded yet. Configure your role and click Start Mock Interview."
+                action={
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      document.querySelector<HTMLElement>('#mock-setup select, #mock-setup input')?.focus()
+                    }
+                  >
+                    Set up a session
+                  </Button>
+                }
+              />
             ) : (
               sessions.map((s) => (
                 <div

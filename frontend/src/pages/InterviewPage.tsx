@@ -1,3 +1,4 @@
+import { PageError, PageLoading } from '@/components/ui/States';
 import { Flight } from '@/components/Flight';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -37,7 +38,6 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/skeleton';
 
 export default function InterviewPage() {
   const user = useSession();
@@ -70,46 +70,20 @@ export default function InterviewPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   if (featuresLoading || (canLoadDashboard && dashboardLoading)) {
-    return (
-      <div
-        className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6"
-        aria-busy="true"
-        aria-label="Loading interview workspace"
-      >
-        <Skeleton className="h-10 w-64" />
-        <div className="grid gap-4 sm:grid-cols-4">
-          <Skeleton className="h-24 w-full" />
-          <Skeleton className="h-24 w-full" />
-          <Skeleton className="h-24 w-full" />
-          <Skeleton className="h-24 w-full" />
-        </div>
-        <Skeleton className="h-64 w-full" />
-      </div>
-    );
+    return <PageLoading label="Loading interview workspace" />;
   }
 
   if (featuresError || (canLoadDashboard && dashboardError)) {
     return (
-      <div className="mx-auto max-w-3xl p-6">
-        <Card className="border-rose-200">
-          <CardHeader>
-            <CardTitle>Interview workspace unavailable</CardTitle>
-            <CardDescription>Could not load interview preparation details.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                void refetchFeatures();
-                if (canLoadDashboard) void refetchDashboard();
-              }}
-            >
-              Try again
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
+      <PageError
+        title="Interview workspace unavailable"
+        message="Could not load interview preparation details."
+        retryLabel="Try again"
+        onRetry={() => {
+          void refetchFeatures();
+          if (canLoadDashboard) void refetchDashboard();
+        }}
+      />
     );
   }
 

@@ -1,3 +1,4 @@
+import { ErrorState } from '@/components/ui/States';
 import { PersonalDataApproval } from '@/components/privacy/PersonalDataApproval';
 import { ToolDrawer } from '@/components/ToolDrawer';
 import { AdminFootprintPanel } from '@/components/AdminFootprintPanel';
@@ -1241,7 +1242,14 @@ function AiControlCenterPanel() {
 
   if (aiQuery.isLoading) return <Loader label="Loading AI Control Center…" />;
   if (aiQuery.isError || !aiQuery.data)
-    return <p role="alert">Could not load AI Control Center.</p>;
+    return (
+      <ErrorState
+        title="Could not load AI Control Center."
+        error={aiQuery.error}
+        retrying={aiQuery.isFetching}
+        onRetry={() => void aiQuery.refetch()}
+      />
+    );
 
   const data = aiQuery.data;
   const currentPlan = data.planAllowances[selectedPlanEdit];
@@ -1700,6 +1708,17 @@ function SystemAndSourcesPanel() {
     <div className="space-y-6">
       <FreeLimitsCard />
       <ChannelPostsPanel />
+      {(sysQuery.isError || sourcesQuery.isError) && (
+        <ErrorState
+          title="Could not load system and source health"
+          error={sysQuery.error ?? sourcesQuery.error}
+          retrying={sysQuery.isFetching || sourcesQuery.isFetching}
+          onRetry={() => {
+            void sysQuery.refetch();
+            void sourcesQuery.refetch();
+          }}
+        />
+      )}
       {sysQuery.data && (
         <>
           <section className="rounded-xl border border-border bg-card p-4 text-sm">
@@ -1935,7 +1954,14 @@ export default function AdminPage() {
           </div>
           {overview.isLoading && <Loader label="Loading account overview…" />}
           {(overview.isError || list.isError) && (
-            <p role="alert">Could not load account data. Refresh and try again.</p>
+            <ErrorState
+              title="Could not load account data. Refresh and try again."
+              retrying={overview.isFetching || list.isFetching}
+              onRetry={() => {
+                void overview.refetch();
+                void list.refetch();
+              }}
+            />
           )}
           {list.isPending && <Loader label="Loading users…" />}
           {d && (

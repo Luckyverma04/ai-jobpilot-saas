@@ -1,3 +1,4 @@
+import { ErrorState } from '@/components/ui/States';
 import {
   BillingOverviewSchema,
   CheckoutSessionSchema,
@@ -772,7 +773,15 @@ export default function BillingPage() {
             Refresh invoices
           </Button>
         </div>
-        {!invoicesQuery.data?.length ? (
+        {invoicesQuery.isError ? (
+          <ErrorState
+            title="Could not load invoices"
+            error={invoicesQuery.error}
+            retryLabel="Retry invoices"
+            retrying={invoicesQuery.isFetching}
+            onRetry={() => void invoicesQuery.refetch()}
+          />
+        ) : !invoicesQuery.data?.length ? (
           <p className="text-sm text-muted-foreground">No invoices issued yet.</p>
         ) : (
           <div className="overflow-x-auto">

@@ -1,3 +1,4 @@
+import { ErrorState } from '@/components/ui/States';
 import { DeterministicNotice } from '@/components/privacy/DeterministicNotice';
 import { useState } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
@@ -354,7 +355,15 @@ export function Studio({
             Search
           </Button>
         </form>
-        {jobs.error && <Button onClick={() => void jobs.refetch()}>Retry jobs</Button>}
+        {jobs.error && (
+          <ErrorState
+            title="Could not load jobs"
+            error={jobs.error}
+            retryLabel="Retry jobs"
+            retrying={jobs.isFetching}
+            onRetry={() => void jobs.refetch()}
+          />
+        )}
         <label className="block">
           Target job
           <select
@@ -454,7 +463,13 @@ export function Studio({
         )}
       </section>
       {list.error ? (
-        <Button onClick={() => void list.refetch()}>Retry versions</Button>
+        <ErrorState
+          title="Could not load saved versions"
+          error={list.error}
+          retryLabel="Retry versions"
+          retrying={list.isFetching}
+          onRetry={() => void list.refetch()}
+        />
       ) : list.data ? (
         <Versions
           data={list.data}

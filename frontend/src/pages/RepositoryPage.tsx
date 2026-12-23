@@ -1,3 +1,4 @@
+import { ErrorState } from '@/components/ui/States';
 import { useId, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import type { ProjectFactDto, ProjectRepositoryDetailDto } from '@jobpilot/shared';
@@ -295,15 +296,18 @@ export default function RepositoryPage() {
         icon={FolderGit2}
         actions={<Button asChild variant="outline" size="sm"><Link to="/interview/projects">All projects</Link></Button>}
       />
-      {isLoading ? <Skeleton className="h-64 w-full" /> : null}
+      {isLoading ? (
+        <div role="status">
+          <span className="sr-only">Loading repository</span>
+          <Skeleton aria-hidden="true" className="h-64 w-full" />
+        </div>
+      ) : null}
       {isError ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Repository unavailable</CardTitle>
-            <CardDescription>It may have been deleted, or could not be loaded.</CardDescription>
-          </CardHeader>
-          <CardContent><Button onClick={() => void refetch()}>Retry</Button></CardContent>
-        </Card>
+        <ErrorState
+          title="Repository unavailable"
+          error={new Error('It may have been deleted, or could not be loaded.')}
+          onRetry={() => void refetch()}
+        />
       ) : null}
       {repo ? (
         <>

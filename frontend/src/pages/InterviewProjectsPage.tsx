@@ -1,3 +1,4 @@
+import { EmptyState, ErrorState, PageError, PageLoading } from '@/components/ui/States';
 import { FallbackText } from '@/components/privacy/DeterministicNotice';
 import { GuideEvidence, EvidenceReports } from '@/components/projects/EvidenceDepth';
 import { useState, type FormEvent } from 'react';
@@ -92,27 +93,16 @@ export default function InterviewProjectsPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (featuresLoading) {
-    return (
-      <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
-        <Skeleton className="h-10 w-64" />
-        <Skeleton className="h-64 w-full" />
-      </div>
-    );
+    return <PageLoading label="Loading project deep dives" />;
   }
 
   if (featuresError || !features) {
     return (
-      <div className="mx-auto max-w-3xl p-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>Project Deep Dive unavailable</CardTitle>
-            <CardDescription>Could not load interview feature configuration.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button onClick={() => void refetchFeatures()}>Retry</Button>
-          </CardContent>
-        </Card>
-      </div>
+      <PageError
+        title="Project Deep Dive unavailable"
+        message="Could not load interview feature configuration."
+        onRetry={() => void refetchFeatures()}
+      />
     );
   }
 
@@ -509,16 +499,26 @@ export default function InterviewProjectsPage() {
       </Card>
 
       {listLoading ? (
-        <Skeleton className="h-56 w-full" />
+        <div role="status">
+          <span className="sr-only">Loading project guides</span>
+          <Skeleton aria-hidden="true" className="h-56 w-full" />
+        </div>
       ) : listError ? (
-        <Button onClick={() => void refetchList()}>Retry loading guides</Button>
+        <ErrorState
+          title="Could not load your project guides"
+          retryLabel="Retry loading guides"
+          onRetry={() => void refetchList()}
+        />
       ) : guides.length === 0 ? (
-        <Card>
-          <CardContent className="p-8 text-center text-sm text-muted-foreground">
-            No project deep-dive guides saved yet. Choose an analyzed resume project above or click
-            “Add manual project”.
-          </CardContent>
-        </Card>
+        <EmptyState
+          className="py-8"
+          title="No project deep-dive guides saved yet. Choose an analyzed resume project above or click “Add manual project”."
+          action={
+            <Button type="button" size="sm" variant="outline" onClick={() => setShowManualForm(true)}>
+              Describe a project yourself
+            </Button>
+          }
+        />
       ) : (
         <>
           {/* Saved Guide Selector */}

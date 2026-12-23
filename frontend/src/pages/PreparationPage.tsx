@@ -1,3 +1,4 @@
+import { PageError, PageLoading } from '@/components/ui/States';
 import { usePracticeDefaults } from '@/components/interview/PracticePreferences';
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
@@ -26,7 +27,7 @@ function Failure({ error, retry }: { error: Error; retry?: () => void }) {
       {error.message}{' '}
       {retry && (
         <button className={link} onClick={retry}>
-          Refresh
+          Retry
         </button>
       )}
     </div>
@@ -677,8 +678,15 @@ export default function PreparationPage() {
   const mode = useLocation().pathname.split('/').filter(Boolean).at(-1)!;
   const flags = useInterviewFeatures();
   const practice = mode === 'coding' || mode === 'system-design';
-  if (flags.isLoading) return <Loader label="Loading practice tools…" />;
-  if (flags.error) return <Failure error={flags.error} retry={() => void flags.refetch()} />;
+  if (flags.isLoading) return <PageLoading label="Loading practice tools…" />;
+  if (flags.error)
+    return (
+      <PageError
+        title="Practice tools unavailable"
+        message={flags.error.message}
+        onRetry={() => void flags.refetch()}
+      />
+    );
   if (!flags.data?.prepEnabled || !user?.emailVerified || (practice && !flags.data.codingEnabled))
     return (
       <p className={panel}>

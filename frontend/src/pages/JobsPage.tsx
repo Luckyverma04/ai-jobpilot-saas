@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/ui/States';
 import { Results, Pick, Sheet } from '@/components/ResultTools';
 import { track, useOptions } from '@/components/Workspace';
 import { QuickFilters } from '@/components/QuickFilters';
@@ -675,21 +676,25 @@ export function JobsPage() {
         )}
 
         {data && data.total === 0 && (
-          <Section className="text-center">
-            <div className="space-y-3 py-6">
-              <BriefcaseBusiness size={34} className="mx-auto text-primary" />
-              <h2 className="text-lg font-semibold text-foreground">
-                {emptySources ? 'No boards synced yet' : 'No jobs found'}
-              </h2>
-              <p className="mx-auto max-w-md text-sm text-muted-foreground">
-                {emptySources
-                  ? 'Add and sync a public Greenhouse, Lever, Ashby, SmartRecruiters or Workable board, or a JSON feed.'
-                  : 'Try different filters, clear location restrictions, or check your source health.'}
-              </p>
-              <Button variant="secondary" onClick={() => setSourcesTab(true)}>
-                Manage sources
-              </Button>
-            </div>
+          <Section>
+            <EmptyState
+              className="py-8"
+              icon={<BriefcaseBusiness size={34} className="text-primary" />}
+              title={
+                <h2 className="text-lg font-semibold text-foreground">
+                  {emptySources ? 'No boards synced yet' : 'No jobs found'}
+                </h2>
+              }
+              action={
+                <Button variant="secondary" onClick={() => setSourcesTab(true)}>
+                  Manage sources
+                </Button>
+              }
+            >
+              {emptySources
+                ? 'Add and sync a public Greenhouse, Lever, Ashby, SmartRecruiters or Workable board, or a JSON feed.'
+                : 'Try different filters, clear location restrictions, or check your source health.'}
+            </EmptyState>
           </Section>
         )}
 

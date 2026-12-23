@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/ui/States';
 import { DeterministicNotice } from '@/components/privacy/DeterministicNotice';
 import { Studio } from '@/components/resumes/Studio';
 import { Sheet } from '@/components/ResultTools';
@@ -394,8 +395,10 @@ export function ResumePage() {
       {limits.isLoading && <Loader label="Checking upload limits…" />}
       {list.isLoading && <Loader label="Loading resumes…" />}
       {list.data?.length === 0 && (
-        <div className="rounded-2xl border border-dashed border-border bg-card px-6 py-16 text-center">
-          <svg aria-hidden="true" viewBox="0 0 120 96" className="mx-auto mb-5 h-24 w-32">
+        <EmptyState
+          className="rounded-2xl bg-card px-6 py-16"
+          icon={
+            <svg aria-hidden="true" viewBox="0 0 120 96" className="mx-auto mb-3 h-24 w-32">
             <rect x="30" y="10" width="62" height="80" rx="8" fill="var(--card)" stroke="var(--border)" transform="rotate(-8 61 50)" />
             <rect x="34" y="6" width="62" height="80" rx="8" fill="var(--card)" stroke="var(--primary)" strokeOpacity=".35" />
             <rect x="44" y="18" width="28" height="6" rx="3" fill="var(--primary)" fillOpacity=".5" />
@@ -405,11 +408,26 @@ export function ResumePage() {
             <circle cx="92" cy="76" r="13" fill="var(--primary)" />
             <path d="M92 70v12M86 76l6-6 6 6" stroke="var(--primary-foreground)" strokeWidth="2.2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
-          <h2 className="font-display text-xl font-bold text-foreground">No resumes yet</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Upload your first PDF or DOCX to start a version history.
-          </p>
-        </div>
+          }
+          title={<h2 className="font-display text-xl font-bold text-foreground">No resumes yet</h2>}
+          action={
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy || !limits.data}
+              onClick={() => {
+                if (discard()) {
+                  action.reset();
+                  setTarget('new');
+                }
+              }}
+            >
+              Add your first resume
+            </Button>
+          }
+        >
+          Upload your first PDF or DOCX to start a version history.
+        </EmptyState>
       )}
       <div
         className={

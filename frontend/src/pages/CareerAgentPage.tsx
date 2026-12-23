@@ -1,3 +1,5 @@
+import { ErrorState } from '@/components/ui/States';
+import { EmptyState } from '@/components/ui/States';
 import { DeterministicNotice, FallbackText } from '@/components/privacy/DeterministicNotice';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -338,9 +340,20 @@ export function CareerAgentPage() {
       </Button>
       {conversationsQuery.isLoading && <Loader label="Loading chats…" />}
       {conversationsQuery.data?.length === 0 && (
-        <p className="text-xs text-muted-foreground p-2">
-          No saved chats yet. Ask a question or pick a starter prompt to begin.
-        </p>
+        <EmptyState
+          className="px-2 py-3 text-xs"
+          title="No saved chats yet. Ask a question or pick a starter prompt to begin."
+          action={
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => document.getElementById('agent-composer')?.focus()}
+            >
+              Ask a question
+            </Button>
+          }
+        />
       )}
       <ul className="space-y-1.5" aria-label="Career Agent conversations">
         {conversationsQuery.data?.map((conv: AgentConversationDto) => {
@@ -419,6 +432,10 @@ export function CareerAgentPage() {
     </div>
   );
 
+  const failedQueries = [settingsQuery, conversationsQuery, promptsQuery, memoryQuery].filter(
+    (q) => q.isError,
+  );
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -455,6 +472,15 @@ export function CareerAgentPage() {
                 onClick={() => setTab(key)}
               >
                 <Icon size={15} />
+      {failedQueries.length > 0 && (
+        <ErrorState
+          title="Could not load parts of your Career Agent"
+          error={failedQueries[0]?.error}
+          onRetry={() => {
+            for (const failed of failedQueries) void failed.refetch();
+          }}
+        />
+      )}
                 {label}
               </Button>
             ))}
@@ -503,9 +529,11 @@ export function CareerAgentPage() {
 
             {messagesQuery.isLoading && activeConversationId && <Loader label="Loading conversation…" />}
             {messagesQuery.isError && (
-              <p role="alert" className="text-sm text-destructive">
-                Could not load conversation messages.
-              </p>
+              <ErrorState
+                title="Could not load conversation messages."
+                retrying={messagesQuery.isFetching}
+                onRetry={() => void messagesQuery.refetch()}
+              />
             )}
 
             {(!messagesQuery.data?.items.length || !activeConversationId) && !messagesQuery.isLoading && (
@@ -689,6 +717,7 @@ export function CareerAgentPage() {
               <label className="block text-xs font-medium text-muted-foreground">
                 Ask your Career Agent
                 <textarea
+                  id="agent-composer"
                   rows={2}
                   maxLength={2000}
                   className="field mt-1 w-full resize-y"
@@ -761,9 +790,11 @@ export function CareerAgentPage() {
         >
           {planQuery.isLoading && <Loader label="Building action plan…" />}
           {planQuery.isError && (
-            <p role="alert" className="text-sm text-destructive">
-              Could not load your action plan.
-            </p>
+            <ErrorState
+              title="Could not load your action plan."
+              retrying={planQuery.isFetching}
+              onRetry={() => void planQuery.refetch()}
+            />
           )}
           {planQuery.data && (
             <div className="space-y-3">
@@ -825,6 +856,14 @@ export function CareerAgentPage() {
           }
         >
           {roadmapQuery.isLoading && <Loader label="Computing roadmap…" />}
+          {roadmapQuery.isError && (
+            <ErrorState
+              title="Could not load your career roadmap"
+              error={roadmapQuery.error}
+              retrying={roadmapQuery.isFetching}
+              onRetry={() => void roadmapQuery.refetch()}
+            />
+          )}
           {roadmapQuery.data && (
             <div className="space-y-4">
               <div className="rounded-xl border border-border bg-muted/35 p-4 text-sm">
@@ -952,6 +991,7 @@ export function CareerAgentPage() {
             </select>
             <input
               aria-label="New memory note"
+              id="agent-memory-note"
               className="field mt-0"
               maxLength={300}
               placeholder="e.g. Prefer remote backend engineering roles in India"
@@ -965,9 +1005,19 @@ export function CareerAgentPage() {
 
           {memoryQuery.isLoading && <Loader label="Loading memories…" />}
           {memoryQuery.data?.length === 0 && (
-            <p className="text-xs text-muted-foreground">
-              No saved memories yet. Add preferences above or save agent suggestions from chat.
-            </p>
+            <EmptyState
+              title="No saved memories yet. Add preferences above or save agent suggestions from chat."
+              action={
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => document.getElementById('agent-memory-note')?.focus()}
+                >
+                  Write a memory
+                </Button>
+              }
+            />
           )}
           <ul className="space-y-2">
             {memoryQuery.data?.map((mem) => (
