@@ -186,6 +186,8 @@ export async function remove(userId: string) {
           email: randomUUID() + '@deleted.invalid',
           passwordHash: '!',
           fullName: null,
+          aiProcessingConsentAt: null,
+          aiProcessingConsentVersion: null,
           emailVerified: false,
           emailVerifiedAt: null,
           accountStatus: 'SUSPENDED',

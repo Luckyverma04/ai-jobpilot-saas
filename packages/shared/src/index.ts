@@ -22,3 +22,4 @@ export * from './resumeStudio.js';
 export * from './agent.js';
 export * from './channel-posts.js';
 export * from './ingestion.js';
+export * from './privacy.js';

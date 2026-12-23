@@ -1,6 +1,6 @@
 import OpenAI from 'openai';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { AiVendor } from '@jobpilot/shared';
+import type { AiPrivacyReason, AiVendor } from '@jobpilot/shared';
 import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
 import { getPrismaClient } from '../../config/prisma.js';
@@ -13,6 +13,14 @@ import {
   isApprovedFreeOpenRouterModel,
 } from './catalog.js';
 import { decryptSecret, maskSecret } from './crypto.js';
+import { minimizeMessages, safeErrorText } from './minimize.js';
+import {
+  consentBlock,
+  isPersonalEligible,
+  normalizeDataClass,
+  privacyFailure,
+  type AiDataClass,
+} from './privacy.js';
 import {
   GeminiPoolExhaustedError,
   listActiveGeminiPoolKeys,
@@ -68,6 +76,10 @@ export interface ResolvedProvider {
   premiumPoolDailyBudget: number | null;
   monthlySpendLimitUsd: number;
   cooldownUntil: number;
+  personalDataApproved: boolean;
+  personalDataTermsRef: string | null;
+  /** At least one enabled Gemini pool key is approved for personal data. */
+  poolPersonalApproved: boolean;
 }
 
 export interface RuntimeAiConfig {
@@ -77,6 +89,8 @@ export interface RuntimeAiConfig {
   emergencyDisableExternalAi: boolean;
   configVersion: number;
   loadedAt: number;
+  /** Settings could not be read; nothing may be routed. */
+  unavailable?: boolean;
 }
 
 const localCooldownUntil = new Map<string, number>();
@@ -173,6 +187,7 @@ export async function loadRuntimeAiConfig(force = false): Promise<RuntimeAiConfi
         failoverEnabled: false,
         configVersion: 0,
         loadedAt: now,
+        unavailable: true,
       };
     }
   }
@@ -252,6 +267,18 @@ export async function loadRuntimeAiConfig(force = false): Promise<RuntimeAiConfi
       premiumPoolDailyBudget,
       monthlySpendLimitUsd,
       cooldownUntil,
+      personalDataApproved: row?.personalDataApproved ?? false,
+      personalDataTermsRef: row?.personalDataTermsRef ?? null,
+      poolPersonalApproved:
+        vendor === 'gemini' &&
+        allGeminiPoolKeys.some(
+          (k) =>
+            k.enabled &&
+            isPersonalEligible('gemini', {
+              approved: k.personalDataApproved === true,
+              termsRef: k.personalDataTermsRef,
+            }),
+        ),
     });
   }
 
@@ -267,6 +294,49 @@ export async function loadRuntimeAiConfig(force = false): Promise<RuntimeAiConfi
   };
   if (prisma) configCache = result;
   return result;
+}
+
+/** Provider rules shared by the routing preflight and the dispatch gate. */
+export function isProviderConfigured(
+  p: ResolvedProvider,
+  config: RuntimeAiConfig,
+  freeOnly?: boolean,
+): boolean {
+  if (!p.enabled || !p.key) return false;
+  if (env.AI_PROVIDER !== 'auto' && env.AI_PROVIDER !== p.vendor) return false;
+  if (p.isPaid && (freeOnly || !config.paidProvidersEnabled)) return false;
+  if (p.vendor === 'openrouter' && !isApprovedFreeOpenRouterModel(p.model)) return false;
+  return true;
+}
+
+export function isCoolingDown(p: ResolvedProvider, now = Date.now()): boolean {
+  return (
+    p.key !== '__GEMINI_POOL__' &&
+    Math.max(p.cooldownUntil, localCooldownUntil.get(p.vendor) ?? 0) > now
+  );
+}
+
+/** The stored credential's approval. Environment keys have no approval record. */
+function rowPersonalEligible(p: ResolvedProvider): boolean {
+  return isPersonalEligible(p.vendor, {
+    approved: p.personalDataApproved,
+    termsRef: p.personalDataTermsRef,
+  });
+}
+
+export function isProviderPersonalEligible(
+  p: ResolvedProvider,
+  failoverEnabled: boolean,
+): boolean {
+  if (p.key === '__GEMINI_POOL__')
+    return p.poolPersonalApproved || (!!p.primaryDbKey && failoverEnabled && rowPersonalEligible(p));
+  return p.keySource === 'DATABASE' && rowPersonalEligible(p);
+}
+
+class PrivacyBlockedError extends Error {
+  constructor() {
+    super('Provider or key is not approved for personal data');
+  }
 }
 
 function buildSyncCandidates(): { vendor: AiVendor; key: string; model: string }[] {
@@ -332,6 +402,7 @@ export type Messages = { role: 'system' | 'user'; content: string }[];
 
 export interface StructuredFailureInfo {
   errorKind: string;
+  reason?: AiPrivacyReason;
   httpStatus?: number;
   vendor?: AiVendor;
   message: string;
@@ -372,6 +443,8 @@ export async function activeFailureReasonAsync(): Promise<StructuredFailureInfo 
 }
 
 export interface StructuredCallOptions {
+  /** Required: what the payload contains. Unknown values are treated as PERSONAL. */
+  dataClass: AiDataClass;
   freeOnly?: boolean;
   timeout?: number;
   maxDeadlineMs?: number;
@@ -696,6 +769,7 @@ async function markProviderHealth(
 
   const prisma = getPrismaClient();
   if (!prisma) return;
+  const lastError = errorMessage ? safeErrorText(errorMessage, 240) : 'Provider call failed';
   try {
     const until = localCooldownUntil.get(vendor);
     const healthStatus = success
@@ -720,7 +794,7 @@ async function markProviderHealth(
         cooldownUntil: until ? new Date(until) : null,
         lastSuccessAt: success ? new Date(now) : null,
         lastFailureAt: success ? null : new Date(now),
-        lastError: success ? null : (errorMessage?.slice(0, 240) ?? 'Provider call failed'),
+        lastError: success ? null : (lastError),
         lastErrorKind: success ? null : (errorKind ?? 'SERVER_ERROR'),
       },
       update: {
@@ -730,7 +804,7 @@ async function markProviderHealth(
           ? { lastSuccessAt: new Date(now), lastError: null, lastErrorKind: null }
           : {
               lastFailureAt: new Date(now),
-              lastError: errorMessage?.slice(0, 240) ?? 'Provider call failed',
+              lastError: lastError,
               lastErrorKind: errorKind ?? 'SERVER_ERROR',
             }),
       },
@@ -740,17 +814,33 @@ async function markProviderHealth(
   }
 }
 
+/** Names to redact from personal payloads. */
+async function loadFullName(userId: string): Promise<string | undefined> {
+  const user = await getPrismaClient()!.user.findUnique({
+    where: { id: userId },
+    select: { fullName: true, profile: { select: { fullName: true } } },
+  });
+  return [user?.profile?.fullName, user?.fullName].filter(Boolean).join('\n') || undefined;
+}
+
 export async function structuredWithMeta(
   name: string,
   schema: Record<string, unknown>,
   messages: Messages,
-  timeoutOrOptions: number | StructuredCallOptions = 20000,
+  options: StructuredCallOptions,
 ): Promise<StructuredCallResult | null> {
-  const opts: StructuredCallOptions =
-    typeof timeoutOrOptions === 'number' ? { timeout: timeoutOrOptions } : timeoutOrOptions;
+  const opts = (typeof options === 'object' && options ? options : {}) as StructuredCallOptions;
+  const dataClass = normalizeDataClass(opts.dataClass);
+  const personal = dataClass === 'PERSONAL';
+  const blocked = (reason: AiPrivacyReason) => {
+    opts.onFailure?.(privacyFailure(reason));
+    return null;
+  };
 
   if (env.AI_PROVIDER === 'deterministic') return null;
-  const config = await loadRuntimeAiConfig();
+  // PERSONAL calls always re-read approvals so a revocation applies at once.
+  const config = await loadRuntimeAiConfig(personal);
+  if (personal && config.unavailable) return blocked('PRIVACY_CONFIG_UNAVAILABLE');
   if (config.emergencyDisableExternalAi) {
     opts.onFailure?.({
       errorKind: 'SERVICE_UNAVAILABLE',
@@ -767,25 +857,40 @@ export async function structuredWithMeta(
   const operation = opts.operation ?? name;
   const now = Date.now();
 
-  const configured = config.providers.filter((p) => {
-    if (!p.enabled || !p.key) return false;
-    if (env.AI_PROVIDER !== 'auto' && env.AI_PROVIDER !== p.vendor) return false;
-    if (p.isPaid && (opts.freeOnly || !config.paidProvidersEnabled)) return false;
-    if (p.vendor === 'openrouter' && !isApprovedFreeOpenRouterModel(p.model)) {
-      return false;
-    }
-    return true;
-  });
+  // Privacy gate: decided before any budget reservation or network call.
+  if (personal) {
+    const reason = await consentBlock(opts.userId);
+    if (reason) return blocked(reason);
+  }
 
-  const candidates = configured.filter((p) => {
-    if (
-      p.key !== '__GEMINI_POOL__' &&
-      Math.max(p.cooldownUntil, localCooldownUntil.get(p.vendor) ?? 0) > now
-    ) {
-      return false;
+  const configured = config.providers.filter(
+    (p) =>
+      isProviderConfigured(p, config, opts.freeOnly) &&
+      (!personal || isProviderPersonalEligible(p, config.failoverEnabled)),
+  );
+  if (personal && !configured.length) return blocked('NO_APPROVED_PROVIDER');
+
+  // Redaction happens after the gate and never changes the class.
+  let fullName: string | undefined;
+  if (personal) {
+    try {
+      fullName = await loadFullName(opts.userId!);
+    } catch {
+      return blocked('PRIVACY_CONFIG_UNAVAILABLE');
     }
-    return true;
-  });
+  }
+  const outgoing = minimizeMessages(messages, { fullName });
+
+  /** The only way out to a provider: personal data never leaves without an approval. */
+  const dispatch = (
+    params: Omit<Parameters<typeof invokeProviderOnce>[0], 'name' | 'schema' | 'messages'>,
+    approved: boolean,
+  ) => {
+    if (personal && !approved) throw new PrivacyBlockedError();
+    return invokeProviderOnce({ ...params, name, schema, messages: outgoing });
+  };
+
+  const candidates = configured.filter((p) => !isCoolingDown(p, now));
 
   if (!candidates.length) {
     if (configured.length > 0) {
@@ -833,11 +938,24 @@ export async function structuredWithMeta(
         attemptIndex++;
         continue;
       }
-      if (enabledPoolRows.length > 0) {
-        const activePoolKeys = await listActiveGeminiPoolKeys();
+      // For personal data only approved keys count. Skipped keys are left untouched:
+      // no health change and no quota alert.
+      const approvedKey = (k: {
+        personalDataApproved?: boolean;
+        personalDataTermsRef?: string | null;
+      }) =>
+        isPersonalEligible('gemini', {
+          approved: k.personalDataApproved === true,
+          termsRef: k.personalDataTermsRef,
+        });
+      const usableRows = personal ? enabledPoolRows.filter(approvedKey) : enabledPoolRows;
+      if (usableRows.length > 0) {
+        const activePoolKeys = (await listActiveGeminiPoolKeys()).filter(
+          (k) => !personal || approvedKey(k),
+        );
         if (activePoolKeys.length === 0) {
           geminiQuotaExhausted = true;
-          for (const k of enabledPoolRows) {
+          for (const k of usableRows) {
             if (k.healthStatus === 'QUOTA_EXHAUSTED' || k.requestsToday >= k.dailyLimit) {
               pendingQuotaAlerts.push({
                 keyId: k.id,
@@ -861,7 +979,7 @@ export async function structuredWithMeta(
             dailyBudget: candidate.dailyRequestBudget,
             poolBudget,
             monthlySpendLimitUsd: candidate.monthlySpendLimitUsd,
-          });
+          }, personal);
           const reservation = slot.reservation;
           if (!slot.allowed || !reservation) {
             geminiQuotaExhausted = true;
@@ -894,15 +1012,10 @@ export async function structuredWithMeta(
             break;
           }
           try {
-            const res = await invokeProviderOnce({
-              vendor: 'gemini',
-              key: pk.key,
-              model: candidate.model,
-              name,
-              schema,
-              messages,
-              timeoutMs: attemptTimeout,
-            });
+            const res = await dispatch(
+              { vendor: 'gemini', key: pk.key, model: candidate.model, timeoutMs: attemptTimeout },
+              approvedKey(pk),
+            );
             const latencyMs = Math.round(performance.now() - start);
             let parsed: unknown;
             try {
@@ -965,6 +1078,20 @@ export async function structuredWithMeta(
               fallbackUsed: attemptIndex > 0 || usedPoolFailover,
             };
           } catch (err) {
+            if (err instanceof PrivacyBlockedError) {
+              await releaseUnusedReservation(
+                'gemini',
+                reservation,
+                poolBudget === null ? null : pool,
+                {
+                  id: pk.id,
+                  fingerprint: pk.fingerprint,
+                  dateKey: slot.dateKey,
+                  requestsToday: slot.requestsToday,
+                },
+              );
+              return blocked('NO_APPROVED_PROVIDER');
+            }
             const latencyMs = Math.round(performance.now() - start);
             const pErr =
               err instanceof ProviderCallError
@@ -1031,11 +1158,24 @@ export async function structuredWithMeta(
           continue;
         }
       }
+      // A pool with no approved key is passed over; the stored primary key is its failover.
+      else if (
+        enabledPoolRows.length > 0 &&
+        (!candidate.primaryDbKey || !config.failoverEnabled)
+      ) {
+        attemptIndex++;
+        continue;
+      }
     }
 
     const activeKey =
       candidate.key === '__GEMINI_POOL__' ? (candidate.primaryDbKey ?? '') : candidate.key;
-    if (!activeKey) {
+    const directApproved =
+      rowPersonalEligible(candidate) &&
+      (candidate.key === '__GEMINI_POOL__'
+        ? activeKey === candidate.primaryDbKey
+        : candidate.keySource === 'DATABASE');
+    if (!activeKey || (personal && !directApproved)) {
       attemptIndex++;
       continue;
     }
@@ -1052,7 +1192,7 @@ export async function structuredWithMeta(
         pool,
         dailyBudget: candidate.dailyRequestBudget,
         poolBudget,
-        monthlySpendLimitUsd: candidate.monthlySpendLimitUsd,estimatedMaxUsd:estimateCostUsd(candidate.vendor,Buffer.byteLength(JSON.stringify({messages,schema}))*2+512,8192),
+        monthlySpendLimitUsd: candidate.monthlySpendLimitUsd,estimatedMaxUsd:estimateCostUsd(candidate.vendor,Buffer.byteLength(JSON.stringify({messages:outgoing,schema}))*2+512,8192),
       }).catch(() => null);
       if (!reservation) {
         logger.warn('AI budget unavailable, skipping external requests');
@@ -1095,15 +1235,15 @@ export async function structuredWithMeta(
         break;
       }
       try {
-        const res = await invokeProviderOnce({
-          vendor: candidate.vendor,
-          key: activeKey,
-          model: candidate.model,
-          name,
-          schema,
-          messages,
-          timeoutMs: attemptTimeout,
-        });
+        const res = await dispatch(
+          {
+            vendor: candidate.vendor,
+            key: activeKey,
+            model: candidate.model,
+            timeoutMs: attemptTimeout,
+          },
+          directApproved,
+        );
         const latencyMs = Math.round(performance.now() - start);
         let parsed: unknown;
         try {
@@ -1162,6 +1302,14 @@ export async function structuredWithMeta(
           fallbackUsed: attemptIndex > 0,
         };
       } catch (err) {
+        if (err instanceof PrivacyBlockedError) {
+          await releaseUnusedReservation(
+            candidate.vendor,
+            reservation,
+            poolBudget === null ? null : pool,
+          );
+          return blocked('NO_APPROVED_PROVIDER');
+        }
         const latencyMs = Math.round(performance.now() - start);
         const pErr =
           err instanceof ProviderCallError
@@ -1267,8 +1415,8 @@ export async function structured(
   name: string,
   schema: Record<string, unknown>,
   messages: Messages,
-  timeoutOrOptions: number | StructuredCallOptions = 20000,
+  options: StructuredCallOptions,
 ): Promise<string | null> {
-  const result = await structuredWithMeta(name, schema, messages, timeoutOrOptions);
+  const result = await structuredWithMeta(name, schema, messages, options);
   return result ? result.content : null;
 }

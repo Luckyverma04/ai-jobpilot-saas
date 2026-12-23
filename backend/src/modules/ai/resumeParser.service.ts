@@ -118,6 +118,7 @@ export async function parseResume(
           maxDeadlineMs: 60000,
           userId: options?.userId,
           pool,
+          dataClass: 'PERSONAL',
           operation: 'RESUME_PARSE',
           onFailure: (failure) => {
             aiFailure = failure;

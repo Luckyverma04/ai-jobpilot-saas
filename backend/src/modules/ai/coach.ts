@@ -123,6 +123,7 @@ export async function coach(userId: string, input: z.infer<typeof CoachRequest>,
             maxDeadlineMs: 18000,
             userId,
             pool,
+            dataClass: 'PERSONAL',
             operation: 'CAREER_COACH',
           },
         );

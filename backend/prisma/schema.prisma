@@ -19,6 +19,8 @@ enum AccountStatus {
 }
 
 model User {
+  aiProcessingConsentAt      DateTime?
+  aiProcessingConsentVersion String?   @db.VarChar(32)
   resumeAnalyses ResumeAnalysis[]
   derivedVersions ResumeDerivedVersion[]
  gitHubConnection GitHubConnection?
@@ -807,6 +809,10 @@ model AiProviderConfig {
   configVersion          Int       @default(1)
   createdAt              DateTime  @default(now())
   updatedAt              DateTime  @updatedAt
+  personalDataApproved     Boolean   @default(false)
+  personalDataTermsRef     String?   @db.VarChar(300)
+  personalDataApprovedAt   DateTime?
+  personalDataApprovedById String?   @db.Uuid
 }
 
 model AiGlobalSettings {
@@ -843,6 +849,10 @@ model GeminiApiKey {
   lastAdminAlertDateKey String?   @db.VarChar(16)
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
+  personalDataApproved     Boolean   @default(false)
+  personalDataTermsRef     String?   @db.VarChar(300)
+  personalDataApprovedAt   DateTime?
+  personalDataApprovedById String?   @db.Uuid
 
   @@index([enabled, priority])
   @@index([dateKey])

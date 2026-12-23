@@ -88,6 +88,7 @@ export async function reviewBatchWithMeta(
     const res = await structuredWithMeta('fit_review', jsonSchema, messages, {
       userId: options?.userId,
       pool: options?.pool ?? 'FREE',
+      dataClass: 'PERSONAL',
       operation: 'MATCH_REVIEW',
       onFailure: (failure) => {
         aiFailure = failure;

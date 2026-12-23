@@ -101,6 +101,7 @@ export async function classifyIntent(
         freeOnly: true,
         pool: 'FREE',
         userId,
+        dataClass: 'PERSONAL',
         operation: 'CAREER_AGENT_INTENT',
       },
     );

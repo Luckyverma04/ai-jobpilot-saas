@@ -695,6 +695,7 @@ export async function generateQuestionBatch(params: {
         maxDeadlineMs: 28_000,
         userId,
         pool,
+        dataClass: 'PERSONAL',
         operation: 'INTERVIEW_QUESTIONS',
       },
     );

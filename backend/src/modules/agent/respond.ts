@@ -430,6 +430,7 @@ export async function buildAgentAnswer(params: {
         freeOnly: true,
         pool: 'FREE',
         userId,
+        dataClass: 'PERSONAL',
         operation: 'CAREER_AGENT',
       },
     );

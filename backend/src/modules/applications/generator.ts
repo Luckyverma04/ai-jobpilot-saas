@@ -63,6 +63,7 @@ async function select(
       maxDeadlineMs: 28000,
       userId: options?.userId,
       pool: options?.pool ?? 'FREE',
+      dataClass: 'PERSONAL',
       operation: 'APPLICATION_DRAFT',
       onFailure: (failure) => {
         aiFailure = failure;

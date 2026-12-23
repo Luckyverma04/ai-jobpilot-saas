@@ -34,6 +34,7 @@ import { ingest } from '../src/modules/job-sources/ingest.js';
 import { UsageMeterSchema, AiControlCenterOverviewSchema } from '@jobpilot/shared';
 
 import { isApprovedFreeOpenRouterModel } from '../src/modules/ai/catalog.js';
+import { CURRENT_AI_CONSENT_VERSION } from '../src/modules/ai/privacy.js';
 let db: PrismaClient;
 it('returns a reservation only when the deadline elapsed before dispatch', async () => {
   const args = {
@@ -102,6 +103,19 @@ beforeEach(async () => {
     await db.aiGlobalSettings.deleteMany();
   }
 });
+
+const personalApproval = {
+  personalDataApproved: true,
+  personalDataTermsRef: 'https://terms.example/paid-project',
+};
+const grantAiConsent = (id: string) =>
+  db.user.update({
+    where: { id },
+    data: {
+      aiProcessingConsentAt: new Date(),
+      aiProcessingConsentVersion: CURRENT_AI_CONSENT_VERSION,
+    },
+  });
 
 const api = request(createApp());
 const password = 'test-only-password';
@@ -177,7 +191,7 @@ it('enforces safe provider priority, paid gating, automatic failover, and atomic
         { role: 'system', content: 'Return JSON' },
         { role: 'user', content: 'ping' },
       ],
-      { operation: 'TEST_FAILOVER', pool: 'FREE' },
+      { operation: 'TEST_FAILOVER', pool: 'FREE', dataClass: 'PUBLIC' },
     );
 
     expect(res).not.toBeNull();
@@ -277,6 +291,17 @@ it('charges credits provider-independently for Gemini/Groq on success only, prev
       },
     });
     await db.userSkill.create({ data: { userId, name: 'TypeScript' } });
+    // Personal data needs the user's consent and an admin-approved stored credential.
+    await grantAiConsent(userId);
+    await db.aiProviderConfig.create({
+      data: {
+        vendor: 'gemini',
+        selectedModel: 'gemini-3.6-flash',
+        dailyRequestBudget: 20,
+        encryptedApiKey: encryptSecret('gem-test-key'),
+        ...personalApproval,
+      },
+    });
 
     // Failed Gemini call -> fallback deterministic draft -> 0 credits deducted!
     fetchMock.mockResolvedValueOnce(new Response('unavailable', { status: 503 }));
@@ -383,10 +408,15 @@ it('charges credits provider-independently for Gemini/Groq on success only, prev
       .send({ emergencyDisableExternalAi: true })
       .expect(200);
     expect(
-      await structuredWithMeta('kill_test', { type: 'object' }, [
-        { role: 'system', content: 'hi' },
-        { role: 'user', content: 'hi' },
-      ]),
+      await structuredWithMeta(
+        'kill_test',
+        { type: 'object' },
+        [
+          { role: 'system', content: 'hi' },
+          { role: 'user', content: 'hi' },
+        ],
+        { dataClass: 'PUBLIC' },
+      ),
     ).toBeNull();
   } finally {
     Object.assign(env, prev);
@@ -679,6 +709,7 @@ it('prefers encrypted DB Gemini key over env, resets open circuit breaker on sav
         { role: 'system', content: 'Return JSON' },
         { role: 'user', content: 'hello' },
       ],
+      { dataClass: 'PUBLIC' },
     );
     expect(failedCall).toBeNull();
 
@@ -691,6 +722,7 @@ it('prefers encrypted DB Gemini key over env, resets open circuit breaker on sav
         { role: 'system', content: 'Return JSON' },
         { role: 'user', content: 'hello' },
       ],
+      { dataClass: 'PUBLIC' },
     );
     expect(skippedWhileOpen).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
@@ -738,6 +770,7 @@ it('prefers encrypted DB Gemini key over env, resets open circuit breaker on sav
         { role: 'system', content: 'Return JSON' },
         { role: 'user', content: 'hello' },
       ],
+      { dataClass: 'PUBLIC' },
     );
     expect(resumedCall?.vendor).toBe('gemini');
     expect(resumedCall?.model).toBe('gemini-2.5-flash');

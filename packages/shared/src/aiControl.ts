@@ -57,6 +57,9 @@ export const AiProviderCardSchema = z.strictObject({
   lastErrorKind: z.string().nullable(),
   cooldownUntil: iso.nullable(),
   quotaWindowNote: z.string(),
+  personalDataAllowed: z.boolean().optional(),
+  personalDataApproved: z.boolean().optional(),
+  personalDataTermsRef: z.string().nullable().optional(),
 });
 export type AiProviderCardDto = z.infer<typeof AiProviderCardSchema>;
 
@@ -109,6 +112,8 @@ export const GeminiPoolKeyCardSchema = z.strictObject({
   lastUsedAt: iso.nullable(),
   lastErrorKind: z.string().nullable(),
   lastAdminAlertAt: iso.nullable(),
+  personalDataApproved: z.boolean().optional(),
+  personalDataTermsRef: z.string().nullable().optional(),
 });
 export type GeminiPoolKeyCardDto = z.infer<typeof GeminiPoolKeyCardSchema>;
 
@@ -178,6 +183,18 @@ export const SetAiProviderKeySchema = z.strictObject({
 });
 export type SetAiProviderKeyDto = z.infer<typeof SetAiProviderKeySchema>;
 
+const personalDataFields = {
+  personalDataApproved: z.boolean().optional(),
+  personalDataTermsRef: z.string().trim().min(3).max(300).optional(),
+};
+type PersonalDataInput = { personalDataApproved?: boolean; personalDataTermsRef?: string };
+const termsMatchApproval = (v: PersonalDataInput) =>
+  v.personalDataApproved === true
+    ? v.personalDataTermsRef !== undefined
+    : v.personalDataTermsRef === undefined;
+const TERMS_MESSAGE =
+  'Approving for personal data needs a terms reference, and a terms reference is only saved with an approval';
+
 export const UpdateAiProviderSchema = z
   .strictObject({
     enabled: z.boolean().optional(),
@@ -188,9 +205,11 @@ export const UpdateAiProviderSchema = z
     premiumPoolDailyBudget: count.max(100000).nullable().optional(),
     monthlySpendLimitUsd: z.number().min(0).max(100000).optional(),
     baseUrl: z.string().trim().url().max(512).nullable().optional(),
+    ...personalDataFields,
     confirmPassword: z.string().min(1).max(72).optional(),
   })
-  .refine((v) => Object.keys(v).some((k) => k !== 'confirmPassword'), 'Provide a setting to update');
+  .refine((v) => Object.keys(v).some((k) => k !== 'confirmPassword'), 'Provide a setting to update')
+  .refine(termsMatchApproval, TERMS_MESSAGE);
 export type UpdateAiProviderDto = z.infer<typeof UpdateAiProviderSchema>;
 
 export const UpdateAiGlobalSettingsSchema = z
@@ -222,9 +241,11 @@ export const UpdateGeminiKeySchema = z
     enabled: z.boolean().optional(),
     dailyLimit: count.min(1).max(100000).optional(),
     priority: z.number().int().min(1).max(999).optional(),
+    ...personalDataFields,
     confirmPassword: z.string().min(1).max(72).optional(),
   })
-  .refine((v) => Object.keys(v).some((k) => k !== 'confirmPassword'), 'Provide a field to update');
+  .refine((v) => Object.keys(v).some((k) => k !== 'confirmPassword'), 'Provide a field to update')
+  .refine(termsMatchApproval, TERMS_MESSAGE);
 export type UpdateGeminiKeyDto = z.infer<typeof UpdateGeminiKeySchema>;
 
 export const TestGeminiAlertSchema = z.strictObject({

@@ -31,6 +31,7 @@ import {
   clearAiProviderCooldownsForTests,
   structuredWithMeta,
 } from '../src/modules/ai/provider.js';
+import { CURRENT_AI_CONSENT_VERSION } from '../src/modules/ai/privacy.js';
 import { resetMemoryAiUsageForTests } from '../src/modules/ai/budget.js';
 import {
   markGeminiPoolKeyOutcome,
@@ -240,7 +241,7 @@ it('sends daily Gemini rotation summary (deduplicated), instant 429 admin alerts
         { role: 'system', content: 'Return JSON' },
         { role: 'user', content: 'test' },
       ],
-      { operation: 'TEST_POOL', userId },
+      { operation: 'TEST_POOL', userId, dataClass: 'PUBLIC' },
     );
     expect(okViaBeta?.vendor).toBe('gemini');
     expect(okViaBeta?.fallbackUsed).toBe(true);
@@ -274,6 +275,18 @@ it('sends daily Gemini rotation summary (deduplicated), instant 429 admin alerts
       },
     });
     await db.userSkill.create({ data: { userId, name: 'TypeScript' } });
+
+    // The application package is personal data: consent plus approved pool keys.
+    await db.user.update({
+      where: { id: userId },
+      data: {
+        aiProcessingConsentAt: new Date(),
+        aiProcessingConsentVersion: CURRENT_AI_CONSENT_VERSION,
+      },
+    });
+    await db.geminiApiKey.updateMany({
+      data: { personalDataApproved: true, personalDataTermsRef: 'https://terms.example/paid' },
+    });
 
     sendSystemEmailMock.mockClear();
     clearAiProviderCooldownsForTests();

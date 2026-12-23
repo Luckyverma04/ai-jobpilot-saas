@@ -376,6 +376,7 @@ export async function analyzeStarWithOptionalAi(params: {
         maxDeadlineMs: 22_000,
         userId: params.userId,
         pool: reservation.quotaPool,
+        dataClass: 'PERSONAL',
         operation: 'INTERVIEW_EVALUATION',
         validateJson: (raw) => StarAiTipSchema.safeParse(raw).success,
       },

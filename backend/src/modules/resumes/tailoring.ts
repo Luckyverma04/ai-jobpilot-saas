@@ -61,7 +61,15 @@ export async function rewrite(
         },
         { role: 'user', content: JSON.stringify({ original: text, candidate: rephrase(text) }) },
       ],
-      { userId, operation, freeOnly: true, pool: 'FREE', timeout: 6000, maxDeadlineMs: 10000 },
+      {
+        userId,
+        operation,
+        dataClass: 'PERSONAL',
+        freeOnly: true,
+        pool: 'FREE',
+        timeout: 6000,
+        maxDeadlineMs: 10000,
+      },
     );
     if (!result) return null;
     const next = z.strictObject({ text: z.string() }).parse(JSON.parse(result.content)).text;

@@ -526,6 +526,7 @@ export async function generateProjectDeepDive(params: {
         maxDeadlineMs: 30_000,
         userId,
         pool,
+        dataClass: 'PERSONAL',
         operation: 'INTERVIEW_PROJECT_DEEP_DIVE',
       },
     );

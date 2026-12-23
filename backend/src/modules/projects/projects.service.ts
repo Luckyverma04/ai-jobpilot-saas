@@ -479,6 +479,8 @@ export async function aiSummary(userId: string, id: string): Promise<ProjectAiSu
         maxDeadlineMs: 25000,
         userId,
         pool: await getPoolForUser(userId),
+        // Public-repository facts only; private repositories returned above.
+        dataClass: 'PUBLIC',
         operation: 'PROJECT_SUMMARY',
       },
     );

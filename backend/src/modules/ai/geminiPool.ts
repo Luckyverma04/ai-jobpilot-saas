@@ -41,6 +41,8 @@ export interface ActiveGeminiPoolKey {
   priority: number;
   dailyLimit: number;
   requestsToday: number;
+  personalDataApproved: boolean;
+  personalDataTermsRef: string | null;
 }
 
 export async function listActiveGeminiPoolKeys(): Promise<ActiveGeminiPoolKey[]> {
@@ -74,6 +76,8 @@ export async function listActiveGeminiPoolKeys(): Promise<ActiveGeminiPoolKey[]>
           priority: row.priority,
           dailyLimit: row.dailyLimit,
           requestsToday: effectiveRequests,
+          personalDataApproved: row.personalDataApproved,
+          personalDataTermsRef: row.personalDataTermsRef,
         });
       } catch {
         logger.warn({ keyId: row.id }, 'Could not decrypt Gemini pool key, skipping');
@@ -124,6 +128,8 @@ export async function listGeminiPoolOverview(): Promise<GeminiPoolKeyCardDto[]> 
         lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
         lastErrorKind: row.lastErrorKind ?? null,
         lastAdminAlertAt: row.lastAdminAlertAt?.toISOString() ?? null,
+        personalDataApproved: row.personalDataApproved,
+        personalDataTermsRef: row.personalDataTermsRef,
       };
     });
   } catch (err) {
@@ -143,6 +149,7 @@ export async function reserveGeminiPoolKeySlot(
   keyId: string,
   fingerprint?: string,
   budget?: Parameters<typeof reserveProviderBudget>[0],
+  requirePersonalApproval = false,
 ) {
   const db = getPrismaClient();
   const denied = {
@@ -163,7 +170,10 @@ export async function reserveGeminiPoolKeySlot(
       !row.enabled ||
       (fingerprint && row.keyFingerprint !== fingerprint) ||
       row.healthStatus === 'INVALID_CREDENTIALS' ||
-      (row.cooldownUntil && row.cooldownUntil > now)
+      (row.cooldownUntil && row.cooldownUntil > now) ||
+      // Re-checked under the row lock so a revocation cannot race a personal request.
+      (requirePersonalApproval &&
+        !(row.personalDataApproved && row.personalDataTermsRef?.trim()))
     )
       return denied;
     const current = row.dateKey === dateKey ? row.requestsToday : 0;

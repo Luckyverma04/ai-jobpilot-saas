@@ -554,6 +554,7 @@ export async function evaluateAnswerHybrid(params: {
         maxDeadlineMs: 25_000,
         userId: params.userId,
         pool: params.pool,
+        dataClass: 'PERSONAL',
         operation: 'INTERVIEW_EVALUATION',
         validateJson: (raw) => AiAnswerEvaluationSchema.safeParse(raw).success,
       },

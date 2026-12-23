@@ -1,0 +1,127 @@
+/**
+ * Privacy classes and the single routing decision for AI work.
+ * PUBLIC and GENERIC payloads follow the normal provider rules. PERSONAL payloads need an
+ * admin-approved provider or key with recorded data terms AND the user's current consent.
+ * Anything missing, unknown or unreadable fails closed.
+ */
+import { PRIVACY_FALLBACK_MESSAGE, type AiPrivacyReason, type AiVendor } from '@jobpilot/shared';
+import { env } from '../../config/env.js';
+import { getPrismaClient } from '../../config/prisma.js';
+import {
+  isCoolingDown,
+  isProviderConfigured,
+  isProviderPersonalEligible,
+  loadRuntimeAiConfig,
+} from './provider.js';
+
+export type AiDataClass = 'PUBLIC' | 'GENERIC' | 'PERSONAL';
+
+/** Vendors that can never receive personal data, whatever the database says. */
+export const PERSONAL_NEVER: readonly AiVendor[] = ['openrouter', 'deepseek', 'mistral'];
+
+export const CURRENT_AI_CONSENT_VERSION = '2026-12-v1';
+
+export interface AiRouteDecision {
+  allowed: boolean;
+  reason?: AiPrivacyReason | 'AI_UNAVAILABLE';
+}
+
+/** Unknown or missing classes are treated as PERSONAL. */
+export function normalizeDataClass(value: unknown): AiDataClass {
+  return value === 'PUBLIC' || value === 'GENERIC' ? value : 'PERSONAL';
+}
+
+export function isPersonalEligible(
+  vendor: AiVendor,
+  approval: { approved: boolean; termsRef?: string | null },
+): boolean {
+  return (
+    !PERSONAL_NEVER.includes(vendor) &&
+    approval.approved === true &&
+    typeof approval.termsRef === 'string' &&
+    approval.termsRef.trim().length > 0
+  );
+}
+
+export function privacyReasonOf(decision: AiRouteDecision): AiPrivacyReason | null {
+  return !decision.allowed && decision.reason && decision.reason !== 'AI_UNAVAILABLE'
+    ? decision.reason
+    : null;
+}
+
+export function privacyFailure(reason: AiPrivacyReason) {
+  return { errorKind: 'PRIVACY_BLOCKED' as const, reason, message: PRIVACY_FALLBACK_MESSAGE };
+}
+
+export async function hasCurrentConsent(userId: string): Promise<boolean> {
+  const db = getPrismaClient();
+  if (!db) throw new Error('Consent store unavailable');
+  const row = await db.user.findUnique({
+    where: { id: userId },
+    select: { aiProcessingConsentAt: true, aiProcessingConsentVersion: true },
+  });
+  return !!row?.aiProcessingConsentAt && row.aiProcessingConsentVersion === CURRENT_AI_CONSENT_VERSION;
+}
+
+/** Why a PERSONAL call may not proceed on consent grounds, or null when consent is in place. */
+export async function consentBlock(userId: string | undefined): Promise<AiPrivacyReason | null> {
+  if (!userId) return 'NO_USER';
+  try {
+    return (await hasCurrentConsent(userId)) ? null : 'CONSENT_REQUIRED';
+  } catch {
+    return 'PRIVACY_CONFIG_UNAVAILABLE';
+  }
+}
+
+/** Whether at least one provider or key could serve this class for this user right now. */
+export async function aiRoute(
+  userId: string | undefined,
+  dataClass: AiDataClass,
+  options: { freeOnly?: boolean } = {},
+): Promise<AiRouteDecision> {
+  const unavailable: AiRouteDecision = { allowed: false, reason: 'AI_UNAVAILABLE' };
+  const personal = normalizeDataClass(dataClass) === 'PERSONAL';
+  try {
+    if (env.AI_PROVIDER === 'deterministic') return unavailable;
+    // PERSONAL decisions always re-read approvals so a revocation applies at once.
+    const config = await loadRuntimeAiConfig(personal);
+    if (personal && config.unavailable)
+      return { allowed: false, reason: 'PRIVACY_CONFIG_UNAVAILABLE' };
+    if (config.emergencyDisableExternalAi) return unavailable;
+    let list = config.providers.filter(
+      (p) => isProviderConfigured(p, config, options.freeOnly) && p.dailyRequestBudget > 0,
+    );
+    if (!list.length) return unavailable;
+    if (personal) {
+      const blocked = await consentBlock(userId);
+      if (blocked) return { allowed: false, reason: blocked };
+      list = list.filter((p) => isProviderPersonalEligible(p, config.failoverEnabled));
+      if (!list.length) return { allowed: false, reason: 'NO_APPROVED_PROVIDER' };
+    }
+    return list.some((p) => !isCoolingDown(p)) ? { allowed: true } : unavailable;
+  } catch {
+    return { allowed: false, reason: 'PRIVACY_CONFIG_UNAVAILABLE' };
+  }
+}
+
+/** True when some approved provider could serve personal data, ignoring any user's consent. */
+export async function personalAiAvailable(): Promise<boolean> {
+  try {
+    if (env.AI_PROVIDER === 'deterministic') return false;
+    const config = await loadRuntimeAiConfig(true);
+    if (config.unavailable || config.emergencyDisableExternalAi) return false;
+    return config.providers.some(
+      (p) =>
+        isProviderConfigured(p, config) &&
+        p.dailyRequestBudget > 0 &&
+        isProviderPersonalEligible(p, config.failoverEnabled),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** The privacy reason currently affecting this user's personal AI features, if any. */
+export async function currentPrivacyReason(userId: string): Promise<AiPrivacyReason | null> {
+  return privacyReasonOf(await aiRoute(userId, 'PERSONAL'));
+}
