@@ -3,6 +3,7 @@ import { Worker, UnrecoverableError } from 'bullmq';
 import { QueueName } from '@jobpilot/shared';
 import { logger } from '../config/logger.js';
 import { env } from '../config/env.js';
+import { captureError } from '../config/monitoring.js';
 import {
   options,
   prefix,
@@ -48,6 +49,8 @@ export function startWorkers(enabled = env.ENABLE_BULLMQ_WORKERS) {
         );
         cleanup.add(work);
         void work.finally(() => cleanup.delete(work));
+        // UnrecoverableError marks an expected refusal; anything else is unexpected.
+        if (!(error instanceof UnrecoverableError)) captureError(error);
       }
     });
     return worker;

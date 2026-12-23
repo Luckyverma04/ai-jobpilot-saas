@@ -5,6 +5,7 @@ import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
 import { env } from './config/env.js';
+import { initMonitoring } from './config/monitoring.js';
 import { logger } from './config/logger.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { notFoundHandler } from './middleware/notFound.js';
@@ -15,6 +16,8 @@ import { apiV1Router } from './routes/index.js';
 import { buildErrorResponse } from './utils/apiResponse.js';
 
 export function createApp(): express.Express {
+  // Does nothing without SENTRY_DSN. Covers the Vercel entry (api/index.mjs) and server.ts.
+  void initMonitoring();
   const app = express();
 
   app.disable('x-powered-by');

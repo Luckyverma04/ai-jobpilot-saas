@@ -243,6 +243,8 @@ const envSchema = z
         }
       }, 'Use a loopback origin without a path'),
     OLLAMA_MODEL: z.string().trim().min(1).default('llama3.2'),
+    // Optional error monitoring. Nothing is loaded or sent while this is empty.
+    SENTRY_DSN: optionalString,
     ADMIN_EMAILS: z
       .string()
       .default('')

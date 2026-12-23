@@ -24,6 +24,7 @@ export default defineConfig({
       RAZORPAY_KEY_SECRET: '',
       RAZORPAY_WEBHOOK_SECRET: '',
       ADMIN_EMAILS: '',
+      SENTRY_DSN: '',
       ADZUNA_APP_ID: '',
       ADZUNA_APP_KEY: '',
       ADZUNA_DAILY_BUDGET: '2',
