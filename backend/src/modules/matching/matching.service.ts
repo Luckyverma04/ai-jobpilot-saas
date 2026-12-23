@@ -233,10 +233,48 @@ export async function score(
   if (running.has(userId)) throw new AppError(409, 'MATCH_BUSY', 'Scoring is already running.');
   running.add(userId);
   try {
-    return await run(userId, q, internalOptions);
+    await takeSlot();
+    try {
+      return await run(userId, q, internalOptions);
+    } finally {
+      releaseSlot();
+    }
   } finally {
     running.delete(userId);
   }
+}
+
+// Scoring is CPU-bound, so running more at once in one server only makes every run wait longer
+// for a database connection until they time out. Runs past the limit wait their turn instead,
+// and give a clear "busy" answer if the line does not clear well inside the request deadline.
+const MAX_PARALLEL_RUNS = 4;
+const MAX_QUEUE_WAIT_MS = 40_000;
+let activeRuns = 0;
+const waitingRuns: Array<() => void> = [];
+function takeSlot(): Promise<void> {
+  if (activeRuns < MAX_PARALLEL_RUNS) {
+    activeRuns++;
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    const start = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      const at = waitingRuns.indexOf(start);
+      if (at >= 0) waitingRuns.splice(at, 1);
+      reject(
+        new AppError(503, 'MATCH_QUEUE_FULL', 'Many people are matching right now. Try again in a minute.'),
+      );
+    }, MAX_QUEUE_WAIT_MS);
+    waitingRuns.push(start);
+  });
+}
+function releaseSlot() {
+  const next = waitingRuns.shift();
+  if (next) next(); // the slot passes straight to the next run
+  else activeRuns--;
 }
 
 function toPersistenceFields(result: Evaluation) {

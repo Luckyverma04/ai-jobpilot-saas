@@ -1,11 +1,27 @@
 const normalize = (s: string) => s.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, (c) => '\\' + c);
+// A match run checks every skill alias against the same few hundred job texts, so the
+// normalized text and the compiled pattern are each built once and reused.
+function remember<V>(cache: Map<string, V>, max: number, key: string, make: () => V): V {
+  let value = cache.get(key);
+  if (value === undefined) {
+    value = make();
+    if (cache.size >= max) cache.delete(cache.keys().next().value as string);
+    cache.set(key, value);
+  }
+  return value;
+}
+const normalizedTexts = new Map<string, string>();
+const termPatterns = new Map<string, RegExp | null>();
 export function mentioned(text: string, term: string) {
-  const needle = normalize(term);
-  if (!needle) return false;
-  return new RegExp('(?:^|[^\\p{L}\\p{N}+#])' + escape(needle) + '(?![\\p{L}\\p{N}+#])', 'u').test(
-    normalize(text),
-  );
+  const pattern = remember(termPatterns, 4000, term, () => {
+    const needle = normalize(term);
+    return needle
+      ? new RegExp('(?:^|[^\\p{L}\\p{N}+#])' + escape(needle) + '(?![\\p{L}\\p{N}+#])', 'u')
+      : null;
+  });
+  if (!pattern) return false;
+  return pattern.test(remember(normalizedTexts, 1000, text, () => normalize(text)));
 }
 const SKILL_SYNONYM_GROUPS: string[][] = [
   ['node.js', 'node', 'nodejs'],
