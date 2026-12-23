@@ -94,7 +94,7 @@ it('leaves pending details out and shows them only once they are set', () => {
     reviewStatus: 'APPROVED',
   };
   const terms = view('/terms', set);
-  expect(terms).toContain('courts of Sample City');
+  expect(terms).toContain('Governing law and jurisdiction: Sample City.');
   expect(terms).toContain('GST registration: SAMPLE-NUMBER');
   expect(terms).not.toContain(DRAFT);
   expect(view('/contact', set)).toContain('GST registration: SAMPLE-NUMBER');

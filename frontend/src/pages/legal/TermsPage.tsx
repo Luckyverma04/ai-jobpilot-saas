@@ -88,7 +88,7 @@ export function TermsPage({ legal = LEGAL }: { legal?: LegalDetails }) {
       <Part title="Governing law">
         <p>
           {legal.jurisdiction
-            ? `These terms are governed by the laws of India, and disputes are subject to the courts of ${legal.jurisdiction}.`
+            ? `Governing law and jurisdiction: ${legal.jurisdiction}.`
             : 'Governing law and jurisdiction will be stated after legal review.'}
         </p>
       </Part>
