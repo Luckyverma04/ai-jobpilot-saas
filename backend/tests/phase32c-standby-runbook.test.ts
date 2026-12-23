@@ -10,6 +10,12 @@ import { startAiNotificationScheduler } from '../src/modules/ai/geminiPool.js';
 import { startScheduler } from '../src/modules/job-sources/sources.service.js';
 import { startSyncWorker, startWorkers } from '../src/queues/workers.js';
 
+// Workers that start in these tests must never open a Redis connection.
+vi.mock('../src/queues/redis.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/queues/redis.js')>()),
+  withConnection: vi.fn(async () => undefined),
+}));
+
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 
 function parseSimpleRenderYaml(raw: string) {
@@ -88,7 +94,30 @@ const originalEnvSnapshot = {
   CRON_SECRET: env.CRON_SECRET,
   SERVE_FRONTEND: env.SERVE_FRONTEND,
   isAllowedCorsOrigin: env.isAllowedCorsOrigin,
+  NODE_ENV: env.NODE_ENV,
+  ENABLE_JOB_SYNC_SCHEDULER: env.ENABLE_JOB_SYNC_SCHEDULER,
+  ENABLE_BULLMQ_WORKERS: env.ENABLE_BULLMQ_WORKERS,
 };
+
+async function startBackgroundJobs() {
+  // No argument for the schedulers: their default must read DISABLE_SCHEDULED_JOBS.
+  const stops = [startScheduler(), startAiNotificationScheduler()];
+  const asyncStops = [startWorkers(true), startSyncWorker(true)];
+  return async () => {
+    for (const stop of stops) stop();
+    for (const stop of asyncStops) await stop();
+  };
+}
+
+function fakeFrontend() {
+  const tmp = mkdtempSync(path.join(tmpdir(), 'jobpilot-render-spa-'));
+  tempDirs.push(tmp);
+  const dist = path.join(tmp, 'frontend', 'dist');
+  mkdirSync(path.join(dist, 'assets'), { recursive: true });
+  writeFileSync(path.join(dist, 'index.html'), '<!doctype html><html><body>SPA OK</body></html>');
+  writeFileSync(path.join(dist, 'assets', 'app.js'), 'console.log("ok");');
+  vi.spyOn(process, 'cwd').mockReturnValue(tmp);
+}
 
 afterEach(() => {
   env.DISABLE_SCHEDULED_JOBS = originalEnvSnapshot.DISABLE_SCHEDULED_JOBS;
@@ -96,6 +125,9 @@ afterEach(() => {
   env.CRON_SECRET = originalEnvSnapshot.CRON_SECRET;
   env.SERVE_FRONTEND = originalEnvSnapshot.SERVE_FRONTEND;
   env.isAllowedCorsOrigin = originalEnvSnapshot.isAllowedCorsOrigin;
+  env.NODE_ENV = originalEnvSnapshot.NODE_ENV;
+  env.ENABLE_JOB_SYNC_SCHEDULER = originalEnvSnapshot.ENABLE_JOB_SYNC_SCHEDULER;
+  env.ENABLE_BULLMQ_WORKERS = originalEnvSnapshot.ENABLE_BULLMQ_WORKERS;
   vi.restoreAllMocks();
   while (tempDirs.length) {
     const dir = tempDirs.pop()!;
@@ -159,10 +191,47 @@ describe('Phase 32C render.yaml validation', () => {
       'JOOBLE_IN_API_KEY',
       'OPENWEBNINJA_API_KEY',
       'SENTRY_DSN',
+      'GMAIL_OAUTH_CLIENT_SECRET',
+      'GITHUB_APP_CLIENT_SECRET',
+      'GITHUB_APP_PRIVATE_KEY',
+      'GITHUB_TOKEN',
+      'DEEPSEEK_API_KEY',
+      'TOGETHER_API_KEY',
+      'OPENAI_API_KEY',
     ];
     for (const key of sensitiveKeys) {
       expect(byKey.get(key)).toEqual({ key, sync: false });
     }
+
+    // Only these non-secret flags may carry a value in the public file.
+    const literalAllowed = new Set([
+      'NODE_ENV',
+      'PORT',
+      'SERVE_FRONTEND',
+      'DISABLE_SCHEDULED_JOBS',
+      'ENABLE_AUTO_APPLY',
+      'ENABLE_BULLMQ_WORKERS',
+      'ENABLE_JOB_SYNC_WORKER',
+      'ENABLE_JOB_SYNC_SCHEDULER',
+      'ENABLE_MAINTENANCE_CRON',
+      'ENABLE_PAID_AI_PROVIDERS',
+      'ENABLE_LIVE_PAYMENTS',
+      'ENABLE_BILLING_SANDBOX',
+      'TRUST_PROXY_HOPS',
+      'SESSION_COOKIE_SECURE',
+      'SESSION_COOKIE_SAME_SITE',
+      'AI_PROVIDER',
+      'EMAIL_DAILY_LIMIT',
+    ]);
+    for (const entry of parsed.envVars) {
+      if (entry.value === undefined) expect(entry.sync, entry.key).toBe(false);
+      else expect(literalAllowed.has(entry.key), entry.key).toBe(true);
+    }
+    // Every "value:" line was attributed to a key by the parser above.
+    expect(raw.match(/^\s+value:/gm)).toHaveLength(
+      parsed.envVars.filter((e) => e.value !== undefined).length,
+    );
+    expect(byKey.has('CRON_SECRET')).toBe(false);
   });
 });
 
@@ -249,18 +318,17 @@ describe('Phase 32C multi-origin CORS, cookie safety, standby frontend, and job 
   it('prevents background schedulers, workers, and cron endpoints from running when DISABLE_SCHEDULED_JOBS=true', async () => {
     env.DISABLE_SCHEDULED_JOBS = true;
     env.ENABLE_MAINTENANCE_CRON = true;
+    env.ENABLE_JOB_SYNC_SCHEDULER = true;
+    env.ENABLE_BULLMQ_WORKERS = false;
     env.CRON_SECRET = 'c'.repeat(40);
 
+    // The schedulers always stay off under NODE_ENV=test, so only the flag may stop them here.
+    env.NODE_ENV = 'production';
     const intervalSpy = vi.spyOn(globalThis, 'setInterval');
-    const stopSched = startScheduler(true);
-    const stopAi = startAiNotificationScheduler(true);
-    const stopW = await startWorkers(true);
-    const stopSync = await startSyncWorker(true);
+    const stop = await startBackgroundJobs();
     expect(intervalSpy).not.toHaveBeenCalled();
-    stopSched();
-    stopAi();
-    await stopW();
-    await stopSync();
+    await stop();
+    env.NODE_ENV = originalEnvSnapshot.NODE_ENV;
 
     const api = request(createApp());
     const headers = { Authorization: 'Bearer ' + env.CRON_SECRET };
@@ -271,15 +339,19 @@ describe('Phase 32C multi-origin CORS, cookie safety, standby frontend, and job 
     expect(ingRes.body.data).toEqual({ status: 'DISABLED' });
   });
 
-  it('serves built frontend SPA only when SERVE_FRONTEND=true without breaking /api/* JSON 404 or /health', async () => {
-    const tmp = mkdtempSync(path.join(tmpdir(), 'jobpilot-render-spa-'));
-    tempDirs.push(tmp);
-    const fakeDist = path.join(tmp, 'frontend', 'dist');
-    mkdirSync(path.join(fakeDist, 'assets'), { recursive: true });
-    writeFileSync(path.join(fakeDist, 'index.html'), '<!doctype html><html><body>SPA OK</body></html>');
-    writeFileSync(path.join(fakeDist, 'assets', 'app.js'), 'console.log("ok");');
+  it('starts all four background loops when DISABLE_SCHEDULED_JOBS=false', async () => {
+    env.DISABLE_SCHEDULED_JOBS = false;
+    env.ENABLE_JOB_SYNC_SCHEDULER = true;
+    env.ENABLE_BULLMQ_WORKERS = false;
+    env.NODE_ENV = 'production';
+    const intervalSpy = vi.spyOn(globalThis, 'setInterval');
+    const stop = await startBackgroundJobs();
+    expect(intervalSpy).toHaveBeenCalledTimes(4);
+    await stop();
+  });
 
-    vi.spyOn(process, 'cwd').mockReturnValue(tmp);
+  it('serves built frontend SPA only when SERVE_FRONTEND=true without breaking /api/* JSON 404 or /health', async () => {
+    fakeFrontend();
     env.SERVE_FRONTEND = true;
 
     const app = createApp();
@@ -289,9 +361,18 @@ describe('Phase 32C multi-origin CORS, cookie safety, standby frontend, and job 
     expect(html.text).toContain('SPA OK');
     expect(html.headers['cache-control']).toContain('no-store');
     expect(html.headers['content-security-policy']).toContain("default-src 'self'");
+    expect(html.headers['content-security-policy']).toContain("img-src 'self' data: blob: https:");
+
+    const direct = await api.get('/index.html').expect(200);
+    expect(direct.headers['content-security-policy']).toBe(html.headers['content-security-policy']);
+    expect(direct.headers['cache-control']).toContain('no-store');
 
     const asset = await api.get('/assets/app.js').expect(200);
     expect(asset.headers['cache-control']).toContain('immutable');
+
+    const missing = await api.get('/assets/old-build.js').expect(404);
+    expect(missing.body.success).toBe(false);
+    expect(missing.text).not.toContain('SPA OK');
 
     const health = await api.get('/health').expect(200);
     expect(['ok', 'degraded']).toContain(health.body.data.status);
@@ -299,6 +380,15 @@ describe('Phase 32C multi-origin CORS, cookie safety, standby frontend, and job 
 
     const apiMiss = await api.get('/api/v1/does-not-exist').expect(404);
     expect(apiMiss.body.success).toBe(false);
+  });
+
+  it('serves no pages when SERVE_FRONTEND=false, even if a built frontend exists', async () => {
+    fakeFrontend();
+    env.SERVE_FRONTEND = false;
+
+    const res = await request(createApp()).get('/matches').expect(404);
+    expect(res.headers['content-type']).toContain('application/json');
+    expect(res.body.success).toBe(false);
   });
 });
 

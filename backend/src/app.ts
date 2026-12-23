@@ -155,7 +155,7 @@ export function createApp(): express.Express {
         "default-src 'self'",
         "script-src 'self' 'unsafe-inline'",
         "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data: https:",
+        "img-src 'self' data: blob: https:",
         "font-src 'self' data:",
         "connect-src 'self' https://*.ingest.sentry.io https://*.sentry.io",
         "frame-ancestors 'none'",
@@ -171,11 +171,14 @@ export function createApp(): express.Express {
           },
         }),
       );
+      // A missing build file must be a 404, never the page itself.
+      app.use('/assets', notFoundHandler);
       app.use(
         express.static(distDir, {
           index: false,
           setHeaders: (res, filePath) => {
-            if (filePath.endsWith('index.html')) {
+            if (filePath.endsWith('.html')) {
+              res.setHeader('Content-Security-Policy', htmlCsp);
               res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
             }
           },
@@ -194,6 +197,8 @@ export function createApp(): express.Express {
         res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
         res.sendFile(path.join(distDir, 'index.html'));
       });
+    } else {
+      logger.warn('SERVE_FRONTEND is true but frontend/dist was not found; serving the API only');
     }
   }
 
