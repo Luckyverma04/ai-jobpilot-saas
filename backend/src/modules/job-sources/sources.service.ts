@@ -17,6 +17,7 @@ import {
 } from '@jobpilot/shared';
 import { AppError } from '../../utils/AppError.js';
 import { recordMaintenanceOutcome } from '../monitoring/alerts.js';
+import { checkFreeLimitsAndAlert } from '../monitoring/limits.js';
 import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
 import { db } from '../auth/session.js';
@@ -609,6 +610,7 @@ async function lockedMaintenanceCycle(
       }
       let reservations = { released: 0 };
       let billingMaintenance = { scheduledTransitions: 0, settledReferrals: 0 };
+      let freeLimits = { checked: 0, warned: 0, full: 0, errors: 0 };
       if (passed()) stoppedEarly = true;
       else {
         reservations = { released: await releaseStaleReservations() };
@@ -616,6 +618,7 @@ async function lockedMaintenanceCycle(
           scheduledTransitions: await processScheduledBillingTransitions(50),
           settledReferrals: await settleMaturedReferrals(50),
         };
+        freeLimits = await checkFreeLimitsAndAlert(db(), new Date(), deadline);
       }
       if (passed()) stoppedEarly = true;
       const summary = {
@@ -629,6 +632,7 @@ async function lockedMaintenanceCycle(
         storage,
         reservations,
         billingMaintenance,
+        freeLimits,
         stoppedEarly,
       };
       const status =
@@ -647,8 +651,8 @@ async function lockedMaintenanceCycle(
   return lock;
 }
 
-export function startScheduler() {
-  if (!env.ENABLE_JOB_SYNC_SCHEDULER || env.NODE_ENV === 'test') return () => {};
+export function startScheduler(disabled = env.DISABLE_SCHEDULED_JOBS) {
+  if (disabled || !env.ENABLE_JOB_SYNC_SCHEDULER || env.NODE_ENV === 'test') return () => {};
   const intervalMs = Math.max(60_000, Math.min(5 * 60_000, env.JOB_SYNC_INTERVAL_MINUTES * 60_000));
   const warmup = setTimeout(() => {
     void runMaintenanceCycle().catch(() => logger.warn('Scheduled maintenance cycle failed'));

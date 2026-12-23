@@ -1,0 +1,100 @@
+name: Migrate production
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch, tag, or commit SHA to take migrations from'
+        required: true
+        default: 'main'
+        type: string
+      confirm:
+        description: 'Type MIGRATE to confirm running pending migrations on production'
+        required: true
+        type: string
+      allow_destructive:
+        description: 'Set to yes ONLY to permit destructive SQL (DROP/RENAME/ALTER TYPE/TRUNCATE)'
+        required: false
+        default: 'no'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-database
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Waits for the required reviewer set on the "production" environment (see docs).
+    environment: production
+    steps:
+      - name: Validate confirmation and database secret
+        env:
+          PROD_DIRECT_URL: ${{ secrets.PROD_DIRECT_URL }}
+          CONFIRM_INPUT: ${{ inputs.confirm }}
+        run: |
+          if [ "$CONFIRM_INPUT" != "MIGRATE" ]; then
+            echo "::error::Confirmation input must equal MIGRATE."
+            exit 1
+          fi
+          if [ -z "$PROD_DIRECT_URL" ]; then
+            echo "::error::PROD_DIRECT_URL secret is not set."
+            exit 1
+          fi
+          echo "::add-mask::$PROD_DIRECT_URL"
+          for name in PROD_DIRECT_URL; do
+            # Also mask the decoded password and the host, which tools can print on their own.
+            DB_URL="${!name}" node -e 'try{const u=new URL(process.env.DB_URL);for(const v of [u.password,decodeURIComponent(u.password),u.hostname])if(v)console.log("::add-mask::"+v.replace(/%/g,"%25").replace(/\r/g,"%0D").replace(/\n/g,"%0A"))}catch{}'
+          done
+
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies and generate Prisma client
+        run: |
+          npm ci --include=dev
+          npm run prisma:generate
+
+      # The guard itself always comes from main, so a branch cannot weaken its own check.
+      - name: Check out the destructive-SQL guard from main
+        uses: actions/checkout@v6
+        with:
+          ref: main
+          path: guard
+          persist-credentials: false
+
+      - name: Guard pending migrations against destructive SQL
+        env:
+          DATABASE_URL: ${{ secrets.PROD_DIRECT_URL }}
+          DIRECT_URL: ${{ secrets.PROD_DIRECT_URL }}
+          ALLOW_DESTRUCTIVE: ${{ inputs.allow_destructive }}
+        run: node guard/backend/scripts/check-pending-migrations.mjs --migrations-dir=backend/prisma/migrations
+
+      - name: Inspect pending migration status
+        env:
+          DATABASE_URL: ${{ secrets.PROD_DIRECT_URL }}
+          DIRECT_URL: ${{ secrets.PROD_DIRECT_URL }}
+        run: npx prisma migrate status --schema=backend/prisma/schema.prisma || true
+
+      - name: Deploy pending migrations
+        env:
+          DATABASE_URL: ${{ secrets.PROD_DIRECT_URL }}
+          DIRECT_URL: ${{ secrets.PROD_DIRECT_URL }}
+        run: npx prisma migrate deploy --schema=backend/prisma/schema.prisma
+
+      - name: Verify schema is up to date
+        env:
+          DATABASE_URL: ${{ secrets.PROD_DIRECT_URL }}
+          DIRECT_URL: ${{ secrets.PROD_DIRECT_URL }}
+        run: npx prisma migrate status --schema=backend/prisma/schema.prisma

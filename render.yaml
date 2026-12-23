@@ -1,0 +1,215 @@
+# Optional ₹0 spare copy of AI JobPilot on Render's free web service tier.
+# Uses the existing Neon PostgreSQL and Upstash Redis databases (no Render DB/Redis).
+# Deploys manually only (autoDeploy: false) so unreviewed commits never go live.
+# Free Render services sleep after 15 minutes of inactivity (~50-60s cold start).
+services:
+  - type: web
+    name: ai-jobpilot-standby
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    autoDeploy: false
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: '4000'
+      - key: SERVE_FRONTEND
+        value: 'true'
+      - key: DISABLE_SCHEDULED_JOBS
+        value: 'true'
+      - key: ENABLE_AUTO_APPLY
+        value: 'false'
+      - key: ENABLE_BULLMQ_WORKERS
+        value: 'false'
+      - key: ENABLE_JOB_SYNC_WORKER
+        value: 'false'
+      - key: ENABLE_JOB_SYNC_SCHEDULER
+        value: 'false'
+      - key: ENABLE_MAINTENANCE_CRON
+        value: 'false'
+      - key: ENABLE_PAID_AI_PROVIDERS
+        value: 'false'
+      - key: ENABLE_LIVE_PAYMENTS
+        value: 'false'
+      - key: ENABLE_BILLING_SANDBOX
+        value: 'false'
+      - key: TRUST_PROXY_HOPS
+        value: '1'
+      - key: SESSION_COOKIE_SECURE
+        value: auto
+      - key: SESSION_COOKIE_SAME_SITE
+        value: auto
+      - key: AI_PROVIDER
+        value: auto
+      - key: EMAIL_DAILY_LIMIT
+        value: '300'
+
+      # Secrets & deployment-specific configuration (enter manually in Render Dashboard).
+      # See "Spare site settings" in docs/runbook.md. Delete any entry you do not use:
+      # some settings stop the app from starting when saved as an empty value.
+      #
+      # Deliberately left out:
+      #   CRON_SECRET: scheduled jobs stay on Vercel/GitHub (cron routes return 404 here).
+      #   SESSION_COOKIE_DOMAIN: a Vercel cookie domain does not fit the Render address.
+      #   STRIPE_* / RAZORPAY_*: live payments are off and webhooks point at Vercel.
+      #   VITE_ANALYTICS_ENABLED: kept unset (docs/deployment.md).
+      #   Optional tuning with safe defaults (add by hand only if Vercel changes them):
+      #   APP_NAME, APP_VERSION, LOG_LEVEL, JWT_*_EXPIRES_IN, *_MODEL, INTERVIEW_* limits,
+      #   KNOWLEDGE_*, CONTEXTVAULT_*, OLLAMA_*, ATS_ALLOWED_HOSTS, REDIS_HOST/PORT/PASSWORD/TLS
+      #   (REDIS_URL is used), billing and referral numbers, retention and watchlist limits.
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        sync: false
+      - key: JWT_REFRESH_SECRET
+        sync: false
+      - key: AI_CONFIG_ENCRYPTION_KEY
+        sync: false
+      - key: APP_BASE_URL
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
+      - key: EXTRA_ALLOWED_ORIGINS
+        sync: false
+      - key: ADMIN_EMAILS
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: BREVO_FROM
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      - key: SMTP_BACKUP_HOST
+        sync: false
+      - key: SMTP_BACKUP_PORT
+        sync: false
+      - key: SMTP_BACKUP_USER
+        sync: false
+      - key: SMTP_BACKUP_PASS
+        sync: false
+      - key: SMTP_BACKUP_FROM
+        sync: false
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_REGION
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_FORCE_PATH_STYLE
+        sync: false
+      - key: MAX_RESUME_SIZE_MB
+        sync: false
+      - key: DB_STORAGE_LIMIT_MB
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: MISTRAL_API_KEY
+        sync: false
+      - key: DEEPSEEK_API_KEY
+        sync: false
+      - key: TOGETHER_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: AI_PROVIDER_PRIORITY
+        sync: false
+      - key: ENABLE_AI_FAILOVER
+        sync: false
+      - key: GEMINI_DAILY_BUDGET
+        sync: false
+      - key: GROQ_DAILY_BUDGET
+        sync: false
+      - key: OPENROUTER_DAILY_BUDGET
+        sync: false
+      - key: MISTRAL_DAILY_BUDGET
+        sync: false
+      - key: DEEPSEEK_DAILY_BUDGET
+        sync: false
+      - key: TOGETHER_DAILY_BUDGET
+        sync: false
+      - key: OPENAI_DAILY_BUDGET
+        sync: false
+      - key: ADZUNA_APP_ID
+        sync: false
+      - key: ADZUNA_APP_KEY
+        sync: false
+      - key: JOOBLE_IN_API_KEY
+        sync: false
+      - key: OPENWEBNINJA_API_KEY
+        sync: false
+      - key: JOOBLE_API_KEY
+        sync: false
+      - key: JSEARCH_API_KEY
+        sync: false
+      - key: HIMALAYAS_API_KEY
+        sync: false
+      - key: CAREERJET_API_KEY
+        sync: false
+      - key: CAREERJET_REFERER
+        sync: false
+      - key: ENABLE_REMOTIVE
+        sync: false
+      - key: ADZUNA_DAILY_BUDGET
+        sync: false
+      - key: JOOBLE_DAILY_BUDGET
+        sync: false
+      - key: JSEARCH_DAILY_BUDGET
+        sync: false
+      - key: JSEARCH_MONTHLY_BUDGET
+        sync: false
+      - key: SENTRY_DSN
+        sync: false
+      # Interview features: copy Vercel's value
+      - key: ENABLE_INTERVIEW_PREP
+        sync: false
+      - key: ENABLE_INTERVIEW_AI
+        sync: false
+      - key: ENABLE_INTERVIEW_RAG
+        sync: false
+      - key: ENABLE_INTERVIEW_VOICE
+        sync: false
+      - key: ENABLE_INTERVIEW_CODING
+        sync: false
+      # Optional. Gmail and GitHub App sign-in also need this site's redirect addresses registered.
+      - key: GMAIL_OAUTH_CLIENT_ID
+        sync: false
+      - key: GMAIL_OAUTH_CLIENT_SECRET
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: GITHUB_APP_ID
+        sync: false
+      - key: GITHUB_APP_SLUG
+        sync: false
+      - key: GITHUB_APP_CLIENT_ID
+        sync: false
+      - key: GITHUB_APP_CLIENT_SECRET
+        sync: false
+      - key: GITHUB_APP_PRIVATE_KEY
+        sync: false
+      # Optional, public. Read while the image is built (Dockerfile ARG), so redeploy after changing it.
+      - key: VITE_SENTRY_DSN
+        sync: false

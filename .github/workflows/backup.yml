@@ -1,0 +1,175 @@
+name: Nightly backup
+
+on:
+  schedule:
+    - cron: '47 20 * * *' # 02:17 IST daily
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-database
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Validate required production secret and mask credentials
+        env:
+          PROD_DIRECT_URL: ${{ secrets.PROD_DIRECT_URL }}
+          STANDBY_DATABASE_URL: ${{ secrets.STANDBY_DATABASE_URL }}
+          BACKUP_REPO_TOKEN: ${{ secrets.BACKUP_REPO_TOKEN }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          MAINTENANCE_URL: ${{ secrets.MAINTENANCE_URL }}
+        run: |
+          if [ -z "$PROD_DIRECT_URL" ]; then
+            echo "::error::PROD_DIRECT_URL secret is not set; failing backup run."
+            exit 1
+          fi
+          for val in "$PROD_DIRECT_URL" "$STANDBY_DATABASE_URL" "$BACKUP_REPO_TOKEN" "$CRON_SECRET" "$MAINTENANCE_URL"; do
+            if [ -n "$val" ]; then
+              echo "::add-mask::$val"
+            fi
+          done
+          for name in PROD_DIRECT_URL STANDBY_DATABASE_URL; do
+            # Also mask the decoded password and the host, which tools can print on their own.
+            DB_URL="${!name}" node -e 'try{const u=new URL(process.env.DB_URL);for(const v of [u.password,decodeURIComponent(u.password),u.hostname])if(v)console.log("::add-mask::"+v.replace(/%/g,"%25").replace(/\r/g,"%0D").replace(/\n/g,"%0A"))}catch{}'
+          done
+
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies and generate Prisma client
+        run: |
+          npm ci --include=dev
+          npm run prisma:generate
+
+      - name: Detect Neon server version and install matching PostgreSQL client + age
+        env:
+          PROD_DIRECT_URL: ${{ secrets.PROD_DIRECT_URL }}
+        run: |
+          PG_MAJOR=$(node backend/scripts/pg-version.mjs --env=PROD_DIRECT_URL)
+          echo "Detected PostgreSQL major version: $PG_MAJOR"
+          sudo apt-get update
+          sudo apt-get install -y age postgresql-common
+          if ! apt-cache show "postgresql-client-$PG_MAJOR" >/dev/null 2>&1; then
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          fi
+          sudo apt-get install -y "postgresql-client-$PG_MAJOR"
+          pg_dump --version
+          pg_restore --version
+          age --version
+
+      - name: Dump production database and verify archive integrity
+        id: dump
+        env:
+          PROD_DIRECT_URL: ${{ secrets.PROD_DIRECT_URL }}
+        run: |
+          DUMP_FILE="$RUNNER_TEMP/jobpilot-backup.dump"
+          node backend/scripts/backup.mjs \
+            --url-env=PROD_DIRECT_URL \
+            --out="$DUMP_FILE" \
+            --min-bytes=1024 \
+            --i-understand
+
+      - name: Encrypt dump with age
+        env:
+          BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+        run: |
+          DUMP_FILE="$RUNNER_TEMP/jobpilot-backup.dump"
+          if [ -z "$BACKUP_AGE_RECIPIENT" ]; then
+            echo "::notice::BACKUP_AGE_RECIPIENT variable is not set; skipping encryption and upload."
+            exit 0
+          fi
+          DATE_UTC=$(date -u +%Y-%m-%d)
+          AGE_FILE="$RUNNER_TEMP/jobpilot-backup-${DATE_UTC}.dump.age"
+          age -r "$BACKUP_AGE_RECIPIENT" -o "$AGE_FILE" "$DUMP_FILE"
+          test -s "$AGE_FILE"
+          echo "BACKUP_DATE_UTC=$DATE_UTC" >> "$GITHUB_ENV"
+          echo "ENCRYPTED_BACKUP_FILE=$AGE_FILE" >> "$GITHUB_ENV"
+
+      - name: Upload encrypted release asset and apply retention policy
+        env:
+          BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+          BACKUP_REPO: ${{ vars.BACKUP_REPO }}
+          BACKUP_REPO_TOKEN: ${{ secrets.BACKUP_REPO_TOKEN }}
+        run: |
+          if [ -z "$BACKUP_AGE_RECIPIENT" ] || [ -z "$BACKUP_REPO" ] || [ -z "$BACKUP_REPO_TOKEN" ]; then
+            echo "::notice::BACKUP_AGE_RECIPIENT, BACKUP_REPO, or BACKUP_REPO_TOKEN is not set; skipping encrypted upload and retention."
+            exit 0
+          fi
+          node backend/scripts/backup-release.mjs \
+            --file="$ENCRYPTED_BACKUP_FILE" \
+            --date="$BACKUP_DATE_UTC"
+
+      # Runs after the off-site upload, and even if that failed, so neither blocks the other.
+      - name: Refresh standby database and verify row-count parity
+        if: ${{ !cancelled() && steps.dump.outcome == 'success' }}
+        env:
+          PROD_DIRECT_URL: ${{ secrets.PROD_DIRECT_URL }}
+          STANDBY_DATABASE_URL: ${{ secrets.STANDBY_DATABASE_URL }}
+          STANDBY_IS_LIVE: ${{ vars.STANDBY_IS_LIVE }}
+        run: |
+          if [ "${STANDBY_IS_LIVE,,}" = "true" ]; then
+            echo "::warning::STANDBY_IS_LIVE is true: standby is serving live traffic; not overwriting it."
+            exit 0
+          fi
+          if [ -z "$STANDBY_DATABASE_URL" ]; then
+            echo "::notice::STANDBY_DATABASE_URL secret is not set; skipping standby refresh."
+            exit 0
+          fi
+          DUMP_FILE="$RUNNER_TEMP/jobpilot-backup.dump"
+          node backend/scripts/restore-verify.mjs \
+            --dump="$DUMP_FILE" \
+            --target-env=STANDBY_DATABASE_URL \
+            --source-env=PROD_DIRECT_URL \
+            --standby \
+            --require-target-host='\.supabase\.(co|com)$' \
+            --skip-schema-diff \
+            --i-understand
+
+      - name: Delete the plain-text dump
+        if: always()
+        run: rm -f "$RUNNER_TEMP/jobpilot-backup.dump"
+
+      - name: Send 31D admin alert on backup failure
+        if: failure() || cancelled()
+        env:
+          MAINTENANCE_URL: ${{ secrets.MAINTENANCE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$MAINTENANCE_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "::notice::MAINTENANCE_URL or CRON_SECRET not set; skipping admin alert email."
+            exit 0
+          fi
+          CLEAN_URL="${MAINTENANCE_URL%/}"
+          ALERT_URL="${CLEAN_URL%/run}/alert"
+          if ! RESPONSE=$(curl -fsS --max-time 20 -X POST \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            -H "Content-Type: application/json" \
+            -d '{"event":"backup-failed"}' \
+            "$ALERT_URL"); then
+            echo "::warning::Failed to deliver admin alert notification."
+            exit 0
+          fi
+          # Print only the parsed yes/no, never the response itself.
+          NOTIFIED=$(printf '%s' "$RESPONSE" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let ok=false;try{ok=JSON.parse(s).data.notified===true}catch{}process.stdout.write(String(ok))})')
+          echo "Admin alert email sent: $NOTIFIED"
+          if [ "$NOTIFIED" != "true" ]; then
+            echo "::warning::Admin alert email was not sent (database may be down); GitHub's own failure email still goes to the repo owner."
+          fi
+
+      - name: Delete temporary backup files unconditionally
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP"/jobpilot-backup*.dump "$RUNNER_TEMP"/jobpilot-backup*.dump.age
+          rm -f backend/storage/backups/*.dump backend/storage/backups/*.dump.age 2>/dev/null || true

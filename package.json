@@ -24,6 +24,7 @@
     "load:smoke": "node backend/load/run.mjs --smoke",
     "load:full": "node backend/load/run.mjs --full",
     "db:backup": "node backend/scripts/backup.mjs",
+    "backup:verify": "node backend/scripts/backup.mjs --verify-only",
     "db:restore-verify": "node backend/scripts/restore-verify.mjs"
   },
   "devDependencies": {

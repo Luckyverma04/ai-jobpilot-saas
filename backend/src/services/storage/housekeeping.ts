@@ -44,6 +44,8 @@ const RULES: Rule[] = [
   // Receipts that stop repeat digests; listings expire long before these are removed.
   { table: 'DigestDelivery', where: (ago) => Prisma.sql`"sentAt" < ${ago(logDays() * 2)}` },
   { table: 'JobAlertDelivery', where: (ago) => Prisma.sql`"sentAt" < ${ago(logDays() * 2)}` },
+  // Daily aggregate email send counters mirror AiProviderUsage retention.
+  { table: 'EmailSendDaily', where: (ago) => Prisma.sql`"day" < ${ago(Math.max(100, logDays()))}` },
 ];
 
 let pressure = 1;

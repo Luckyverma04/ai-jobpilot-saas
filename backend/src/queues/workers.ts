@@ -16,6 +16,7 @@ import {
 import { processTask, exhausted } from './processor.js';
 
 export function startWorkers(enabled = env.ENABLE_BULLMQ_WORKERS) {
+  const active = enabled && !env.DISABLE_SCHEDULED_JOBS;
   const instance = randomUUID();
   const cleanup = new Set<Promise<void>>();
   const workers: Worker<Envelope>[] = [];
@@ -78,8 +79,8 @@ export function startWorkers(enabled = env.ENABLE_BULLMQ_WORKERS) {
       warn();
     }
   }
-  let pending = enabled ? tick() : Promise.resolve();
-  const timer = enabled
+  let pending = active ? tick() : Promise.resolve();
+  const timer = active
     ? setInterval(() => {
         pending = pending.then(tick);
       }, 15000)
@@ -99,7 +100,7 @@ export function startWorkers(enabled = env.ENABLE_BULLMQ_WORKERS) {
  * Dedicated job-sync-only BullMQ consumer that never starts Auto-Apply or unrelated workers.
  */
 export function startSyncWorker(enabled = env.ENABLE_JOB_SYNC_WORKER) {
-  if (!enabled || env.ENABLE_BULLMQ_WORKERS || env.NODE_ENV === 'test') {
+  if (env.DISABLE_SCHEDULED_JOBS || !enabled || env.ENABLE_BULLMQ_WORKERS || env.NODE_ENV === 'test') {
     return async () => {};
   }
   const cleanup = new Set<Promise<void>>();

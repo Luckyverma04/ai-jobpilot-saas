@@ -18,6 +18,13 @@ With Chromium installed, set `ROUTE_SMOKE=1` for the test command after building
 
 Before rollout, take a restorable database backup and rehearse the migration on a separate branch. Run once as a release job with the migration credentials.
 
+Set the database address in your terminal first (PowerShell shown; use a placeholder in notes, never save the real value):
+
+```powershell
+$env:DATABASE_URL="<DIRECT_DATABASE_URL>"
+$env:DIRECT_URL="<DIRECT_DATABASE_URL>"
+```
+
 ```sh
 cd backend
 npx prisma migrate status
@@ -105,6 +112,8 @@ With `ENABLE_LIVE_PAYMENTS=false` (default):
 
 ### Render web service with background processing off
 
+The root `render.yaml` defines an optional ₹0 spare web service (`ai-jobpilot-standby`, `plan: free`, `runtime: docker`, `autoDeploy: false`, health check `/health`, no Render DB or Redis). Setting `SERVE_FRONTEND=true` lets the Docker API server serve `frontend/dist` and SPA routes directly, while `DISABLE_SCHEDULED_JOBS=true` keeps **every** background loop and scheduled cron endpoint (`startWorkers`, `startSyncWorker`, `startScheduler`, `startAiNotificationScheduler`, `/api/v1/internal/maintenance/run`, `/api/v1/internal/ingestion/run`) off so only Vercel/GitHub runs scheduled work. Note that free Render web services sleep after 15 minutes of inactivity (~50–60s cold start), and Gmail OAuth (`/admin/ingestion`) or GitHub App (`/interview/projects`) redirects on the spare URL only succeed if that second callback URL is also registered in Google Cloud / GitHub App settings. For CORS from multiple hosts without hard-coding, set `APP_BASE_URL` to the public URL of that deployment and pass any additional HTTPS origins in `EXTRA_ALLOWED_ORIGINS`.
+
 Keep ENABLE_BULLMQ_WORKERS, ENABLE_JOB_SYNC_WORKER and ENABLE_JOB_SYNC_SCHEDULER false on the web service. Check separate worker services too. Health probes use process-local limits and skip Redis when both consumers are off. With REDIS_URL configured, normal API rate limiting, control center status, configuration version checks and distributed locks still use Redis.
 
 Keep ENABLE_PAID_AI_PROVIDERS and ENABLE_LIVE_PAYMENTS false during validation. Use test webhook secrets only. The server switch takes precedence over paid AI preferences. Use free-tier credentials and provider-side spending controls. Monthly AI costs are estimates recorded after completion. Parallel calls can exceed an estimate. If upgrading from openrouter/free, select an approved explicit :free model in both Render and any saved provider configuration. Preserve the same AI_CONFIG_ENCRYPTION_KEY across deployments.
@@ -115,7 +124,7 @@ Jooble reserves one unit per query (up to three per sync). Adzuna reserves one p
 
 Set BREVO_API_KEY in the backend environment only. Use a verified Brevo sender in BREVO_FROM or reuse SMTP_FROM. Set APP_BASE_URL to the public frontend origin (HTTPS in production). Restart or redeploy after changing server variables.
 
-Signup, resend, password resets and system alerts try Brevo first. On an HTTP error, connection failure or five-second timeout, configured SMTP takes over. A timeout can cause duplicate delivery if the provider already accepted the message. No fallback runs after acceptance. Check Brevo transactional logs for bounces or blocks. Confirm inbox delivery with a staging account before rollout. With neither provider configured, development uses a local preview for account mail and skips system alerts.
+Signup, resend, password resets and system alerts try Brevo first. On an HTTP error or connection failure, configured SMTP takes over. After a five-second Brevo timeout, or an SMTP connection lost while the message was being handed over, nothing else is tried, because the message may already have been accepted and would arrive twice. No fallback runs after acceptance. Check Brevo transactional logs for bounces or blocks. Confirm inbox delivery with a staging account before rollout. With neither provider configured, development uses a local preview for account mail and skips system alerts.
 
 ### Email verification before workspace access
 
@@ -313,6 +322,17 @@ aggregate counts on existing infrastructure after privacy review.
 - **Neon Connection Pooling & Timeouts:** Always configure pooled `DATABASE_URL` (`?pgbouncer=true&connection_limit=1&pool_timeout=20` on Vercel serverless, or `connection_limit=5..10` on long-running Node containers) and unpooled `DIRECT_URL` (for Prisma migrations / `pg_dump`). Production emits a startup warning if `DATABASE_URL` lacks pooling parameters.
 - **Load Smoke & Backups:** `npm run load:smoke` runs local `autocannon` checks against an isolated PGlite database (`--full` via `npm run load:full`). `npm run db:backup` and `npm run db:restore-verify` enforce strict production host guards (`--i-understand` required for non-local targets; `RESTORE_VERIFY_DATABASE_URL` points only to a scratch DB).
 - **Caching & Containers:** `vercel.json` sets 1-year `immutable` caching on `/assets/(.*)` and `no-cache, no-store, must-revalidate` on `/` and `/index.html`. `docker-compose.yml` defines Postgres and Redis healthchecks alongside the `Dockerfile` `/health` probe.
+
+## Cloud Migrations & Nightly Backups (Phase 32A)
+
+- **Always run `.github/workflows/migrate.yml` ("Migrate production") with your feature branch as `ref` BEFORE merging to `main`** (first update the branch from `main`, so it contains every migration and fix already merged), because Vercel deploys automatically as soon as `main` changes. If new code reaches Vercel before its additive migration has been applied to Neon, live requests can fail against missing tables or columns.
+- One-time setup: **Settings → Environments → New environment `production` → Required reviewers → Lucky**. Each migration then waits for that approval. The destructive-SQL check always runs from `main`'s copy of the script.
+- Required workflow inputs for **Migrate production**:
+  - `ref`: branch or commit SHA containing the pending migration(s) (defaults to `main`)
+  - `confirm`: must be `MIGRATE`
+  - `allow_destructive`: defaults to `no`; any pending migration containing `DROP TABLE`, a dropped column (with or without the word `COLUMN`), `DROP TYPE` / `SCHEMA` / `DATABASE`, `DROP ... CASCADE`, `DELETE FROM`, `RENAME`, `ALTER COLUMN ... TYPE`, or `TRUNCATE` blocks the run unless explicitly overridden with `yes`.
+- Required GitHub Actions secret: `PROD_DIRECT_URL` (Neon direct connection string).
+- Nightly backups (`.github/workflows/backup.yml`) run daily at `20:47 UTC` (`02:17 IST`) and verify dumps, encrypt with `age` (`BACKUP_AGE_RECIPIENT`), upload to the private `BACKUP_REPO` using `BACKUP_REPO_TOKEN`, prune old releases (`14` daily + `8` weekly), refresh the Supabase standby (skipped while the `STANDBY_IS_LIVE` variable is `true`), and notify admins via the existing `MAINTENANCE_URL` / `CRON_SECRET` alert endpoint on failure. See [docs/disaster-recovery.md](disaster-recovery.md) for the one-time setup checklist and restore steps.
 
 ## Gmail job ingestion
 

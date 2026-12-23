@@ -85,8 +85,25 @@ export const NotificationListResponseSchema = z.strictObject({
   page: count,
   limit: count,
 });
+export const FreeLimitStatusSchema = z.enum(['ok', 'warning', 'full', 'unknown', 'disabled']);
+export const FreeLimitMeterSchema = z.strictObject({
+  key: z.string().min(1).max(64),
+  name: z.string().min(1).max(120),
+  unit: z.string().min(1).max(24),
+  used: z.number().nonnegative().nullable(),
+  limit: z.number().positive().nullable(),
+  percent: z.number().min(0).max(100).nullable(),
+  status: FreeLimitStatusSchema,
+});
+export const FreeLimitsResponseSchema = z.strictObject({
+  checkedAt: time,
+  meters: z.array(FreeLimitMeterSchema),
+});
 export type AnalyticsQuery = z.infer<typeof AnalyticsQuerySchema>;
 export type DashboardAnalyticsDto = z.infer<typeof DashboardAnalyticsSchema>;
 export type NotificationDto = z.infer<typeof NotificationSchema>;
 export type NotificationListQuery = z.infer<typeof NotificationListQuerySchema>;
 export type NotificationListResponseDto = z.infer<typeof NotificationListResponseSchema>;
+export type FreeLimitStatus = z.infer<typeof FreeLimitStatusSchema>;
+export type FreeLimitMeterDto = z.infer<typeof FreeLimitMeterSchema>;
+export type FreeLimitsResponseDto = z.infer<typeof FreeLimitsResponseSchema>;

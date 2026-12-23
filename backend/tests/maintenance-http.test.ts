@@ -8,6 +8,7 @@ import { it, expect, vi, beforeAll, afterAll, beforeEach, describe } from 'vites
 import { createApp } from '../src/app.js';
 import { env } from '../src/config/env.js';
 import * as sources from '../src/modules/job-sources/sources.service.js';
+import * as alerts from '../src/modules/monitoring/alerts.js';
 
 let db: PrismaClient;
 let pg: PGlite;
@@ -136,5 +137,25 @@ describe('HTTP maintenance trigger', () => {
     expect(out.result?.stoppedEarly).toBe(false);
     const row = await db.maintenanceRun.findFirstOrThrow();
     expect(row.trigger).toBe('cli');
+  });
+
+  it('triggers the 31D admin alert via POST /alert behind CRON_SECRET', async () => {
+    const alertPath = '/api/v1/internal/maintenance/alert';
+    mutableEnv.CRON_SECRET = undefined;
+    await api.post(alertPath).set(bearer).expect(404);
+    mutableEnv.CRON_SECRET = secret;
+    await api.post(alertPath).expect(401);
+    await api.get(alertPath).set(bearer).expect(405);
+    await api.post(alertPath).set(bearer).send({ event: 'unexpected' }).expect(400);
+
+    const spy = vi.spyOn(alerts, 'sendAdminAlert').mockResolvedValueOnce(true);
+    const res = await api.post(alertPath).set(bearer).send({ event: 'backup-failed' }).expect(200);
+    expect(res.body.data).toEqual({ notified: true });
+    expect(spy).toHaveBeenCalledWith(
+      'nightly-backup',
+      expect.stringContaining('backup failed'),
+      expect.any(String),
+    );
+    spy.mockRestore();
   });
 });

@@ -17,6 +17,8 @@ COPY packages packages
 COPY backend backend
 COPY frontend frontend
 
+# Public browser error-reporting address, compiled into the web app. Empty means off.
+ARG VITE_SENTRY_DSN
 RUN npm run prisma:generate && npm run build
 RUN cd backend && npx playwright install --with-deps chromium && chmod -R a+rX /opt/playwright
 

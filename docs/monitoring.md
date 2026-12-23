@@ -98,6 +98,8 @@ server instances (table `SystemAlert`), and contains fixed wording only.
 | --- | --- |
 | Maintenance is failing | Two maintenance runs in a row threw or finished as `PARTIAL`. A `SUCCESS` resets the count; skipped runs are ignored. |
 | Rate limiting is using memory | Redis is configured but could not be reached, so limits are counted per instance. |
+| Nightly database backup failed | The GitHub Actions backup workflow reports a failure. |
+| A free limit is nearly or fully used | See section 12. |
 
 If delivery fails, the alert is not retried until the 6 hours have passed; check the logs.
 
@@ -117,3 +119,71 @@ It only adds the `SystemAlert` table.
 
 Deploying the code first is safe: until the table exists, alerts do nothing and no request fails.
 Rolling the code back needs no database change.
+
+## 10. UptimeRobot Free (5-Minute Health Monitoring)
+
+GitHub Actions already checks `/health` and `/ready` hourly (`uptime.yml`). Adding UptimeRobot gives you an **independent 5-minute external check** and instant email alerts if the app goes down.
+
+1. Sign up for one free **UptimeRobot** account at <https://uptimerobot.com> (no credit card needed).
+2. Click **+ Add New Monitor**:
+   - **Monitor Type:** `HTTP(s)`
+   - **Friendly Name:** `AI JobPilot Production`
+   - **URL (or IP):** `https://ai-jobpilot-saas.vercel.app/health`
+   - **Monitoring Interval:** `5 minutes` (the free plan minimum)
+   - **Alert Contacts to Notify:** check your email address
+3. Click **Create Monitor**.
+4. *(Optional)* Add a second HTTP(s) monitor for `https://ai-jobpilot-saas.vercel.app/ready` if you also want alerts when Neon Postgres loses connectivity.
+5. Make sure your alert contact is confirmed in your inbox so UptimeRobot actually sends emails on downtime.
+
+## 11. Second Email Provider (Backup SMTP — Zero Card)
+
+AI JobPilot tries **Brevo API → Primary SMTP → Backup SMTP (`SMTP_BACKUP_*`)** for *every* app email (signup verification, password resets, admin alerts and digests). It moves to the next one only when a provider clearly did not take the email: a refusal (`4xx`/`5xx`, including `429` daily limit) or a failed connection. Never create duplicate accounts on the same provider; use a **different** free provider as backup.
+
+**When a provider times out, nothing else is tried.** If Brevo does not answer in time, or an SMTP connection dies while the message is being handed over, the email may already be on its way. The app treats it as sent so nobody gets it twice, counts it towards the daily total, and logs `provider …: ambiguous (timeout), not retrying to avoid a duplicate`. Someone waiting for a verification or reset email can ask for it again.
+
+### Setting up Mailjet Free (200 emails/day free, no credit card)
+1. Create one free **Mailjet** account at <https://www.mailjet.com> (**no credit card required** for the free tier).
+2. Verify your sender email address (or domain) under **Account Settings → Sender & Domains** — this exact verified address becomes `SMTP_BACKUP_FROM`.
+3. Open **Account Settings → SMTP and SEND API Settings → Generate SMTP Credentials** to get your Mailjet SMTP **API Key** (`SMTP_BACKUP_USER`) and **Secret Key** (`SMTP_BACKUP_PASS`).
+4. In **Vercel → `ai-jobpilot-saas` → Settings → Environment Variables** (`Production`), set:
+   - `SMTP_BACKUP_HOST` = `in-v3.mailjet.com`
+   - `SMTP_BACKUP_PORT` = `587`
+   - `SMTP_BACKUP_USER` = `<your Mailjet SMTP API key>`
+   - `SMTP_BACKUP_PASS` = `<your Mailjet SMTP secret key>`
+   - `SMTP_BACKUP_FROM` = `<your Mailjet verified sender email>`
+   - `EMAIL_DAILY_LIMIT` = `300` *(matches Brevo's daily free cap; admin alerts fire at 80% / 240 emails and 100% / 300 emails)*
+5. Click **Redeploy** in Vercel.
+
+> **Important:** Brevo is tried first (`BREVO_API_KEY` plus `BREVO_FROM` or `SMTP_FROM`), so normal traffic uses Brevo. Mailjet is used only when Brevo and the primary SMTP clearly did not take an email. The combined daily total is in **Admin → Sources & Billing → Free limits**.
+
+## 12. Free-limit alerts
+
+The hourly maintenance run measures each free allowance below. It emails `ADMIN_EMAILS` at 80%
+(alert key `free-limit:<name>`) and again at 100% (alert key `free-limit-full:<name>`). The two keys
+are separate, so the 100% email is sent even if the 80% one went out a moment earlier. Each key is
+sent at most once every **6 hours**, and a failed delivery is not retried before then.
+
+| `<name>` | What it measures | Limit comes from |
+| --- | --- | --- |
+| `email` | Emails sent today (UTC day), all providers combined | `EMAIL_DAILY_LIMIT` |
+| `db_storage` | Database size in MB | `DB_STORAGE_LIMIT_MB` (`0`, the default, means not tracked) |
+| `ai_<provider>` (for example `ai_gemini`) | AI requests today, counted on that provider's own day | AI control center budget, else `<PROVIDER>_DAILY_BUDGET` |
+| `job_adzuna_in`, `job_jooble_in`, `job_jsearch` | Job search API requests today (UTC day) | `ADZUNA_DAILY_BUDGET`, `JOOBLE_DAILY_BUDGET`, `JSEARCH_DAILY_BUDGET` |
+
+In **Admin → Sources & Billing → Free limits**:
+
+- A free AI provider with no API key is not listed.
+- A provider turned off in the AI control center shows **disabled** and sends no alerts.
+- **not tracked yet** means there is no limit set or the number could not be read. A number that
+  could not be read is counted under `freeLimits.errors` in the maintenance history.
+- If a maintenance run is nearly out of time, remaining alerts wait for the next run.
+
+## 13. Deploy order (migration `20270104090000_phase32b_email_send_daily`)
+
+It only adds the `EmailSendDaily` table (the daily email counter).
+
+1. Apply it with the **Migrate production** workflow in GitHub Actions **before merging** (branch as `ref`, see [deployment.md](deployment.md)).
+2. Merge and let Vercel deploy.
+
+The code is safe even if the table is missing: emails still send, only the email count shows as
+**not tracked yet**.

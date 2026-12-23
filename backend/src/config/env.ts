@@ -95,6 +95,25 @@ const envSchema = z
       .optional()
       .transform((value) => (value ? value : undefined)),
     CORS_ALLOW_RENDER_PREVIEWS: boolFlag('false'),
+    EXTRA_ALLOWED_ORIGINS: z
+      .string()
+      .trim()
+      .default('')
+      .transform((value) =>
+        value
+          ? value
+              .split(',')
+              .map((origin) => origin.trim().replace(/\/$/, ''))
+              .filter(Boolean)
+          : [],
+      )
+      .refine(
+        (origins) =>
+          origins.every((origin) => validUrl(origin, ['http:', 'https:'], true)),
+        'EXTRA_ALLOWED_ORIGINS must contain valid HTTP(S) origins',
+      ),
+    DISABLE_SCHEDULED_JOBS: boolFlag('false'),
+    SERVE_FRONTEND: boolFlag('false'),
     SLOW_REQUEST_MS: intFlag(50, 60000, 1000),
     SLOW_QUERY_MS: intFlag(10, 60000, 250),
     // Must stay above the longest AI deadline (resume parsing allows 60s) so work isn't cut off mid-charge.
@@ -209,6 +228,7 @@ const envSchema = z
     JOB_SYNC_INTERVAL_MINUTES: intFlag(1, 10080, 60),
     DIGEST_MAX_EMAILS_PER_RUN: intFlag(1, 500, 50),
     DIGEST_MAX_EMAILS_PER_DAY: intFlag(1, 5000, 250),
+    EMAIL_DAILY_LIMIT: intFlag(0, 100000, 300),
     // Phase 25: fixed INR conversion table for approximate salary normalization (no live FX calls).
     SALARY_FX_USD: fxFlag(84),
     SALARY_FX_EUR: fxFlag(91),
@@ -384,7 +404,9 @@ const envSchema = z
   .superRefine((data, ctx) => {
     if (
       data.NODE_ENV === 'production' &&
-      data.CORS_ORIGIN.some((origin) => !origin.startsWith('https://'))
+      [...data.CORS_ORIGIN, ...data.EXTRA_ALLOWED_ORIGINS].some(
+        (origin) => !origin.startsWith('https://'),
+      )
     )
       ctx.addIssue({ code: 'custom', message: 'Production CORS origins must use HTTPS' });
     const s3 = [data.S3_BUCKET, data.S3_ACCESS_KEY_ID, data.S3_SECRET_ACCESS_KEY];
@@ -402,7 +424,7 @@ const envSchema = z
       Boolean(data.SMTP_BACKUP_HOST) !== Boolean(data.SMTP_BACKUP_FROM) ||
       Boolean(data.SMTP_BACKUP_USER) !== Boolean(data.SMTP_BACKUP_PASS) ||
       (!!data.SMTP_BACKUP_USER && !data.SMTP_BACKUP_HOST) ||
-      (!!data.SMTP_BACKUP_HOST && !data.SMTP_HOST) ||
+      (!!data.SMTP_BACKUP_HOST && !data.SMTP_HOST && !data.BREVO_API_KEY) ||
       Boolean(data.SMTP_USER) !== Boolean(data.SMTP_PASS) ||
       (!!data.SMTP_HOST && !data.SMTP_FROM) ||
       (!!data.BREVO_API_KEY && !(data.BREVO_FROM || data.SMTP_FROM)) ||
@@ -473,6 +495,7 @@ export function parseEnv(source: Record<string, string | undefined>) {
   };
 
   for (const origin of result.data.CORS_ORIGIN) registerOrigin(origin);
+  for (const origin of result.data.EXTRA_ALLOWED_ORIGINS) registerOrigin(origin);
   registerOrigin(result.data.APP_BASE_URL);
   if (source.RENDER_EXTERNAL_URL) {
     if (result.data.NODE_ENV !== 'production' || source.RENDER_EXTERNAL_URL.startsWith('https://')) {
