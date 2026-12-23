@@ -14,6 +14,7 @@
     "@hookform/resolvers": "^5.2.2",
     "@jobpilot/shared": "*",
     "@radix-ui/react-slot": "^1.1.2",
+    "@sentry/react": "^11.29.0",
     "@tanstack/react-query": "^5.69.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

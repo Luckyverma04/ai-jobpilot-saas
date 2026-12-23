@@ -24,6 +24,7 @@
     "@aws-sdk/s3-request-presigner": "^3.1189.0",
     "@jobpilot/shared": "*",
     "@prisma/client": "^6.16.2",
+    "@sentry/node": "^11.29.0",
     "bcrypt": "^6.0.0",
     "bullmq": "^6.7.14",
     "cookie-parser": "^1.4.7",
