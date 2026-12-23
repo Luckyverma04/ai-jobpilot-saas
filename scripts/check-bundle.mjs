@@ -49,7 +49,6 @@ if (!existsSync(INDEX_HTML)) {
 const html = readFileSync(INDEX_HTML, 'utf8');
 const initialJsPaths = new Set();
 const cssPaths = new Set();
-const fontPaths = new Set();
 
 const scriptTags = html.match(/<script\b[^>]*>/gi) ?? [];
 for (const tag of scriptTags) {
@@ -63,14 +62,11 @@ const linkTags = html.match(/<link\b[^>]*>/gi) ?? [];
 for (const tag of linkTags) {
   const attrs = parseTagAttrs(tag);
   const rel = (attrs.rel ?? '').toLowerCase();
-  const as = (attrs.as ?? '').toLowerCase();
   if (!attrs.href) continue;
   if (rel === 'modulepreload') {
     initialJsPaths.add(toDistPath(attrs.href));
   } else if (rel === 'stylesheet') {
     cssPaths.add(toDistPath(attrs.href));
-  } else if (rel === 'preload' && as === 'font') {
-    fontPaths.add(toDistPath(attrs.href));
   }
 }
 
@@ -81,6 +77,18 @@ const allAssetJs = existsSync(assetsDir)
       .sort()
       .map((name) => resolve(assetsDir, name))
   : [];
+
+// Every shipped font counts, not only the preloaded ones.
+const fontsDir = resolve(DIST, 'fonts');
+const fontPaths = existsSync(fontsDir)
+  ? readdirSync(fontsDir)
+      .filter((name) => name.endsWith('.woff2'))
+      .map((name) => resolve(fontsDir, name))
+  : [];
+if (fontPaths.length === 0) {
+  console.error(`No fonts found in ${fontsDir}; the font budget cannot be checked.`);
+  process.exit(1);
+}
 
 const otherJsPaths = allAssetJs.filter((p) => !initialJsPaths.has(p));
 
@@ -122,11 +130,7 @@ for (const filePath of [...cssPaths].sort()) {
   });
 }
 
-for (const filePath of [...fontPaths].sort()) {
-  if (!existsSync(filePath)) {
-    failures.push(`Missing referenced font asset: ${filePath}`);
-    continue;
-  }
+for (const filePath of fontPaths.sort()) {
   const { raw, gz } = measureFile(filePath);
   fontsRawTotal += raw;
   rows.push({
@@ -138,10 +142,12 @@ for (const filePath of [...fontPaths].sort()) {
   });
 }
 
+let lazyChunkOver = false;
 for (const filePath of otherJsPaths) {
   const { raw, gz } = measureFile(filePath);
   const ok = gz <= LIMITS.otherJsGzBytes;
   if (!ok) {
+    lazyChunkOver = true;
     failures.push(
       `${filePath.slice(DIST.length + 1).replace(/\\/g, '/')} is ${fmtKb(gz)} gz (limit ${fmtKb(LIMITS.otherJsGzBytes)} gz)`,
     );
@@ -165,7 +171,7 @@ if (cssGzTotal > LIMITS.cssGzBytes) {
 }
 if (fontsRawTotal > LIMITS.fontsRawBytes) {
   failures.push(
-    `Font preload total is ${fmtKb(fontsRawTotal)} raw (limit ${fmtKb(LIMITS.fontsRawBytes)} raw)`,
+    `Font total is ${fmtKb(fontsRawTotal)} raw (limit ${fmtKb(LIMITS.fontsRawBytes)} raw)`,
   );
 }
 
@@ -192,7 +198,7 @@ console.log(
   `Fonts (raw):      ${fmtKb(fontsRawTotal)} / ${fmtKb(LIMITS.fontsRawBytes)} -> ${fontsRawTotal <= LIMITS.fontsRawBytes ? 'PASS' : 'OVER'}`,
 );
 console.log(
-  `Lazy JS chunks:   max ${fmtKb(Math.max(0, ...otherJsPaths.map((p) => measureFile(p).gz)))} / ${fmtKb(LIMITS.otherJsGzBytes)} -> ${failures.some((f) => f.includes('assets/')) ? 'OVER' : 'PASS'}`,
+  `Lazy JS chunks:   max ${fmtKb(Math.max(0, ...otherJsPaths.map((p) => measureFile(p).gz)))} / ${fmtKb(LIMITS.otherJsGzBytes)} -> ${lazyChunkOver ? 'OVER' : 'PASS'}`,
 );
 
 if (failures.length > 0) {

@@ -10,6 +10,11 @@ const ROOT = resolve(__dirname, '../..');
 const DIST = resolve(ROOT, 'frontend/dist');
 const LH_ROOT = resolve(ROOT, 'test-results/lighthouse/node_modules');
 const MIN_SCORE = 80;
+// The landing page has a higher performance bar.
+const MIN_SCORES = { '/': { performance: 85 } };
+const RUNS = 3;
+const minFor = (route, category) => MIN_SCORES[route]?.[category] ?? MIN_SCORE;
+const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 const ROUTES = ['/', '/help', '/login'];
 const CATEGORIES = ['performance', 'accessibility', 'best-practices', 'seo'];
 
@@ -61,7 +66,9 @@ const server = createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://127.0.0.1');
   if (url.pathname === '/api/v1/auth/refresh' && req.method === 'POST') {
     res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ success: false, error: { code: 'UNAUTHORIZED', message: 'Visitor' } }));
+    res.end(
+      JSON.stringify({ success: false, error: { code: 'UNAUTHORIZED', message: 'Visitor' } }),
+    );
     return;
   }
   if (url.pathname.startsWith('/api/') || url.pathname === '/api') {
@@ -108,18 +115,21 @@ let failed = false;
 
 try {
   for (const route of ROUTES) {
-    const runnerResult = await lighthouse(`${origin}${route}`, {
-      port: chrome.port,
-      logLevel: 'error',
-      output: 'json',
-      onlyCategories: CATEGORIES,
-    });
-    const cats = runnerResult?.lhr?.categories ?? {};
+    const runs = [];
+    for (let run = 0; run < RUNS; run += 1) {
+      const runnerResult = await lighthouse(`${origin}${route}`, {
+        port: chrome.port,
+        logLevel: 'error',
+        output: 'json',
+        onlyCategories: CATEGORIES,
+      });
+      runs.push(runnerResult?.lhr?.categories ?? {});
+    }
     const scores = {};
     for (const cat of CATEGORIES) {
-      const score = Math.round((cats[cat]?.score ?? 0) * 100);
+      const score = median(runs.map((cats) => Math.round((cats[cat]?.score ?? 0) * 100)));
       scores[cat] = score;
-      if (score < MIN_SCORE) failed = true;
+      if (score < minFor(route, cat)) failed = true;
     }
     results.push({ route, ...scores });
   }
@@ -128,17 +138,19 @@ try {
   await new Promise((resolveClose) => server.close(() => resolveClose()));
 }
 
-console.log('=== Lighthouse Mobile Scores (min ' + MIN_SCORE + ') ===');
+console.log(
+  `=== Lighthouse Mobile Scores (median of ${RUNS}; min ${MIN_SCORE}, / performance ${minFor('/', 'performance')}) ===`,
+);
 console.log('Route  | Perf | A11y | Best | SEO  | Status');
 console.log('-------|------|------|------|------|-------');
 for (const row of results) {
-  const ok = CATEGORIES.every((c) => row[c] >= MIN_SCORE);
+  const ok = CATEGORIES.every((c) => row[c] >= minFor(row.route, c));
   console.log(
     `${row.route.padEnd(6)} | ${String(row.performance).padStart(4)} | ${String(row.accessibility).padStart(4)} | ${String(row['best-practices']).padStart(4)} | ${String(row.seo).padStart(4)} | ${ok ? 'PASS' : 'FAIL'}`,
   );
 }
 
 if (failed) {
-  console.error(`\nOne or more Lighthouse scores fell below ${MIN_SCORE}.`);
+  console.error('\nOne or more Lighthouse scores fell below the minimum.');
   process.exit(1);
 }

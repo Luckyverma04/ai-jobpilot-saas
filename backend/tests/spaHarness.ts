@@ -1,10 +1,12 @@
 import express from 'express';
+import { expect, vi } from 'vitest';
 import { once } from 'node:events';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page, type Response } from 'playwright';
 import { createApp } from '../src/app.js';
 import { env } from '../src/config/env.js';
+import { deliver } from '../src/modules/auth/mail.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 export const FRONTEND_DIST_DIR = resolve(__dirname, '../../frontend/dist');
@@ -79,7 +81,8 @@ export async function watch(page: Page, origin: string): Promise<PageWatcher> {
   const consoleWarnings: ConsoleEntry[] = [];
   const failedResponses: FailedResponse[] = [];
 
-  await page.route('**/*', (route) => {
+  // Routed on the context so popups are blocked too.
+  await page.context().route('**/*', (route) => {
     const url = route.request().url();
     if (url.startsWith(origin + '/') || url.startsWith('data:') || url.startsWith('blob:')) {
       return route.continue();
@@ -143,13 +146,87 @@ export interface OverflowReport {
 
 export async function overflow(page: Page): Promise<OverflowReport> {
   return page.evaluate(() => {
-    const el = document.scrollingElement ?? document.documentElement;
-    const overflowPx = Math.max(0, el.scrollWidth - window.innerWidth);
-    return {
-      scrollWidth: el.scrollWidth,
-      clientWidth: window.innerWidth,
-      overflowPx,
-      hasOverflow: overflowPx > 1,
-    };
+    const { scrollWidth, clientWidth } = document.documentElement;
+    const overflowPx = Math.max(0, scrollWidth - clientWidth);
+    return { scrollWidth, clientWidth, overflowPx, hasOverflow: overflowPx > 1 };
   });
+}
+
+const PASSWORD = 'test-only-password-33d2';
+
+/** The test file must mock `../src/modules/auth/mail.js` so the code can be read back. */
+export async function signupAndVerify(
+  page: Page,
+  email: string,
+  fullName: string,
+): Promise<{ userId: string; headers: { Authorization: string } }> {
+  const signupRes = await page.request.post('/api/v1/auth/signup', {
+    data: {
+      email,
+      fullName,
+      password: PASSWORD,
+      acceptedTerms: true,
+      termsVersion: '2026-12-v1',
+    },
+  });
+  expect(signupRes.status(), `signup failed for ${email}`).toBe(201);
+  const signupJson = await signupRes.json();
+  const userId = signupJson.data.user.id as string;
+  const token = signupJson.data.accessToken as string;
+  const headers = { Authorization: `Bearer ${token}` };
+
+  const call = [...vi.mocked(deliver).mock.calls].reverse().find((c) => c[0] === email);
+  expect(call?.[3], `missing verification code for ${email}`).toBeTruthy();
+
+  const verifyRes = await page.request.post('/api/v1/auth/verify-code', {
+    headers,
+    data: { code: call![3] },
+  });
+  expect(verifyRes.status(), `verify-code failed for ${email}`).toBe(200);
+  return { userId, headers };
+}
+
+export interface AllowList {
+  failedResponse?: (res: FailedResponse) => boolean;
+  consoleError?: (entry: ConsoleEntry) => boolean;
+}
+
+/** No page errors, and no failed responses or console errors beyond the allowed ones. */
+export function assertClean(watcher: PageWatcher, allow: AllowList = {}, label = 'page'): void {
+  expect(watcher.pageerrors, `${label} pageerrors`).toEqual([]);
+  expect(
+    watcher.failedResponses.filter((r) => !allow.failedResponse?.(r)),
+    `${label} unexpected failedResponses`,
+  ).toEqual([]);
+  expect(
+    watcher.consoleErrors.filter((c) => !allow.consoleError?.(c)),
+    `${label} unexpected consoleErrors`,
+  ).toEqual([]);
+}
+
+export interface SmallTarget {
+  target: string;
+  width: number;
+  height: number;
+}
+
+/** Visible controls smaller than `min` CSS pixels. Links inside running text are exempt. */
+export async function smallTargets(page: Page, min = 24): Promise<SmallTarget[]> {
+  return page.evaluate((size) => {
+    const selector =
+      'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="tab"]';
+    const found: { target: string; width: number; height: number }[] = [];
+    for (const el of document.querySelectorAll<HTMLElement>(selector)) {
+      const style = getComputedStyle(el);
+      if (style.visibility === 'hidden' || (el.tagName === 'A' && style.display === 'inline')) {
+        continue;
+      }
+      const { width, height } = el.getBoundingClientRect();
+      // 1px boxes are screen-reader-only controls.
+      if (width <= 1 || height <= 1 || (width >= size && height >= size)) continue;
+      const name = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 40);
+      found.push({ target: `${el.tagName.toLowerCase()} ${name}`.trim(), width, height });
+    }
+    return found;
+  }, min);
 }
