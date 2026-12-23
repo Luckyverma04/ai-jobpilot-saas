@@ -554,8 +554,8 @@ export async function sendDailyGeminiRotationReminder(options?: {
   };
 }
 
-export function startAiNotificationScheduler(): () => void {
-  if (env.NODE_ENV === 'test') return () => {};
+export function startAiNotificationScheduler(disabled = env.DISABLE_SCHEDULED_JOBS): () => void {
+  if (disabled || env.NODE_ENV === 'test') return () => {};
   const runCheck = () => {
     void sendDailyGeminiRotationReminder().catch(() => {
       logger.warn('Daily Gemini reminder check failed');

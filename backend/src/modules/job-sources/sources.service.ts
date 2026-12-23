@@ -651,8 +651,8 @@ async function lockedMaintenanceCycle(
   return lock;
 }
 
-export function startScheduler() {
-  if (!env.ENABLE_JOB_SYNC_SCHEDULER || env.NODE_ENV === 'test') return () => {};
+export function startScheduler(disabled = env.DISABLE_SCHEDULED_JOBS) {
+  if (disabled || !env.ENABLE_JOB_SYNC_SCHEDULER || env.NODE_ENV === 'test') return () => {};
   const intervalMs = Math.max(60_000, Math.min(5 * 60_000, env.JOB_SYNC_INTERVAL_MINUTES * 60_000));
   const warmup = setTimeout(() => {
     void runMaintenanceCycle().catch(() => logger.warn('Scheduled maintenance cycle failed'));

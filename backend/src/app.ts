@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import { getReadiness } from './modules/health/readiness.js';
 import { limit } from './utils/endpoint.js';
 import cookieParser from 'cookie-parser';
@@ -141,6 +143,59 @@ export function createApp(): express.Express {
   app.get(['/ready', '/api/ready', '/api/v1/ready'], getReadiness);
   app.use('/api/health', healthRouter);
   app.use('/api/v1', apiV1Router);
+
+  if (env.SERVE_FRONTEND) {
+    const candidates = [
+      path.resolve(process.cwd(), 'frontend/dist'),
+      path.resolve(process.cwd(), '../frontend/dist'),
+    ];
+    const distDir = candidates.find((dir) => existsSync(path.join(dir, 'index.html')));
+    if (distDir) {
+      const htmlCsp = [
+        "default-src 'self'",
+        "script-src 'self' 'unsafe-inline'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: https:",
+        "font-src 'self' data:",
+        "connect-src 'self' https://*.ingest.sentry.io https://*.sentry.io",
+        "frame-ancestors 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+      ].join('; ');
+      app.use(
+        '/assets',
+        express.static(path.join(distDir, 'assets'), {
+          fallthrough: true,
+          setHeaders: (res) => {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          },
+        }),
+      );
+      app.use(
+        express.static(distDir, {
+          index: false,
+          setHeaders: (res, filePath) => {
+            if (filePath.endsWith('index.html')) {
+              res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+            }
+          },
+        }),
+      );
+      app.get('*', (req, res, next) => {
+        if (
+          req.path.startsWith('/api/') ||
+          req.path === '/api' ||
+          req.path === '/health' ||
+          req.path === '/ready'
+        ) {
+          return next();
+        }
+        res.setHeader('Content-Security-Policy', htmlCsp);
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        res.sendFile(path.join(distDir, 'index.html'));
+      });
+    }
+  }
 
   app.use(notFoundHandler);
   app.use(errorHandler);

@@ -36,7 +36,7 @@ maintenanceRouter.all(
   endpoint(async (req, res) => {
     authorizeCron(req, res);
     // CRON_SECRET also starts Gmail synchronization, so it must not switch on the job provider sync by itself.
-    if (!env.ENABLE_MAINTENANCE_CRON) return { status: 'DISABLED' };
+    if (env.DISABLE_SCHEDULED_JOBS || !env.ENABLE_MAINTENANCE_CRON) return { status: 'DISABLED' };
     const started = Date.now();
     const cycle = runMaintenanceCycle({ trigger: 'http', deadlineMs: MAINTENANCE_BUDGET_MS, leaseMs: 90_000 });
     // Answer before the platform's hard limit (60 s on Vercel) even if one step overruns, so the
