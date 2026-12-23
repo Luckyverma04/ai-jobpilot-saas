@@ -7,6 +7,7 @@ import type { SignupDto, LoginDto } from '@jobpilot/shared';
 import { logger } from '../../config/logger.js';
 import { AppError } from '../../utils/AppError.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
+import { isDisposableEmail } from '../../utils/disposableEmail.js';
 import { deliver } from './mail.js';
 import { clearLoginFailures, isLoginLocked, recordLoginFailure } from './loginThrottle.js';
 import { recordTerms } from '../profiles/terms.js';
@@ -35,6 +36,8 @@ async function makeToken(tx: Prisma.TransactionClient, userId: string, type: Ver
 const mailFailure = () => logger.warn('Email delivery failed');
 export async function signup(req: Request, input: SignupDto) {
   const { email, password, fullName, termsVersion, aiConsent } = input;
+  if (isDisposableEmail(email))
+    throw new AppError(400, 'EMAIL_NOT_ALLOWED', 'Please use a permanent email address.');
   const passwordHash = await bcrypt.hash(password, 12);
   const { token, result } = await db().$transaction(async (tx) => {
     const user = await tx.user.create({

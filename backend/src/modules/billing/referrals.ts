@@ -3,29 +3,11 @@ import type { ReferralOverviewDto } from '@jobpilot/shared';
 import type { Prisma } from '@prisma/client';
 import { env } from '../../config/env.js';
 import { AppError } from '../../utils/AppError.js';
+import { isDisposableEmail } from '../../utils/disposableEmail.js';
 import { db } from '../auth/session.js';
 import { serial } from '../applications/applications.service.js';
 import { initialize } from '../job-preferences/preferences.service.js';
 import { clawbackBonusCredits, grantBonusCredits } from './ledger.js';
-
-const DISPOSABLE_EMAIL_DOMAINS = new Set([
-  'mailinator.com',
-  'guerrillamail.com',
-  'tempmail.com',
-  'temp-mail.org',
-  '10minutemail.com',
-  'yopmail.com',
-  'trashmail.com',
-  'throwawaymail.com',
-  'dispostable.com',
-  'getnada.com',
-  'fakeinbox.com',
-  'sharklasers.com',
-  'maildrop.cc',
-  'mintemail.com',
-  'emailondeck.com',
-  'burnermail.io',
-]);
 
 export function normalizeEmailCanonical(rawEmail: string): string {
   const clean = rawEmail.trim().toLowerCase();
@@ -38,12 +20,6 @@ export function normalizeEmailCanonical(rawEmail: string): string {
   if (plusIdx > 0) local = local.slice(0, plusIdx);
   if (domain === 'gmail.com') local = local.replace(/\./g, '');
   return `${local}@${domain}`;
-}
-
-export function isDisposableEmail(rawEmail: string): boolean {
-  const at = rawEmail.trim().toLowerCase().lastIndexOf('@');
-  if (at < 0) return false;
-  return DISPOSABLE_EMAIL_DOMAINS.has(rawEmail.trim().toLowerCase().slice(at + 1));
 }
 
 export function hashAbuseSignal(value: string | null | undefined): string | null {
