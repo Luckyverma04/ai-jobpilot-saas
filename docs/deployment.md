@@ -288,6 +288,8 @@ Migration `20261227090000_phase26_career_agent` is additive only: new enums (`Ag
 
 ## Phase 27 — Advanced Interview Preparation
 
+Migration `20270102090000_phase31d_system_alert` is additive only (one table, `SystemAlert`). Deploy order and the optional monitoring variables are in [monitoring.md](monitoring.md).
+
 Migration `20261228090000_phase27_interview_prep` is additive only: new enum `InterviewEventType`, new tables (`InterviewReviewItem`, `InterviewEvent`, `InterviewReadinessSnapshot`), and nullable/defaulted columns on `InterviewSession` (`difficultyPath`, `persona`), `InterviewTurn` (`difficulty`), and `InterviewEvaluation` (`starAnalysis`, `depthAnalysis`). Apply it (`prisma migrate deploy`) and regenerate Prisma before serving the extended interview endpoints.
 
 - All interview AI endpoints (`generateQuestionSet`, `createOrUpdateProjectDeepDive`, `evaluateSessionTurn`, `evaluateQuestionBankAnswer`, `analyzeStar`) reserve credits upfront via `reserveCredits` / `settleCredits` / `releaseCredits` (`controls.ts#reserveInterviewAi`), skipping external AI calls when credits are exhausted and refunding credits on failures or invalid AI JSON.
