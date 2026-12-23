@@ -33,6 +33,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - run: npm run check:secrets
       - run: npm install -g npm@11.21.3
       - run: npm ci --include=dev
       - run: cd backend && npx playwright install --with-deps chromium
@@ -57,6 +58,7 @@ jobs:
       - run: cd backend && node check-migrations.mjs
       - run: npm run prisma:generate
       - run: npm run typecheck
+      - run: npm run lint
       - run: npm run build
       - run: npm run test
       - run: npm run load:smoke
