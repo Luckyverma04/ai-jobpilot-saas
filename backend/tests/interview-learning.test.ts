@@ -388,6 +388,37 @@ it("shares provider capacity across simultaneous free and premium reservations",
   );
   expect(attempts.filter((a) => a.allowed)).toHaveLength(2);
 });
+
+it("rate-limits POST /interview/roadmap/remind per user instead of across shared IPs", async () => {
+  env.ENABLE_INTERVIEW_PREP = true;
+  const a = (await signup("remind-a@example.org")).body.data;
+  const b = (await signup("remind-b@example.org")).body.data;
+  await db.user.updateMany({
+    where: { id: { in: [a.user.id, b.user.id] } },
+    data: { emailVerified: true },
+  });
+
+  for (let i = 0; i < 30; i += 1) {
+    await api
+      .post("/api/v1/interview/roadmap/remind")
+      .set("Authorization", "Bearer " + a.accessToken)
+      .send({})
+      .expect(200);
+  }
+
+  await api
+    .post("/api/v1/interview/roadmap/remind")
+    .set("Authorization", "Bearer " + b.accessToken)
+    .send({})
+    .expect(200);
+
+  await api
+    .post("/api/v1/interview/roadmap/remind")
+    .set("Authorization", "Bearer " + a.accessToken)
+    .send({})
+    .expect(429);
+}, 30000);
+
 it.runIf(process.env.INTERVIEW_BROWSER === "1")(
   "Playwright production build, verified API and persisted practice on desktop and mobile",
   async () => {

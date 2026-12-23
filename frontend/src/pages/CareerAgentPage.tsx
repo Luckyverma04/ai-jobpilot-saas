@@ -538,7 +538,10 @@ export function CareerAgentPage() {
             )}
 
             {(!messagesQuery.data?.items.length || !activeConversationId) && !messagesQuery.isLoading && (
-              <div className="mb-4 space-y-3 rounded-xl border border-border bg-muted/30 p-4">
+              <div
+                data-state={activeConversationId ? undefined : 'empty'}
+                className="mb-4 space-y-3 rounded-xl border border-border bg-muted/30 p-4"
+              >
                 <p className="text-sm font-medium text-foreground">
                   Start with a question based on your current workspace:
                 </p>

@@ -694,8 +694,8 @@ export function DashboardPage() {
               aria-label="Dashboard actions & export"
               onClick={() => setToolsOpen(true)}
             >
-              <SlidersHorizontal size={14} />
-              Tools
+              <SlidersHorizontal size={14} aria-hidden="true" />
+              Actions
             </Button>
           </div>
         }

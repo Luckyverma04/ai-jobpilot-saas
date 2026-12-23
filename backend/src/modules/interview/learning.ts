@@ -281,7 +281,7 @@ learning.patch(
 );
 learning.post(
   '/roadmap/remind',
-  limit(30),
+  limit(30, false, { keyGenerator: (req) => actor(req).id }),
   endpoint(async (req) => {
     const userId = actor(req).id;
     return db().$transaction(async (tx) => {

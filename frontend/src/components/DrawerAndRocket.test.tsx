@@ -207,6 +207,58 @@ describe('InterviewSubNav drawer & primary strip', () => {
     for (const link of modules('Prepare modules').getAllByRole('link'))
       expect(within(link).queryByText(/^(Prepare|Practice|Progress)$/)).toBeNull();
   });
+
+  it('sends POST /interview/roadmap/remind at most once per hour per user and tolerates 429', async () => {
+    signIn();
+    let remindCalls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/interview/features')) {
+          return jsonResponse({
+            prepEnabled: true,
+            aiEnabled: true,
+            ragEnabled: true,
+            voiceEnabled: false,
+            codingEnabled: true,
+            maxQuestions: 5,
+            maxAnswerLength: 4000,
+            maxSessionMinutes: 30,
+          });
+        }
+        if (url.endsWith('/interview/roadmap/remind')) {
+          remindCalls += 1;
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                success: false,
+                error: { code: 'RATE_LIMITED', message: 'Slow down' },
+              }),
+              { status: 429, headers: { 'Content-Type': 'application/json' } },
+            ),
+          );
+        }
+        return jsonResponse({});
+      }),
+    );
+
+    const first = renderWithClient(<InterviewSubNav />);
+    await waitFor(() => expect(remindCalls).toBe(1));
+    expect(screen.getByRole('button', { name: 'Open Interview Prep menu' })).toBeInTheDocument();
+    first.unmount();
+
+    const second = renderWithClient(<InterviewSubNav />);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Open Interview Prep menu' })).toBeInTheDocument(),
+    );
+    expect(remindCalls).toBe(1);
+    second.unmount();
+
+    localStorage.setItem('study-reminder:' + userId, String(Date.now() - 3_600_001));
+    renderWithClient(<InterviewSubNav />);
+    await waitFor(() => expect(remindCalls).toBe(2));
+  });
 });
 
 describe('RocketLaunch & login integration', () => {

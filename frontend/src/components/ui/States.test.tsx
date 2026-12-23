@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { axeViolations } from '@/test/axe';
 import { EmptyState, ErrorState, PageError, PageLoading } from './States';
 
 describe('shared page states', () => {
@@ -40,5 +41,19 @@ describe('shared page states', () => {
     render(<PageError title="Page unavailable" message="Try later." onRetry={() => {}} />);
     expect(screen.getByRole('heading', { level: 1, name: 'Page unavailable' })).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Try later.');
+  });
+
+  it('has zero WCAG A/AA violations across all shared states', async () => {
+    const { container } = render(
+      <main>
+        <PageLoading label="Loading data" />
+        <EmptyState title="Nothing here yet" action={<button type="button">Add one</button>}>
+          Start by adding an item.
+        </EmptyState>
+        <ErrorState error={new Error('Server down')} onRetry={() => {}} />
+        <PageError title="Page unavailable" message="Try later." onRetry={() => {}} />
+      </main>,
+    );
+    expect(await axeViolations(container)).toEqual([]);
   });
 });

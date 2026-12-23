@@ -108,7 +108,7 @@ export function PracticePreferences() {
           <input name="reminders" defaultChecked={value.reminders} type="checkbox" /> Study
           reminders
         </label>
-        <button className="text-indigo-700 underline">Save defaults</button>
+        <button className="text-indigo-700 underline dark:text-indigo-300">Save defaults</button>
       </form>
       <p role="status">{notice}</p>
       <form
@@ -126,7 +126,7 @@ export function PracticePreferences() {
           Remove coding and design attempts before (UTC){' '}
           <input required name="before" type="date" />
         </label>
-        <button className="text-red-700 underline" disabled={clear.isPending}>
+        <button className="text-red-700 underline dark:text-red-300" disabled={clear.isPending}>
           {clear.isPending ? 'Deleting…' : 'Delete older attempts'}
         </button>
       </form>

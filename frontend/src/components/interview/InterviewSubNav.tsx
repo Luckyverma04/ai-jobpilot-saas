@@ -129,18 +129,36 @@ export function InterviewSubNav({
   }, [user?.id]);
   const canLoad = !!(user?.emailVerified && features?.prepEnabled);
 
-  // A visit checks due tasks once, without a timer or a background worker.
+  // Check due study tasks at most once per hour per browser & user, and never fail the page on 429.
+  const remindKey = user?.id ? 'study-reminder:' + user.id : null;
+  let remindFresh = false;
+  try {
+    remindFresh =
+      !!remindKey && Date.now() - Number(localStorage.getItem(remindKey) ?? 0) < 3_600_000;
+  } catch {
+    remindFresh = false;
+  }
   useQuery({
     queryKey: ['study-reminder', user?.id],
-    enabled: canLoad && !sidebarClose,
+    enabled: canLoad && !sidebarClose && !!remindKey && !remindFresh,
     retry: false,
     staleTime: 3_600_000,
     refetchOnWindowFocus: false,
     queryFn: async () => {
-      const result = await authorized('/interview/roadmap/remind', 'POST', {});
-      if (result && typeof result === 'object' && 'sent' in result && result.sent)
-        void qc.invalidateQueries({ queryKey: ['notifications', user?.id] });
-      return true;
+      try {
+        localStorage.setItem(remindKey!, String(Date.now()));
+      } catch {
+        // Ignore storage write errors in restricted contexts.
+      }
+      try {
+        const result = await authorized('/interview/roadmap/remind', 'POST', {});
+        if (result && typeof result === 'object' && 'sent' in result && result.sent) {
+          void qc.invalidateQueries({ queryKey: ['notifications', user?.id] });
+        }
+        return true;
+      } catch {
+        return false;
+      }
     },
   });
 
@@ -395,14 +413,12 @@ export function InterviewSubNav({
             aria-haspopup="dialog"
             aria-keyshortcuts="Alt+i"
             aria-label="Open Interview Prep menu"
+            title="Open Interview Prep menu (Alt+I)"
             onClick={() => setDrawerOpen(true)}
             className="shrink-0 gap-1.5"
           >
-            <Menu className="h-4 w-4" />
-            <span>Studio</span>
-            <kbd className="hidden rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-foreground sm:inline">
-              Alt+I
-            </kbd>
+            <Menu className="h-4 w-4" aria-hidden="true" />
+            <span>Prep menu</span>
           </Button>
         </nav>
       )}

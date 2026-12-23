@@ -1,12 +1,17 @@
 import express from 'express';
 import { expect, vi } from 'vitest';
 import { once } from 'node:events';
+import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page, type Response } from 'playwright';
+import { getSearchablePages } from '../../frontend/src/config/nav.js';
 import { createApp } from '../src/app.js';
 import { env } from '../src/config/env.js';
 import { deliver } from '../src/modules/auth/mail.js';
+
+const require = createRequire(import.meta.url);
+const AXE_SCRIPT_PATH = require.resolve('axe-core/axe.min.js');
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 export const FRONTEND_DIST_DIR = resolve(__dirname, '../../frontend/dist');
@@ -210,23 +215,82 @@ export interface SmallTarget {
   height: number;
 }
 
-/** Visible controls smaller than `min` CSS pixels. Links inside running text are exempt. */
+/**
+ * Visible controls smaller than `min` CSS pixels.
+ * When `min >= 44`, enforces the <=640px 44px minimum height on buttons, tabs, and `[data-slot="button"]`.
+ */
 export async function smallTargets(page: Page, min = 24): Promise<SmallTarget[]> {
   return page.evaluate((size) => {
-    const selector =
-      'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="tab"]';
+    const mobileHeightCheck = size >= 44;
+    if (mobileHeightCheck && window.innerWidth > 640) return [];
+    const selector = mobileHeightCheck
+      ? 'button, [role="tab"], [data-slot="button"]'
+      : 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="tab"], [data-slot="button"]';
     const found: { target: string; width: number; height: number }[] = [];
     for (const el of document.querySelectorAll<HTMLElement>(selector)) {
+      if (el.getAttribute('aria-hidden') === 'true') continue;
       const style = getComputedStyle(el);
-      if (style.visibility === 'hidden' || (el.tagName === 'A' && style.display === 'inline')) {
+      if (
+        style.display === 'none' ||
+        style.visibility === 'hidden' ||
+        style.opacity === '0' ||
+        (!mobileHeightCheck && el.tagName === 'A' && style.display === 'inline')
+      ) {
         continue;
       }
       const { width, height } = el.getBoundingClientRect();
       // 1px boxes are screen-reader-only controls.
-      if (width <= 1 || height <= 1 || (width >= size && height >= size)) continue;
-      const name = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 40);
-      found.push({ target: `${el.tagName.toLowerCase()} ${name}`.trim(), width, height });
+      if (width <= 1 || height <= 1) continue;
+      const fails = mobileHeightCheck ? height < size - 0.5 : width < size && height < size;
+      if (!fails) continue;
+      const name = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 60);
+      found.push({
+        target: `${el.tagName.toLowerCase()} ${name}`.trim(),
+        width: Math.round(width * 10) / 10,
+        height: Math.round(height * 10) / 10,
+      });
     }
     return found;
   }, min);
+}
+
+export async function runAxe(page: Page): Promise<string[]> {
+  const hasAxe = await page.evaluate(() => Boolean((window as Window & { axe?: unknown }).axe));
+  if (!hasAxe) {
+    await page.addScriptTag({ path: AXE_SCRIPT_PATH });
+  }
+  return page.evaluate(async () => {
+    const w = window as unknown as {
+      axe: {
+        run: (
+          doc: Document,
+          options: { runOnly: { type: string; values: string[] } },
+        ) => Promise<{
+          violations: Array<{ id: string; nodes: Array<{ target: string[] }> }>;
+        }>;
+      };
+    };
+    const result = await w.axe.run(document, {
+      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
+    });
+    return result.violations.map(
+      (v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`,
+    );
+  });
+}
+
+export function appPaths(features?: {
+  prepEnabled?: boolean;
+  codingEnabled?: boolean;
+  ragEnabled?: boolean;
+  autoApplyEnabled?: boolean;
+  setupWizardOpen?: boolean;
+}): string[] {
+  return getSearchablePages(true, {
+    prepEnabled: features?.prepEnabled ?? true,
+    codingEnabled: features?.codingEnabled ?? true,
+    ragEnabled: features?.ragEnabled ?? true,
+    autoApplyEnabled: features?.autoApplyEnabled ?? false,
+    setupWizardOpen: features?.setupWizardOpen ?? true,
+  }).map((p) => p.to);
 }

@@ -1,9 +1,6 @@
 export function Brand({ compact = false }: { compact?: boolean }) {
   return (
-    <span
-      className="inline-flex shrink-0 items-center gap-2.5 whitespace-nowrap"
-      aria-label="AI JobPilot"
-    >
+    <span className="inline-flex shrink-0 items-center gap-2.5 whitespace-nowrap">
       <svg width="36" height="36" viewBox="0 0 40 40" fill="none" aria-hidden="true">
         <defs>
           <linearGradient id="jp-mark" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
@@ -23,7 +20,9 @@ export function Brand({ compact = false }: { compact?: boolean }) {
         <path fill="var(--primary-foreground)" d="M8 19 33 8 24 33l-4-10 8-10-11 8z" />
         <circle cx="33" cy="8" r="2.6" fill="var(--marker)" />
       </svg>
-      {!compact && (
+      {compact ? (
+        <span className="sr-only">AI JobPilot</span>
+      ) : (
         <span className="font-display text-[1.15rem] font-bold tracking-[-0.03em] text-foreground">
           AI JobPilot
         </span>

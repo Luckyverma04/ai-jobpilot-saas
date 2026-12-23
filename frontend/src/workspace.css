@@ -601,7 +601,7 @@
  .tool-drawer-trigger{box-shadow:var(--panel-shadow)}
  :is(button,a,input,summary,select,textarea,[tabindex]):focus-visible{outline:2px solid var(--ring);outline-offset:3px}
  @media(max-width:640px){
-  :is(.pilot-workspace,.access,.field-guide) :is(button,input:not([type=checkbox],[type=radio]),select,.field,nav a,[role=tab]){min-height:44px}
+  :is(.pilot-workspace,.access,.field-guide) :is(button,input:not([type=checkbox],[type=radio]),select,.field,nav a,[role=tab],[data-slot=button]){min-height:44px}
   .pilot-workspace button:has(>svg:only-child){min-width:44px}
   .pilot-workspace header{gap:.25rem;padding-inline:.5rem}
   .pilot-workspace header>div{gap:.25rem}

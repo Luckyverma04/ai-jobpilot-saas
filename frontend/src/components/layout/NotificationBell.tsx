@@ -187,7 +187,7 @@ export function NotificationBell() {
                   }
                 />
               ) : (
-                <span className="block text-xs font-semibold text-indigo-700">
+                <span className="block text-xs font-semibold text-indigo-700 dark:text-indigo-300">
                   {history(n.title)
                     ? 'Open practice history'
                     : n.title === reminderTitle

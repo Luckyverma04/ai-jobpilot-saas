@@ -384,7 +384,7 @@
     max-width: 100%;
     white-space: normal;
     height: auto;
-    min-height: 2.5rem;
+    min-height: 2.75rem;
   }
   .pilot-workspace main :is(article, section) {
     min-width: 0;
