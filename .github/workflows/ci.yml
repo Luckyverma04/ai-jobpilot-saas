@@ -59,7 +59,10 @@ jobs:
       - run: npm run prisma:generate
       - run: npm run typecheck
       - run: npm run lint
+      # The job runs with NODE_ENV=test; build like Vercel does so the bundle budget sees the real app.
       - run: npm run build
+        env:
+          NODE_ENV: production
       - run: npm run check:bundle
       - run: npm run test
       - run: npm run load:smoke
