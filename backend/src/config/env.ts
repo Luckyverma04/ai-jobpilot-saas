@@ -148,6 +148,12 @@ const envSchema = z
     REFERRAL_HOLD_DAYS: intFlag(0, 60, 7),
     GST_RATE_BPS: intFlag(0, 5000, 1800),
     INVOICE_PREFIX: z.string().trim().min(1).max(12).default('JP'),
+    BUSINESS_GSTIN: optionalString
+      .transform((value) => value?.toUpperCase())
+      .refine((v) => v === undefined || /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(v), {
+        message: 'BUSINESS_GSTIN must be a 15-character GSTIN, or empty',
+      }),
+    BUSINESS_LEGAL_NAME: optionalString,
     DUNNING_GRACE_DAYS: intFlag(1, 30, 3),
     USD_TO_INR_PAISE: intFlag(1000, 50000, 8500),
     STRIPE_SECRET_KEY: optionalString,

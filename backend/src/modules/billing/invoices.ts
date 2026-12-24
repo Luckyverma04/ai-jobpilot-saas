@@ -114,6 +114,8 @@ function serializeInvoice(
       createdAt: cn.createdAt.toISOString(),
     })),
     createdAt: row.createdAt.toISOString(),
+    ...(env.BUSINESS_LEGAL_NAME ? { businessLegalName: env.BUSINESS_LEGAL_NAME } : {}),
+    ...(env.BUSINESS_GSTIN ? { businessGstin: env.BUSINESS_GSTIN } : {}),
   };
 }
 

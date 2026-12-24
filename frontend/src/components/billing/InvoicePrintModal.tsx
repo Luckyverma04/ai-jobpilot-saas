@@ -39,6 +39,12 @@ export function InvoicePrintModal({
               Issued {new Date(invoice.createdAt).toLocaleString()}
               {invoice.provider ? ` · ${invoice.provider}` : ''}
             </p>
+            {invoice.businessLegalName && (
+              <p className="mt-1 text-sm font-medium">{invoice.businessLegalName}</p>
+            )}
+            {invoice.businessGstin && (
+              <p className="text-xs text-muted-foreground">GSTIN: {invoice.businessGstin}</p>
+            )}
           </div>
           <div className="flex items-center gap-2 print:hidden">
             <Badge variant={invoice.status === 'PAID' ? 'success' : 'outline'}>
