@@ -20,6 +20,7 @@ export const EXPORT_EXCLUDED_FIELDS: readonly string[] = [
   'storageKey', // internal file paths
   'screenshotKey',
   'grantedByAdminId', // another person's id
+  'decidedByAdminId',
   'approvedById',
 ];
 export const isExportable = (field: string) =>

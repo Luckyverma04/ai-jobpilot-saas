@@ -67,6 +67,8 @@ model User {
 
   invoices           Invoice[]
   creditNotes        CreditNote[]
+  refundRequests     RefundRequest[]     @relation("RefundRequestUser")
+  refundDecisions    RefundRequest[]     @relation("RefundRequestAdmin")
   referralCode       ReferralCode?
   referralsSent      Referral[]          @relation("Referrer")
   referralReceived   Referral?           @relation("Referee")
@@ -1917,6 +1919,7 @@ model Invoice {
   createdAt            DateTime     @default(now())
   updatedAt            DateTime     @updatedAt
   creditNotes          CreditNote[]
+  refundRequest        RefundRequest?
 
   @@index([userId, createdAt])
   @@index([providerPaymentId])
@@ -1955,6 +1958,29 @@ model PlanPrice {
   updatedAt        DateTime @updatedAt
 
   @@unique([planCode, billingInterval])
+}
+
+model RefundRequest {
+  id                String    @id @default(uuid()) @db.Uuid
+  userId            String    @db.Uuid
+  user              User      @relation("RefundRequestUser", fields: [userId], references: [id], onDelete: Cascade)
+  invoiceId         String    @unique @db.Uuid
+  invoice           Invoice   @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  reason            String    @db.Text
+  status            String    @default("REQUESTED") @db.VarChar(24)
+  amountPaise       Int
+  providerPaymentId String?   @db.VarChar(128)
+  providerRefundId  String?   @unique @db.VarChar(128)
+  adminNote         String?   @db.Text
+  decidedByAdminId  String?   @db.Uuid
+  decidedByAdmin    User?     @relation("RefundRequestAdmin", fields: [decidedByAdminId], references: [id], onDelete: SetNull)
+  decidedAt         DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([providerPaymentId])
 }
 
 model ReferralCode {

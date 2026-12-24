@@ -4,6 +4,7 @@ import { z } from 'zod';
 import {
   AccessSchema,
   AdminCreateCouponSchema,
+  AdminDecideRefundRequestSchema,
   AdminJobReportActionSchema,
   AdminJobReportQuerySchema,
   AdminQuerySchema,
@@ -52,6 +53,7 @@ import { getReconciliationReport } from '../billing/invoices.js';
 import { getAdminCostPerUserAnalytics } from '../billing/analytics.js';
 import { createAdminCoupon, listAdminCoupons } from '../billing/coupons.js';
 import { listAdminPlanPrices, updateAdminPlanPrice } from '../billing/planPrices.js';
+import { adminDecideRefundRequest, adminListRefundRequests } from '../billing/refunds.js';
 import { endpoint } from '../../utils/endpoint.js';
 import { ingestionRouter } from '../ingestion/ingestion.routes.js';
 import { listReports, resolveReport } from '../jobs/reports.js';
@@ -563,6 +565,25 @@ adminRouter.patch(
   endpoint(async (req) =>
     updateAdminPlanPrice(actor(req).id, AdminUpdatePlanPriceSchema.parse(req.body)),
   ),
+);
+
+adminRouter.get(
+  '/billing/refund-requests',
+  endpoint(async (req) => {
+    const query = z
+      .strictObject({ status: z.string().trim().optional() })
+      .parse(req.query);
+    return adminListRefundRequests(query.status);
+  }),
+);
+
+adminRouter.post(
+  '/billing/refund-requests/:id/decide',
+  endpoint(async (req) => {
+    const id = z.string().uuid().parse(req.params.id);
+    const body = AdminDecideRefundRequestSchema.parse(req.body);
+    return adminDecideRefundRequest(actor(req).id, id, body);
+  }),
 );
 
 adminRouter.get(

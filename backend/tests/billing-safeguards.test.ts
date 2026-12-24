@@ -207,14 +207,21 @@ it('schedules cancellation at period end idempotently for the caller only', asyn
   });
   expect(await db.billingEvent.count({ where: { userId: other.userId, kind: 'CANCEL_REQUESTED' } })).toBe(0);
 });
-it('rejects cancellation for free, complimentary and Razorpay plans and surfaces Stripe failures', async () => {
+it('rejects cancellation for free, complimentary and Job Sprint plans, cancels Razorpay order/subscription plans, and surfaces gateway failures', async () => {
   env.STRIPE_SECRET_KEY = 'sk_test_fixture';
+  env.RAZORPAY_KEY_ID = 'rzp_test_fixture';
+  env.RAZORPAY_KEY_SECRET = 'rzp_secret_fixture';
   const gateway = vi.fn();
   vi.stubGlobal('fetch', gateway);
   for (const overrides of [
     {},
     { ...stripeSub('sub_comp_2'), complimentary: true },
-    { planCode: 'PRO', provider: 'RAZORPAY', providerSubscriptionId: null },
+    {
+      planCode: 'PRO',
+      provider: 'RAZORPAY',
+      providerSubscriptionId: null,
+      billingInterval: 'SPRINT',
+    },
   ]) {
     const { token } = await account(overrides);
     expect(
@@ -223,6 +230,43 @@ it('rejects cancellation for free, complimentary and Razorpay plans and surfaces
     ).toBe('NO_CANCELABLE_SUBSCRIPTION');
   }
   expect(gateway).not.toHaveBeenCalled();
+
+  // Order-based Razorpay monthly plan stops renewal without calling external subscription API
+  const rzpOrderUser = await account({
+    planCode: 'PRO',
+    provider: 'RAZORPAY',
+    providerSubscriptionId: null,
+    billingInterval: 'MONTHLY',
+    currentPeriodEnd: new Date(Date.now() + 15 * 86_400_000),
+  });
+  const rzpOrderRes = await api
+    .post(billing + 'cancel')
+    .set('Authorization', rzpOrderUser.token)
+    .send({})
+    .expect(200);
+  expect(rzpOrderRes.body.data.cancelAtPeriodEnd).toBe(true);
+  expect(gateway).not.toHaveBeenCalled();
+
+  // Recurring Razorpay subscription calls cancel_at_cycle_end: 1
+  const rzpSubUser = await account({
+    planCode: 'PRO',
+    provider: 'RAZORPAY',
+    providerSubscriptionId: 'sub_rzp_safeguard_1',
+    billingInterval: 'MONTHLY',
+    currentPeriodEnd: new Date(Date.now() + 20 * 86_400_000),
+  });
+  const rzpEnd = Math.floor(Date.now() / 1000) + 20 * 86_400;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ id: 'sub_rzp_safeguard_1', current_end: rzpEnd })),
+  );
+  const rzpSubRes = await api
+    .post(billing + 'cancel')
+    .set('Authorization', rzpSubUser.token)
+    .send({})
+    .expect(200);
+  expect(rzpSubRes.body.data.cancelAtPeriodEnd).toBe(true);
+
   const { token, userId } = await account(stripeSub('sub_cancel_fail'));
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({}, { status: 500 })));
   const res = await api.post(billing + 'cancel').set('Authorization', token).send({}).expect(502);

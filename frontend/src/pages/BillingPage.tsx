@@ -7,6 +7,7 @@ import {
   GST_RATE_BPS,
   InvoiceDtoSchema,
   JOB_SPRINT_PAISE,
+  LEGAL,
   PLAN_RANK,
   PlanCode,
   YEARLY_DISCOUNT_LABEL,
@@ -23,7 +24,7 @@ import { Loader } from '@/components/ui/Loader';
 import { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { authorized, useSession } from '@/api/client';
-import { cancelSubscription } from '@/api/billing';
+import { cancelSubscription, createRefundRequest, listRefundRequests } from '@/api/billing';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { AlertTriangle, Check, Coins, FileText, Gauge, Printer, ReceiptText, Tag, WalletCards } from 'lucide-react';
@@ -215,6 +216,8 @@ export default function BillingPage() {
   const [couponCodeInput, setCouponCodeInput] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState<CouponValidateResponseDto | null>(null);
   const [selectedInvoice, setSelectedInvoice] = useState<InvoiceDto | null>(null);
+  const [refundInvoiceId, setRefundInvoiceId] = useState<string | null>(null);
+  const [refundReason, setRefundReason] = useState('');
   const [pending, setPending] = useState<Action>();
   const [ledgerOpen, setLedgerOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -227,6 +230,25 @@ export default function BillingPage() {
       const raw = await authorized('/billing/invoices');
       const parsed = InvoiceDtoSchema.array().safeParse(raw);
       return parsed.success ? parsed.data : [];
+    },
+  });
+
+  const refundRequestsQuery = useQuery({
+    queryKey: ['billing', user?.id, 'refund-requests'],
+    enabled: Boolean(user?.id),
+    retry: false,
+    queryFn: listRefundRequests,
+  });
+
+  const requestRefund = useMutation({
+    mutationFn: createRefundRequest,
+    onSuccess: async () => {
+      setRefundInvoiceId(null);
+      setRefundReason('');
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['billing', user?.id, 'refund-requests'] }),
+        client.invalidateQueries({ queryKey: ['billing', user?.id, 'invoices'] }),
+      ]);
     },
   });
 
@@ -326,6 +348,15 @@ export default function BillingPage() {
       await client.invalidateQueries({ queryKey: key });
     },
   });
+  const undoCancel = useMutation({
+    mutationFn: async () =>
+      BillingOverviewSchema.parse(await authorized('/billing/cancel-scheduled-change', 'POST', {})),
+    onSuccess: async (next) => {
+      cancel.reset();
+      client.setQueryData(key, next);
+      await client.invalidateQueries({ queryKey: key });
+    },
+  });
   const ask = (action: Action) => {
     mutation.reset();
     setPending(action);
@@ -342,8 +373,18 @@ export default function BillingPage() {
     );
   const { subscription: s, usage: u, sandbox, providers } = data;
   const enabled = sandbox && !mutation.isPending;
+  const scheduledCancel = s.pendingPlanCode === PlanCode.FREE && s.billingInterval !== 'SPRINT';
   const canCancel =
-    s.provider === 'STRIPE' && s.planCode !== 'FREE' && !s.complimentary && s.status === 'ACTIVE';
+    !scheduledCancel &&
+    (s.provider === 'STRIPE' || s.provider === 'RAZORPAY') &&
+    s.planCode !== 'FREE' &&
+    !s.complimentary &&
+    ['ACTIVE', 'PAST_DUE'].includes(s.status) &&
+    s.billingInterval !== 'SPRINT';
+  const scheduledEnd = cancel.data?.currentPeriodEnd ?? s.pendingPlanEffectiveAt ?? s.currentPeriodEnd;
+  const refundByInvoice = new Map((refundRequestsQuery.data ?? []).map((r) => [r.invoiceId, r]));
+  const activeRefundInvoice =
+    refundInvoiceId ? (invoicesQuery.data ?? []).find((inv) => inv.id === refundInvoiceId) ?? null : null;
   const gatewayActive = Boolean(providers?.stripeEnabled || providers?.razorpayEnabled);
   const modeBadge = sandbox
     ? 'Development sandbox'
@@ -476,6 +517,12 @@ export default function BillingPage() {
               Allowance renews {date(s.currentPeriodEnd)}
             </p>
             {s.adminNote && <p className="text-xs text-muted-foreground">{s.adminNote}</p>}
+            {s.billingInterval === 'SPRINT' && s.planCode !== 'FREE' && (
+              <p className="text-xs text-muted-foreground">
+                Job Sprint is a one-time 30-day pass and expires automatically on{' '}
+                {date(s.currentPeriodEnd)}. Nothing to cancel.
+              </p>
+            )}
             {canCancel && !cancel.isSuccess && (
               <div className="space-y-2">
                 {confirmCancel ? (
@@ -519,12 +566,28 @@ export default function BillingPage() {
               </div>
             )}
             {cancel.isError && <p role="alert" className="text-xs">{cancel.error.message}</p>}
-            {cancel.isSuccess && (
-              <p role="status" className="text-xs">
-                Your subscription will end{' '}
-                {cancel.data.currentPeriodEnd ? 'on ' + date(cancel.data.currentPeriodEnd) : 'at the end of the period'}
-                . You will not be charged again.
-              </p>
+            {(cancel.isSuccess || scheduledCancel) && (
+              <div role="status" className="space-y-2 text-xs">
+                <p>
+                  Your subscription will end{' '}
+                  {scheduledEnd ? 'on ' + date(scheduledEnd) : 'at the end of the period'}
+                  . You will not be charged again.
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  loading={undoCancel.isPending}
+                  disabled={undoCancel.isPending}
+                  onClick={() => undoCancel.mutate()}
+                >
+                  Undo cancel
+                </Button>
+                {undoCancel.isError && (
+                  <p role="alert" className="text-xs text-destructive">
+                    {undoCancel.error.message}
+                  </p>
+                )}
+              </div>
             )}
           </div>
           <div className="space-y-3 rounded-xl border bg-card p-5">
@@ -974,38 +1037,142 @@ export default function BillingPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {invoicesQuery.data.map((inv) => (
-                  <tr key={inv.id}>
-                    <td className="py-2.5 pr-3 font-mono text-xs font-semibold">
-                      {inv.invoiceNumber}
-                    </td>
-                    <td className="py-2.5 pr-3">
-                      {inv.planCode} ({inv.billingInterval.toLowerCase()})
-                    </td>
-                    <td className="py-2.5 pr-3 tabular-nums">{formatInrPaise(inv.totalPaise)}</td>
-                    <td className="py-2.5 pr-3">
-                      <Badge variant={inv.status === 'PAID' ? 'success' : 'outline'}>
-                        {inv.status}
-                      </Badge>
-                    </td>
-                    <td className="py-2.5 pr-3 text-xs text-muted-foreground">
-                      {new Date(inv.createdAt).toLocaleDateString()}
-                    </td>
-                    <td className="py-2.5 text-right">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setSelectedInvoice(inv)}
-                      >
-                        <Printer size={13} />
-                        View / Print
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
+                {invoicesQuery.data.map((inv) => {
+                  const refundReq = refundByInvoice.get(inv.id);
+                  const withinWindow =
+                    Date.now() - new Date(inv.createdAt).getTime() <=
+                    LEGAL.refundWindowDays * 86_400_000;
+                  const canRequestRefund =
+                    !refundReq &&
+                    inv.status === 'PAID' &&
+                    inv.provider === 'RAZORPAY' &&
+                    inv.totalPaise > 0 &&
+                    withinWindow;
+                  return (
+                    <tr key={inv.id}>
+                      <td className="py-2.5 pr-3 font-mono text-xs font-semibold">
+                        {inv.invoiceNumber}
+                      </td>
+                      <td className="py-2.5 pr-3">
+                        {inv.planCode} ({inv.billingInterval.toLowerCase()})
+                      </td>
+                      <td className="py-2.5 pr-3 tabular-nums">{formatInrPaise(inv.totalPaise)}</td>
+                      <td className="py-2.5 pr-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge variant={inv.status === 'PAID' ? 'success' : 'outline'}>
+                            {inv.status}
+                          </Badge>
+                          {refundReq && (
+                            <Badge variant="secondary">Refund: {refundReq.status}</Badge>
+                          )}
+                        </div>
+                        {refundReq?.adminNote && (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            Note: {refundReq.adminNote}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-2.5 pr-3 text-xs text-muted-foreground">
+                        {new Date(inv.createdAt).toLocaleDateString()}
+                      </td>
+                      <td className="py-2.5 text-right">
+                        <div className="flex flex-wrap justify-end gap-1.5">
+                          {canRequestRefund && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                requestRefund.reset();
+                                setRefundInvoiceId(inv.id);
+                                setRefundReason('');
+                              }}
+                            >
+                              Request refund
+                            </Button>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setSelectedInvoice(inv)}
+                          >
+                            <Printer size={13} />
+                            View / Print
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
+        )}
+        {activeRefundInvoice && (
+          <form
+            className="space-y-3 rounded-xl border border-border bg-muted/40 p-4 text-sm"
+            onSubmit={(e) => {
+              e.preventDefault();
+              requestRefund.mutate({
+                invoiceId: activeRefundInvoice.id,
+                reason: refundReason,
+              });
+            }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong className="text-foreground">
+                Request refund for {activeRefundInvoice.invoiceNumber} (
+                {formatInrPaise(activeRefundInvoice.totalPaise)})
+              </strong>
+              <span className="text-xs text-muted-foreground">
+                Within {LEGAL.refundWindowDays}-day refund window
+              </span>
+            </div>
+            <label className="block space-y-1 text-xs">
+              <span>Reason for refund</span>
+              <input
+                aria-label="Refund reason"
+                required
+                minLength={5}
+                maxLength={1000}
+                value={refundReason}
+                placeholder="Tell us why you would like a refund (min 5 characters)"
+                className="field w-full"
+                onChange={(e) => setRefundReason(e.target.value)}
+              />
+            </label>
+            {requestRefund.isError && (
+              <p role="alert" className="text-xs text-destructive">
+                {requestRefund.error.message}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="submit"
+                size="sm"
+                loading={requestRefund.isPending}
+                disabled={refundReason.trim().length < 5}
+              >
+                Submit refund request
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={requestRefund.isPending}
+                onClick={() => {
+                  setRefundInvoiceId(null);
+                  setRefundReason('');
+                }}
+              >
+                Cancel
+              </Button>
+            </div>
+          </form>
+        )}
+        {requestRefund.isSuccess && (
+          <p role="status" className="text-xs text-emerald-700 dark:text-emerald-300">
+            Refund request submitted. You will receive an email once an administrator reviews it.
+          </p>
         )}
       </section>
 

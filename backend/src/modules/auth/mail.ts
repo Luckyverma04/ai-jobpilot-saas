@@ -401,11 +401,28 @@ export interface SystemEmailResult {
   ambiguous?: true;
 }
 
+export async function isDailyEmailCapReached(now = new Date()): Promise<boolean> {
+  if (env.EMAIL_DAILY_LIMIT <= 0) return false;
+  try {
+    const db = getPrismaClient();
+    if (!db || typeof db.$queryRaw !== 'function') return false;
+    const dayStr = now.toISOString().slice(0, 10);
+    const rows = await db.$queryRaw<{ total: bigint | number | null }[]>`
+      SELECT COALESCE(SUM("count"), 0) AS total FROM "EmailSendDaily" WHERE "day" = ${dayStr}::date
+    `;
+    const used = Number(rows?.[0]?.total ?? 0);
+    return Number.isFinite(used) && used >= env.EMAIL_DAILY_LIMIT;
+  } catch {
+    return false;
+  }
+}
+
 const pendingMail = new Map<string, Promise<SystemEmailResult>>();
 export async function sendSystemEmail(params: {
   to: string | string[];
   subject: string;
   text: string;
+  respectDailyCap?: boolean;
 }): Promise<SystemEmailResult> {
   const recipients = [
     ...new Set(
@@ -415,6 +432,14 @@ export async function sendSystemEmail(params: {
     ),
   ];
   if (!recipients.length) return { delivered: false, recipients: 0 };
+
+  if (params.respectDailyCap && (await isDailyEmailCapReached())) {
+    logger.warn?.(
+      { recipientCount: recipients.length },
+      'Daily email send cap reached; system email skipped',
+    );
+    return { delivered: false, recipients: 0 };
+  }
 
   const safeSubject = redactMailSecrets(params.subject).replace(/[\r\n]/g, ' ');
   const safeText = redactMailSecrets(params.text);

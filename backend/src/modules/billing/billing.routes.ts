@@ -6,6 +6,7 @@ import {
   ChangePlanSchema,
   CheckoutRequestSchema,
   CouponValidateRequestSchema,
+  CreateRefundRequestSchema,
   GrantCreditsSchema,
   ProrationPreviewRequestSchema,
   VerifyRazorpayPaymentSchema,
@@ -20,6 +21,7 @@ import {
 } from './billing.service.js';
 import { getUsageMeter } from './entitlements.js';
 import { getUserInvoiceDetail, listUserInvoices } from './invoices.js';
+import { createRefundRequest, listUserRefundRequests } from './refunds.js';
 import { applyReferralCode, getReferralOverview } from './referrals.js';
 import { validateCouponForPlan } from './coupons.js';
 import {
@@ -90,6 +92,23 @@ billingRouter.get(
     const invoiceId = z.string().uuid().parse(req.params.invoiceId);
     return getUserInvoiceDetail(actor(req).id, invoiceId);
   }),
+);
+billingRouter.get(
+  '/refund-requests',
+  requireAuth,
+  endpoint(async (req) => {
+    empty.parse(req.query);
+    return listUserRefundRequests(actor(req).id);
+  }),
+);
+billingRouter.post(
+  '/refund-requests',
+  requireAuth,
+  requireVerified,
+  throttle,
+  endpoint(async (req) =>
+    createRefundRequest(actor(req).id, CreateRefundRequestSchema.parse(req.body)),
+  ),
 );
 billingRouter.get(
   '/referral',

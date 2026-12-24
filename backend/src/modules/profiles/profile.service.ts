@@ -162,6 +162,7 @@ export async function remove(userId: string) {
       await tx.job.deleteMany({ where: { importedById: userId } });
       await tx.notification.deleteMany({ where });
       // Preserve billing receipts, invoices, credit notes, and immutable admin audit history anonymized.
+      await tx.refundRequest.deleteMany({ where });
       await tx.invoice.updateMany({
         where,
         data: { userId: null, customerName: null, customerEmail: null },

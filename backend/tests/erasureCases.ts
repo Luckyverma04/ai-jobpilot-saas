@@ -311,6 +311,48 @@ export function erasureTests(database: () => PrismaClient) {
         lines: [{ description: 'Pro Plan', quantity: 1, unitAmountPaise: 149900, amountPaise: 149900 }],
       },
     });
+    const otherInvoice = await db.invoice.create({
+      data: {
+        userId: other.id,
+        invoiceNumber: 'JP-2026-900002',
+        kind: 'SUBSCRIPTION',
+        status: 'PAID',
+        planCode: 'PRO',
+        billingInterval: 'MONTHLY',
+        currency: 'INR',
+        subtotalPaise: 42288,
+        taxRateBps: 1800,
+        taxPaise: 7612,
+        totalPaise: 49900,
+        provider: 'RAZORPAY',
+        providerPaymentId: 'pay_keep_1',
+        periodStart: new Date(),
+        periodEnd: new Date(Date.now() + 30 * 86_400_000),
+        customerName: 'Keep User',
+        customerEmail: 'keep@example.org',
+        lines: [{ description: 'Pro Plan', quantity: 1, unitAmountPaise: 42288, amountPaise: 42288 }],
+      },
+    });
+    await db.refundRequest.createMany({
+      data: [
+        {
+          userId,
+          invoiceId: invoice.id,
+          reason: 'Please erase my private refund reason',
+          status: 'REQUESTED',
+          amountPaise: 176882,
+          providerPaymentId: 'pay_erase_1',
+        },
+        {
+          userId: other.id,
+          invoiceId: otherInvoice.id,
+          reason: 'Keep user refund reason',
+          status: 'REQUESTED',
+          amountPaise: 49900,
+          providerPaymentId: 'pay_keep_1',
+        },
+      ],
+    });
     const creditNote = await db.creditNote.create({
       data: {
         userId,
@@ -364,6 +406,8 @@ export function erasureTests(database: () => PrismaClient) {
     expect(await db.creditNote.findUnique({ where: { id: creditNote.id } })).toMatchObject({
       userId: null,
     });
+    expect(await db.refundRequest.count({ where })).toBe(0);
+    expect(await db.refundRequest.count({ where: { userId: other.id } })).toBe(1);
     expect(await db.referralCode.count({ where })).toBe(0);
     expect(await db.couponRedemption.count({ where })).toBe(0);
     expect(

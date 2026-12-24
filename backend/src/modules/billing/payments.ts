@@ -28,6 +28,7 @@ import {
   periodDaysForInterval,
 } from './proration.js';
 import { createCreditNoteForRefund, createInvoiceForPayment } from './invoices.js';
+import { applyRazorpayRefundInTx } from './refunds.js';
 import { redeemCouponTx, validateCouponForPlan } from './coupons.js';
 import { qualifyReferralOnPayment, reverseReferralForRefund } from './referrals.js';
 
@@ -770,7 +771,10 @@ async function cancelPaidPlan(
       data: {
         planCode: PlanCode.FREE,
         status: 'CANCELED',
-
+        gracePeriodEndsAt: null,
+        pendingPlanCode: null,
+        pendingBillingInterval: null,
+        pendingPlanEffectiveAt: null,
         provider,
         dailyOverride: null,
       },
@@ -939,7 +943,15 @@ async function paymentOwner(provider: 'STRIPE' | 'RAZORPAY', providerPaymentId: 
     select: { userId: true },
     take: 2,
   });
-  return rows.length === 1 ? rows[0]!.userId : null;
+  if (rows.length === 1) return rows[0]!.userId;
+  if (rows.length > 1) return null;
+  const invOwners = await db().invoice.findMany({
+    where: { provider, providerPaymentId, userId: { not: null } },
+    distinct: ['userId'],
+    select: { userId: true },
+    take: 2,
+  });
+  return invOwners.length === 1 ? invOwners[0]!.userId : null;
 }
 
 // Webhooks for erased or unknown accounts are acknowledged without writing anything, so the
@@ -1458,46 +1470,22 @@ export async function handleRazorpayWebhook(
   }
   if (refund) {
     const refundId = typeof refundEntity?.id === 'string' ? refundEntity.id : paymentId;
-    if (!refundId) return { received: true, ignored: true };
+    if (!refundId || !paymentId) return { received: true, ignored: true };
     const refundEventId = `razorpay:refund:${refundId}`;
-    let shouldReverseReferral = false;
     const res = await serial(userId, async (tx) => {
-      const existingEvent = await tx.billingEvent.findUnique({
-        where: { externalEventId: refundEventId },
-        select: { id: true, userId: true },
-      });
-      if (existingEvent) {
-        assertOwnership(userId, existingEvent);
-        return { applied: false, duplicate: true };
-      }
       const current = await tx.subscription.findUnique({ where: { userId } });
-      const usage = await tx.usageCredit.findUniqueOrThrow({ where: { userId } });
-      const free = (await getConfiguredPlans(tx)).FREE;
-      let balance = usage.aiCreditsRemaining;
-      const matchesPayment =
-        current?.provider === 'RAZORPAY' &&
-        !current.complimentary &&
-        !(await stale(tx, userId, eventAt)) &&
-        paymentId &&
-        current.providerPaymentId === paymentId;
-
-      const matchingInvoice =
-        matchesPayment && paymentId
-          ? await tx.invoice.findFirst({
-              where: { userId, providerPaymentId: paymentId },
-              orderBy: { createdAt: 'desc' },
-              select: { totalPaise: true },
-            })
-          : null;
-
+      const matchingInvoice = await tx.invoice.findFirst({
+        where: { userId, providerPaymentId: paymentId },
+        orderBy: { createdAt: 'desc' },
+        select: { totalPaise: true },
+      });
       const isFullRefund = Boolean(
-        matchesPayment &&
-          (paymentEntity?.status === 'refunded' ||
-            fullyRefunded(paymentEntity?.amount, paymentEntity?.amount_refunded) ||
-            (refundEntity?.currency === 'INR' &&
-              (fullyRefunded(matchingInvoice?.totalPaise, refundEntity.amount) ||
-                ((current.planCode === 'PRO' || current.planCode === 'SCALE') &&
-                  fullyRefunded(INR_AMOUNTS_PAISE[current.planCode], refundEntity.amount))))),
+        paymentEntity?.status === 'refunded' ||
+          fullyRefunded(paymentEntity?.amount, paymentEntity?.amount_refunded) ||
+          (refundEntity?.currency === 'INR' &&
+            (fullyRefunded(matchingInvoice?.totalPaise, refundEntity.amount) ||
+              ((current?.planCode === 'PRO' || current?.planCode === 'SCALE') &&
+                fullyRefunded(INR_AMOUNTS_PAISE[current.planCode], refundEntity.amount)))),
       );
       const refundAmountPaise =
         typeof refundEntity?.amount === 'number' && refundEntity.amount > 0
@@ -1506,51 +1494,22 @@ export async function handleRazorpayWebhook(
             ? Math.trunc(paymentEntity.amount_refunded)
             : (matchingInvoice?.totalPaise ?? null);
 
-      if (matchesPayment) {
-        await createCreditNoteForRefund(tx, {
-          userId,
-          providerPaymentId: paymentId,
-          providerRefundId: refundId,
-          externalEventId: refundEventId,
-          refundAmountPaise,
-          isFullRefund,
-          reason: isFullRefund ? 'Razorpay full refund' : 'Razorpay partial refund',
-        });
-      }
-
-      if (matchesPayment && isFullRefund) {
-        balance = Math.max(0, free.monthlyAiCredits - usage.monthlyUsed) + usage.bonusRemaining;
-        await advance(tx, userId, eventAt);
-        await tx.subscription.update({
-          where: { userId },
-          data: {
-            planCode: PlanCode.FREE,
-            status: 'CANCELED',
-            gracePeriodEndsAt: null,
-            pendingPlanCode: null,
-            pendingBillingInterval: null,
-            pendingPlanEffectiveAt: null,
-            dailyOverride: null,
-          },
-        });
-        await tx.usageCredit.update({ where: { userId }, data: { aiCreditsRemaining: balance } });
-        shouldReverseReferral = true;
-      }
-      await event(
-        tx,
+      return applyRazorpayRefundInTx(tx, {
         userId,
-        'PAYMENT_REFUNDED',
-        isFullRefund ? 'Razorpay payment refunded' : 'Razorpay partial refund',
-        balance - usage.aiCreditsRemaining,
-        balance,
+        paymentId,
+        refundId,
+        refundAmountPaise,
+        isFullRefund,
+        reason: isFullRefund ? 'Razorpay full refund' : 'Razorpay partial refund',
         refundEventId,
-      );
-      return { applied: true, duplicate: false };
+        eventAt,
+        targetRequestStatus: 'REFUNDED',
+      });
     });
-    if (shouldReverseReferral) {
+    if (res.reverseReferral) {
       await reverseReferralForRefund(userId);
     }
-    return { received: true, ...res };
+    return { received: true, applied: res.applied, duplicate: res.duplicate };
   }
   if (parsed.event === 'subscription.cancelled' || parsed.event === 'subscription.halted') {
     const res = await cancelPaidPlan(

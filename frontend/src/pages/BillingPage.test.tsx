@@ -72,6 +72,8 @@ function mount(
           },
         }),
       };
+    if (url.endsWith('/billing/refund-requests'))
+      return { status: 200, json: async () => ({ success: true, data: [] }) };
     if (url.endsWith('/billing/cancel'))
       return {
         status: 200,
@@ -202,11 +204,22 @@ it('offers cancellation only for an active Stripe plan and confirms before calli
   await screen.findByText(/Your subscription will end/);
   expect(mock.mock.calls.filter(([url]) => String(url).endsWith('/billing/cancel'))).toHaveLength(1);
 });
-it('hides cancellation for Razorpay and free plans', async () => {
-  mount(false, false, { planCode: 'PRO', provider: 'RAZORPAY' });
+it('supports cancellation with Undo cancel for active Razorpay plans and hides it for Job Sprint and free plans', async () => {
+  mount(false, false, { planCode: 'PRO', provider: 'RAZORPAY', billingInterval: 'MONTHLY' });
+  await screen.findByText('PRO · ACTIVE');
+  fireEvent.click(screen.getByRole('button', { name: 'Subscription and account totals' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel subscription' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm cancellation' }));
+  await screen.findByText(/Your subscription will end/);
+  expect(screen.getByRole('button', { name: 'Undo cancel' })).toBeVisible();
+
+  cleanup();
+  queryClient.clear();
+  mount(false, false, { planCode: 'PRO', provider: 'RAZORPAY', billingInterval: 'SPRINT' });
   await screen.findByText('PRO · ACTIVE');
   fireEvent.click(screen.getByRole('button', { name: 'Subscription and account totals' }));
   expect(screen.queryByRole('button', { name: 'Cancel subscription' })).toBeNull();
+  expect(screen.getByText(/expires automatically/i)).toBeVisible();
 });
 
 it('makes no daily application promise while Auto-Apply is off', async () => {

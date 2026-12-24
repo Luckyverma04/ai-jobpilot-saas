@@ -7,9 +7,12 @@ import {
   AdminReconciliationReportSchema,
   AdminUpdatePlanPriceSchema,
   PlanPriceItemSchema,
+  RefundRequestItemSchema,
   type PlanPriceItemDto,
+  type RefundRequestItemDto,
 } from '@jobpilot/shared';
 import { authorized, useSession } from '@/api/client';
+import { adminDecideRefundRequest } from '@/api/billing';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { formatInrPaise } from './InvoicePrintModal';
@@ -23,6 +26,27 @@ export function AdminBillingPanels() {
   const [discountValue, setDiscountValue] = useState('20');
   const [maxRedemptions, setMaxRedemptions] = useState('');
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
+  const [refundNotes, setRefundNotes] = useState<Record<string, string>>({});
+
+  const refundRequestsQuery = useQuery({
+    queryKey: ['admin-billing-refund-requests', user?.id],
+    queryFn: async () =>
+      RefundRequestItemSchema.array().parse(await authorized('/admin/billing/refund-requests')),
+  });
+
+  const decideRefund = useMutation({
+    mutationFn: async (input: {
+      id: string;
+      decision: 'APPROVED' | 'REJECTED';
+      note: string;
+    }) => adminDecideRefundRequest(input.id, { decision: input.decision, note: input.note }),
+    onSuccess: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ['admin-billing-refund-requests', user?.id] }),
+        client.invalidateQueries({ queryKey: ['admin-billing-reconciliation', user?.id] }),
+      ]);
+    },
+  });
 
   const pricesQuery = useQuery({
     queryKey: ['admin-billing-prices', user?.id],
@@ -410,6 +434,119 @@ export function AdminBillingPanels() {
               );
             })}
           </div>
+        )}
+      </section>
+
+      <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-semibold text-foreground">Refund requests</h3>
+            <p className="text-xs text-muted-foreground">
+              Review user refund requests. Approval calls Razorpay test refund API, issues a
+              credit note, and downgrades active plans when applicable.
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            loading={refundRequestsQuery.isFetching}
+            onClick={() => void refundRequestsQuery.refetch()}
+          >
+            Refresh
+          </Button>
+        </div>
+        {decideRefund.isError && (
+          <p role="alert" className="text-xs text-destructive">
+            {decideRefund.error.message}
+          </p>
+        )}
+        {decideRefund.isSuccess && (
+          <p role="status" className="text-xs text-emerald-700 dark:text-emerald-300">
+            Refund request {decideRefund.data.status.toLowerCase()}.
+          </p>
+        )}
+        {refundRequestsQuery.isLoading ? (
+          <p className="text-xs text-muted-foreground">Loading refund requests…</p>
+        ) : !refundRequestsQuery.data?.length ? (
+          <p className="text-xs text-muted-foreground">No refund requests submitted yet.</p>
+        ) : (
+          <ul className="divide-y divide-border text-xs">
+            {refundRequestsQuery.data.map((req: RefundRequestItemDto) => {
+              const canDecide = req.status === 'REQUESTED' || req.status === 'FAILED';
+              const noteVal = refundNotes[req.id] ?? '';
+              return (
+                <li key={req.id} className="space-y-2 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      <strong className="font-mono">{req.invoiceNumber}</strong> ·{' '}
+                      {req.userEmail ?? req.userId} · {formatInrPaise(req.amountPaise)}
+                    </span>
+                    <Badge
+                      variant={
+                        req.status === 'REFUNDED' || req.status === 'APPROVED'
+                          ? 'success'
+                          : req.status === 'REJECTED' || req.status === 'FAILED'
+                            ? 'destructive'
+                            : 'outline'
+                      }
+                    >
+                      {req.status}
+                    </Badge>
+                  </div>
+                  <p className="text-muted-foreground">User reason: {req.reason}</p>
+                  {req.providerRefundId && (
+                    <p className="font-mono text-muted-foreground">
+                      Refund ref: {req.providerRefundId}
+                    </p>
+                  )}
+                  {req.adminNote && !canDecide && (
+                    <p className="text-muted-foreground">Admin note: {req.adminNote}</p>
+                  )}
+                  {canDecide && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        aria-label={`Decision note for ${req.invoiceNumber}`}
+                        placeholder="Decision note (min 2 chars)"
+                        value={noteVal}
+                        className="field h-8 min-w-[200px] flex-1 text-xs"
+                        onChange={(e) =>
+                          setRefundNotes((prev) => ({ ...prev, [req.id]: e.target.value }))
+                        }
+                      />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={noteVal.trim().length < 2 || decideRefund.isPending}
+                        onClick={() =>
+                          decideRefund.mutate({
+                            id: req.id,
+                            decision: 'APPROVED',
+                            note: noteVal.trim(),
+                          })
+                        }
+                      >
+                        Approve refund
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        disabled={noteVal.trim().length < 2 || decideRefund.isPending}
+                        onClick={() =>
+                          decideRefund.mutate({
+                            id: req.id,
+                            decision: 'REJECTED',
+                            note: noteVal.trim(),
+                          })
+                        }
+                      >
+                        Reject
+                      </Button>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
         )}
       </section>
     </div>

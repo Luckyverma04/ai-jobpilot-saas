@@ -23,6 +23,7 @@ import { db } from '../auth/session.js';
 import { freshSnapshot } from './snapshot.js';
 import { readActiveTrialSummarySafe } from './trialCredits.js';
 import { cancelStripeAtPeriodEnd, stripeCancelable } from './stripe.js';
+import { cancelRazorpaySubscriptionAtPeriodEnd } from './refunds.js';
 import { livePaymentsEnabled, razorpayConfigured, stripeConfigured } from './payments.js';
 import {
   calculateProration,
@@ -408,6 +409,13 @@ export async function getProrationPreview(
 export async function cancelScheduledPlanChange(userId: string) {
   await serial(userId, async (tx) => {
     const sub = await tx.subscription.findUnique({ where: { userId } });
+    if (sub && parseBillingInterval(sub.billingInterval) === 'SPRINT' && !sub.pendingPlanCode) {
+      throw new AppError(
+        409,
+        'NO_CANCELABLE_SUBSCRIPTION',
+        'Job Sprint passes expire automatically after 30 days and have no scheduled cancellation to undo.',
+      );
+    }
     if (!sub || !sub.pendingPlanCode) {
       throw new AppError(404, 'NO_SCHEDULED_CHANGE', 'No scheduled plan change to cancel.');
     }
@@ -464,49 +472,140 @@ const noCancelable = () =>
     'There is no active recurring subscription to cancel.',
   );
 
+function razorpayCancelable(sub: Subscription | null | undefined): sub is Subscription {
+  return (
+    !!sub &&
+    sub.provider === 'RAZORPAY' &&
+    !sub.complimentary &&
+    ['ACTIVE', 'PAST_DUE'].includes(sub.status) &&
+    sub.planCode !== PlanCode.FREE &&
+    parseBillingInterval(sub.billingInterval) !== 'SPRINT'
+  );
+}
+
 /**
- * Ends renewal of the caller's own recurring Stripe subscription at period end.
- * Access and credits are untouched; the customer.subscription.deleted webhook downgrades later.
+ * Ends renewal of the caller's own paid subscription at period end (Stripe recurring,
+ * Razorpay recurring with cancel_at_cycle_end, or Razorpay order-based renewal stop).
+ * Job Sprint passes expire automatically and have nothing to cancel.
  */
 export async function cancelSubscription(userId: string) {
   const current = await db().subscription.findUnique({ where: { userId } });
   if (current) assertOwnership(userId, current);
-  if (!stripeCancelable(current)) throw noCancelable();
-  const subscriptionId = current.providerSubscriptionId;
-  const stripe = await cancelStripeAtPeriodEnd(subscriptionId);
+
+  if (
+    current &&
+    current.planCode !== PlanCode.FREE &&
+    !current.complimentary &&
+    parseBillingInterval(current.billingInterval) === 'SPRINT'
+  ) {
+    throw new AppError(
+      409,
+      'NO_CANCELABLE_SUBSCRIPTION',
+      'Job Sprint passes expire automatically after 30 days and do not auto-renew.',
+    );
+  }
+
+  if (stripeCancelable(current)) {
+    const subscriptionId = current.providerSubscriptionId;
+    const stripe = await cancelStripeAtPeriodEnd(subscriptionId);
+    return serial(userId, async (tx) => {
+      const latest = await tx.subscription.findUnique({ where: { userId } });
+      if (latest) assertOwnership(userId, latest);
+      if (!stripeCancelable(latest) || latest.providerSubscriptionId !== subscriptionId)
+        throw new AppError(
+          409,
+          'SUBSCRIPTION_CHANGED',
+          'Your subscription changed. Please review it and retry.',
+        );
+      const externalEventId = 'stripe:cancel-requested:' + subscriptionId;
+      const seen = await tx.billingEvent.findUnique({
+        where: { externalEventId },
+        select: { id: true, userId: true },
+      });
+      if (seen && latest.pendingPlanCode === PlanCode.FREE) {
+        assertOwnership(userId, seen);
+      } else {
+        const usage = await tx.usageCredit.findUniqueOrThrow({ where: { userId } });
+        assertOwnership(userId, usage);
+        await event(
+          tx,
+          userId,
+          'CANCEL_REQUESTED',
+          'Subscription set to cancel at period end',
+          0,
+          usage.aiCreditsRemaining,
+          seen ? undefined : externalEventId,
+        );
+      }
+      const end = stripe.currentPeriodEnd ?? latest.currentPeriodEnd;
+      await tx.subscription.update({
+        where: { userId },
+        data: {
+          pendingPlanCode: PlanCode.FREE,
+          pendingBillingInterval: 'MONTHLY',
+          pendingPlanEffectiveAt: end ?? null,
+        },
+      });
+      return { cancelAtPeriodEnd: true as const, currentPeriodEnd: end ? end.toISOString() : null };
+    });
+  }
+
+  if (!razorpayCancelable(current)) throw noCancelable();
+
+  const recurringSubId = current.providerSubscriptionId ?? null;
+  let gatewayPeriodEnd: Date | null = null;
+  if (recurringSubId && current.pendingPlanCode !== PlanCode.FREE) {
+    const razorpay = await cancelRazorpaySubscriptionAtPeriodEnd(recurringSubId);
+    gatewayPeriodEnd = razorpay.currentPeriodEnd;
+  }
+
   return serial(userId, async (tx) => {
     const latest = await tx.subscription.findUnique({ where: { userId } });
     if (latest) assertOwnership(userId, latest);
-    if (!stripeCancelable(latest) || latest.providerSubscriptionId !== subscriptionId)
-      throw new AppError(409, 'SUBSCRIPTION_CHANGED', 'Your subscription changed. Please review it and retry.');
-    const externalEventId = 'stripe:cancel-requested:' + subscriptionId;
-    const seen = await tx.billingEvent.findUnique({
-      where: { externalEventId },
-      select: { id: true, userId: true },
-    });
-    if (seen) assertOwnership(userId, seen);
-    else {
+    if (!razorpayCancelable(latest) || (latest.providerSubscriptionId ?? null) !== recurringSubId) {
+      throw new AppError(
+        409,
+        'SUBSCRIPTION_CHANGED',
+        'Your subscription changed. Please review it and retry.',
+      );
+    }
+    const end = gatewayPeriodEnd ?? latest.currentPeriodEnd;
+    if (latest.pendingPlanCode !== PlanCode.FREE) {
       const usage = await tx.usageCredit.findUniqueOrThrow({ where: { userId } });
       assertOwnership(userId, usage);
+      const externalEventId = recurringSubId
+        ? `razorpay:cancel-requested:${recurringSubId}`
+        : undefined;
+      const seen = externalEventId
+        ? await tx.billingEvent.findUnique({
+            where: { externalEventId },
+            select: { id: true, userId: true },
+          })
+        : null;
       await event(
         tx,
         userId,
         'CANCEL_REQUESTED',
-        'Subscription set to cancel at period end',
+        recurringSubId
+          ? 'Razorpay subscription set to cancel at period end'
+          : 'Razorpay renewal stopped; plan ends at period end',
         0,
         usage.aiCreditsRemaining,
-        externalEventId,
+        seen ? undefined : externalEventId,
       );
+      await tx.subscription.update({
+        where: { userId },
+        data: {
+          pendingPlanCode: PlanCode.FREE,
+          pendingBillingInterval: 'MONTHLY',
+          pendingPlanEffectiveAt: end ?? tomorrow(),
+        },
+      });
     }
-    const end = stripe.currentPeriodEnd ?? latest.currentPeriodEnd;
-    await tx.subscription.update({
-      where: { userId },
-      data: {
-        pendingPlanCode: PlanCode.FREE,
-        pendingBillingInterval: 'MONTHLY',
-        pendingPlanEffectiveAt: end ?? null,
-      },
-    });
-    return { cancelAtPeriodEnd: true as const, currentPeriodEnd: end ? end.toISOString() : null };
+    const resolvedEnd = end ?? latest.pendingPlanEffectiveAt;
+    return {
+      cancelAtPeriodEnd: true as const,
+      currentPeriodEnd: resolvedEnd ? resolvedEnd.toISOString() : null,
+    };
   });
 }

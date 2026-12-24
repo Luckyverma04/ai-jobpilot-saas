@@ -628,6 +628,47 @@ export const AdminPlanMarginSchema = z.strictObject({
   estimatedMarginPaise: z.number().int(),
 });
 
+export const RefundRequestStatus = z.enum([
+  'REQUESTED',
+  'APPROVED',
+  'REJECTED',
+  'REFUNDED',
+  'FAILED',
+]);
+
+export const CreateRefundRequestSchema = z.strictObject({
+  invoiceId: z.string().uuid(),
+  reason: z.string().trim().min(5).max(1000),
+});
+
+export const AdminDecideRefundRequestSchema = z.strictObject({
+  decision: z.enum(['APPROVED', 'REJECTED']),
+  note: z.string().trim().min(2).max(1000),
+});
+
+export const RefundRequestItemSchema = z.strictObject({
+  id: z.string().uuid(),
+  userId: z.string().uuid(),
+  userEmail: z.string().optional(),
+  invoiceId: z.string().uuid(),
+  invoiceNumber: z.string(),
+  invoiceTotalPaise: count,
+  invoicePlanCode: z.string(),
+  invoiceBillingInterval: z.string(),
+  invoiceStatus: z.string(),
+  invoiceCreatedAt: date,
+  provider: z.string().nullable(),
+  providerPaymentId: z.string().nullable(),
+  reason: z.string(),
+  status: RefundRequestStatus,
+  amountPaise: count,
+  providerRefundId: z.string().nullable(),
+  adminNote: z.string().nullable(),
+  decidedAt: date.nullable(),
+  createdAt: date,
+  updatedAt: date,
+});
+
 export const AdminUserCostRowSchema = z.strictObject({
   userId: z.string().uuid(),
   email: z.string(),
@@ -672,3 +713,7 @@ export type AdminCouponDto = z.infer<typeof AdminCouponSchema>;
 export type ReconciliationMismatchDto = z.infer<typeof ReconciliationMismatchSchema>;
 export type AdminReconciliationReportDto = z.infer<typeof AdminReconciliationReportSchema>;
 export type AdminCostPerUserResponseDto = z.infer<typeof AdminCostPerUserResponseSchema>;
+export type RefundRequestStatusDto = z.infer<typeof RefundRequestStatus>;
+export type CreateRefundRequestDto = z.infer<typeof CreateRefundRequestSchema>;
+export type AdminDecideRefundRequestDto = z.infer<typeof AdminDecideRefundRequestSchema>;
+export type RefundRequestItemDto = z.infer<typeof RefundRequestItemSchema>;
