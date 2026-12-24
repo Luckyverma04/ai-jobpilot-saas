@@ -292,7 +292,7 @@ function PreferencesForm({
                 <input
                   type="number"
                   min="0"
-                  max="10000"
+                  max="500"
                   placeholder="No minimum"
                   className="field min-h-[44px] sm:min-h-0"
                   {...register('minCtcLpa', { setValueAs: number })}

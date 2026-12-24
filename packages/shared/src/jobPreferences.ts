@@ -26,7 +26,7 @@ const coreFields = {
     .toUpperCase()
     .regex(/^[A-Z]{3}$/, 'Use a three-letter currency code')
     .nullable(),
-  minCtcLpa: z.number().int().nonnegative().max(10000).nullable(),
+  minCtcLpa: z.number().int().nonnegative().max(500).nullable(),
   noticePeriodDays: z.number().int().nonnegative().max(365).nullable(),
   fresherOnly: z.boolean(),
   includedCompanies: list,

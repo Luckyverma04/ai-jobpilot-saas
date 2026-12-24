@@ -7,6 +7,12 @@ import { PrismaClient, type Prisma } from '@prisma/client';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
+import {
+  JobSearchQuerySchema,
+  MatchFeedQuerySchema,
+  SavedSearchQuerySchema,
+  UpdateJobPreferenceSchema,
+} from '@jobpilot/shared';
 
 let db: PrismaClient;
 let pg: PGlite;
@@ -160,6 +166,16 @@ describe('indiaFields pure extractor (25+ Indian phrasing cases)', () => {
     expect(extractNoticePeriodDays('React developer building SaaS workflows')).toBeNull();
   });
 
+  it('does not read weekly availability as a notice period', () => {
+    expect(extractNoticePeriodDays('Availability: 5 days a week')).toBeNull();
+    expect(extractNoticePeriodDays('availability 6 days a week')).toBeNull();
+    expect(extractNoticePeriodDays('Availability: 5 days per week')).toBeNull();
+    expect(extractNoticePeriodDays('work 6 days a week')).toBeNull();
+    expect(extractNoticePeriodDays('Availability: 2 weeks a month')).toBeNull();
+    expect(extractNoticePeriodDays('joining within 15 days')).toBe(15);
+    expect(extractNoticePeriodDays('immediate joiner')).toBe(0);
+  });
+
   it('extracts fresherFriendly and campusDrive with explicit negatives and null defaults', () => {
     expect(extractFresherFriendly('Open for freshers and final year students')).toBe(true);
     expect(extractFresherFriendly('Experience: 0–1 years in Node.js')).toBe(true);
@@ -175,6 +191,27 @@ describe('indiaFields pure extractor (25+ Indian phrasing cases)', () => {
     expect(extractCampusDrive('Campus recruitment drive for engineers')).toBe(true);
     expect(extractCampusDrive('This is not a campus drive role')).toBe(false);
     expect(extractCampusDrive('Senior Platform Engineer - Remote')).toBeNull();
+  });
+});
+
+describe('Phase 36A CTC range validation', () => {
+  it.each([
+    ['job search', JobSearchQuerySchema],
+    ['match feed', MatchFeedQuerySchema],
+    ['saved search', SavedSearchQuerySchema],
+  ])('rejects an inverted CTC range in the %s query', (_label, schema) => {
+    const bad = schema.safeParse({ ctcMinLpa: '20', ctcMaxLpa: '10' });
+    expect(bad.success).toBe(false);
+    expect(bad.error?.issues[0]?.message).toBe('Maximum CTC must be at least the minimum CTC');
+    expect(schema.safeParse({ ctcMinLpa: '10', ctcMaxLpa: '10' }).success).toBe(true);
+    expect(schema.safeParse({ ctcMinLpa: '20' }).success).toBe(true);
+    expect(schema.safeParse({ ctcMaxLpa: '10' }).success).toBe(true);
+    expect(schema.safeParse({ unknownKey: 1 }).success).toBe(false);
+  });
+
+  it('caps the preferred minimum CTC at the query maximum', () => {
+    expect(UpdateJobPreferenceSchema.safeParse({ minCtcLpa: 500 }).success).toBe(true);
+    expect(UpdateJobPreferenceSchema.safeParse({ minCtcLpa: 501 }).success).toBe(false);
   });
 });
 

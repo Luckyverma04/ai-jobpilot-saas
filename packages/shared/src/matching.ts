@@ -1,6 +1,6 @@
 import { privacyReasonField } from './privacy.js';
 import { z } from 'zod';
-import { JobListingSchema } from './discovery.js';
+import { JobListingSchema, ctcRangeError, validCtcRange } from './discovery.js';
 
 export enum MatchRecommendation {
   STRONG_MATCH = 'STRONG_MATCH',
@@ -55,7 +55,8 @@ export const MatchFeedQuerySchema = z
     hideUnknown: flag.optional(),
     sort: z.enum(MatchSortOption).default(MatchSortOption.RELEVANCE),
   })
-  .strict();
+  .strict()
+  .refine(validCtcRange, ctcRangeError);
 export type MatchFeedQuery = z.infer<typeof MatchFeedQuerySchema>;
 export const ScoreBreakdownSchema = z
   .object({

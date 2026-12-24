@@ -34,6 +34,13 @@ beforeAll(async () => {
   for (const name of migrations) {
     await pg.exec(readFileSync('prisma/migrations/' + name + '/migration.sql', 'utf8'));
   }
+  // Phase 36A's additive columns are read by plain Prisma queries, so (per docs/deployment.md) they
+  // are always applied before the code ships. Its indexes need later columns, so they are skipped.
+  const indiaSql = readFileSync(
+    'prisma/migrations/20270110090000_phase36a_india_job_fields/migration.sql',
+    'utf8',
+  );
+  await pg.exec(indiaSql.replace(/CREATE INDEX[^;]*;/g, ''));
   const port = randomInt(30000, 49000);
   server = new PGLiteSocketServer({ db: pg, host: '127.0.0.1', port });
   await server.start();
