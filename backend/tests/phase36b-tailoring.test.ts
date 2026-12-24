@@ -8,6 +8,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { env } from '../src/config/env.js';
+import { parseLines } from '../src/modules/resumes/ats.js';
 
 env.ENABLE_INTERVIEW_PREP = true;
 
@@ -379,5 +380,72 @@ describe('Phase 36B — Premium tailoring diff/compare & job interview pack', ()
       .set('Authorization', await authHeader(emptyUserId));
     expect(emptyRes.status).toBe(200);
     expect(emptyRes.body.data.starPrompts).toEqual([]);
+  });
+
+  it('scores both sides of compare-draft with the same layout flags and caps draft input', async () => {
+    const app = createApp();
+    const userId = randomUUID();
+    await db.user.create({
+      data: {
+        id: userId,
+        email: `flags-${userId.slice(0, 6)}@example.org`,
+        passwordHash: 'hash',
+        fullName: 'Ravi Iyer',
+        emailVerified: true,
+        accountStatus: 'ACTIVE',
+        role: 'USER',
+      },
+    });
+    const resumeId = randomUUID();
+    const versionId = randomUUID();
+    const extractedText = [
+      'Experience',
+      '- Built TypeScript payment services handling 1200 requests each second.',
+      'Skills',
+      'TypeScript, PostgreSQL',
+    ].join('\n');
+    await db.resume.create({
+      data: {
+        id: resumeId,
+        userId,
+        title: 'Layout CV',
+        isDefault: true,
+        versions: {
+          create: {
+            id: versionId,
+            versionNumber: 1,
+            originalFileName: 'layout.pdf',
+            mimeType: 'application/pdf',
+            fileType: 'PDF',
+            fileSizeBytes: 200,
+            storageKey: `resumes/${userId}/${versionId}.pdf`,
+            parseStatus: 'COMPLETED',
+            layoutFlags: ['tables', 'columns', 'images'],
+            extractedText,
+          },
+        },
+      },
+    });
+    const url = `/api/v1/resumes/${resumeId}/versions/${versionId}/compare-draft`;
+    const auth = await authHeader(userId);
+    const acceptedLines = parseLines(extractedText, versionId);
+
+    const same = await request(app).post(url).set('Authorization', auth).send({ acceptedLines });
+    expect(same.status).toBe(200);
+    expect(same.body.data.delta).toBe(0);
+    expect(same.body.data.afterSubScores).toEqual(same.body.data.beforeSubScores);
+    expect(same.body.data.reasons.join(' ')).not.toMatch(/(hygiene|structure) score rose/i);
+
+    const tooMany = await request(app)
+      .post(url)
+      .set('Authorization', auth)
+      .send({ acceptedLines: Array.from({ length: 5001 }, () => acceptedLines[0]) });
+    expect(tooMany.status).toBe(400);
+
+    const tooLong = await request(app)
+      .post(url)
+      .set('Authorization', auth)
+      .send({ acceptedLines: [{ ...acceptedLines[0], text: 'a'.repeat(100_001) }] });
+    expect(tooLong.status).toBe(400);
   });
 });

@@ -53,7 +53,11 @@ export const CompareInput = z.strictObject({
 });
 export const CompareDraftInput = z.strictObject({
   jobId: id.optional(),
-  acceptedLines: z.array(StudioLineSchema).min(1).max(10000),
+  // Bounded by the CV upload limit (100,000 characters); the 1 MB body limit caps the total.
+  acceptedLines: z
+    .array(StudioLineSchema.extend({ text: z.string().min(1).max(100_000) }))
+    .min(1)
+    .max(5000),
 });
 export const LinkDerivedInput = z.strictObject({ applicationId: id });
 export const AtsSchema = z.object({

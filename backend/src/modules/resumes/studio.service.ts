@@ -436,7 +436,8 @@ export async function compareDraft(
   const original = parseLines(base.extractedText, base.id);
   return buildComparison(
     { lines: original, flags: base.layoutFlags },
-    { lines: acceptedLines, flags: [] },
+    // The draft is the same uploaded CV, so keep its layout flags: the delta reflects text only.
+    { lines: acceptedLines, flags: base.layoutFlags },
     job,
   );
 }
