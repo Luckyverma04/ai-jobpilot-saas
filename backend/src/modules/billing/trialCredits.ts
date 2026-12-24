@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
-import type { TrialCreditsSummaryDto } from '@jobpilot/shared';
+import { TRIAL_CREDITS, type TrialCreditsSummaryDto } from '@jobpilot/shared';
 import type { getPrismaClient } from '../../config/prisma.js';
 import { logger } from '../../config/logger.js';
 
-export const TRIAL_CREDITS_AMOUNT = 15;
-export const TRIAL_CREDITS_DAYS = 7;
+/** One source of truth shared with the landing page and onboarding copy. */
+export const TRIAL_CREDITS_AMOUNT = TRIAL_CREDITS.amount;
+export const TRIAL_CREDITS_DAYS = TRIAL_CREDITS.days;
 
 type DbOrTx = Prisma.TransactionClient | NonNullable<ReturnType<typeof getPrismaClient>>;
 
