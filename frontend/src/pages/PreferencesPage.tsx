@@ -111,7 +111,7 @@ function PreferencesForm({
     handleSubmit,
     reset,
     formState: { errors, dirtyFields, isDirty },
-  } = useForm<JobPreferenceDto>({
+  } = useForm<z.input<typeof JobPreferenceSchema>, unknown, JobPreferenceDto>({
     resolver: zodResolver(JobPreferenceSchema),
     defaultValues: initial,
   });
@@ -287,7 +287,35 @@ function PreferencesForm({
                 />
                 {error('salaryMax')}
               </label>
+              <label className="text-sm font-medium">
+                Minimum CTC (LPA)
+                <input
+                  type="number"
+                  min="0"
+                  max="10000"
+                  placeholder="No minimum"
+                  className="field min-h-[44px] sm:min-h-0"
+                  {...register('minCtcLpa', { setValueAs: number })}
+                />
+                {error('minCtcLpa')}
+              </label>
+              <label className="text-sm font-medium">
+                Maximum notice period (days)
+                <input
+                  type="number"
+                  min="0"
+                  max="365"
+                  placeholder="Any notice"
+                  className="field min-h-[44px] sm:min-h-0"
+                  {...register('noticePeriodDays', { setValueAs: number })}
+                />
+                {error('noticePeriodDays')}
+              </label>
             </div>
+            <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-sm font-medium text-foreground sm:min-h-0">
+              <input type="checkbox" className="size-4 accent-primary" {...register('fresherOnly')} />
+              Fresher-friendly roles only
+            </label>
             <div className="rounded-lg border border-border bg-muted/40 p-4">
               <div className="flex justify-between gap-2 text-sm font-medium">
                 <label htmlFor="score">Minimum match score</label>

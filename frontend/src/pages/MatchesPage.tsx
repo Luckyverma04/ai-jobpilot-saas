@@ -6,8 +6,8 @@ import { Results, Pick, Sheet } from '@/components/ResultTools';
 import './MatchesPage.css';
 import { track, useOptions } from '@/components/Workspace';
 import { QuickFilters } from '@/components/QuickFilters';
-import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useInRouterContext, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bookmark,
@@ -45,10 +45,12 @@ import {
   AlsoListedOn,
   EligibilityChips,
   FreshnessBadge,
+  IndiaSignals,
   RiskNotice,
   SalaryApprox,
   WhyRecommended,
 } from '@/components/discovery/JobSignals';
+import { IndiaFilterFields } from '@/components/discovery/IndiaFilterFields';
 import { DeadlineBadge } from '@/components/discovery/deadline';
 import { display } from './SourcesPanel';
 
@@ -386,6 +388,11 @@ const initial = {
   experienceBand: '',
   remoteOnly: false,
   savedOnly: false,
+  ctcMinLpa: '',
+  ctcMaxLpa: '',
+  noticeMaxDays: '',
+  fresherOnly: false,
+  hideUnknown: false,
 };
 
 function Coach({ resume }: { resume: string }) {
@@ -494,7 +501,67 @@ function Coach({ resume }: { resume: string }) {
   );
 }
 
+function readInitialMatchSearch(raw: string, defaultSort: string) {
+  const url = new URLSearchParams(raw);
+  const initialMin = Number(url.get('minScore'));
+  return {
+    filters: {
+      ...initial,
+      search: url.get('search') ?? '',
+      recommendation: url.get('recommendation') ?? '',
+      sort: url.get('sort') ?? defaultSort,
+      role: url.get('role') ?? '',
+      indiaOnly: url.get('indiaOnly') === 'true',
+      experienceBand: url.get('experienceBand') ?? '',
+      remoteOnly: url.get('remoteOnly') === 'true',
+      savedOnly: url.get('savedOnly') === 'true',
+      ctcMinLpa: url.get('ctcMinLpa') ?? '',
+      ctcMaxLpa: url.get('ctcMaxLpa') ?? '',
+      noticeMaxDays: url.get('noticeMaxDays') ?? '',
+      fresherOnly: url.get('fresherOnly') === 'true',
+      hideUnknown: url.get('hideUnknown') === 'true',
+    },
+    min: Number.isFinite(initialMin) && initialMin >= 0 && initialMin <= 100 ? initialMin : 0,
+  };
+}
+
 export function MatchesPage() {
+  return useInRouterContext() ? <MatchesPageWithRouter /> : <MatchesPageStandalone />;
+}
+
+function MatchesPageWithRouter() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialRef = useRef(searchParams.toString());
+  const syncUrl = useCallback(
+    (next: URLSearchParams) => {
+      setSearchParams(next, { replace: true });
+    },
+    [setSearchParams],
+  );
+  return <MatchesPageContent initialSearch={initialRef.current} syncUrl={syncUrl} />;
+}
+
+function MatchesPageStandalone() {
+  const initialRef = useRef(typeof window !== 'undefined' ? window.location.search.slice(1) : '');
+  const syncUrl = useCallback((next: URLSearchParams) => {
+    if (typeof window === 'undefined') return;
+    try {
+      const q = next.toString();
+      window.history.replaceState(null, '', q ? '?' + q : window.location.pathname);
+    } catch {
+      /* ignore history restriction in test sandboxes */
+    }
+  }, []);
+  return <MatchesPageContent initialSearch={initialRef.current} syncUrl={syncUrl} />;
+}
+
+function MatchesPageContent({
+  initialSearch,
+  syncUrl,
+}: {
+  initialSearch: string;
+  syncUrl: (params: URLSearchParams) => void;
+}) {
   const user = useSession(),
     client = useQueryClient();
   const { data: interviewFeatures } = useInterviewFeatures();
@@ -502,22 +569,34 @@ export function MatchesPage() {
   const key = ['matches', user?.id];
   const [page, setPage] = useState(1);
   const { options } = useOptions();
-  const [filters, setFilters] = useState(() => ({
-    ...initial,
-    sort: options.priority ? 'RELEVANCE' : 'SCORE_DESC',
-  }));
-  const [min, setThreshold] = useState(0);
+  const defaultSort = options.priority ? 'RELEVANCE' : 'SCORE_DESC';
+  const boot = readInitialMatchSearch(initialSearch, defaultSort);
+  const [filters, setFilters] = useState(() => boot.filters);
+  const [min, setThreshold] = useState(() => boot.min);
   const [resume, setResume] = useState('');
   const [role, setRole] = useState('');
   const [roleTouched, setRoleTouched] = useState(false);
   const [open, setOpen] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
 
+  function pushUrl(nextFilters: typeof initial, nextMin: number) {
+    const nextUrl = new URLSearchParams();
+    if (nextMin > 0) nextUrl.set('minScore', String(nextMin));
+    for (const [k, v] of Object.entries(nextFilters)) {
+      if (v === true) nextUrl.set(k, 'true');
+      else if (typeof v === 'string' && v.trim() && !(k === 'sort' && v === defaultSort))
+        nextUrl.set(k, v.trim());
+    }
+    syncUrl(nextUrl);
+  }
+
   function update(p: Partial<typeof initial>) {
     track('filter');
     setOpen('');
-    setFilters({ ...filters, ...p });
+    const next = { ...filters, ...p };
+    setFilters(next);
     setPage(1);
+    pushUrl(next, min);
   }
 
   const summary = useQuery({
@@ -547,16 +626,22 @@ export function MatchesPage() {
 
   const s = summary.data;
   function showGroup(recommendation: string) {
+    const next = { ...initial, sort: filters.sort, recommendation };
     setThreshold(0);
-    update({ ...initial, sort: filters.sort, recommendation });
+    setFilters(next);
+    setOpen('');
+    setPage(1);
+    pushUrl(next, 0);
   }
   const params = new URLSearchParams({
     page: String(page),
     limit: '6',
     minScore: String(min),
   });
-  for (const [k, v] of Object.entries(filters))
-    if (String(v).trim()) params.set(k, String(v).trim());
+  for (const [k, v] of Object.entries(filters)) {
+    if (v === true) params.set(k, 'true');
+    else if (typeof v === 'string' && v.trim()) params.set(k, v.trim());
+  }
 
   const feed = useQuery({
     queryKey: [...key, params.toString()],
@@ -686,6 +771,11 @@ export function MatchesPage() {
     filters.experienceBand,
     filters.remoteOnly,
     filters.recommendation,
+    filters.ctcMinLpa,
+    filters.ctcMaxLpa,
+    filters.noticeMaxDays !== '',
+    filters.fresherOnly,
+    filters.hideUnknown,
     filters.sort !== (options.priority ? 'RELEVANCE' : 'SCORE_DESC'),
   ].filter(Boolean).length;
 
@@ -919,9 +1009,11 @@ export function MatchesPage() {
                 min="0"
                 max="100"
                 onChange={(e) => {
+                  const val = Number(e.target.value);
                   track('filter');
-                  setThreshold(Number(e.target.value));
+                  setThreshold(val);
                   setPage(1);
+                  pushUrl(filters, val);
                 }}
               />
             </div>
@@ -1029,6 +1121,7 @@ export function MatchesPage() {
               />
             </Field>
             <QuickFilters values={filters} change={update} />
+            <IndiaFilterFields idPrefix="matches" values={filters} onChange={update} />
             <Field label="Recommendation" htmlFor="sheet-recommendation-select">
               <select
                 id="sheet-recommendation-select"
@@ -1153,6 +1246,7 @@ export function MatchesPage() {
                         />
                       )}
                       {!m.job.isExpired && <FreshnessBadge freshness={m.job.freshness} />}
+                      <IndiaSignals job={m.job} />
                       <SalaryApprox job={m.job} />
                     </div>
                     <RiskNotice job={m.job} />

@@ -218,6 +218,9 @@ export const JobListingSchema = listing
     eligibility: z.array(z.string()).optional(),
     eligibilityNote: z.string().nullable().optional(),
     whyRecommended: z.array(z.string()).max(3).optional(),
+    noticePeriodDays: z.number().int().min(0).max(365).nullable().optional(),
+    fresherFriendly: z.boolean().nullable().optional(),
+    campusDrive: z.boolean().nullable().optional(),
     companyKey: z.string().nullable().optional(),
     alsoListedOn: z
       .array(z.object({ sourcePlatform: JobPlatform, jobUrl: https }).strict())
@@ -261,6 +264,11 @@ export const JobSearchQuerySchema = z
       .optional(),
     includeRisky: flag.optional(),
     watchedOnly: flag.optional(),
+    ctcMinLpa: z.coerce.number().int().min(0).max(500).optional(),
+    ctcMaxLpa: z.coerce.number().int().min(0).max(500).optional(),
+    noticeMaxDays: z.coerce.number().int().min(0).max(180).optional(),
+    fresherOnly: flag.optional(),
+    hideUnknown: flag.optional(),
     sort: z.enum(JobSortOption).default(JobSortOption.RELEVANCE),
   })
   .strict();

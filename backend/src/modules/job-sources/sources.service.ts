@@ -1,5 +1,6 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import { backfillBatch } from '../jobs/search.js';
+import { runIndiaFieldsBackfill } from '../jobs/indiaFields.js';
 import { checkStorage, housekeep, jobRetentionDays } from '../../services/storage/housekeeping.js';
 import { searchTargets } from './searchTargets.js';
 import { expireDueTrialCredits, releaseStaleReservations } from '../billing/ledger.js';
@@ -587,6 +588,7 @@ async function lockedMaintenanceCycle(
         database?: Awaited<ReturnType<typeof checkStorage>>;
       } = { removed: 0, deleted: {}, logDays: 0, stoppedEarly: false };
       let indexed = 0;
+      let indiaBackfill = { scanned: 0, updated: 0, done: true, nextCursor: null as string | null };
       if (passed()) stoppedEarly = true;
       else {
         // Measure first: near the storage limit every retention period below is halved.
@@ -595,6 +597,31 @@ async function lockedMaintenanceCycle(
         housekeeping = { ...(await housekeep(db(), deadline)), database };
         // Index listings that no page view has indexed yet, so search never waits for them.
         while (!passed() && (await backfillBatch()) === 200) indexed += 200;
+        if (!passed()) {
+          const prevRun = await history
+            .findFirst({
+              where: { id: { not: id }, status: { in: ['SUCCESS', 'PARTIAL'] } },
+              orderBy: { startedAt: 'desc' },
+              select: { summary: true },
+            })
+            .catch(() => null);
+          const prevCursor =
+            prevRun?.summary &&
+            typeof prevRun.summary === 'object' &&
+            'indiaBackfill' in prevRun.summary
+              ? ((prevRun.summary as { indiaBackfill?: { nextCursor?: string | null } })
+                  .indiaBackfill?.nextCursor ?? null)
+              : null;
+          indiaBackfill = await runIndiaFieldsBackfill({
+            after: prevCursor,
+            maxRows: 400,
+            deadline,
+          }).catch((err) => {
+            logger.warn({ code: (err as { code?: string })?.code }, 'India fields backfill skipped');
+            return { scanned: 0, updated: 0, done: false, nextCursor: prevCursor };
+          });
+          indexed += indiaBackfill.updated;
+        }
       }
       let rematch = { processed: 0, failed: 0 };
       if (passed()) stoppedEarly = true;
@@ -628,6 +655,7 @@ async function lockedMaintenanceCycle(
         cleanup,
         housekeeping,
         indexed,
+        indiaBackfill,
         rematch,
         digests,
         storage,

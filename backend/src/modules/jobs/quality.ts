@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { env } from '../../config/env.js';
 
 /** Bump to make `npm run jobs:index` (and the lazy backfill) re-index every row indexed earlier. */
-export const SEARCH_VERSION = 2;
+export const SEARCH_VERSION = 3;
 
 const norm = (v: string) => v.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
 const DAY = 86_400_000;

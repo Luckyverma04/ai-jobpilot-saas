@@ -13,6 +13,7 @@ import {
   riskFacts,
   salaryFacts,
 } from './quality.js';
+import { extractIndiaFields } from './indiaFields.js';
 
 type Listing = {
   title: string;
@@ -160,6 +161,12 @@ export function indexedFields(job: IndexInput) {
   const { rank, india, band, tags } = searchFacts(job);
   const eligibility = eligibilityTags({ ...job, band, india });
   const salary = salaryFacts(job);
+  const { noticePeriodDays, fresherFriendly, campusDrive, ...indiaCtc } = extractIndiaFields({
+    ...job,
+    salaryPeriod: salary.salaryPeriod,
+    salaryMinInrYearly: salary.salaryMinInrYearly,
+    salaryMaxInrYearly: salary.salaryMaxInrYearly,
+  });
   const risk = riskFacts({
     title: job.title,
     description: job.description,
@@ -167,7 +174,7 @@ export function indexedFields(job: IndexInput) {
     companyName: job.companyName,
     applyUrl: job.applyUrl,
     fresherOrIntern: eligibility.includes('fresher') || eligibility.includes('internship'),
-    maxInrYearly: salary.salaryMaxInrYearly ?? salary.salaryMinInrYearly,
+    maxInrYearly: indiaCtc.salaryMaxInrYearly ?? indiaCtc.salaryMinInrYearly,
     indiaOrInr: india || (job.salaryCurrency ?? '').toUpperCase() === 'INR',
   });
   const personal = profileTags({
@@ -183,7 +190,10 @@ export function indexedFields(job: IndexInput) {
     searchBand: band,
     searchTags: [...new Set([...tags, ...eligibility, ...personal])],
     ...risk,
-    ...salary,
+    ...indiaCtc,
+    noticePeriodDays,
+    fresherFriendly,
+    campusDrive,
     dedupeKey: dedupeKey(job),
     searchVersion: SEARCH_VERSION,
   };

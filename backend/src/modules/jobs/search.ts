@@ -65,11 +65,12 @@ export async function backfillBatch(userId?: string) {
  "riskLevel"=CASE WHEN j."riskEscalated" THEN 'HIGH' ELSE r."riskLevel" END,
  "riskReasons"=CASE WHEN j."riskEscalated" THEN array_append(array_remove(r."riskReasons",${REPORTED_REASON}::text),${REPORTED_REASON}::text) ELSE r."riskReasons" END,
  "salaryPeriod"=r."salaryPeriod","salaryMinInrYearly"=r."salaryMinInrYearly","salaryMaxInrYearly"=r."salaryMaxInrYearly",
+ "noticePeriodDays"=r."noticePeriodDays","fresherFriendly"=r."fresherFriendly","campusDrive"=r."campusDrive",
  "dedupeKey"=r."dedupeKey","searchVersion"=r."searchVersion",
  "applicationDeadline"=coalesce(j."applicationDeadline",r."applicationDeadline"::timestamp),
  "deadlineSource"=CASE WHEN j."applicationDeadline" IS NULL THEN r."deadlineSource" ELSE j."deadlineSource" END
  FROM jsonb_to_recordset(${JSON.stringify(facts)}::jsonb) AS r(id uuid, "updatedAt" timestamp, "searchRank" integer,"searchIndia" boolean,"searchBand" text,"searchTags" text[],
- "riskLevel" text,"riskReasons" text[],"salaryPeriod" text,"salaryMinInrYearly" integer,"salaryMaxInrYearly" integer,"dedupeKey" text,"searchVersion" integer,
+ "riskLevel" text,"riskReasons" text[],"salaryPeriod" text,"salaryMinInrYearly" integer,"salaryMaxInrYearly" integer,"noticePeriodDays" integer,"fresherFriendly" boolean,"campusDrive" boolean,"dedupeKey" text,"searchVersion" integer,
  "applicationDeadline" text,"deadlineSource" text)
  WHERE j.id=r.id AND (j."searchRank" IS NULL OR j."searchVersion" IS NULL OR j."searchVersion"<${SEARCH_VERSION}) AND j."updatedAt"=r."updatedAt"`;
   await resolveDuplicates(
@@ -174,6 +175,17 @@ function preferenceFilters(p: JobPreferenceDto) {
  ELSE ${both(sql`coalesce(j."salaryMin",j."salaryMax")<=${p.salaryMax}`)} END`,
       );
   }
+  if (p.minCtcLpa != null) {
+    conditions.push(
+      sql`((j."salaryMinInrYearly" IS NULL AND j."salaryMaxInrYearly" IS NULL) OR coalesce(j."salaryMaxInrYearly",j."salaryMinInrYearly")>=${p.minCtcLpa * 100_000})`,
+    );
+  }
+  if (p.noticePeriodDays != null) {
+    conditions.push(sql`(j."noticePeriodDays" IS NULL OR j."noticePeriodDays"<=${p.noticePeriodDays})`);
+  }
+  if (p.fresherOnly) {
+    conditions.push(sql`(j."fresherFriendly" IS NULL OR j."fresherFriendly" IS TRUE)`);
+  }
   return conditions;
 }
 type Mode =
@@ -217,6 +229,33 @@ export async function rankedPage(userId: string, roles: string[], mode: Mode) {
   if (q?.experienceBand) filters.push(sql`j."searchBand"=${q.experienceBand}`);
   if (q?.indiaOnly) filters.push(sql`j."searchIndia"`);
   if (q?.remoteOnly) filters.push(remote);
+  const hideUnknown = Boolean(q?.hideUnknown);
+  if (q?.ctcMinLpa != null || q?.ctcMaxLpa != null) {
+    const salaryKnown = sql`(j."salaryMinInrYearly" IS NOT NULL OR j."salaryMaxInrYearly" IS NOT NULL)`;
+    const bounds: Prisma.Sql[] = [];
+    if (q.ctcMinLpa != null) {
+      bounds.push(sql`coalesce(j."salaryMaxInrYearly",j."salaryMinInrYearly")>=${q.ctcMinLpa * 100_000}`);
+    }
+    if (q.ctcMaxLpa != null) {
+      bounds.push(sql`coalesce(j."salaryMinInrYearly",j."salaryMaxInrYearly")<=${q.ctcMaxLpa * 100_000}`);
+    }
+    const check = bounds.length === 2 ? sql`(${bounds[0]} AND ${bounds[1]})` : bounds[0]!;
+    filters.push(hideUnknown ? sql`(${salaryKnown} AND ${check})` : sql`(NOT ${salaryKnown} OR ${check})`);
+  }
+  if (q?.noticeMaxDays != null) {
+    filters.push(
+      hideUnknown
+        ? sql`(j."noticePeriodDays" IS NOT NULL AND j."noticePeriodDays"<=${q.noticeMaxDays})`
+        : sql`(j."noticePeriodDays" IS NULL OR j."noticePeriodDays"<=${q.noticeMaxDays})`,
+    );
+  }
+  if (q?.fresherOnly) {
+    filters.push(
+      hideUnknown
+        ? sql`j."fresherFriendly" IS TRUE`
+        : sql`(j."fresherFriendly" IS NULL OR j."fresherFriendly" IS TRUE)`,
+    );
+  }
   const fit = roleFit(roles);
   if (q?.role) filters.push(fit);
   let join = Prisma.empty;

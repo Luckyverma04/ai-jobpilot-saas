@@ -2,7 +2,8 @@ import { EmptyState } from '@/components/ui/States';
 import { Results, Pick, Sheet } from '@/components/ResultTools';
 import { track, useOptions } from '@/components/Workspace';
 import { QuickFilters } from '@/components/QuickFilters';
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { useInRouterContext, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Bookmark,
@@ -43,10 +44,12 @@ import {
   EligibilityChips,
   FollowButton,
   FreshnessBadge,
+  IndiaSignals,
   RiskNotice,
   SalaryApprox,
   WhyRecommended,
 } from '@/components/discovery/JobSignals';
+import { IndiaFilterFields } from '@/components/discovery/IndiaFilterFields';
 import { SavedSearches } from '@/components/discovery/SavedSearches';
 
 function compensation(job: JobListingDto) {
@@ -102,6 +105,7 @@ export function JobInfo({ job }: { job: JobListingDto }) {
           <DeadlineBadge deadline={job.applicationDeadline} source={job.deadlineSource} />
         )}
         {!job.isExpired && <FreshnessBadge freshness={job.freshness} />}
+        <IndiaSignals job={job} />
         {job.postedAt && (
           <time className="text-xs text-muted-foreground" dateTime={job.postedAt}>
             {new Date(job.postedAt).toLocaleDateString()}
@@ -257,18 +261,85 @@ const batchYears = () => {
   return [year - 1, year, year + 1, year + 2].map(String);
 };
 
+function readInitialJobSearch(raw: string, options: { india: boolean; priority: boolean }) {
+  const url = new URLSearchParams(raw);
+  const hasAny = Array.from(url.keys()).length > 0;
+  const initialExtra = {
+    employmentType: url.get('employmentType') ?? '',
+    experienceLevel: url.get('experienceLevel') ?? '',
+    sourcePlatform: url.get('sourcePlatform') ?? '',
+    sort: url.get('sort') ?? (options.priority ? 'RELEVANCE' : 'NEWEST'),
+    savedOnly: url.get('savedOnly') === 'true',
+    includeExpired: url.get('includeExpired') === 'true',
+    postedWithinDays: url.get('postedWithinDays') ?? '',
+    watchedOnly: url.get('watchedOnly') === 'true',
+    includeRisky: url.get('includeRisky') === 'true',
+    eligibility: (url.get('eligibility') ?? '').split(',').filter(Boolean),
+    ctcMinLpa: url.get('ctcMinLpa') ?? '',
+    ctcMaxLpa: url.get('ctcMaxLpa') ?? '',
+    noticeMaxDays: url.get('noticeMaxDays') ?? '',
+    fresherOnly: url.get('fresherOnly') === 'true',
+    hideUnknown: url.get('hideUnknown') === 'true',
+  };
+  const initialFilters = hasAny
+    ? raw.replace(/^\?/, '')
+    : [options.india ? 'indiaOnly=true' : '', options.priority ? '' : 'sort=NEWEST']
+        .filter(Boolean)
+        .join('&');
+  return {
+    url,
+    hasAny,
+    initialExtra,
+    initialFilters,
+    initialIndia: hasAny ? url.get('indiaOnly') === 'true' : options.india,
+  };
+}
+
 export function JobsPage() {
+  return useInRouterContext() ? <JobsPageWithRouter /> : <JobsPageStandalone />;
+}
+
+function JobsPageWithRouter() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialRef = useRef(searchParams.toString());
+  const syncUrl = useCallback(
+    (nextQuery: string) => {
+      setSearchParams(new URLSearchParams(nextQuery), { replace: true });
+    },
+    [setSearchParams],
+  );
+  return <JobsPageContent initialSearch={initialRef.current} syncUrl={syncUrl} />;
+}
+
+function JobsPageStandalone() {
+  const initialRef = useRef(typeof window !== 'undefined' ? window.location.search.slice(1) : '');
+  const syncUrl = useCallback((nextQuery: string) => {
+    if (typeof window === 'undefined') return;
+    try {
+      const target = nextQuery ? '?' + nextQuery : window.location.pathname;
+      window.history.replaceState(null, '', target);
+    } catch {
+      /* ignore history restriction in test sandboxes */
+    }
+  }, []);
+  return <JobsPageContent initialSearch={initialRef.current} syncUrl={syncUrl} />;
+}
+
+function JobsPageContent({
+  initialSearch,
+  syncUrl,
+}: {
+  initialSearch: string;
+  syncUrl: (query: string) => void;
+}) {
   const user = useSession();
   const client = useQueryClient();
   const { data: interviewFeatures } = useInterviewFeatures();
   const prepEnabled = Boolean(user?.emailVerified && interviewFeatures?.prepEnabled);
   const [sourcesTab, setSourcesTab] = useState(false);
   const { options } = useOptions();
-  const [filters, setFilters] = useState(() =>
-    [options.india ? 'indiaOnly=true' : '', options.priority ? '' : 'sort=NEWEST']
-      .filter(Boolean)
-      .join('&'),
-  );
+  const boot = readInitialJobSearch(initialSearch, options);
+  const [filters, setFilters] = useState(() => boot.initialFilters);
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string>();
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -283,8 +354,13 @@ export function JobsPage() {
     watchedOnly: false,
     includeRisky: false,
     eligibility: [] as string[],
+    ctcMinLpa: '',
+    ctcMaxLpa: '',
+    noticeMaxDays: '',
+    fresherOnly: false,
+    hideUnknown: false,
   };
-  const [extra, setExtra] = useState(defaultExtra);
+  const [extra, setExtra] = useState(() => boot.initialExtra);
   const form = useRef<HTMLFormElement>(null);
 
   const sources = useQuery({
@@ -335,8 +411,15 @@ export function JobsPage() {
     for (const name of ['watchedOnly', 'includeRisky'] as const)
       if (nextExtra[name]) params.set(name, 'true');
     if (nextExtra.eligibility.length) params.set('eligibility', nextExtra.eligibility.join(','));
+    if (nextExtra.ctcMinLpa.trim()) params.set('ctcMinLpa', nextExtra.ctcMinLpa.trim());
+    if (nextExtra.ctcMaxLpa.trim()) params.set('ctcMaxLpa', nextExtra.ctcMaxLpa.trim());
+    if (nextExtra.noticeMaxDays !== '') params.set('noticeMaxDays', nextExtra.noticeMaxDays);
+    if (nextExtra.fresherOnly) params.set('fresherOnly', 'true');
+    if (nextExtra.hideUnknown) params.set('hideUnknown', 'true');
+    const serialized = params.toString();
     setPage(1);
-    setFilters(params.toString());
+    setFilters(serialized);
+    syncUrl(serialized);
   }
 
   // Load a saved search into the filter form and run it.
@@ -364,6 +447,11 @@ export function JobsPage() {
       watchedOnly: query.watchedOnly === true,
       includeRisky: query.includeRisky === true,
       eligibility: query.eligibility ?? [],
+      ctcMinLpa: query.ctcMinLpa != null ? String(query.ctcMinLpa) : '',
+      ctcMaxLpa: query.ctcMaxLpa != null ? String(query.ctcMaxLpa) : '',
+      noticeMaxDays: query.noticeMaxDays != null ? String(query.noticeMaxDays) : '',
+      fresherOnly: query.fresherOnly === true,
+      hideUnknown: query.hideUnknown === true,
     };
     setExtra(next);
     const params = new URLSearchParams();
@@ -375,9 +463,11 @@ export function JobsPage() {
         !(name === 'sort' && value === 'RELEVANCE')
       )
         params.set(name, String(value));
+    const serialized = params.toString();
     track('filter');
     setPage(1);
-    setFilters(params.toString());
+    setFilters(serialized);
+    syncUrl(serialized);
   }
 
   function updateExtra(patch: Partial<typeof defaultExtra>) {
@@ -479,13 +569,14 @@ export function JobsPage() {
               setFiltersOpen(false);
             }}
           >
-            <QuickFilters initialIndia={options.india} change={search} />
+            <QuickFilters initialIndia={boot.initialIndia} change={search} />
             <div className="grid items-end gap-3 md:grid-cols-[2fr_1fr_auto]">
               <label className="text-sm font-medium text-foreground">
                 Search jobs
                 <input
                   name="q"
                   maxLength={160}
+                  defaultValue={boot.url.get('q') ?? ''}
                   className="field"
                   placeholder="Title, company, skill or keyword"
                 />
@@ -495,6 +586,7 @@ export function JobsPage() {
                 <input
                   name="location"
                   maxLength={160}
+                  defaultValue={boot.url.get('location') ?? ''}
                   className="field"
                   placeholder="Bengaluru, Remote, India…"
                 />
@@ -603,6 +695,7 @@ export function JobsPage() {
                 </select>
               </label>
             </fieldset>
+            <IndiaFilterFields idPrefix="jobs" values={extra} onChange={updateExtra} />
             <div className="space-y-2 border-t border-border pt-3">
               {(['savedOnly', 'includeExpired', 'watchedOnly', 'includeRisky'] as const).map((name) => (
                 <label

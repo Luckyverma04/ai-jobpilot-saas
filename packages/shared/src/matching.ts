@@ -48,6 +48,11 @@ export const MatchFeedQuerySchema = z
     experienceBand: z.enum(['FRESHER', 'JUNIOR', 'MID', 'SENIOR']).optional(),
     savedOnly: flag,
     search: z.string().trim().min(1).max(160).optional(),
+    ctcMinLpa: z.coerce.number().int().min(0).max(500).optional(),
+    ctcMaxLpa: z.coerce.number().int().min(0).max(500).optional(),
+    noticeMaxDays: z.coerce.number().int().min(0).max(180).optional(),
+    fresherOnly: flag.optional(),
+    hideUnknown: flag.optional(),
     sort: z.enum(MatchSortOption).default(MatchSortOption.RELEVANCE),
   })
   .strict();

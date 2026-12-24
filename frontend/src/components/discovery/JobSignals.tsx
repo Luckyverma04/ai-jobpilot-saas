@@ -72,6 +72,26 @@ export function SalaryApprox({ job }: { job: JobListingDto }) {
   );
 }
 
+export function IndiaSignals({ job }: { job: JobListingDto }) {
+  const hasNotice = job.noticePeriodDays != null;
+  const hasFresher = job.fresherFriendly === true;
+  const hasCampus = job.campusDrive === true;
+  if (!hasNotice && !hasFresher && !hasCampus) return null;
+  return (
+    <>
+      {hasNotice && (
+        <Badge variant={job.noticePeriodDays === 0 ? 'success' : 'info'}>
+          {job.noticePeriodDays === 0
+            ? 'Immediate joiner'
+            : `Notice ≤ ${job.noticePeriodDays} days`}
+        </Badge>
+      )}
+      {hasFresher && <Badge variant="info">Fresher-friendly</Badge>}
+      {hasCampus && <Badge variant="violet">Campus drive</Badge>}
+    </>
+  );
+}
+
 export function RiskNotice({ job }: { job: JobListingDto }) {
   if (job.riskLevel !== 'MEDIUM' && job.riskLevel !== 'HIGH') return null;
   const high = job.riskLevel === 'HIGH';

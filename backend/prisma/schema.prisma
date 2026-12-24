@@ -428,6 +428,9 @@ model JobPreference {
   salaryMin             Int?
   salaryMax             Int?
   salaryCurrency        String?           @db.VarChar(3)
+  minCtcLpa             Int?
+  noticePeriodDays      Int?
+  fresherOnly           Boolean           @default(false)
   includedCompanies     String[]          @default([])
   excludedCompanies     String[]          @default([])
   includedKeywords      String[]          @default([])
@@ -514,6 +517,9 @@ model Job {
   salaryPeriod String?
   salaryMinInrYearly Int?
   salaryMaxInrYearly Int?
+  noticePeriodDays Int?
+  fresherFriendly Boolean?
+  campusDrive Boolean?
   lastSeenAt DateTime?
   searchVersion Int?
   importedById    String? @db.Uuid
@@ -568,6 +574,10 @@ model Job {
   @@index([duplicateOfId])
   @@index([isExpired, duplicateOfId, riskLevel])
   @@index([searchVersion])
+  @@index([noticePeriodDays])
+  @@index([fresherFriendly])
+  @@index([campusDrive])
+  @@index([salaryMinInrYearly, salaryMaxInrYearly])
 }
 
 enum MatchEngineMode {
