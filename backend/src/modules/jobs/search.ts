@@ -10,7 +10,7 @@ import { db, withReadFallback } from '../auth/session.js';
 import { locationAliases, parseRoleQuery, roleSearchWhere, expandRoleTokens } from './relevance.js';
 import { familyTag, indexedFields } from './priority.js';
 import { deadlineFields } from './deadline.js';
-import { resolveDuplicates } from './dedupe.js';
+import { pickFreshestCanonical, resolveDuplicates } from './dedupe.js';
 import { REPORTED_REASON, SEARCH_VERSION, fxToInr } from './quality.js';
 import { loadWeights, weightsSql } from './discoveryProfile.js';
 import { isMissingSchema } from '../billing/trialCredits.js';
@@ -163,14 +163,6 @@ function location(terms: string[]) {
 }
 // Mirrors normalizeKey() for the displayed company: manual imports first, then the catalog company.
 const companyKeySql = sql`coalesce(nullif(lower(regexp_replace(btrim(j."importedCompany"),'\\s+',' ','g')),''),(SELECT c."normalizedName" FROM "Company" c WHERE c.id=j."companyId"),'')`;
-const dedupeClusterSql = sql`coalesce(
-  j."duplicateOfId"::text,
-  nullif(j."dedupeKey",''),
-  CASE WHEN coalesce(nullif(btrim(j."importedCompany"),''),(SELECT c."normalizedName" FROM "Company" c WHERE c.id=j."companyId")) IS NOT NULL
-    THEN ${companyKeySql} || '|' || lower(regexp_replace(btrim(j.title),'\\s+',' ','g')) || '|' || CASE WHEN coalesce(j.location,'') ~* '(^|[^[:alnum:]])remote($|[^[:alnum:]])' AND coalesce(j.location,'') !~* 'hybrid|on-?site|not remote|non-remote' THEN 'remote' ELSE lower(regexp_replace(btrim(coalesce(j.location,'')),'\\s+',' ','g')) END
-    ELSE j.id::text
-  END
-)`;
 const remote = sql`(j.location ILIKE '%remote%' AND j.location !~* 'hybrid|on-?site|not remote|non-remote')`;
 function roleFit(roles: string[]) {
   const tags = [...new Set(roles.map(familyTag).filter((x): x is string => !!x))];
@@ -240,6 +232,28 @@ function preferenceFilters(p: JobPreferenceDto) {
     conditions.push(sql`(j."fresherFriendly" IS NULL OR j."fresherFriendly" IS TRUE)`);
   }
   return conditions;
+}
+const FEED_OVERFETCH_CAP = 150;
+/** Drops later copies of the same posting from ranked ids, keeping feed order. */
+async function collapseIds(client: ReturnType<typeof db>, ids: string[]) {
+  if (ids.length < 2) return ids;
+  const found = await client.job.findMany({
+    where: { id: { in: ids } },
+    select: {
+      id: true,
+      duplicateOfId: true,
+      dedupeKey: true,
+      importedCompany: true,
+      company: { select: { name: true } },
+      title: true,
+      location: true,
+      postedAt: true,
+      createdAt: true,
+    },
+  });
+  const byId = new Map(found.map((job) => [job.id, job]));
+  const ranked = ids.flatMap((id) => byId.get(id) ?? []);
+  return pickFreshestCanonical(ranked, (job) => job).map((job) => job.id);
 }
 type Mode =
   | { kind: 'jobs'; query: JobSearchQuery; preferences?: JobPreferenceDto; since?: Date; until?: Date }
@@ -452,29 +466,19 @@ export async function rankedPage(
     } else order.push(sql`j."postedAt" DESC NULLS LAST,j."createdAt" DESC,j.id ASC`);
 
     const from = sql`FROM "Job" j ${join} WHERE ${Prisma.join(modeFilters, ' AND ')}`;
-    const dedupedCte = sql`WITH deduped AS (
-      SELECT j.id,
-        ROW_NUMBER() OVER (ORDER BY ${Prisma.join(order)}) AS feed_rank,
-        ROW_NUMBER() OVER (
-          PARTITION BY ${dedupeClusterSql}
-          ORDER BY (j."duplicateOfId" IS NULL) DESC, coalesce(j."postedAt", j."createdAt") DESC, j."createdAt" DESC, j.id ASC
-        ) AS cluster_rn
-      ${from}
-    )`;
+    // Duplicates are collapsed in code on an over-fetched page: window functions over the whole
+    // filtered set cost hundreds of ms on every list request. `total` still counts uncollapsed
+    // rows, so it is approximate when copies the importer did not group are present.
+    const take = Math.max(limit, Math.min(limit * 3, FEED_OVERFETCH_CAP));
     const rows = await client.$queryRaw<
       { id: string; total: bigint }[]
-    >`${dedupedCte}
- SELECT id, ${q ? sql`count(*) OVER()` : sql`0`} AS total FROM deduped
- WHERE cluster_rn = 1 ORDER BY feed_rank ASC LIMIT ${limit} OFFSET ${offset}`;
+    >`SELECT j.id, ${q ? sql`count(*) OVER()` : sql`0`} AS total ${from}
+ ORDER BY ${Prisma.join(order)} LIMIT ${take} OFFSET ${offset}`;
     const total =
       rows[0]?.total ??
-      (offset
-        ? (
-            await client.$queryRaw<{ n: bigint }[]>`${dedupedCte}
- SELECT count(*) n FROM deduped WHERE cluster_rn = 1`
-          )[0]?.n
-        : 0);
-    return { ids: rows.map((r) => r.id), total: Number(total ?? 0) };
+      (offset ? (await client.$queryRaw<{ n: bigint }[]>`SELECT count(*) n ${from}`)[0]?.n : 0);
+    const ids = await collapseIds(client, rows.map((r) => r.id));
+    return { ids: ids.slice(0, limit), total: Number(total ?? 0) };
   };
 
   // Reads can go to the replica (Phase 38B); withReadFallback only retries connection errors,

@@ -198,6 +198,25 @@ it('reports matched payments and each mismatch type without personal fields', as
   expect(init?.method).toBeUndefined(); // read only
 });
 
+it('counts invoices at the window edges, also one stamped ahead of this clock', async () => {
+  const to = new Date();
+  const from = new Date(+to - 48 * 3600_000);
+  const at = async (paymentId: string, createdAt: Date) => {
+    const row = await invoice(paymentId);
+    await db.invoice.update({ where: { id: row.id }, data: { createdAt } });
+  };
+  await at('pay_from', from);
+  await at('pay_to', to);
+  await at('pay_ahead', new Date(+to + 60_000));
+  // None is in the payment list, so each is found only through its invoice date.
+  const fetchImpl = razorpay(
+    [],
+    Object.fromEntries(['pay_from', 'pay_to', 'pay_ahead'].map((id) => [id, payment(id)])),
+  );
+  expect(await reconcileRazorpay({ from, to, fetchImpl })).toMatchObject({ matched: 2 });
+  expect(await reconcileRazorpay({ fetchImpl, from })).toMatchObject({ matched: 3 });
+});
+
 it('pages through results and stops at 20 pages', async () => {
   const many = Array.from({ length: 150 }, (_, i) => payment(`pay_n${i}`, 100, 'failed'));
   await invoice('pay_n149', 100);

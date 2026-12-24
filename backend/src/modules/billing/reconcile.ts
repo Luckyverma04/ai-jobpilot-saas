@@ -34,12 +34,13 @@ type Options = { from?: Date; to?: Date; fetchImpl?: typeof fetch; deadline?: nu
 type Report = Extract<RazorpayReconcileStoredDto, { matched: number }>;
 
 export async function reconcileRazorpay({
-  to = new Date(),
-  from = new Date(+to - WINDOW_MS),
+  to: until,
+  from = new Date(+(until ?? new Date()) - WINDOW_MS),
   fetchImpl = fetch,
   deadline,
 }: Options = {}): Promise<Report | { skipped: 'not_configured' }> {
   if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) return { skipped: 'not_configured' };
+  const to = until ?? new Date();
   const authorization =
     'Basic ' +
     Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString('base64');
@@ -68,11 +69,13 @@ export async function reconcileRazorpay({
   }
 
   // Also match by payment id, so an invoice written just outside the window still counts.
+  // A run up to "now" has no upper bound: an invoice stamped by a clock slightly ahead of this one
+  // would otherwise be skipped, and its payment (made before the window) never checked.
   const invoices = await db().invoice.findMany({
     where: {
       provider: 'RAZORPAY',
       providerPaymentId: { not: null },
-      OR: [{ createdAt: { gte: from, lte: to } }, { providerPaymentId: { in: [...payments.keys()] } }],
+      OR: [{ createdAt: { gte: from, lte: until } }, { providerPaymentId: { in: [...payments.keys()] } }],
     },
     select: {
       invoiceNumber: true,

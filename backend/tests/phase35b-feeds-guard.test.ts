@@ -11,6 +11,7 @@ import { createApp } from '../src/app.js';
 import { env } from '../src/config/env.js';
 import * as mailModule from '../src/modules/auth/mail.js';
 import { score } from '../src/modules/matching/matching.service.js';
+import { pickFreshestCanonical } from '../src/modules/jobs/dedupe.js';
 import { dedupeKey } from '../src/modules/jobs/quality.js';
 import { runDigests } from '../src/modules/notifications/digest.js';
 import { runWeeklyProgressEmails } from '../src/modules/notifications/weekly.js';
@@ -256,6 +257,63 @@ describe('Phase 35B: Cleaner feeds & database match guard', () => {
     expect(weeklyRes.emails).toBe(1);
     const weeklyBody = sendSystemEmailSpy.mock.calls[0]![0].text;
     expect(weeklyBody.match(/Backend Engineer/g)?.length ?? 0).toBe(1);
+  });
+
+  it('pickFreshestCanonical keeps feed order and shows the freshest canonical copy', () => {
+    const copy = (
+      id: string,
+      daysOld: number,
+      extra: { title?: string; duplicateOfId?: string; dedupeKey?: string; importedCompany?: string } = {},
+    ) => ({
+      id,
+      title: 'Backend Engineer',
+      location: 'Bengaluru, India',
+      company: { name: 'Acme Corp' },
+      postedAt: new Date(Date.now() - daysOld * DAY),
+      ...extra,
+    });
+    const sharedKey = dedupeKey({
+      companyName: 'Acme Corp',
+      title: 'Backend Engineer',
+      location: 'Bengaluru, India',
+    })!;
+    const ids = (items: ReturnType<typeof copy>[]) =>
+      pickFreshestCanonical(items, (j) => j).map((j) => j.id);
+
+    // Stored key, computed key and blank imported company all land in one cluster, in first position.
+    expect(
+      ids([
+        copy('old', 5, { dedupeKey: sharedKey }),
+        copy('other', 1, { title: 'Frontend Engineer' }),
+        copy('fresh', 1, { importedCompany: ' ' }),
+      ]),
+    ).toEqual(['fresh', 'other']);
+    // A linked duplicate never replaces its canonical, whichever comes first.
+    expect(ids([copy('dup', 0, { duplicateOfId: 'canon' }), copy('canon', 3)])).toEqual(['canon']);
+    expect(ids([copy('canon', 3), copy('dup', 0, { duplicateOfId: 'canon' })])).toEqual(['canon']);
+    // Without any company there is nothing to group on.
+    expect(ids([{ ...copy('a', 1), company: { name: '' } }, { ...copy('b', 1), company: { name: '' } }])).toEqual([
+      'a',
+      'b',
+    ]);
+  });
+
+  it('returns a full page of 20 unique jobs, also when copies sit among them', async () => {
+    const u = await makeUser();
+    for (let i = 0; i < 25; i++)
+      await createJob({ title: `Unique Engineer ${i}`, postedAt: new Date(Date.now() - (i + 1) * 3_600_000) });
+    const page = async () => {
+      const res = await api
+        .get('/api/v1/jobs?limit=20&sort=NEWEST')
+        .set('Authorization', u.token)
+        .expect(200);
+      return res.body.data.items as { title: string }[];
+    };
+    const expected = Array.from({ length: 20 }, (_, i) => `Unique Engineer ${i}`);
+    expect((await page()).map((j) => j.title)).toEqual(expected);
+
+    for (let i = 0; i < 3; i++) await createJob({ title: 'Unique Engineer 0', postedAt: new Date(Date.now() - DAY) });
+    expect((await page()).map((j) => j.title)).toEqual(expected);
   });
 
   it('filters /api/v1/matches by postedWithinDays (1/3/7/14/30)', async () => {

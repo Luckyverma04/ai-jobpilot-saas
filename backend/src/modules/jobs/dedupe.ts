@@ -21,7 +21,8 @@ export type FeedJobLike = {
 export function jobClusterKey(job: FeedJobLike): string {
   if (job.duplicateOfId) return job.duplicateOfId;
   if (job.dedupeKey) return job.dedupeKey;
-  const companyName = job.companyName ?? job.importedCompany ?? job.company?.name ?? null;
+  // A blank imported company falls back to the catalog company, as the feed displays it.
+  const companyName = job.companyName ?? (job.importedCompany?.trim() || job.company?.name);
   return dedupeKey({ companyName, title: job.title, location: job.location }) ?? job.id;
 }
 
@@ -38,10 +39,16 @@ const jobTimestampMs = (job: FeedJobLike): number => {
 export function pickFreshestCanonical<T>(items: T[], getJob: (item: T) => FeedJobLike): T[] {
   const firstPos = new Map<string, number>();
   const bestByCluster = new Map<string, T>();
+  // A linked duplicate joins its canonical's cluster when the canonical is in the same list.
+  const canonicalKeys = new Map<string, string>();
+  for (const item of items) {
+    const job = getJob(item);
+    if (!job.duplicateOfId) canonicalKeys.set(job.id, jobClusterKey(job));
+  }
   for (let idx = 0; idx < items.length; idx++) {
     const item = items[idx]!;
     const job = getJob(item);
-    const key = jobClusterKey(job);
+    const key = canonicalKeys.get(job.duplicateOfId ?? '') ?? jobClusterKey(job);
     if (!firstPos.has(key)) firstPos.set(key, idx);
     const current = bestByCluster.get(key);
     if (!current) {
