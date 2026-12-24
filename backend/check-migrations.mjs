@@ -1,10 +1,11 @@
 import { PGlite } from '@electric-sql/pglite';
+import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import { randomInt } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-const db = await PGlite.create();
+const db = await PGlite.create({ extensions: { pg_trgm } });
 const port = randomInt(30000, 49000);
 const server = new PGLiteSocketServer({ db, host: '127.0.0.1', port });
 try {

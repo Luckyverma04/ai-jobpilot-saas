@@ -523,6 +523,7 @@ model Job {
   campusDrive Boolean?
   lastSeenAt DateTime?
   searchVersion Int?
+  searchDocument Unsupported("tsvector")? @default(dbgenerated("(((setweight(to_tsvector('simple'::regconfig, COALESCE(title, ''::text)), 'A'::\"char\") || setweight(to_tsvector('simple'::regconfig, jobpilot_join_text(skills)), 'B'::\"char\")) || setweight(to_tsvector('simple'::regconfig, COALESCE(\"importedCompany\", ''::text)), 'B'::\"char\")) || setweight(to_tsvector('simple'::regconfig, COALESCE(description, ''::text)), 'C'::\"char\"))"))
   importedById    String? @db.Uuid
   importedBy      User?   @relation(fields: [importedById], references: [id], onDelete: Cascade)
   importedCompany String?
@@ -579,6 +580,8 @@ model Job {
   @@index([fresherFriendly])
   @@index([campusDrive])
   @@index([salaryMinInrYearly, salaryMaxInrYearly])
+  @@index([searchDocument], type: Gin)
+  @@index([title(ops: raw("gin_trgm_ops"))], map: "Job_title_trgm_idx", type: Gin)
 }
 
 enum MatchEngineMode {

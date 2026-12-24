@@ -142,10 +142,11 @@ export async function ingest(
         });
       }
       // Parameterized, set-based writes keep network round trips bounded on Neon.
+      // Explicit column list omits generated columns such as "searchDocument" (Phase 38A).
       for (let i = 0; i < rows.length; i += 200) {
         const batch = JSON.stringify(rows.slice(i, i + 200));
-        await tx.$executeRaw`INSERT INTO "Job"
- SELECT * FROM jsonb_populate_recordset(NULL::"Job",${batch}::jsonb)
+        await tx.$executeRaw`INSERT INTO "Job" ("id","sourceId","externalId","companyId","title","location","salaryMin","salaryMax","salaryCurrency","employmentType","experienceLevel","description","skills","requirements","postedAt","jobUrl","applyUrl","sourcePlatform","atsIdentifier","fingerprint","isExpired","expiresAt","searchRank","searchIndia","searchBand","searchTags","riskLevel","riskReasons","riskEscalated","salaryPeriod","salaryMinInrYearly","salaryMaxInrYearly","noticePeriodDays","fresherFriendly","campusDrive","dedupeKey","searchVersion","lastSeenAt","applicationDeadline","deadlineSource","createdAt","updatedAt")
+ SELECT "id","sourceId","externalId","companyId","title","location","salaryMin","salaryMax","salaryCurrency","employmentType","experienceLevel","description","skills","requirements","postedAt","jobUrl","applyUrl","sourcePlatform","atsIdentifier","fingerprint","isExpired","expiresAt","searchRank","searchIndia","searchBand","searchTags","riskLevel","riskReasons","riskEscalated","salaryPeriod","salaryMinInrYearly","salaryMaxInrYearly","noticePeriodDays","fresherFriendly","campusDrive","dedupeKey","searchVersion","lastSeenAt","applicationDeadline","deadlineSource","createdAt","updatedAt" FROM jsonb_populate_recordset(NULL::"Job",${batch}::jsonb)
  ON CONFLICT ("id") DO UPDATE SET
  "searchRank"=EXCLUDED."searchRank","searchIndia"=EXCLUDED."searchIndia",
  "searchBand"=EXCLUDED."searchBand","searchTags"=EXCLUDED."searchTags",

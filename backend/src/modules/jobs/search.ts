@@ -13,6 +13,48 @@ import { deadlineFields } from './deadline.js';
 import { resolveDuplicates } from './dedupe.js';
 import { REPORTED_REASON, SEARCH_VERSION, fxToInr } from './quality.js';
 import { loadWeights, weightsSql } from './discoveryProfile.js';
+import { isMissingSchema } from '../billing/trialCredits.js';
+
+type SearchFtsMode = 'full' | 'fts_only' | 'ilike';
+const FTS_RECHECK_MS = 5 * 60_000;
+let trgmMissingUntil = 0;
+let ftsMissingUntil = 0;
+
+export function resetSearchFtsCache() {
+  trgmMissingUntil = 0;
+  ftsMissingUntil = 0;
+}
+
+function currentFtsMode(): SearchFtsMode {
+  const now = Date.now();
+  if (now < ftsMissingUntil) return 'ilike';
+  if (now < trgmMissingUntil) return 'fts_only';
+  return 'full';
+}
+
+function pgErrorCode(error: unknown): { code?: string; metaCode?: string; msg: string } {
+  if (!error || typeof error !== 'object') return { msg: '' };
+  const e = error as { code?: string; meta?: { code?: string; message?: string }; message?: string };
+  const msg = [e.message ?? '', e.meta?.message ?? ''].join(' ');
+  return { code: e.code, metaCode: e.meta?.code, msg };
+}
+
+function isMissingTrigramError(error: unknown): boolean {
+  const { code, metaCode, msg } = pgErrorCode(error);
+  const effective = code === 'P2010' ? metaCode : code;
+  if (effective === '42883' || effective === '42704') {
+    return /similarity|word_similarity|<%|%>|pg_trgm|gin_trgm_ops/i.test(msg);
+  }
+  return /(?:function|operator)\s+(?:word_)?similarity|operator does not exist.*<%/i.test(msg);
+}
+
+function isMissingFtsColumnError(error: unknown): boolean {
+  if (isMissingSchema(error)) return true;
+  const { code, metaCode, msg } = pgErrorCode(error);
+  const effective = code === 'P2010' ? metaCode : code;
+  if (effective === '42883' && /jobpilot_join_text/i.test(msg)) return true;
+  return /column\s+.*searchDocument.*\s+does not exist/i.test(msg);
+}
 
 // Rows that still need (re-)indexing: never indexed, or indexed by an older SEARCH_VERSION.
 const needsIndex = {
@@ -259,24 +301,19 @@ export async function rankedPage(userId: string, roles: string[], mode: Mode) {
   const fit = roleFit(roles);
   if (q?.role) filters.push(fit);
   let join = Prisma.empty;
+  let searchText: string | undefined;
+  let ftsFilter: { term: string; plan: ReturnType<typeof parseRoleQuery> | null; includeLocation: boolean } | undefined;
   if (mode.kind === 'jobs') {
     const f = mode.query;
     if (f.location) filters.push(location([f.location]));
     if (f.employmentType) filters.push(sql`j."employmentType"::text=${f.employmentType}`);
     if (f.experienceLevel) filters.push(sql`j."experienceLevel"::text=${f.experienceLevel}`);
     if (f.sourcePlatform) filters.push(sql`j."sourcePlatform"::text=${f.sourcePlatform}`);
-    if (f.q) {
-      const plan = parseRoleQuery(f.q);
-      filters.push(
-        any([
-          keyword(f.q),
-          company(f.q),
-          location([f.q]),
-          ...plan.titleTerms.map(title),
-          ...plan.compounds.map(keyword),
-          ...plan.specificTokens.map(keyword),
-        ]),
-      );
+    if (f.q?.trim()) {
+      const term = f.q.trim();
+      const plan = parseRoleQuery(term);
+      searchText = term;
+      ftsFilter = { term, plan, includeLocation: true };
       if (plan.isTech)
         filters.push(
           sql`(j.title ~* 'engineer|developer|architect|scientist|sde|swe' OR j.title !~* 'sales|marketing|social media|communications|sap |maintenance|technicien|mitarbeiter|werkstudent|m&a|accountant|recruiter|human resources')`,
@@ -301,43 +338,133 @@ export async function rankedPage(userId: string, roles: string[], mode: Mode) {
     join = sql`JOIN "JobMatch" m ON m."jobId"=j.id AND m."userId"=${userId}::uuid`;
     filters.push(sql`m.score>=${f.minScore ?? 0}`);
     if (f.recommendation) filters.push(sql`m.recommendation::text=${f.recommendation}`);
-    if (f.search)
-      filters.push(
-        any([keyword(f.search), company(f.search), sql`j.location ILIKE ${pattern(f.search)}`]),
-      );
+    if (f.search?.trim()) {
+      const term = f.search.trim();
+      searchText = term;
+      ftsFilter = { term, plan: null, includeLocation: false };
+    }
   } else {
     if (mode.place) filters.push(location([mode.place]));
     if (mode.roleQuery) filters.push(any(roleSearchWhere(mode.roleQuery, title, keyword)));
   }
-  const order: Prisma.Sql[] = [];
+
   const bonus = weightsSql(await loadWeights(userId));
-  if (!q || q.sort === 'RELEVANCE') {
-    if (mode.kind === 'matches') order.push(sql`floor(m.score/10.0) DESC`);
-    order.push(sql`CASE WHEN j."searchRank"<${tech ? 0 : -1} THEN -1 ELSE
- (CASE WHEN ${fit} THEN 8 ELSE greatest(0,j."searchRank") END)+ (CASE WHEN j."searchIndia" THEN 2 ELSE 0 END)+${bonus}
- +(CASE WHEN EXISTS (SELECT 1 FROM "JobFeedback" i WHERE i."userId"=${userId}::uuid AND i."jobId"=j.id AND i.kind='INTERESTED') THEN 2 ELSE 0 END) END DESC`);
-  }
-  if (q?.sort === 'TITLE_ASC') order.push(sql`j.title ASC`);
-  if (q?.sort === 'SALARY_HIGH' || q?.sort === 'SALARY_DESC')
-    order.push(
-      sql`coalesce(j."salaryMaxInrYearly",j."salaryMax") DESC NULLS LAST,coalesce(j."salaryMinInrYearly",j."salaryMin") DESC NULLS LAST`,
-    );
-  if (mode.kind === 'matches') {
-    if (q?.sort === 'NEWEST') order.push(sql`j."postedAt" DESC NULLS LAST`);
-    order.push(sql`m.score DESC,m.id ASC`);
-  } else order.push(sql`j."postedAt" DESC NULLS LAST,j."createdAt" DESC,j.id ASC`);
-  const from = sql`FROM "Job" j ${join} WHERE ${Prisma.join(filters, ' AND ')}`;
   const limit = q?.limit ?? 500;
   const offset = ((q?.page ?? 1) - 1) * limit;
   const client = db();
-  const rows = await client.$queryRaw<
-    { id: string; total: bigint }[]
-  >`SELECT j.id, ${q ? sql`count(*) OVER()` : sql`0`} AS total ${from}
+
+  const runWithMode = async (ftsMode: SearchFtsMode) => {
+    const modeFilters = [...filters];
+    if (ftsFilter) {
+      const { term, plan, includeLocation } = ftsFilter;
+      if (ftsMode === 'ilike') {
+        const parts: Prisma.Sql[] = [
+          keyword(term),
+          company(term),
+          includeLocation ? location([term]) : sql`j.location ILIKE ${pattern(term)}`,
+        ];
+        if (plan) {
+          parts.push(
+            ...plan.titleTerms.map(title),
+            ...plan.compounds.map(keyword),
+            ...plan.specificTokens.map(keyword),
+          );
+        }
+        modeFilters.push(any(parts));
+      } else {
+        const hasWebSyntax = /(?:^|\s)-\S|"[^"]+"|\bOR\b/.test(term);
+        const ftsClauses: Prisma.Sql[] = [
+          sql`j."searchDocument" @@ websearch_to_tsquery('simple', ${term})`,
+          ftsMode === 'full' && !hasWebSyntax
+            ? sql`EXISTS (SELECT 1 FROM "Company" c WHERE c.id=j."companyId" AND (to_tsvector('simple', c.name) @@ websearch_to_tsquery('simple', ${term}) OR c.name ILIKE ${pattern(term)} OR ${term} <% c.name))`
+            : sql`EXISTS (SELECT 1 FROM "Company" c WHERE c.id=j."companyId" AND (to_tsvector('simple', c.name) @@ websearch_to_tsquery('simple', ${term}) OR c.name ILIKE ${pattern(term)}))`,
+        ];
+        if (!hasWebSyntax) {
+          ftsClauses.push(
+            includeLocation ? location([term]) : sql`j.location ILIKE ${pattern(term)}`,
+          );
+          if (/[^\p{L}\p{N}\s]/u.test(term)) {
+            ftsClauses.push(keyword(term), sql`coalesce(j."importedCompany",'') ILIKE ${pattern(term)}`);
+          }
+          if (plan) {
+            ftsClauses.push(
+              ...plan.titleTerms.map(title),
+              ...plan.compounds.map(keyword),
+              ...plan.specificTokens.map(keyword),
+            );
+          }
+          const tokens = term.split(/\s+/).filter(Boolean).slice(0, 4);
+          const fuzzyTokens = tokens.filter((t) => t.replace(/[^\p{L}\p{N}]/gu, '').length >= 3);
+          if (ftsMode === 'full' && fuzzyTokens.length > 0 && fuzzyTokens.length === tokens.length) {
+            ftsClauses.push(
+              sql`(${Prisma.join(
+                tokens.map(
+                  (tok) =>
+                    sql`(j."searchDocument" @@ websearch_to_tsquery('simple', ${tok}) OR ${tok} <% j.title OR coalesce(j."importedCompany",'') ILIKE ${pattern(tok)})`,
+                ),
+                ' AND ',
+              )})`,
+            );
+          }
+        }
+        modeFilters.push(any(ftsClauses));
+      }
+    }
+
+    const order: Prisma.Sql[] = [];
+    if (!q || q.sort === 'RELEVANCE') {
+      if (mode.kind === 'matches') order.push(sql`floor(m.score/10.0) DESC`);
+      const textBoost =
+        searchText && ftsMode !== 'ilike'
+          ? sql`+ least(12.0::float8, coalesce(ts_rank(j."searchDocument", websearch_to_tsquery('simple', ${searchText}))::float8, 0.0::float8) * 10.0::float8)
+ + (CASE WHEN EXISTS (SELECT 1 FROM "Company" c WHERE c.id=j."companyId" AND to_tsvector('simple', c.name) @@ websearch_to_tsquery('simple', ${searchText})) THEN 2.5::float8 ELSE 0.0::float8 END)
+ ${ftsMode === 'full' ? sql`+ coalesce(word_similarity(${searchText}, j.title)::float8, 0.0::float8) * 4.0::float8` : Prisma.empty}`
+          : Prisma.empty;
+      order.push(sql`CASE WHEN j."searchRank"<${tech ? 0 : -1} THEN -1.0::float8 ELSE
+ ((CASE WHEN ${fit} THEN 8 ELSE greatest(0,j."searchRank") END)+ (CASE WHEN j."searchIndia" THEN 2 ELSE 0 END)+${bonus}
+ +(CASE WHEN EXISTS (SELECT 1 FROM "JobFeedback" i WHERE i."userId"=${userId}::uuid AND i."jobId"=j.id AND i.kind='INTERESTED') THEN 2 ELSE 0 END))::float8${textBoost} END DESC`);
+    }
+    if (q?.sort === 'TITLE_ASC') order.push(sql`j.title ASC`);
+    if (q?.sort === 'SALARY_HIGH' || q?.sort === 'SALARY_DESC')
+      order.push(
+        sql`coalesce(j."salaryMaxInrYearly",j."salaryMax") DESC NULLS LAST,coalesce(j."salaryMinInrYearly",j."salaryMin") DESC NULLS LAST`,
+      );
+    if (mode.kind === 'matches') {
+      if (q?.sort === 'NEWEST') order.push(sql`j."postedAt" DESC NULLS LAST`);
+      order.push(sql`m.score DESC,m.id ASC`);
+    } else order.push(sql`j."postedAt" DESC NULLS LAST,j."createdAt" DESC,j.id ASC`);
+
+    const from = sql`FROM "Job" j ${join} WHERE ${Prisma.join(modeFilters, ' AND ')}`;
+    const rows = await client.$queryRaw<
+      { id: string; total: bigint }[]
+    >`SELECT j.id, ${q ? sql`count(*) OVER()` : sql`0`} AS total ${from}
  ORDER BY ${Prisma.join(order)} LIMIT ${limit} OFFSET ${offset}`;
-  const total =
-    rows[0]?.total ??
-    (offset ? (await client.$queryRaw<{ n: bigint }[]>`SELECT count(*) n ${from}`)[0]?.n : 0);
-  return { ids: rows.map((r) => r.id), total: Number(total ?? 0) };
+    const total =
+      rows[0]?.total ??
+      (offset ? (await client.$queryRaw<{ n: bigint }[]>`SELECT count(*) n ${from}`)[0]?.n : 0);
+    return { ids: rows.map((r) => r.id), total: Number(total ?? 0) };
+  };
+
+  let activeMode = currentFtsMode();
+  try {
+    return await runWithMode(activeMode);
+  } catch (error) {
+    if (activeMode === 'full' && isMissingTrigramError(error)) {
+      trgmMissingUntil = Date.now() + FTS_RECHECK_MS;
+      logger.warn({ code: pgErrorCode(error).code }, 'pg_trgm extension unavailable; falling back to tsvector search');
+      activeMode = 'fts_only';
+      try {
+        return await runWithMode('fts_only');
+      } catch (ftsError) {
+        if (!isMissingFtsColumnError(ftsError)) throw ftsError;
+      }
+    } else if (activeMode === 'ilike' || (!isMissingFtsColumnError(error) && !isMissingTrigramError(error))) {
+      throw error;
+    }
+    ftsMissingUntil = Date.now() + FTS_RECHECK_MS;
+    logger.warn({ code: pgErrorCode(error).code }, 'Job searchDocument column unavailable; falling back to ILIKE search');
+    return await runWithMode('ilike');
+  }
 }
 export async function candidateIds(
   userId: string,
