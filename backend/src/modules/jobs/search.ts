@@ -469,7 +469,9 @@ export async function rankedPage(
     // Duplicates are collapsed in code on an over-fetched page: window functions over the whole
     // filtered set cost hundreds of ms on every list request. `total` still counts uncollapsed
     // rows, so it is approximate when copies the importer did not group are present.
-    const take = Math.max(limit, Math.min(limit * 3, FEED_OVERFETCH_CAP));
+    // A saved list shows every saved copy, so each one can still be unsaved.
+    const collapse = !q?.savedOnly;
+    const take = collapse ? Math.max(limit, Math.min(limit * 3, FEED_OVERFETCH_CAP)) : limit;
     const rows = await client.$queryRaw<
       { id: string; total: bigint }[]
     >`SELECT j.id, ${q ? sql`count(*) OVER()` : sql`0`} AS total ${from}
@@ -477,7 +479,9 @@ export async function rankedPage(
     const total =
       rows[0]?.total ??
       (offset ? (await client.$queryRaw<{ n: bigint }[]>`SELECT count(*) n ${from}`)[0]?.n : 0);
-    const ids = await collapseIds(client, rows.map((r) => r.id));
+    const ids = collapse
+      ? await collapseIds(client, rows.map((r) => r.id))
+      : rows.map((r) => r.id);
     return { ids: ids.slice(0, limit), total: Number(total ?? 0) };
   };
 

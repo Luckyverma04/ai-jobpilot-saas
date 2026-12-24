@@ -316,6 +316,19 @@ describe('Phase 35B: Cleaner feeds & database match guard', () => {
     expect((await page()).map((j) => j.title)).toEqual(expected);
   });
 
+  it('keeps every saved copy in the saved list, so each can be unsaved', async () => {
+    const u = await makeUser();
+    const key = dedupeKey({ companyName: 'Acme Corp', title: 'Saved Copy Engineer', location: 'Bengaluru, India' });
+    const first = await createJob({ title: 'Saved Copy Engineer', postedAt: new Date(Date.now() - DAY), dedupeKey: key });
+    const second = await createJob({ title: 'Saved Copy Engineer', postedAt: new Date(Date.now() - 2 * DAY), dedupeKey: key });
+    for (const job of [first, second])
+      await api.post('/api/v1/jobs/' + job.id + '/save').set('Authorization', u.token).expect(200);
+    const saved = await api.get('/api/v1/jobs?limit=20&savedOnly=true').set('Authorization', u.token).expect(200);
+    expect((saved.body.data.items as { id: string }[]).map((j) => j.id).sort()).toEqual([first.id, second.id].sort());
+    const feed = await api.get('/api/v1/jobs?limit=20&sort=NEWEST').set('Authorization', u.token).expect(200);
+    expect((feed.body.data.items as { title: string }[]).filter((j) => j.title === 'Saved Copy Engineer')).toHaveLength(1);
+  });
+
   it('filters /api/v1/matches by postedWithinDays (1/3/7/14/30)', async () => {
     const u = await makeUser();
     const todayJob = await createJob({
