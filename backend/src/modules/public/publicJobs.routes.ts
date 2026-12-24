@@ -29,12 +29,10 @@ function roleFilter(slug: string | undefined): {
   if (!role) return { filter: null, label: null };
   return {
     label: role.label,
+    // Title only: descriptions and skill lists mention other roles ("reports to the software
+    // engineering lead"), which put product manager listings on engineer pages.
     filter: {
-      OR: [...role.terms, role.label].flatMap((t) => [
-        { title: ciContains(t) },
-        { description: ciContains(t) },
-        { skills: { has: t } },
-      ]),
+      OR: [...role.terms, role.label].map((t) => ({ title: ciContains(t) })),
     },
   };
 }

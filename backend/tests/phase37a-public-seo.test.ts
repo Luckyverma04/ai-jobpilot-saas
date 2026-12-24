@@ -181,6 +181,40 @@ describe('Phase 37A — Public Jobs API, SEO static generator, sitemap & robots'
     expect(data.items[0]).not.toHaveProperty('description');
   });
 
+  it('matches roles on the job title, not on descriptions or skills', async () => {
+    const app = createApp();
+    const src = await db.jobSource.create({
+      data: {
+        type: 'GREENHOUSE',
+        name: `PublicSEO-${randomUUID().slice(0, 6)}`,
+        baseUrl: `https://example.org/gh-${randomUUID()}`,
+      },
+    });
+    const pm = await db.job.create({
+      data: {
+        source: { connect: { id: src.id } },
+        title: 'Product Manager II - Ranking',
+        location: 'Chennai, India',
+        description: 'Work closely with every software engineer and the backend team.',
+        skills: ['software engineer', 'backend'],
+        requirements: [],
+        sourcePlatform: 'GREENHOUSE',
+        externalId: `pm-${randomUUID()}`,
+        jobUrl: 'https://example.org/jobs/pm',
+        applyUrl: 'https://example.org/jobs/pm/apply',
+        fingerprint: `fp-pm-${randomUUID()}`,
+      },
+    });
+    for (const role of ['software-engineer', 'backend-engineer']) {
+      const res = await request(app).get(`/api/v1/public/jobs?role=${role}&city=chennai`);
+      expect(res.status).toBe(200);
+      expect(res.body.data.items.map((i: { id: string }) => i.id)).not.toContain(pm.id);
+    }
+    const res = await request(app).get('/api/v1/public/jobs?role=product-manager&city=chennai');
+    expect(res.status).toBe(200);
+    expect(res.body.data.items.map((i: { id: string }) => i.id)).toContain(pm.id);
+  });
+
   it('publishes only https job links and drops rows that have none', async () => {
     const src = await db.jobSource.create({
       data: {
