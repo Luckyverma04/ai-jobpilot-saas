@@ -24,3 +24,4 @@ export * from './channel-posts.js';
 export * from './ingestion.js';
 export * from './privacy.js';
 export * from './legal.js';
+export * from './seoJobs.js';

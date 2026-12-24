@@ -15,6 +15,7 @@ import { savedSearchRouter } from '../modules/saved-searches/savedSearches.route
 import { onboardingRouter } from '../modules/onboarding/onboarding.routes.js';
 import { Router } from 'express';
 import { healthRouter } from '../modules/health/health.routes.js';
+import { publicJobsRouter } from '../modules/public/publicJobs.routes.js';
 
 import { authRouter } from '../modules/auth/auth.routes.js';
 import { agentRouter } from '../modules/agent/agent.routes.js';
@@ -26,6 +27,7 @@ import { AppError } from '../utils/AppError.js';
 export const apiV1Router = Router();
 
 apiV1Router.use('/health', healthRouter);
+apiV1Router.use('/public', publicJobsRouter);
 apiV1Router.use(
   [
     '/admin',

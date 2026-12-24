@@ -176,6 +176,7 @@ export function createApp(): express.Express {
       app.use(
         express.static(distDir, {
           index: false,
+          redirect: false,
           setHeaders: (res, filePath) => {
             if (filePath.endsWith('.html')) {
               res.setHeader('Content-Security-Policy', htmlCsp);
@@ -184,6 +185,14 @@ export function createApp(): express.Express {
           },
         }),
       );
+      app.get(/^\/jobs\/([a-z0-9-]+-in-[a-z0-9-]+)$/, (req, res, next) => {
+        const slug = String(req.params[0] ?? '');
+        const file = path.join(distDir, 'seo', 'jobs', `${slug}.html`);
+        if (!existsSync(file)) return next();
+        res.setHeader('Content-Security-Policy', htmlCsp);
+        res.setHeader('Cache-Control', 'public, s-maxage=600, stale-while-revalidate=86400');
+        return res.sendFile(file);
+      });
       app.get('*', (req, res, next) => {
         if (
           req.path.startsWith('/api/') ||
