@@ -8,7 +8,10 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { env } from '../src/config/env.js';
-import { cleanupOldAnalyticsEvents } from '../src/modules/analytics/analytics.events.js';
+import {
+  cleanupOldAnalyticsEvents,
+  sanitizeAnalyticsPath,
+} from '../src/modules/analytics/analytics.events.js';
 
 let db: PrismaClient;
 let pg: PGlite;
@@ -102,7 +105,7 @@ describe('Phase 37B — Campus cohorts, consent analytics & referral growth', ()
       .send({ code: 'IITB-2027', consentAccepted: false })
       .expect(400);
 
-    // Give student[0] 1 resume so totals become non-zero once threshold hits 5
+    // A single resume must not be visible in the rounded totals once threshold hits 5
     await db.resume.create({
       data: { userId: students[0]!.id, title: 'Campus CV' },
     });
@@ -128,7 +131,7 @@ describe('Phase 37B — Campus cohorts, consent analytics & referral growth', ()
     expect(fifth.body.data.memberCount).toBe(5);
     expect(fifth.body.data.meetsThreshold).toBe(true);
     expect(fifth.body.data.totals).toEqual({
-      totalResumesUploaded: 1,
+      totalResumesUploaded: 0,
       totalApplicationsSubmitted: 0,
       totalInterviewSessions: 0,
     });
@@ -146,6 +149,121 @@ describe('Phase 37B — Campus cohorts, consent analytics & referral growth', ()
       .expect(200);
     expect(afterLeave.body.data.memberCount).toBe(4);
     expect(afterLeave.body.data.totals).toBeNull();
+  });
+
+  it('rounds cohort totals and member counts so one join cannot be differenced out', async () => {
+    const app = createApp();
+    const admin = await makeUser(`admin-round-${randomUUID().slice(0, 6)}@example.org`, true);
+    const students = await Promise.all(
+      Array.from({ length: 7 }, (_, i) =>
+        makeUser(`round-${i}-${randomUUID().slice(0, 6)}@example.org`),
+      ),
+    );
+    await request(app)
+      .post('/api/v1/cohorts/admin')
+      .set('Authorization', admin.auth)
+      .send({ code: 'ROUND-2027', name: 'Rounding 2027', institution: 'NIT' })
+      .expect(201);
+
+    const source = await db.jobSource.create({
+      data: { type: 'GREENHOUSE', name: 'Cohort src', baseUrl: 'https://example.org/cohort' },
+    });
+    async function addApplications(userId: string, count: number) {
+      for (let i = 0; i < count; i++) {
+        const key = randomUUID();
+        const job = await db.job.create({
+          data: {
+            sourceId: source.id,
+            sourcePlatform: 'GREENHOUSE',
+            externalId: key,
+            fingerprint: key,
+            title: 'Engineer',
+            description: 'Build APIs.',
+            jobUrl: 'https://example.org/j/' + key,
+            applyUrl: 'https://example.org/a/' + key,
+          },
+        });
+        await db.application.create({ data: { userId, jobId: job.id, applyUrl: job.applyUrl } });
+      }
+    }
+    const join = (auth: string) =>
+      request(app)
+        .post('/api/v1/cohorts/join')
+        .set('Authorization', auth)
+        .send({ code: 'ROUND-2027', consentAccepted: true })
+        .expect(200);
+    const mine = () =>
+      request(app).get('/api/v1/cohorts/me').set('Authorization', students[0]!.auth).expect(200);
+
+    // Five members with 21 applications between them show 20
+    await addApplications(students[0]!.id, 21);
+    await addApplications(students[5]!.id, 3);
+    for (const s of students.slice(0, 5)) await join(s.auth);
+    const before = (await mine()).body.data;
+    expect(before.totals.totalApplicationsSubmitted).toBe(20);
+    expect(before.totalsRounded).toBe(true);
+    expect(before.memberCount).toBe(5);
+
+    // A sixth member adds 3 (exact total 24): nothing visible to members changes
+    await join(students[5]!.auth);
+    const after = (await mine()).body.data;
+    expect(after.totals).toEqual(before.totals);
+    expect(after.memberCount).toBe(5);
+
+    // Exact count 23 shows 20; admins keep the exact head count but rounded totals
+    await db.application.deleteMany({ where: { userId: students[5]!.id } });
+    await addApplications(students[5]!.id, 2);
+    await join(students[6]!.auth);
+    expect(await db.application.count({ where: { userId: { in: students.map((s) => s.id) } } })).toBe(
+      23,
+    );
+    expect((await mine()).body.data.totals.totalApplicationsSubmitted).toBe(20);
+    const list = await request(app)
+      .get('/api/v1/cohorts/admin')
+      .set('Authorization', admin.auth)
+      .expect(200);
+    const row = list.body.data.find((c: { code: string }) => c.code === 'ROUND-2027');
+    expect(row.memberCount).toBe(7);
+    expect(row.totals.totalApplicationsSubmitted).toBe(20);
+    expect(row.totalsRounded).toBe(true);
+  });
+
+  it('requires 6+ character codes for new cohorts while joining stays lenient', async () => {
+    const app = createApp();
+    const admin = await makeUser(`admin-code-${randomUUID().slice(0, 6)}@example.org`, true);
+    await request(app)
+      .post('/api/v1/cohorts/admin')
+      .set('Authorization', admin.auth)
+      .send({ code: 'IIT27', name: 'Short code', institution: 'IIT' })
+      .expect(400);
+    // A short code is still a well-formed join request (404, not a validation error)
+    await request(app)
+      .post('/api/v1/cohorts/join')
+      .set('Authorization', admin.auth)
+      .send({ code: 'IIT', consentAccepted: true })
+      .expect(404);
+  });
+
+  it('redacts analytics paths that hold emails or long tokens', async () => {
+    const app = createApp();
+    const send = (path: string) =>
+      request(app)
+        .post('/api/v1/analytics/events')
+        .send({ eventType: 'PAGE_VIEW', path })
+        .expect(202);
+    const token = 'a'.repeat(65);
+
+    await send('/u/someone@example.org');
+    await send('/u/someone%40example.org');
+    await send('/reset/' + token);
+    const redacted = await db.analyticsEvent.findMany({ where: { path: '/:redacted' } });
+    expect(redacted).toHaveLength(3);
+    expect(
+      await db.analyticsEvent.count({
+        where: { OR: [{ path: { contains: 'someone' } }, { path: { contains: token } }] },
+      }),
+    ).toBe(0);
+    expect(sanitizeAnalyticsPath('/reset/' + 'a'.repeat(64))).toBe('/reset/' + 'a'.repeat(64));
   });
 
   it('ingests zero-PII beacon analytics, strips query/UUIDs, prunes >90d events, and serves Admin funnel', async () => {

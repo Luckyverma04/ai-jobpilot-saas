@@ -7,12 +7,16 @@ import { db } from '../auth/session.js';
 
 const UUID_SEG_RE = /\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?=\/|$)/gi;
 const NUM_SEG_RE = /\/\d{3,}(?=\/|$)/g;
+const MAX_SEGMENT_LENGTH = 64;
 
 /** Strip query strings, hash fragments, and dynamic entity IDs from paths before storage. */
 export function sanitizeAnalyticsPath(rawPath: string): string {
   const withoutQuery = rawPath.split('?')[0]?.split('#')[0] ?? '/';
   let clean = withoutQuery.trim().replace(/\/{2,}/g, '/');
   if (!clean.startsWith('/')) clean = '/' + clean;
+  // The endpoint is anonymous, so keep emails and long tokens out of the table.
+  if (/@|%40/i.test(clean) || clean.split('/').some((s) => s.length > MAX_SEGMENT_LENGTH))
+    return '/:redacted';
   clean = clean.replace(UUID_SEG_RE, '/:id').replace(NUM_SEG_RE, '/:id');
   if (clean.length > 1 && clean.endsWith('/')) clean = clean.slice(0, -1);
   return clean.slice(0, 200) || '/';

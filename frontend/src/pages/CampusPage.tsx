@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { COHORT_MIN_GROUP_SIZE, CohortMembershipViewSchema } from '@jobpilot/shared';
 import { GraduationCap, ShieldAlert, Users } from 'lucide-react';
 import { authorized, useSession } from '@/api/client';
+import { formatCohortTotal } from '@/utils/cohortTotals';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PageHeader, Section, StatCard } from '@/components/ui/PagePrimitives';
@@ -145,7 +146,9 @@ export function CampusPage() {
             actions={
               <Badge variant="outline">
                 <Users className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
-                {membership.memberCount} member{membership.memberCount === 1 ? '' : 's'}
+                {membership.memberCount}
+                {membership.meetsThreshold ? '+' : ''} member
+                {membership.memberCount === 1 ? '' : 's'}
               </Badge>
             }
           >
@@ -167,19 +170,24 @@ export function CampusPage() {
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <StatCard
-                  label="Cohort resumes uploaded"
-                  value={membership.totals.totalResumesUploaded}
-                />
-                <StatCard
-                  label="Cohort applications tracked"
-                  value={membership.totals.totalApplicationsSubmitted}
-                />
-                <StatCard
-                  label="Cohort interview sessions"
-                  value={membership.totals.totalInterviewSessions}
-                />
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <StatCard
+                    label="Cohort resumes uploaded"
+                    value={formatCohortTotal(membership.totals.totalResumesUploaded)}
+                  />
+                  <StatCard
+                    label="Cohort applications tracked"
+                    value={formatCohortTotal(membership.totals.totalApplicationsSubmitted)}
+                  />
+                  <StatCard
+                    label="Cohort interview sessions"
+                    value={formatCohortTotal(membership.totals.totalInterviewSessions)}
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Totals and member numbers are rounded down to protect individuals.
+                </p>
               </div>
             )}
 

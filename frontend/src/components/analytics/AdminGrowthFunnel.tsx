@@ -4,6 +4,7 @@ import { AdminAnalyticsFunnelSchema } from '@jobpilot/shared';
 import { authorized } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { formatCohortTotal } from '@/utils/cohortTotals';
 
 type AdminCohortRow = {
   id: string;
@@ -18,6 +19,7 @@ type AdminCohortRow = {
     totalApplicationsSubmitted: number;
     totalInterviewSessions: number;
   } | null;
+  totalsRounded: true;
 };
 
 export function AdminGrowthFunnelCard() {
@@ -137,7 +139,8 @@ export function AdminGrowthFunnelCard() {
         <div>
           <h2 className="text-base font-bold text-foreground">Campus Cohorts</h2>
           <p className="text-xs text-muted-foreground">
-            Create placement cohorts. Group totals unlock once at least 5 students consent and join.
+            Create placement cohorts. Group totals unlock once at least 5 students consent and join,
+            and are rounded down to protect individuals.
           </p>
         </div>
 
@@ -149,10 +152,11 @@ export function AdminGrowthFunnelCard() {
           }}
         >
           <label className="text-xs text-muted-foreground">
-            Code
+            Code (6+ characters)
             <input
               value={code}
               placeholder="IITD-2027"
+              minLength={6}
               maxLength={24}
               className="field mt-1 uppercase"
               onChange={(e) => setCode(e.target.value)}
@@ -206,8 +210,9 @@ export function AdminGrowthFunnelCard() {
                   </Badge>
                   {c.totals ? (
                     <span className="text-muted-foreground">
-                      CVs {c.totals.totalResumesUploaded} · Apps {c.totals.totalApplicationsSubmitted}{' '}
-                      · Mocks {c.totals.totalInterviewSessions}
+                      CVs {formatCohortTotal(c.totals.totalResumesUploaded)} · Apps{' '}
+                      {formatCohortTotal(c.totals.totalApplicationsSubmitted)} · Mocks{' '}
+                      {formatCohortTotal(c.totals.totalInterviewSessions)}
                     </span>
                   ) : (
                     <span className="text-muted-foreground">Totals hidden (&lt;5 members)</span>

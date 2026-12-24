@@ -1,5 +1,7 @@
 import {
+  COHORT_MEMBER_ROUNDING,
   COHORT_MIN_GROUP_SIZE,
+  COHORT_TOTAL_ROUNDING,
   type CohortMembershipView,
   type CreateCohortInput,
   type JoinCohortInput,
@@ -7,6 +9,9 @@ import {
 import { AppError } from '../../utils/AppError.js';
 import { db } from '../auth/session.js';
 
+const roundDown = (n: number, step: number) => Math.floor(n / step) * step;
+
+/** Exact totals would reveal one person's counts when compared before and after they join or leave. */
 async function aggregateTotalsForCohort(cohortId: string, memberCount: number) {
   if (memberCount < COHORT_MIN_GROUP_SIZE) return null;
   const members = await db().cohortMember.findMany({
@@ -24,9 +29,9 @@ async function aggregateTotalsForCohort(cohortId: string, memberCount: number) {
     ]);
 
   return {
-    totalResumesUploaded,
-    totalApplicationsSubmitted,
-    totalInterviewSessions,
+    totalResumesUploaded: roundDown(totalResumesUploaded, COHORT_TOTAL_ROUNDING),
+    totalApplicationsSubmitted: roundDown(totalApplicationsSubmitted, COHORT_TOTAL_ROUNDING),
+    totalInterviewSessions: roundDown(totalInterviewSessions, COHORT_TOTAL_ROUNDING),
   };
 }
 
@@ -50,10 +55,14 @@ export async function getMyCohort(userId: string): Promise<CohortMembershipView 
     cohort: membership.cohort,
     joinedAt: membership.createdAt.toISOString(),
     consentGivenAt: membership.consentGivenAt.toISOString(),
-    memberCount,
+    memberCount:
+      memberCount >= COHORT_MIN_GROUP_SIZE
+        ? roundDown(memberCount, COHORT_MEMBER_ROUNDING)
+        : memberCount,
     privacyThreshold: COHORT_MIN_GROUP_SIZE,
     meetsThreshold: totals !== null,
     totals,
+    totalsRounded: true,
   };
 }
 
@@ -137,6 +146,7 @@ export async function listAdminCohorts() {
         privacyThreshold: COHORT_MIN_GROUP_SIZE,
         meetsThreshold: totals !== null,
         totals,
+        totalsRounded: true,
         createdAt: c.createdAt.toISOString(),
       };
     }),

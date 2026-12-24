@@ -1,13 +1,17 @@
 import { z } from 'zod';
 
 export const COHORT_MIN_GROUP_SIZE = 5;
+/** Cohort totals are rounded down to this step so one person's counts cannot be differenced out. */
+export const COHORT_TOTAL_ROUNDING = 10;
+/** Member-facing head counts are rounded down to this step once the group meets the threshold. */
+export const COHORT_MEMBER_ROUNDING = 5;
 export const ANALYTICS_RETENTION_DAYS = 90;
 
 export const CreateCohortSchema = z.strictObject({
   code: z
     .string()
     .trim()
-    .min(3)
+    .min(6)
     .max(24)
     .transform((v) => v.toUpperCase())
     .refine((v) => /^[A-Z0-9-]+$/.test(v), 'Cohort code may only contain A-Z, 0-9, and -'),
@@ -48,6 +52,8 @@ export const CohortMembershipViewSchema = z.strictObject({
   privacyThreshold: z.number().int().min(1),
   meetsThreshold: z.boolean(),
   totals: CohortAggregateTotalsSchema.nullable(),
+  /** Totals are lower bounds (rounded down), as is memberCount once meetsThreshold is true. */
+  totalsRounded: z.literal(true),
 });
 export type CohortMembershipView = z.infer<typeof CohortMembershipViewSchema>;
 

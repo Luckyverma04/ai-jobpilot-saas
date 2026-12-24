@@ -126,6 +126,7 @@ describe('Phase 37B — Consent Analytics, ReferralsPage & CampusPage UI', () =>
                 privacyThreshold: 5,
                 meetsThreshold: false,
                 totals: null,
+                totalsRounded: true,
               },
             }),
           };
@@ -155,6 +156,7 @@ describe('Phase 37B — Consent Analytics, ReferralsPage & CampusPage UI', () =>
                       privacyThreshold: 5,
                       meetsThreshold: false,
                       totals: null,
+                      totalsRounded: true,
                     }
                   : {
                       cohort: {
@@ -165,14 +167,15 @@ describe('Phase 37B — Consent Analytics, ReferralsPage & CampusPage UI', () =>
                       },
                       joinedAt: new Date().toISOString(),
                       consentGivenAt: new Date().toISOString(),
-                      memberCount: 6,
+                      memberCount: 5,
                       privacyThreshold: 5,
                       meetsThreshold: true,
                       totals: {
-                        totalResumesUploaded: 12,
-                        totalApplicationsSubmitted: 24,
-                        totalInterviewSessions: 9,
+                        totalResumesUploaded: 10,
+                        totalApplicationsSubmitted: 20,
+                        totalInterviewSessions: 0,
                       },
+                      totalsRounded: true,
                     },
           }),
         };
@@ -203,7 +206,11 @@ describe('Phase 37B — Consent Analytics, ReferralsPage & CampusPage UI', () =>
     stage = 'ready';
     await queryClient.invalidateQueries({ queryKey: ['cohorts'] });
     expect(await screen.findByText('Cohort resumes uploaded')).toBeInTheDocument();
-    expect(screen.getByText('12')).toBeInTheDocument();
+    expect(screen.getByText('10+')).toBeInTheDocument();
+    expect(screen.getByText('20+')).toBeInTheDocument();
+    expect(screen.getByText('Under 10')).toBeInTheDocument();
+    expect(screen.getByText('5+ members')).toBeInTheDocument();
+    expect(screen.getByText(/rounded down to protect individuals/i)).toBeInTheDocument();
 
     // Leave & revoke returns to consent form
     fireEvent.click(screen.getByRole('button', { name: /Leave cohort & revoke consent/i }));
