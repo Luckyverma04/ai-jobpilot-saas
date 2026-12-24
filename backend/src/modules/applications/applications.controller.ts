@@ -39,9 +39,20 @@ const tapTokenFrom = (req: Request) => {
 };
 const noStoreHeaders = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
 
+const alreadyUpdatedPage = () =>
+  tapPage(
+    '<p>This application was already updated. Open <a href="' +
+      escHtml(env.APP_BASE_URL.replace(/\/$/, '') + '/applications') +
+      '">Applications</a> to change it.</p>',
+  );
+
 export const outcomeTapPreview = asyncHandler(async (req, res) => {
   const preview = await previewOutcomeTap(tapTokenFrom(req));
   if (!preview.valid) {
+    if ('reason' in preview) {
+      res.status(200).set(noStoreHeaders).type('html').send(alreadyUpdatedPage());
+      return;
+    }
     res
       .status(200)
       .set(noStoreHeaders)
@@ -82,6 +93,10 @@ export const outcomeTapSubmit = asyncHandler(async (req, res) => {
   const result = await redeemOutcomeTap(tapTokenFrom(req));
   const appsUrl = env.APP_BASE_URL.replace(/\/$/, '') + '/applications';
   if (!result.updated) {
+    if ('reason' in result) {
+      res.status(200).set(noStoreHeaders).type('html').send(alreadyUpdatedPage());
+      return;
+    }
     res
       .status(200)
       .set(noStoreHeaders)

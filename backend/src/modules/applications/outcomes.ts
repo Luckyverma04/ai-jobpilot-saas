@@ -33,6 +33,20 @@ export function parseAndVerifyOutcomeToken(rawToken: string): { tokenHash: strin
   return { tokenHash: hashOutcomeToken(`${nonce}.${sig}`) };
 }
 
+/**
+ * A tap applies only while the application is still SUBMITTED and unchanged since the link was
+ * emailed, so an old email can never overwrite a newer status.
+ */
+function untouchedSince(tokenCreatedAt: Date): Prisma.ApplicationWhereInput {
+  return {
+    status: 'SUBMITTED',
+    AND: [
+      { OR: [{ stageUpdatedAt: null }, { stageUpdatedAt: { lte: tokenCreatedAt } }] },
+      { OR: [{ outcomeUpdatedAt: null }, { outcomeUpdatedAt: { lte: tokenCreatedAt } }] },
+    ],
+  };
+}
+
 export async function createOutcomeTapTokensTx(
   tx: Prisma.TransactionClient,
   params: {
@@ -96,6 +110,10 @@ export async function previewOutcomeTap(rawToken: string, now = new Date()) {
   ) {
     return { valid: false as const };
   }
+  const current = await db().application.count({
+    where: { id: row.applicationId, userId: row.userId, ...untouchedSince(row.createdAt) },
+  });
+  if (current !== 1) return { valid: false as const, reason: 'ALREADY_UPDATED' as const };
   return {
     valid: true as const,
     rawToken: rawToken.trim(),
@@ -156,8 +174,8 @@ export async function redeemOutcomeTap(rawToken: string, now = new Date()) {
       data: { usedAt: now },
     });
 
-    await tx.application.updateMany({
-      where: { id: row.applicationId, userId: row.userId },
+    const applied = await tx.application.updateMany({
+      where: { id: row.applicationId, userId: row.userId, ...untouchedSince(row.createdAt) },
       data:
         target === 'NO_REPLY'
           ? {
@@ -173,6 +191,8 @@ export async function redeemOutcomeTap(rawToken: string, now = new Date()) {
               outcomeUpdatedAt: now,
             },
     });
+    // The prompt group stays used: none of its buttons can apply any more.
+    if (applied.count !== 1) return { updated: false as const, reason: 'ALREADY_UPDATED' as const };
 
     return {
       updated: true as const,

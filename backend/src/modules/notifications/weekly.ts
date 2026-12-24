@@ -35,8 +35,10 @@ export async function runWeeklyProgressEmails(
   const now = options.now ?? new Date();
   const summary: WeeklySummary = { users: 0, emails: 0, skipped: 0, failed: 0 };
 
-  // Automatic maintenance runs weekly recaps only on Mondays (UTC) unless explicitly forced.
-  if (!options.force && now.getUTCDay() !== 1) return summary;
+  // Recaps go out Monday (UTC); Tuesday and Wednesday catch up users a capped or timed-out run
+  // missed. The per-week delivery key keeps it to one each. `force` skips the day check.
+  const day = now.getUTCDay();
+  if (!options.force && (day < 1 || day > 3)) return summary;
   const stop = () => options.deadline !== undefined && Date.now() >= options.deadline;
   if (stop()) return summary;
 

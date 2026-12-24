@@ -10,6 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { createApp } from '../src/app.js';
 import { env } from '../src/config/env.js';
 import * as mailModule from '../src/modules/auth/mail.js';
+import { createOutcomeTapTokensTx } from '../src/modules/applications/outcomes.js';
 import { runDigests } from '../src/modules/notifications/digest.js';
 import { isoWeekKey, runWeeklyProgressEmails } from '../src/modules/notifications/weekly.js';
 
@@ -250,9 +251,9 @@ describe('Phase 35A: Retention engine', () => {
     expect(res2.emails).toBe(0);
   });
 
-  it('sends weekly progress emails once per ISO week on Mondays, skips disabled/unverified/empty, and supports unsubscribe', async () => {
+  it('sends weekly progress emails once per ISO week from Monday, skips disabled/unverified/empty, and supports unsubscribe', async () => {
     const monday = new Date('2026-12-21T09:00:00.000Z'); // Monday
-    const tuesday = new Date('2026-12-22T09:00:00.000Z');
+    const thursday = new Date('2026-12-24T09:00:00.000Z');
 
     const activeUser = await makeUser();
     const optedOutUser = await makeUser();
@@ -283,9 +284,9 @@ describe('Phase 35A: Retention engine', () => {
       await seedMatch(uid, job2.id, 91, new Date(+monday - DAY));
     }
 
-    // Tuesday without force -> runs 0
-    const nonMonday = await runWeeklyProgressEmails({ now: tuesday });
-    expect(nonMonday.emails).toBe(0);
+    // Outside the Monday-Wednesday window without force -> runs 0
+    const offWindow = await runWeeklyProgressEmails({ now: thursday });
+    expect(offWindow.emails).toBe(0);
 
     // Monday run -> emails only activeUser (optedOut has weeklyEmail=false, empty has nothing to report, unverified skipped)
     const mon1 = await runWeeklyProgressEmails({ now: monday });
@@ -372,6 +373,107 @@ describe('Phase 35A: Retention engine', () => {
       'INTERVIEW',
     );
   });
+
+  it('catches up unsent weekly emails on Tuesday, never twice a week, and sends none on Thursday', async () => {
+    const monday = new Date('2026-12-21T09:00:00.000Z');
+    const tuesday = new Date('2026-12-22T09:00:00.000Z');
+    const thursday = new Date('2026-12-24T09:00:00.000Z');
+    const first = await makeUser({ createdAt: new Date(+monday - 20 * DAY) });
+    const second = await makeUser({ createdAt: new Date(+monday - 10 * DAY) });
+    const job = await seedJob({ title: 'Data Engineer' });
+    for (const uid of [first.userId, second.userId]) {
+      await db.application.create({
+        data: {
+          userId: uid,
+          jobId: job.id,
+          applyUrl: job.applyUrl,
+          status: 'SUBMITTED',
+          appliedAt: new Date(+monday - 2 * DAY),
+        },
+      });
+    }
+    const recipients = () => sendSystemEmailSpy.mock.calls.map((call) => call[0].to);
+
+    env.DIGEST_MAX_EMAILS_PER_RUN = 1;
+    expect((await runWeeklyProgressEmails({ now: monday })).emails).toBe(1);
+    expect(recipients()).toEqual([first.email]);
+
+    env.DIGEST_MAX_EMAILS_PER_RUN = 100;
+    sendSystemEmailSpy.mockClear();
+    expect((await runWeeklyProgressEmails({ now: thursday })).emails).toBe(0);
+    expect(recipients()).toEqual([]);
+
+    expect((await runWeeklyProgressEmails({ now: tuesday })).emails).toBe(1);
+    expect(recipients()).toEqual([second.email]);
+  });
+
+  async function seedTapApplication() {
+    const u = await makeUser();
+    const job = await seedJob({ title: 'Release Engineer' });
+    const application = await db.application.create({
+      data: {
+        userId: u.userId,
+        jobId: job.id,
+        applyUrl: job.applyUrl,
+        status: 'SUBMITTED',
+        appliedAt: new Date(Date.now() - 8 * DAY),
+      },
+    });
+    const prompt = () =>
+      db.$transaction((tx) =>
+        createOutcomeTapTokensTx(tx, {
+          userId: u.userId,
+          applicationId: application.id,
+          promptGroupId: randomUUID(),
+          now: new Date(),
+        }),
+      );
+    const current = () => db.application.findUniqueOrThrow({ where: { id: application.id } });
+    return { ...u, applicationId: application.id, prompt, current };
+  }
+
+  const tap = (ot: string) =>
+    api.post('/api/v1/applications/outcome-tap').type('form').send({ ot }).expect(200);
+  const openTap = (ot: string) => api.get('/api/v1/applications/outcome-tap?ot=' + ot).expect(200);
+  const alreadyUpdated = 'This application was already updated.';
+
+  it('never lets an old tap link overwrite a status set by hand', async () => {
+    const t = await seedTapApplication();
+    const tokens = await t.prompt();
+    await api
+      .patch('/api/v1/applications/' + t.applicationId + '/status')
+      .set('Authorization', t.token)
+      .send({ status: 'OFFER' })
+      .expect(200);
+
+    const preview = await openTap(tokens.REJECTED);
+    expect(preview.text).toContain(alreadyUpdated);
+    expect(preview.text).not.toContain('<form');
+    expect(await db.outcomeTapToken.count({ where: { usedAt: null } })).toBe(4);
+
+    expect((await tap(tokens.REJECTED)).text).toContain(alreadyUpdated);
+    expect(await t.current()).toMatchObject({ status: 'OFFER' });
+    expect(await db.outcomeTapToken.count({ where: { usedAt: null } })).toBe(0);
+    expect((await tap(tokens.NO_REPLY)).text).toContain('No changes made');
+  });
+
+  it.each(['INTERVIEW', 'NO_REPLY'] as const)(
+    'ignores an older prompt after a newer one was tapped %s',
+    async (newer) => {
+      const t = await seedTapApplication();
+      const older = await t.prompt();
+      const latest = await t.prompt();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+
+      expect((await tap(latest[newer])).text).toContain('Application updated');
+      const afterNewer = await t.current();
+      expect(afterNewer.status).toBe(newer === 'NO_REPLY' ? 'SUBMITTED' : newer);
+
+      expect((await tap(older.REJECTED)).text).toContain(alreadyUpdated);
+      expect((await tap(older.NO_REPLY)).text).toContain('No changes made');
+      expect(await t.current()).toEqual(afterNewer);
+    },
+  );
 
   it('serves aggregate-only admin retention cohorts (D1/D7/D30), email/outcome/unsubscribe counts, and covers export', async () => {
     const admin = await makeUser({ role: 'ADMIN' });
