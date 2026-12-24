@@ -45,6 +45,7 @@ import {
   FollowButton,
   FreshnessBadge,
   IndiaSignals,
+  PostedAgo,
   RiskNotice,
   SalaryApprox,
   WhyRecommended,
@@ -106,12 +107,8 @@ export function JobInfo({ job }: { job: JobListingDto }) {
           <DeadlineBadge deadline={job.applicationDeadline} source={job.deadlineSource} />
         )}
         {!job.isExpired && <FreshnessBadge freshness={job.freshness} />}
+        <PostedAgo postedAt={job.postedAt} />
         <IndiaSignals job={job} />
-        {job.postedAt && (
-          <time className="text-xs text-muted-foreground" dateTime={job.postedAt}>
-            {new Date(job.postedAt).toLocaleDateString()}
-          </time>
-        )}
       </div>
       <h2 className="break-words text-lg font-semibold tracking-tight text-foreground">
         {job.title}

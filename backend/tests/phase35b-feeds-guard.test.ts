@@ -1,0 +1,359 @@
+import { randomInt, randomUUID } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
+import { PGlite } from '@electric-sql/pglite';
+import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
+import { PrismaClient } from '@prisma/client';
+import { MatchPageSchema } from '@jobpilot/shared';
+import jwt from 'jsonwebtoken';
+import request from 'supertest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createApp } from '../src/app.js';
+import { env } from '../src/config/env.js';
+import * as mailModule from '../src/modules/auth/mail.js';
+import { score } from '../src/modules/matching/matching.service.js';
+import { dedupeKey } from '../src/modules/jobs/quality.js';
+import { runDigests } from '../src/modules/notifications/digest.js';
+import { runWeeklyProgressEmails } from '../src/modules/notifications/weekly.js';
+
+let db: PrismaClient;
+let pg: PGlite;
+let server: PGLiteSocketServer;
+
+const sendSystemEmailSpy = vi.fn(
+  async (_params: { to: string | string[]; subject: string; text: string; respectDailyCap?: boolean }) => ({
+    delivered: true,
+    recipients: 1,
+  }),
+);
+
+vi.mock('../src/config/prisma.js', () => ({ getPrismaClient: () => db }));
+vi.mock('../src/modules/auth/mail.js', async () => {
+  const actual = await vi.importActual<typeof mailModule>('../src/modules/auth/mail.js');
+  return {
+    ...actual,
+    deliver: vi.fn(),
+    sendSystemEmail: async (params: {
+      to: string | string[];
+      subject: string;
+      text: string;
+      respectDailyCap?: boolean;
+    }) => {
+      if (params.respectDailyCap && (await actual.isDailyEmailCapReached())) {
+        return { delivered: false, recipients: 0 };
+      }
+      return sendSystemEmailSpy(params);
+    },
+  };
+});
+
+const app = createApp();
+const api = request(app);
+
+const DAY = 86_400_000;
+let seq = 0;
+let sourceId: string;
+
+async function makeUser() {
+  const id = randomUUID();
+  const email = `p35b-${++seq}@example.org`;
+  await db.user.create({
+    data: {
+      id,
+      email,
+      passwordHash: '!',
+      fullName: `Feed Guard User ${seq}`,
+      role: 'USER',
+      emailVerified: true,
+      accountStatus: 'ACTIVE',
+    },
+  });
+  const family = randomUUID();
+  await db.refreshToken.create({
+    data: {
+      userId: id,
+      familyId: family,
+      tokenHash: randomUUID(),
+      expiresAt: new Date(Date.now() + 3600_000),
+    },
+  });
+  const token =
+    'Bearer ' +
+    jwt.sign({ family }, env.JWT_ACCESS_SECRET, {
+      subject: id,
+      issuer: 'jobpilot',
+      audience: 'access',
+      jwtid: randomUUID(),
+      expiresIn: 3600,
+    });
+  return { userId: id, email, token };
+}
+
+async function createJob(opts: {
+  title: string;
+  company?: string;
+  location?: string;
+  postedAt?: Date;
+  dedupeKey?: string | null;
+  duplicateOfId?: string | null;
+}) {
+  const n = ++seq;
+  return db.job.create({
+    data: {
+      sourceId,
+      externalId: `p35b-ext-${n}`,
+      fingerprint: `p35b-fp-${n}`,
+      title: opts.title,
+      importedCompany: opts.company ?? 'Acme Corp',
+      location: opts.location ?? 'Bengaluru, India',
+      description: 'TypeScript Postgres backend systems role.',
+      jobUrl: `https://example.org/p35b/jobs/${n}`,
+      applyUrl: `https://example.org/p35b/apply/${n}`,
+      sourcePlatform: 'GREENHOUSE',
+      postedAt: opts.postedAt ?? new Date(),
+      dedupeKey: opts.dedupeKey ?? null,
+      duplicateOfId: opts.duplicateOfId ?? null,
+      searchRank: 5,
+      searchVersion: 3,
+      skills: ['TypeScript', 'PostgreSQL'],
+    },
+  });
+}
+
+async function createMatch(userId: string, jobId: string, scoreVal: number) {
+  return db.jobMatch.create({
+    data: {
+      userId,
+      jobId,
+      score: scoreVal,
+      skillMatchPct: scoreVal,
+      matchedSkills: ['TypeScript'],
+      missingSkills: [],
+      experienceMatch: true,
+      locationMatch: true,
+      salaryMatch: true,
+      explanation: 'Aligned',
+      recommendation: scoreVal >= 80 ? 'STRONG_MATCH' : 'GOOD_MATCH',
+    },
+  });
+}
+
+beforeAll(async () => {
+  pg = await PGlite.create();
+  for (const name of readdirSync('prisma/migrations')
+    .filter((n) => /^\d/.test(n))
+    .sort()) {
+    await pg.exec(readFileSync('prisma/migrations/' + name + '/migration.sql', 'utf8'));
+  }
+  const port = randomInt(30000, 49000);
+  server = new PGLiteSocketServer({ db: pg, host: '127.0.0.1', port });
+  await server.start();
+  db = new PrismaClient({
+    datasourceUrl:
+      'postgresql://postgres@127.0.0.1:' + port + '/postgres?sslmode=disable&connection_limit=1',
+  });
+  const src = await db.jobSource.create({
+    data: { type: 'OTHER', name: 'Phase35B', baseUrl: 'https://example.org' },
+  });
+  sourceId = src.id;
+}, 60000);
+
+afterAll(async () => {
+  await db?.$disconnect();
+  await server?.stop();
+  await pg?.close();
+}, 20000);
+
+beforeEach(async () => {
+  sendSystemEmailSpy.mockReset();
+  sendSystemEmailSpy.mockResolvedValue({ delivered: true, recipients: 1 });
+  await db.matchRunLease.deleteMany();
+  await db.digestDelivery.deleteMany();
+  await db.savedSearch.deleteMany();
+  await db.jobMatch.deleteMany();
+  await db.notificationPreference.deleteMany();
+  await db.jobPreference.deleteMany();
+  await db.notification.deleteMany();
+  await db.emailSendDaily.deleteMany();
+  await db.job.deleteMany();
+  await db.user.deleteMany();
+});
+
+describe('Phase 35B: Cleaner feeds & database match guard', () => {
+  it('collapses 3 duplicate job copies to 1 freshest canonical listing across /jobs, /matches, digest, and weekly email', async () => {
+    const u = await makeUser();
+    const sharedKey = dedupeKey({
+      companyName: 'Acme Corp',
+      title: 'Backend Engineer',
+      location: 'Bengaluru, India',
+    });
+
+    const olderCopy = await createJob({
+      title: 'Backend Engineer',
+      postedAt: new Date(Date.now() - 5 * DAY),
+      dedupeKey: sharedKey,
+    });
+    const freshestCopy = await createJob({
+      title: 'Backend Engineer',
+      postedAt: new Date(Date.now() - 1 * DAY),
+      dedupeKey: sharedKey,
+    });
+    const linkedDup = await createJob({
+      title: 'Backend Engineer',
+      postedAt: new Date(Date.now() - 2 * DAY),
+      dedupeKey: sharedKey,
+      duplicateOfId: freshestCopy.id,
+    });
+    const uniqueJob = await createJob({
+      title: 'Frontend Engineer',
+      company: 'Beta Co',
+      postedAt: new Date(Date.now() - 2 * DAY),
+      dedupeKey: dedupeKey({ companyName: 'Beta Co', title: 'Frontend Engineer', location: 'Bengaluru, India' }),
+    });
+
+    const jobsRes = await api
+      .get('/api/v1/jobs?limit=20&sort=NEWEST')
+      .set('Authorization', u.token)
+      .expect(200);
+    const jobIds = (jobsRes.body.data.items as { id: string }[]).map((j) => j.id);
+    expect(jobIds).toHaveLength(2);
+    expect(jobIds).toContain(freshestCopy.id);
+    expect(jobIds).toContain(uniqueJob.id);
+    expect(jobIds).not.toContain(olderCopy.id);
+    expect(jobIds).not.toContain(linkedDup.id);
+
+    await createMatch(u.userId, olderCopy.id, 95);
+    await createMatch(u.userId, freshestCopy.id, 90);
+    await createMatch(u.userId, linkedDup.id, 99);
+    await createMatch(u.userId, uniqueJob.id, 85);
+
+    const matchesRes = await api
+      .get('/api/v1/matches?limit=20&sort=SCORE_DESC')
+      .set('Authorization', u.token)
+      .expect(200);
+    const matchParsed = MatchPageSchema.parse(matchesRes.body.data);
+    expect(matchParsed.items).toHaveLength(2);
+    expect(matchParsed.items.map((m) => m.jobId)).toEqual([freshestCopy.id, uniqueJob.id]);
+
+    // Saved searches + daily shortlist also keep only 1 copy of Backend Engineer
+    await db.savedSearch.create({
+      data: {
+        userId: u.userId,
+        name: 'Backend jobs',
+        query: { q: 'Engineer' },
+        frequency: 'DAILY',
+        createdAt: new Date(Date.now() - 2 * DAY),
+      },
+    });
+    const digestRes = await runDigests({ now: new Date(Date.now() + 5_000) });
+    expect(digestRes.emails).toBe(1);
+    const digestBody = sendSystemEmailSpy.mock.calls[0]![0].text;
+    expect(digestBody.match(/Backend Engineer/g)?.length ?? 0).toBe(1);
+
+    // Weekly email top matches also collapse duplicate copies to 1
+    sendSystemEmailSpy.mockClear();
+    const monday = new Date(Date.now() + 5_000);
+    const weeklyRes = await runWeeklyProgressEmails({ now: monday, force: true });
+    expect(weeklyRes.emails).toBe(1);
+    const weeklyBody = sendSystemEmailSpy.mock.calls[0]![0].text;
+    expect(weeklyBody.match(/Backend Engineer/g)?.length ?? 0).toBe(1);
+  });
+
+  it('filters /api/v1/matches by postedWithinDays (1/3/7/14/30)', async () => {
+    const u = await makeUser();
+    const todayJob = await createJob({
+      title: 'Fresh Engineer',
+      postedAt: new Date(Date.now() - 12 * 3_600_000),
+    });
+    const weekJob = await createJob({
+      title: 'Week Old Engineer',
+      postedAt: new Date(Date.now() - 5 * DAY),
+    });
+    const oldJob = await createJob({
+      title: 'Old Engineer',
+      postedAt: new Date(Date.now() - 20 * DAY),
+    });
+    await createMatch(u.userId, todayJob.id, 90);
+    await createMatch(u.userId, weekJob.id, 88);
+    await createMatch(u.userId, oldJob.id, 86);
+
+    const within3 = await api
+      .get('/api/v1/matches?postedWithinDays=3')
+      .set('Authorization', u.token)
+      .expect(200);
+    expect(within3.body.data.items.map((m: { jobId: string }) => m.jobId)).toEqual([todayJob.id]);
+
+    const within7 = await api
+      .get('/api/v1/matches?postedWithinDays=7')
+      .set('Authorization', u.token)
+      .expect(200);
+    expect(within7.body.data.items.map((m: { jobId: string }) => m.jobId)).toEqual([
+      todayJob.id,
+      weekJob.id,
+    ]);
+  });
+
+  it('enforces DB MatchRunLease across instances, takes expired leases, and releases on error', async () => {
+    const u = await makeUser();
+    await createJob({ title: 'Distributed Systems Engineer' });
+
+    // 1. Active lease held by another instance returns 409 MATCH_BUSY
+    await db.matchRunLease.create({
+      data: {
+        userId: u.userId,
+        startedAt: new Date(),
+        expiresAt: new Date(Date.now() + 10 * 60_000),
+        instanceId: 'other-server-instance',
+      },
+    });
+    const busyRes = await api
+      .post('/api/v1/matches/score')
+      .set('Authorization', u.token)
+      .send({})
+      .expect(409);
+    expect(busyRes.body.error?.code ?? busyRes.body.code).toBe('MATCH_BUSY');
+
+    // 2. Parallel runs against the DB lease: first succeeds while second gets 409 MATCH_BUSY
+    await db.matchRunLease.deleteMany({ where: { userId: u.userId } });
+    // Simulate first call holding DB lease while running score(), racing a second parallel score() call
+    const realFindUnique = db.jobPreference.findUnique.bind(db.jobPreference);
+    let releaseSlow!: () => void;
+    const slowGate = new Promise<void>((resolve) => {
+      releaseSlow = resolve;
+    });
+    let hitFirst = false;
+    const spy = vi.spyOn(db.jobPreference, 'findUnique').mockImplementation(async (args) => {
+      if (!hitFirst) {
+        hitFirst = true;
+        await slowGate;
+      }
+      return realFindUnique(args);
+    });
+    const p1 = score(u.userId, {});
+    await new Promise((r) => setTimeout(r, 80));
+    await expect(score(u.userId, {})).rejects.toMatchObject({ statusCode: 409, code: 'MATCH_BUSY' });
+    releaseSlow();
+    await p1;
+    spy.mockRestore();
+    expect(await db.matchRunLease.count({ where: { userId: u.userId } })).toBe(0);
+
+    // 3. Expired lease is atomically taken over by the new run and released when done
+    await db.matchRunLease.create({
+      data: {
+        userId: u.userId,
+        startedAt: new Date(Date.now() - 20 * 60_000),
+        expiresAt: new Date(Date.now() - 5 * 60_000),
+        instanceId: 'crashed-instance',
+      },
+    });
+    await api.post('/api/v1/matches/score').set('Authorization', u.token).send({}).expect(200);
+    expect(await db.matchRunLease.count({ where: { userId: u.userId } })).toBe(0);
+
+    // 4. Error inside run() releases the lease in finally so the next attempt can run
+    const u2 = await makeUser();
+    const errSpy = vi.spyOn(db.jobMatch, 'findMany').mockRejectedValueOnce(new Error('db_boom'));
+    await expect(score(u2.userId, {})).rejects.toThrow('db_boom');
+    errSpy.mockRestore();
+    expect(await db.matchRunLease.count({ where: { userId: u2.userId } })).toBe(0);
+    await api.post('/api/v1/matches/score').set('Authorization', u2.token).send({}).expect(200);
+  });
+});

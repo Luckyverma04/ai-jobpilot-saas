@@ -72,6 +72,13 @@ export function erasureTests(database: () => PrismaClient) {
         },
       });
       await db.digestDelivery.create({ data: { userId: id, jobCount: 3, kind: 'WEEKLY', weekKey: '2026-W52' } });
+      await db.matchRunLease.create({
+        data: {
+          userId: id,
+          expiresAt: new Date(Date.now() + 60_000),
+          instanceId: 'erasure-test',
+        },
+      });
       const appRow = await db.application.create({
         data: {
           userId: id,
@@ -477,6 +484,7 @@ export function erasureTests(database: () => PrismaClient) {
         db.notificationPreference.count(filter),
         db.digestDelivery.count(filter),
         db.outcomeTapToken.count(filter),
+        db.matchRunLease.count(filter),
         db.application.count(filter),
       ]))
         expect(count).toBe(expected);

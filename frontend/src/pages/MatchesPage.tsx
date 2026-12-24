@@ -47,6 +47,7 @@ import {
   EligibilityChips,
   FreshnessBadge,
   IndiaSignals,
+  PostedAgo,
   RiskNotice,
   SalaryApprox,
   WhyRecommended,
@@ -384,6 +385,7 @@ const initial = {
   search: '',
   recommendation: '',
   sort: 'RELEVANCE',
+  postedWithinDays: '',
   role: '',
   indiaOnly: false,
   experienceBand: '',
@@ -511,6 +513,7 @@ function readInitialMatchSearch(raw: string, defaultSort: string) {
       search: url.get('search') ?? '',
       recommendation: url.get('recommendation') ?? '',
       sort: url.get('sort') ?? defaultSort,
+      postedWithinDays: url.get('postedWithinDays') ?? '',
       role: url.get('role') ?? '',
       indiaOnly: url.get('indiaOnly') === 'true',
       experienceBand: url.get('experienceBand') ?? '',
@@ -777,6 +780,7 @@ function MatchesPageContent({
     filters.noticeMaxDays !== '',
     filters.fresherOnly,
     filters.hideUnknown,
+    filters.postedWithinDays,
     filters.sort !== (options.priority ? 'RELEVANCE' : 'SCORE_DESC'),
   ].filter(Boolean).length;
 
@@ -1129,6 +1133,22 @@ function MatchesPageContent({
             </Field>
             <QuickFilters values={filters} change={update} />
             <IndiaFilterFields idPrefix="matches" values={filters} onChange={update} />
+            <Field label="Posted within" htmlFor="sheet-posted-select">
+              <select
+                id="sheet-posted-select"
+                className="field"
+                aria-label="Posted within"
+                value={filters.postedWithinDays}
+                onChange={(e) => update({ postedWithinDays: e.target.value })}
+              >
+                <option value="">Any time</option>
+                <option value="1">Last 24 hours</option>
+                <option value="3">Last 3 days</option>
+                <option value="7">Last 7 days</option>
+                <option value="14">Last 14 days</option>
+                <option value="30">Last 30 days</option>
+              </select>
+            </Field>
             <Field label="Recommendation" htmlFor="sheet-recommendation-select">
               <select
                 id="sheet-recommendation-select"
@@ -1253,6 +1273,7 @@ function MatchesPageContent({
                         />
                       )}
                       {!m.job.isExpired && <FreshnessBadge freshness={m.job.freshness} />}
+                      <PostedAgo postedAt={m.job.postedAt} />
                       <IndiaSignals job={m.job} />
                       <SalaryApprox job={m.job} />
                     </div>

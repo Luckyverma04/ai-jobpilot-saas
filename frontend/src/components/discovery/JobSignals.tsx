@@ -59,6 +59,35 @@ export function FreshnessBadge({ freshness }: { freshness: JobListingDto['freshn
   );
 }
 
+const DAY_MS = 86_400_000;
+
+export function formatPostedAge(postedAt: string | null | undefined, nowMs = Date.now()): string | null {
+  if (!postedAt) return null;
+  const ms = Date.parse(postedAt);
+  if (!Number.isFinite(ms)) return null;
+  const diffDays = Math.max(0, Math.floor((nowMs - ms) / DAY_MS));
+  if (diffDays === 0) return 'Today';
+  if (diffDays === 1) return '1 day ago';
+  if (diffDays < 30) return `${diffDays} days ago`;
+  const months = Math.floor(diffDays / 30);
+  return months === 1 ? '1 month ago' : `${months} months ago`;
+}
+
+export function PostedAgo({ postedAt }: { postedAt: string | null | undefined }) {
+  const label = formatPostedAge(postedAt);
+  if (!label) return null;
+  return (
+    <time
+      className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground"
+      dateTime={postedAt ?? undefined}
+      title={postedAt ? new Date(postedAt).toLocaleString() : undefined}
+    >
+      <Clock size={12} aria-hidden="true" />
+      {label}
+    </time>
+  );
+}
+
 export function SalaryApprox({ job }: { job: JobListingDto }) {
   const normalized = job.salaryNormalized;
   if (!normalized?.label) return null;

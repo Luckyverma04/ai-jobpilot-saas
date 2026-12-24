@@ -124,6 +124,7 @@ model User {
   trialCreditHolds TrialCreditHold[]
   planPricesUpdated PlanPrice[] @relation("PlanPriceUpdatedBy")
   outcomeTapTokens OutcomeTapToken[]
+  matchRunLease    MatchRunLease?
 }
 
 model WorkspaceActivity {
@@ -619,6 +620,16 @@ model JobMatch {
   @@unique([userId, jobId])
   @@index([jobId])
   @@index([userId, score])
+}
+
+model MatchRunLease {
+  userId     String   @id @db.Uuid
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  startedAt  DateTime @default(now())
+  expiresAt  DateTime
+  instanceId String   @db.VarChar(120)
+
+  @@index([expiresAt])
 }
 
 model SavedJob {

@@ -163,6 +163,14 @@ function location(terms: string[]) {
 }
 // Mirrors normalizeKey() for the displayed company: manual imports first, then the catalog company.
 const companyKeySql = sql`coalesce(nullif(lower(regexp_replace(btrim(j."importedCompany"),'\\s+',' ','g')),''),(SELECT c."normalizedName" FROM "Company" c WHERE c.id=j."companyId"),'')`;
+const dedupeClusterSql = sql`coalesce(
+  j."duplicateOfId"::text,
+  nullif(j."dedupeKey",''),
+  CASE WHEN coalesce(nullif(btrim(j."importedCompany"),''),(SELECT c."normalizedName" FROM "Company" c WHERE c.id=j."companyId")) IS NOT NULL
+    THEN ${companyKeySql} || '|' || lower(regexp_replace(btrim(j.title),'\\s+',' ','g')) || '|' || CASE WHEN coalesce(j.location,'') ~* '(^|[^[:alnum:]])remote($|[^[:alnum:]])' AND coalesce(j.location,'') !~* 'hybrid|on-?site|not remote|non-remote' THEN 'remote' ELSE lower(regexp_replace(btrim(coalesce(j.location,'')),'\\s+',' ','g')) END
+    ELSE j.id::text
+  END
+)`;
 const remote = sql`(j.location ILIKE '%remote%' AND j.location !~* 'hybrid|on-?site|not remote|non-remote')`;
 function roleFit(roles: string[]) {
   const tags = [...new Set(roles.map(familyTag).filter((x): x is string => !!x))];
@@ -308,6 +316,12 @@ export async function rankedPage(
         : sql`(j."fresherFriendly" IS NULL OR j."fresherFriendly" IS TRUE)`,
     );
   }
+  if ((mode.kind === 'jobs' || mode.kind === 'matches') && mode.query.postedWithinDays) {
+    const since = new Date(Date.now() - mode.query.postedWithinDays * 86_400_000);
+    filters.push(
+      sql`(j."postedAt">=${since} OR (j."postedAt" IS NULL AND j."createdAt">=${since}))`,
+    );
+  }
   const fit = roleFit(roles);
   if (q?.role) filters.push(fit);
   let join = Prisma.empty;
@@ -333,12 +347,6 @@ export async function rankedPage(
       filters.push(
         sql`EXISTS (SELECT 1 FROM "CompanyWatch" w WHERE w."userId"=${userId}::uuid AND w."companyKey"=${companyKeySql})`,
       );
-    if (f.postedWithinDays) {
-      const since = new Date(Date.now() - f.postedWithinDays * 86_400_000);
-      filters.push(
-        sql`(j."postedAt">=${since} OR (j."postedAt" IS NULL AND j."createdAt">=${since}))`,
-      );
-    }
     if (f.eligibility?.length) filters.push(sql`j."searchTags" && ${f.eligibility}::text[]`);
     if (mode.preferences) filters.push(...preferenceFilters(mode.preferences));
     if (mode.since) filters.push(sql`j."createdAt">${mode.since}`);
@@ -444,13 +452,28 @@ export async function rankedPage(
     } else order.push(sql`j."postedAt" DESC NULLS LAST,j."createdAt" DESC,j.id ASC`);
 
     const from = sql`FROM "Job" j ${join} WHERE ${Prisma.join(modeFilters, ' AND ')}`;
+    const dedupedCte = sql`WITH deduped AS (
+      SELECT j.id,
+        ROW_NUMBER() OVER (ORDER BY ${Prisma.join(order)}) AS feed_rank,
+        ROW_NUMBER() OVER (
+          PARTITION BY ${dedupeClusterSql}
+          ORDER BY (j."duplicateOfId" IS NULL) DESC, coalesce(j."postedAt", j."createdAt") DESC, j."createdAt" DESC, j.id ASC
+        ) AS cluster_rn
+      ${from}
+    )`;
     const rows = await client.$queryRaw<
       { id: string; total: bigint }[]
-    >`SELECT j.id, ${q ? sql`count(*) OVER()` : sql`0`} AS total ${from}
- ORDER BY ${Prisma.join(order)} LIMIT ${limit} OFFSET ${offset}`;
+    >`${dedupedCte}
+ SELECT id, ${q ? sql`count(*) OVER()` : sql`0`} AS total FROM deduped
+ WHERE cluster_rn = 1 ORDER BY feed_rank ASC LIMIT ${limit} OFFSET ${offset}`;
     const total =
       rows[0]?.total ??
-      (offset ? (await client.$queryRaw<{ n: bigint }[]>`SELECT count(*) n ${from}`)[0]?.n : 0);
+      (offset
+        ? (
+            await client.$queryRaw<{ n: bigint }[]>`${dedupedCte}
+ SELECT count(*) n FROM deduped WHERE cluster_rn = 1`
+          )[0]?.n
+        : 0);
     return { ids: rows.map((r) => r.id), total: Number(total ?? 0) };
   };
 

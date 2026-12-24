@@ -3,6 +3,7 @@ import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
 import { sendSystemEmail } from '../auth/mail.js';
 import { db } from '../auth/session.js';
+import { pickFreshestCanonical } from '../jobs/dedupe.js';
 import { ensurePreference } from './preferences.js';
 
 const HOUR = 3_600_000;
@@ -120,7 +121,7 @@ export async function runWeeklyProgressEmails(
           ]);
 
         const minScore = jobPref?.minMatchScore ?? 70;
-        const topMatches = await db().jobMatch.findMany({
+        const rawTopMatches = await db().jobMatch.findMany({
           where: {
             userId: user.id,
             createdAt: { gte: weekStart, lte: now },
@@ -134,18 +135,25 @@ export async function runWeeklyProgressEmails(
             },
           },
           orderBy: [{ score: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
-          take: 3,
+          take: 25,
           select: {
             score: true,
             job: {
               select: {
+                id: true,
                 title: true,
+                location: true,
+                dedupeKey: true,
+                duplicateOfId: true,
+                postedAt: true,
+                createdAt: true,
                 importedCompany: true,
                 company: { select: { name: true } },
               },
             },
           },
         });
+        const topMatches = pickFreshestCanonical(rawTopMatches, (m) => m.job).slice(0, 3);
 
         if (
           sentCount === 0 &&

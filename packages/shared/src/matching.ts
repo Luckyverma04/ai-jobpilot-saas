@@ -48,6 +48,7 @@ export const MatchFeedQuerySchema = z
     experienceBand: z.enum(['FRESHER', 'JUNIOR', 'MID', 'SENIOR']).optional(),
     savedOnly: flag,
     search: z.string().trim().min(1).max(160).optional(),
+    postedWithinDays: z.coerce.number().int().min(1).max(365).optional(),
     ctcMinLpa: z.coerce.number().int().min(0).max(500).optional(),
     ctcMaxLpa: z.coerce.number().int().min(0).max(500).optional(),
     noticeMaxDays: z.coerce.number().int().min(0).max(180).optional(),

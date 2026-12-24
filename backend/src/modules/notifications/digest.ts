@@ -6,6 +6,7 @@ import { logger } from '../../config/logger.js';
 import { db, lock } from '../auth/session.js';
 import { sendSystemEmail } from '../auth/mail.js';
 import { search } from '../jobs/jobs.service.js';
+import { jobClusterKey, pickFreshestCanonical } from '../jobs/dedupe.js';
 import { createOutcomeTapTokensTx } from '../applications/outcomes.js';
 import { ensurePreference } from './preferences.js';
 
@@ -303,6 +304,7 @@ async function digestUser(
 
   const found: { id: string; name: string; items: Item[] }[] = [];
   const jobIds = new Set<string>();
+  const clusterKeys = new Set<string>();
   for (const row of due) {
     const parsed = JobSearchQuerySchema.safeParse({
       ...(row.query as object),
@@ -314,16 +316,24 @@ async function digestUser(
     const since = new Date(Math.max(+(row.lastNotifiedAt ?? 0), +row.createdAt));
     const page = await search(userId, parsed.data, { since, until: now });
     const items = page.items
-      .filter((job) => !jobIds.has(job.id))
-      .map((job) => {
+      .filter((job) => {
+        const key = jobClusterKey({
+          id: job.id,
+          title: job.title,
+          location: job.location,
+          companyName: job.companyName,
+        });
+        if (jobIds.has(job.id) || clusterKeys.has(key)) return false;
         jobIds.add(job.id);
-        return { title: job.title, company: job.companyName };
-      });
+        clusterKeys.add(key);
+        return true;
+      })
+      .map((job) => ({ title: job.title, company: job.companyName }));
     if (items.length) found.push({ id: row.id, name: row.name, items });
   }
 
-  // Batched query for canonical top new matches since last daily digest (never N+1).
-  const matchRows = await db().jobMatch.findMany({
+  // Batched query for canonical top new matches since last daily digest (never N+1), collapsed by cluster.
+  const rawMatchRows = await db().jobMatch.findMany({
     where: {
       userId,
       createdAt: { gt: matchSince, lte: now },
@@ -337,19 +347,32 @@ async function digestUser(
       },
     },
     orderBy: [{ score: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
-    take: MATCHES_PER_DIGEST,
+    take: 25,
     select: {
       jobId: true,
       score: true,
       job: {
         select: {
+          id: true,
           title: true,
+          location: true,
+          dedupeKey: true,
+          duplicateOfId: true,
+          postedAt: true,
+          createdAt: true,
           importedCompany: true,
           company: { select: { name: true } },
         },
       },
     },
   });
+  const matchRows = pickFreshestCanonical(rawMatchRows, (m) => m.job)
+    .filter((m) => !jobIds.has(m.jobId) && !clusterKeys.has(jobClusterKey(m.job)))
+    .slice(0, MATCHES_PER_DIGEST);
+  for (const m of matchRows) {
+    jobIds.add(m.jobId);
+    clusterKeys.add(jobClusterKey(m.job));
+  }
 
   // Followed companies: one batched query for every watch, never one per company or job.
   const watches = await db().companyWatch.findMany({
@@ -373,12 +396,28 @@ async function digestUser(
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
       take: 60,
-      select: { id: true, title: true, createdAt: true, company: { select: { name: true, normalizedName: true } } },
+      select: {
+        id: true,
+        title: true,
+        location: true,
+        dedupeKey: true,
+        duplicateOfId: true,
+        postedAt: true,
+        createdAt: true,
+        company: { select: { name: true, normalizedName: true } },
+      },
     });
-    for (const job of rows) {
+    for (const job of pickFreshestCanonical(rows, (r) => r)) {
       if (watched.length >= WATCHED_PER_DIGEST) break;
-      if (jobIds.has(job.id) || job.createdAt <= since.get(job.company!.normalizedName)!) continue;
+      const key = jobClusterKey(job);
+      if (
+        jobIds.has(job.id) ||
+        clusterKeys.has(key) ||
+        job.createdAt <= since.get(job.company!.normalizedName)!
+      )
+        continue;
       jobIds.add(job.id);
+      clusterKeys.add(key);
       watched.push({ title: job.title, company: job.company!.name });
     }
   }

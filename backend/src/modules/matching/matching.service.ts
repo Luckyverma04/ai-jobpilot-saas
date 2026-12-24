@@ -224,7 +224,9 @@ export async function summary(userId: string): Promise<MatchSummaryDto> {
     ...(privacyReason ? { privacyReason } : {}),
   });
 }
-const running = new Set<string>();
+const MATCH_LEASE_TTL_MS = 15 * 60 * 1000;
+const MATCH_INSTANCE_PREFIX = (process.env.VERCEL_REGION || process.env.HOSTNAME || 'node').slice(0, 64);
+
 export async function score(
   userId: string,
   q: MatchCandidateJobsRequest,
@@ -235,8 +237,20 @@ export async function score(
     operationId?: string;
   },
 ) {
-  if (running.has(userId)) throw new AppError(409, 'MATCH_BUSY', 'Scoring is already running.');
-  running.add(userId);
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + MATCH_LEASE_TTL_MS);
+  const instanceId = `${MATCH_INSTANCE_PREFIX}:${randomUUID()}`.slice(0, 120);
+  const acquired = await db().$queryRaw<{ userId: string }[]>`
+    INSERT INTO "MatchRunLease" ("userId", "startedAt", "expiresAt", "instanceId")
+    VALUES (${userId}::uuid, ${now}, ${expiresAt}, ${instanceId})
+    ON CONFLICT ("userId") DO UPDATE
+    SET "startedAt" = EXCLUDED."startedAt",
+        "expiresAt" = EXCLUDED."expiresAt",
+        "instanceId" = EXCLUDED."instanceId"
+    WHERE "MatchRunLease"."expiresAt" <= ${now}
+    RETURNING "userId"
+  `;
+  if (acquired.length === 0) throw new AppError(409, 'MATCH_BUSY', 'Scoring is already running.');
   try {
     await takeSlot();
     try {
@@ -245,7 +259,9 @@ export async function score(
       releaseSlot();
     }
   } finally {
-    running.delete(userId);
+    await db()
+      .$executeRaw`DELETE FROM "MatchRunLease" WHERE "userId" = ${userId}::uuid AND "instanceId" = ${instanceId}`
+      .catch(() => {});
   }
 }
 
