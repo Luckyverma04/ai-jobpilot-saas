@@ -41,6 +41,10 @@ beforeAll(async () => {
     'utf8',
   );
   await pg.exec(indiaSql.replace(/CREATE INDEX[^;]*;/g, ''));
+  // Phase 35C is the same case: sign-in reads its new User and RefreshToken columns.
+  await pg.exec(
+    readFileSync('prisma/migrations/20270122090000_phase35c_admin_totp/migration.sql', 'utf8'),
+  );
   const port = randomInt(30000, 49000);
   server = new PGLiteSocketServer({ db: pg, host: '127.0.0.1', port });
   await server.start();

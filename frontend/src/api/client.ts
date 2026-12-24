@@ -1,6 +1,7 @@
 import { AuthSessionSchema, type AuthSessionResponse, type AuthUserDto } from '@jobpilot/shared';
 import { useSyncExternalStore } from 'react';
 import { QueryClient } from '@tanstack/react-query';
+import { closeMfaChallenge, requireMfaSetup, waitForMfaCode } from '@/api/mfaChallenge';
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.trim() || '/api/v1';
 
 export class ApiClientError extends Error {
@@ -122,7 +123,10 @@ if (typeof window !== 'undefined')
     if (e.key === logoutKey && e.newValue) setSession(null);
   });
 export function setSession(value: AuthSessionResponse | null) {
-  if (session?.user.id !== value?.user.id) queryClient.clear();
+  if (session?.user.id !== value?.user.id) {
+    queryClient.clear();
+    closeMfaChallenge(false);
+  }
   if (value && !session) rememberLogout(null);
   session = value;
   listeners.forEach((fn) => fn());
@@ -217,20 +221,32 @@ export async function authorized(
       },
       binary,
     );
-  try {
-    return await run(current.accessToken);
-  } catch (error) {
-    if (
-      !(error instanceof ApiClientError) ||
-      error.status !== 401 ||
-      error.code === 'INVALID_PASSWORD' ||
-      // Refreshing cannot satisfy this one: the password has to be typed again.
-      error.code === 'REAUTH_REQUIRED'
-    ) {
-      throw error;
+  const send = async () => {
+    const token = session?.user.id === current.user.id ? session.accessToken : current.accessToken;
+    try {
+      return await run(token);
+    } catch (error) {
+      if (
+        !(error instanceof ApiClientError) ||
+        error.status !== 401 ||
+        error.code === 'INVALID_PASSWORD' ||
+        // Refreshing cannot satisfy this one: the password has to be typed again.
+        error.code === 'REAUTH_REQUIRED'
+      ) {
+        throw error;
+      }
+      if (current === session) await refresh();
+      if (!session || session.user.id !== current.user.id) throw error;
+      return run(session.accessToken);
     }
-    if (current === session) await refresh();
-    if (!session || session.user.id !== current.user.id) throw error;
-    return run(session.accessToken);
+  };
+  try {
+    return await send();
+  } catch (error) {
+    if (!(error instanceof ApiClientError) || error.status !== 403) throw error;
+    if (error.code === 'ADMIN_MFA_SETUP_REQUIRED') requireMfaSetup();
+    // The refused request did nothing on the server, so sending it again is safe.
+    if (error.code !== 'ADMIN_MFA_REQUIRED' || !(await waitForMfaCode(signal))) throw error;
+    return send();
   }
 }

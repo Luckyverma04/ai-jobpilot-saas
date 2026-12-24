@@ -8,7 +8,15 @@ import {
   ResetPasswordSchema,
 } from '@jobpilot/shared';
 import { AppError } from '../../utils/AppError.js';
-import { actor, rotate, cookie, getCookieOptions, sendSession, denied } from './session.js';
+import {
+  actor,
+  rotate,
+  cookie,
+  getCookieOptions,
+  sendSession,
+  denied,
+  mfaState,
+} from './session.js';
 import { signup, login, consume, startRecovery } from './auth.service.js';
 
 import { endpoint } from '../../utils/endpoint.js';
@@ -24,6 +32,7 @@ export const postLogin = endpoint(async (req, res) =>
 export const getMe = endpoint(async (req) => ({
   ...actor(req),
   termsAccepted: await termsAccepted(actor(req).id),
+  ...(actor(req).isAdmin ? { mfa: await mfaState(actor(req).id, req.sessionFamily) } : {}),
 }));
 export const postRefresh = endpoint(async (req, res) => {
   const result = await rotate(req);

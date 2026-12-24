@@ -108,6 +108,11 @@ model User {
   emailVerifiedAt DateTime?
   deletedAt       DateTime?
   lastSeenAt      DateTime?           @ignore
+  /// Admin two-factor login: the authenticator secret, encrypted; pending until totpEnabledAt is set.
+  totpSecretEnc   String?
+  totpEnabledAt   DateTime?
+  /// The last accepted 30-second step, so a code cannot be used twice.
+  totpLastStep    Int?
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
 
@@ -125,6 +130,18 @@ model User {
   planPricesUpdated PlanPrice[] @relation("PlanPriceUpdatedBy")
   outcomeTapTokens OutcomeTapToken[]
   matchRunLease    MatchRunLease?
+  adminRecoveryCodes AdminRecoveryCode[]
+}
+
+model AdminRecoveryCode {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash  String    @unique
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
 }
 
 model WorkspaceActivity {
@@ -197,6 +214,8 @@ model RefreshToken {
   userAgent String?
   expiresAt DateTime
   revokedAt DateTime?
+  /// When the authenticator or a recovery code was last entered in this session family.
+  mfaVerifiedAt DateTime?
 
   @@index([userId, familyId])
 }

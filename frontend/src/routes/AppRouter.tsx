@@ -6,7 +6,9 @@ import { useEffect, useState } from 'react';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { useLocation, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { restore, useSession } from '@/api/client';
+import { useMfaChallenge } from '@/api/mfaChallenge';
 import { PostAuthDestination } from '@/components/onboarding/PostAuthDestination';
+const AdminMfaPrompt = lazy(() => import('@/components/mfa/AdminMfaPrompt'));
 const AppShell = lazy(async () => ({
   default: (await import('@/components/layout/AppShell')).AppShell,
 }));
@@ -60,12 +62,23 @@ const InterviewMockPage = lazy(() => import('@/pages/InterviewMockPage'));
 const CareerAgentPage = lazy(() => import('@/pages/CareerAgentPage'));
 const Automation = lazy(() => import('@/pages/AutomationRoute'));
 
+/** Outside the page's own boundary, so it stays put while the page's requests wait for a code. */
+export function AdminMfaGate() {
+  const challenge = useMfaChallenge();
+  return challenge ? (
+    <Suspense fallback={null}>
+      <AdminMfaPrompt challenge={challenge} />
+    </Suspense>
+  ) : null;
+}
+
 export function ProtectedRoute() {
   const { pathname } = useLocation();
   const user = useSession();
   if (user && !user.emailVerified) return <Navigate to="/verify-email" replace />;
   return user ? (
     <AppShell>
+      <AdminMfaGate />
       <ErrorBoundary key={pathname}>
         <Suspense fallback={<Loader label="Opening workspace…" />}>
           <Outlet />

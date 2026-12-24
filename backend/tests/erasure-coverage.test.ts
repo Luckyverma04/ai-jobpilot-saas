@@ -35,7 +35,8 @@ const UNLINKED: Record<string, string> = {
 it('erases every user-owned table and leaves other accounts alone', async () => {
   const a = await createUser(db, 'erase-a@example.org');
   const b = await createUser(db, 'erase-b@example.org');
-  const owned = userOwnedModels();
+  // Kept out of the export, so not in that list, but deletion must still remove them.
+  const owned = [...userOwnedModels(), 'AdminRecoveryCode'];
   expect(owned.length).toBeGreaterThan(60);
   const seededA = seeder(db, a.id);
   const seededB = seeder(db, b.id);

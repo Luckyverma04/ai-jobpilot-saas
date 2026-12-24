@@ -26,6 +26,11 @@ export const ChangePasswordSchema = z
   .object({ currentPassword: z.string().min(1).max(72), newPassword: password })
   .strict();
 
+export const AdminMfaStateSchema = z.object({
+  enrolled: z.boolean(),
+  required: z.boolean(),
+  verifiedForSession: z.boolean(),
+});
 export const AuthUserSchema = z.object({
   id: z.string().uuid(),
   email,
@@ -36,6 +41,8 @@ export const AuthUserSchema = z.object({
   isAdmin: z.boolean().optional(),
   /** Sent by GET /auth/me only: the current policy version has been accepted. */
   termsAccepted: z.boolean().optional(),
+  /** Sent by GET /auth/me only, and only to administrators. */
+  mfa: AdminMfaStateSchema.optional(),
 });
 export const AuthSessionSchema = z.object({ user: AuthUserSchema, accessToken: z.string().min(1) });
 export type AuthUserDto = z.infer<typeof AuthUserSchema>;

@@ -26,7 +26,7 @@ import {
   UpdateInterviewQuestionStateSchema,
 } from '@jobpilot/shared';
 import { AppError } from '../../utils/AppError.js';
-import { actor } from '../auth/session.js';
+import { actor, hasAdminAccess } from '../auth/session.js';
 import * as service from './interview.service.js';
 
 const UploadKnowledgeMetaSchema = z.strictObject({
@@ -140,15 +140,15 @@ export const postManualJobPrep = (req: Request) =>
 
 export const getLibraryDocuments = (req: Request) => service.listKnowledgeDocuments(actor(req).id);
 
-export const postLibraryDocument = (req: Request) =>
+export const postLibraryDocument = async (req: Request) =>
   service.addKnowledgeDocument(
     actor(req).id,
-    actor(req).isAdmin === true,
+    await hasAdminAccess(req),
     CreateKnowledgeDocumentSchema.parse(req.body),
     req.get('user-agent'),
   );
 
-export const postLibraryUpload = (req: Request) => {
+export const postLibraryUpload = async (req: Request) => {
   if (!req.file) {
     throw new AppError(400, 'INVALID_KNOWLEDGE_FILE', 'Knowledge file is required.');
   }
@@ -160,7 +160,7 @@ export const postLibraryUpload = (req: Request) => {
   });
   return service.uploadKnowledgeDocument(
     actor(req).id,
-    actor(req).isAdmin === true,
+    await hasAdminAccess(req),
     req.file,
     meta,
     req.get('user-agent'),

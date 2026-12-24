@@ -36,6 +36,12 @@ async function createPGlitePrisma(options?: { beforeMigration?: string; withTrgm
   for (const name of names) {
     await instance.exec(readFileSync('prisma/migrations/' + name + '/migration.sql', 'utf8'));
   }
+  // Sign-in reads Phase 35C's new columns with plain queries, so (per docs/deployment.md) they are
+  // always applied before the code ships.
+  if (options?.beforeMigration)
+    await instance.exec(
+      readFileSync('prisma/migrations/20270122090000_phase35c_admin_totp/migration.sql', 'utf8'),
+    );
   const port = randomInt(30000, 49000);
   const sock = new PGLiteSocketServer({ db: instance, host: '127.0.0.1', port });
   await sock.start();

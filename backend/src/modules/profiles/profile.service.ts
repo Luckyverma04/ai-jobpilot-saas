@@ -181,6 +181,7 @@ export async function remove(userId: string) {
       await tx.storageDeletionTask.create({ data: { userId, dueAt: new Date() } });
       await tx.refreshToken.deleteMany({ where });
       await tx.verificationToken.deleteMany({ where });
+      await tx.adminRecoveryCode.deleteMany({ where });
       await tx.userSkill.deleteMany({ where });
       await tx.education.deleteMany({ where });
       await tx.experience.deleteMany({ where });
@@ -195,6 +196,9 @@ export async function remove(userId: string) {
           emailVerified: false,
           emailVerifiedAt: null,
           accountStatus: 'SUSPENDED',
+          totpSecretEnc: null,
+          totpEnabledAt: null,
+          totpLastStep: null,
         },
       });
     },

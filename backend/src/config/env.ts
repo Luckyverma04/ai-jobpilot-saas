@@ -299,6 +299,8 @@ const envSchema = z
     OLLAMA_MODEL: z.string().trim().min(1).default('llama3.2'),
     // Optional error monitoring. Nothing is loaded or sent while this is empty.
     SENTRY_DSN: optionalString,
+    // Admins without two-factor login are locked out of admin pages. Enrol before turning it on.
+    ADMIN_TOTP_REQUIRED: boolFlag('false'),
     ADMIN_EMAILS: z
       .string()
       .default('')
