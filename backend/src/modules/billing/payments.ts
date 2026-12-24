@@ -3,11 +3,13 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import {
   CheckoutSessionSchema,
+  DEFAULT_CREDIT_PACKS,
   INR_AMOUNTS_PAISE,
   PlanCode,
   getPlanBasePaise,
   type BillingIntervalDto,
   type CheckoutRequestDto,
+  type CreditPackCodeDto,
   type VerifyRazorpayPaymentDto,
 } from '@jobpilot/shared';
 import { env } from '../../config/env.js';
@@ -18,6 +20,7 @@ import { sendSystemEmail } from '../auth/mail.js';
 import { serial } from '../applications/applications.service.js';
 import { initialize } from '../job-preferences/preferences.service.js';
 import { event, getConfiguredPlans, resolvePlanTier } from './ledger.js';
+import { parseBillingInterval } from './planPrices.js';
 import {
   calculateProration,
   extractGstFromInclusiveTotal,
@@ -108,27 +111,106 @@ export function verifyRazorpaySignature(
 
 export async function createCheckout(userId: string, input: CheckoutRequestDto) {
   await serial(userId, (tx) => initialize(tx, userId));
-  const [tierInfo, currentSub] = await Promise.all([
-    getConfiguredPlans().then((p) => p[input.planCode]),
+  const [catalog, currentSub] = await Promise.all([
+    getConfiguredPlans(),
     db().subscription.findUnique({ where: { userId } }),
   ]);
+
+  if (input.creditPackCode) {
+    if (input.provider !== 'RAZORPAY') {
+      throw new AppError(400, 'PROVIDER_UNSUPPORTED', 'Credit packs are purchased via Razorpay.');
+    }
+    if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
+      throw new AppError(503, 'PROVIDER_UNCONFIGURED', 'Razorpay checkout is not configured');
+    }
+    assertPaymentModeSafe('RAZORPAY');
+    const pack = DEFAULT_CREDIT_PACKS[input.creditPackCode];
+    const amount = pack.amountPaise;
+    const { subtotalPaise, taxPaise } = extractGstFromInclusiveTotal(amount);
+    const auth = Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString(
+      'base64',
+    );
+    const response = await fetch('https://api.razorpay.com/v1/orders', {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
+      headers: {
+        Authorization: 'Basic ' + auth,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        amount,
+        currency: 'INR',
+        receipt: `jp_pack_${userId.slice(0, 8)}_${Date.now()}`,
+        notes: {
+          userId,
+          creditPackCode: pack.code,
+          expectedTotalPaise: String(amount),
+        },
+      }),
+    });
+    if (!response.ok) {
+      throw new AppError(502, 'PAYMENT_PROVIDER_ERROR', 'Unable to create Razorpay order');
+    }
+    const order = z
+      .object({ id: z.string().min(1), amount: z.number().int().positive(), currency: z.string() })
+      .parse(await response.json());
+    if (order.amount !== amount || order.currency !== 'INR') {
+      throw new AppError(502, 'ORDER_MISMATCH', 'Unexpected payment amount');
+    }
+    await serial(userId, async (tx) => {
+      const credit = await tx.usageCredit.findUniqueOrThrow({ where: { userId } });
+      assertOwnership(userId, credit);
+      await event(
+        tx,
+        userId,
+        'CHECKOUT_CREATED',
+        `Razorpay credit pack · ${pack.code} · credits=${pack.credits} · total=${amount}`,
+        0,
+        credit.aiCreditsRemaining,
+        'razorpay:pack:' + order.id + ':' + pack.code,
+      );
+    });
+    const currentPlan =
+      currentSub?.planCode === PlanCode.SCALE
+        ? PlanCode.SCALE
+        : currentSub?.planCode === PlanCode.PRO
+          ? PlanCode.PRO
+          : PlanCode.FREE;
+    return CheckoutSessionSchema.parse({
+      provider: 'RAZORPAY',
+      orderId: order.id,
+      keyId: env.RAZORPAY_KEY_ID,
+      amount: order.amount,
+      currency: order.currency,
+      planCode: currentPlan,
+      creditPackCode: pack.code,
+      subtotalPaise,
+      prorationCreditPaise: 0,
+      discountPaise: 0,
+      taxPaise,
+      couponCode: null,
+    });
+  }
+
+  const targetPlan = input.planCode!;
+  const tierInfo = catalog[targetPlan];
   const currentCode =
     currentSub?.planCode === PlanCode.SCALE
       ? PlanCode.SCALE
       : currentSub?.planCode === PlanCode.PRO
         ? PlanCode.PRO
         : PlanCode.FREE;
-  const currentInterval = (
-    currentSub?.billingInterval === 'YEARLY' ? 'YEARLY' : 'MONTHLY'
-  ) as BillingIntervalDto;
-  const targetInterval = (input.billingInterval ?? 'MONTHLY') as BillingIntervalDto;
+  const currentInterval = parseBillingInterval(currentSub?.billingInterval);
+  const targetInterval = parseBillingInterval(input.billingInterval ?? 'MONTHLY');
 
   const proration = calculateProration({
     currentPlanCode: currentCode,
-    targetPlanCode: input.planCode,
+    targetPlanCode: targetPlan,
     currentInterval,
     targetInterval,
     currentPeriodEnd: currentSub?.currentPeriodEnd ?? null,
+    priceCatalog: catalog,
   });
 
   if (proration.direction === 'DOWNGRADE') {
@@ -142,7 +224,7 @@ export async function createCheckout(userId: string, input: CheckoutRequestDto) 
   const baseForCoupon =
     proration.proratedChargePaise > 0
       ? proration.proratedChargePaise
-      : getPlanBasePaise(input.planCode, targetInterval);
+      : getPlanBasePaise(targetPlan, targetInterval, tierInfo);
 
   let discountPaise = 0;
   let couponCode: string | null = null;
@@ -150,7 +232,7 @@ export async function createCheckout(userId: string, input: CheckoutRequestDto) 
     const check = await validateCouponForPlan({
       userId,
       code: input.couponCode,
-      planCode: input.planCode,
+      planCode: targetPlan,
       billingInterval: targetInterval,
       basePaiseOverride: baseForCoupon,
     });
@@ -172,11 +254,11 @@ export async function createCheckout(userId: string, input: CheckoutRequestDto) 
     const useCustomAmount =
       discountPaise > 0 ||
       proration.unusedCreditPaise > 0 ||
-      targetInterval === 'YEARLY';
+      targetInterval !== 'MONTHLY';
     const priceId =
-      !useCustomAmount && input.planCode === PlanCode.PRO
+      !useCustomAmount && targetPlan === PlanCode.PRO
         ? env.STRIPE_PRICE_PRO
-        : !useCustomAmount && input.planCode === PlanCode.SCALE
+        : !useCustomAmount && targetPlan === PlanCode.SCALE
           ? env.STRIPE_PRICE_SCALE
           : undefined;
     const stripeAmount = useCustomAmount
@@ -189,14 +271,14 @@ export async function createCheckout(userId: string, input: CheckoutRequestDto) 
       success_url: env.APP_BASE_URL + '/billing?checkout=success',
       cancel_url: env.APP_BASE_URL + '/billing?checkout=cancelled',
       'metadata[userId]': userId,
-      'metadata[planCode]': input.planCode,
+      'metadata[planCode]': targetPlan,
       'metadata[billingInterval]': targetInterval,
       'metadata[expectedTotalPaise]': String(finalTotalPaise),
       'metadata[prorationCreditPaise]': String(proration.unusedCreditPaise),
       'metadata[discountPaise]': String(discountPaise),
       ...(couponCode ? { 'metadata[couponCode]': couponCode } : {}),
       'subscription_data[metadata][userId]': userId,
-      'subscription_data[metadata][planCode]': input.planCode,
+      'subscription_data[metadata][planCode]': targetPlan,
       'subscription_data[metadata][billingInterval]': targetInterval,
     });
     if (priceId) {
@@ -210,6 +292,9 @@ export async function createCheckout(userId: string, input: CheckoutRequestDto) 
         'line_items[0][price_data][recurring][interval]',
         targetInterval === 'YEARLY' ? 'year' : 'month',
       );
+      if (targetInterval === 'QUARTERLY') {
+        params.set('line_items[0][price_data][recurring][interval_count]', '3');
+      }
       params.set('line_items[0][quantity]', '1');
     }
     const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
@@ -234,7 +319,7 @@ export async function createCheckout(userId: string, input: CheckoutRequestDto) 
       checkoutUrl: session.url,
       amount: stripeAmount,
       currency: stripeCurrency.toUpperCase(),
-      planCode: input.planCode,
+      planCode: targetPlan,
       billingInterval: targetInterval,
       subtotalPaise,
       prorationCreditPaise: proration.unusedCreditPaise,
@@ -264,7 +349,7 @@ export async function createCheckout(userId: string, input: CheckoutRequestDto) 
       receipt: `jp_${userId.slice(0, 8)}_${Date.now()}`,
       notes: {
         userId,
-        planCode: input.planCode,
+        planCode: targetPlan,
         billingInterval: targetInterval,
         expectedTotalPaise: String(amount),
         prorationCreditPaise: String(proration.unusedCreditPaise),
@@ -289,13 +374,13 @@ export async function createCheckout(userId: string, input: CheckoutRequestDto) 
       userId,
       'CHECKOUT_CREATED',
       'Razorpay order · ' +
-        input.planCode +
+        targetPlan +
         (couponCode ? ` · coupon=${couponCode}` : '') +
         ` · interval=${targetInterval} · total=${amount}` +
         ` · discount=${discountPaise} · credit=${proration.unusedCreditPaise}`,
       0,
       credit.aiCreditsRemaining,
-      'razorpay:order:' + order.id + ':' + input.planCode,
+      'razorpay:order:' + order.id + ':' + targetPlan,
     );
   });
   return CheckoutSessionSchema.parse({
@@ -304,7 +389,7 @@ export async function createCheckout(userId: string, input: CheckoutRequestDto) 
     keyId: env.RAZORPAY_KEY_ID,
     amount: order.amount,
     currency: order.currency,
-    planCode: input.planCode,
+    planCode: targetPlan,
     billingInterval: targetInterval,
     subtotalPaise,
     prorationCreditPaise: proration.unusedCreditPaise,
@@ -378,9 +463,16 @@ async function activatePaidPlan(params: {
     const now = new Date();
     const before = usage.aiCreditsRemaining;
     const balance = target.monthlyAiCredits + usage.bonusRemaining;
+    const isSprintExtension =
+      billingInterval === 'SPRINT' &&
+      previous.planCode === PlanCode.PRO &&
+      previous.billingInterval === 'SPRINT' &&
+      previous.currentPeriodEnd !== null &&
+      previous.currentPeriodEnd.getTime() > now.getTime();
+    const anchor = isSprintExtension && previous.currentPeriodEnd ? previous.currentPeriodEnd : now;
     const periodEnd =
       params.periodEnd ??
-      new Date(now.getTime() + periodDaysForInterval(billingInterval) * 86400000);
+      new Date(anchor.getTime() + periodDaysForInterval(billingInterval) * 86400000);
 
     await advance(tx, params.userId, params.eventAt ?? now);
     await tx.subscription.update({
@@ -400,7 +492,8 @@ async function activatePaidPlan(params: {
 
         entitlementOverrides: Prisma.DbNull,
         providerCustomerId: params.customerId ?? null,
-        providerSubscriptionId: params.subscriptionId ?? null,
+        providerSubscriptionId:
+          billingInterval === 'SPRINT' ? null : (params.subscriptionId ?? null),
         providerOrderId: params.orderId ?? null,
         providerPaymentId: params.paymentId ?? null,
         currentPeriodEnd: periodEnd,
@@ -432,11 +525,13 @@ async function activatePaidPlan(params: {
     const invoiceTotal =
       typeof params.totalPaise === 'number' && params.totalPaise >= 0
         ? params.totalPaise
-        : getPlanBasePaise(params.planCode, billingInterval);
+        : getPlanBasePaise(params.planCode, billingInterval, target);
     const invoiceKind =
       (params.prorationCreditPaise ?? 0) > 0
         ? 'UPGRADE_PRORATION'
-        : previous.planCode === params.planCode && previous.provider === params.provider
+        : previous.planCode === params.planCode &&
+            previous.provider === params.provider &&
+            billingInterval !== 'SPRINT'
           ? 'RENEWAL'
           : 'SUBSCRIPTION';
 
@@ -453,7 +548,7 @@ async function activatePaidPlan(params: {
       providerOrderId: params.orderId ?? null,
       providerPaymentId: params.paymentId ?? null,
       externalEventId: params.externalEventId,
-      periodStart: now,
+      periodStart: anchor,
       periodEnd,
       description: params.description,
     });
@@ -472,8 +567,82 @@ async function activatePaidPlan(params: {
     await tx.notification.create({
       data: {
         userId: params.userId,
-        title: 'Plan activated',
-        body: `${target.name} plan activated (${balance} AI credits available).`,
+        title: billingInterval === 'SPRINT' ? 'Job Sprint activated' : 'Plan activated',
+        body:
+          billingInterval === 'SPRINT'
+            ? `Job Sprint 30-day pass active until ${periodEnd.toISOString().slice(0, 10)} (${balance} AI credits available).`
+            : `${target.name} plan activated (${balance} AI credits available).`,
+      },
+    });
+    return { applied: true, duplicate: false };
+  });
+}
+
+async function grantCreditPackPayment(params: {
+  userId: string;
+  packCode: CreditPackCodeDto;
+  externalEventId: string;
+  orderId?: string | null;
+  paymentId?: string | null;
+  totalPaise: number;
+}) {
+  const pack = DEFAULT_CREDIT_PACKS[params.packCode];
+  return serial(params.userId, async (tx) => {
+    const existingEvent = await tx.billingEvent.findUnique({
+      where: { externalEventId: params.externalEventId },
+      select: { id: true, userId: true },
+    });
+    if (existingEvent) {
+      assertOwnership(params.userId, existingEvent);
+      return { applied: false, duplicate: true };
+    }
+    await initialize(tx, params.userId);
+    const sub = await tx.subscription.findUniqueOrThrow({ where: { userId: params.userId } });
+    const usage = await tx.usageCredit.findUniqueOrThrow({ where: { userId: params.userId } });
+    assertOwnership(params.userId, sub);
+    assertOwnership(params.userId, usage);
+
+    const updated = await tx.usageCredit.update({
+      where: { userId: params.userId },
+      data: {
+        bonusRemaining: { increment: pack.credits },
+        aiCreditsRemaining: { increment: pack.credits },
+      },
+    });
+    await event(
+      tx,
+      params.userId,
+      'CREDIT_PACK_PURCHASE',
+      `Razorpay credit pack · ${pack.label}`,
+      pack.credits,
+      updated.aiCreditsRemaining,
+      params.externalEventId,
+    );
+    const now = new Date();
+    await createInvoiceForPayment(tx, {
+      userId: params.userId,
+      kind: 'CREDIT_PACK',
+      planCode:
+        sub.planCode === PlanCode.SCALE
+          ? PlanCode.SCALE
+          : sub.planCode === PlanCode.PRO
+            ? PlanCode.PRO
+            : PlanCode.FREE,
+      billingInterval: 'MONTHLY',
+      totalPaise: params.totalPaise,
+      provider: 'RAZORPAY',
+      providerOrderId: params.orderId ?? null,
+      providerPaymentId: params.paymentId ?? null,
+      externalEventId: params.externalEventId,
+      periodStart: now,
+      periodEnd: sub.currentPeriodEnd ?? now,
+      description: `AI JobPilot credit pack (${pack.label})`,
+    });
+    await tx.notification.create({
+      data: {
+        userId: params.userId,
+        title: 'AI credits added',
+        body: `Added ${pack.credits} AI credits (${updated.aiCreditsRemaining} available).`,
       },
     });
     return { applied: true, duplicate: false };
@@ -557,8 +726,57 @@ export async function verifyRazorpayCheckout(userId: string, input: VerifyRazorp
   if (!ok) {
     throw new AppError(400, 'INVALID_SIGNATURE', 'Invalid payment verification signature');
   }
+  if (input.creditPackCode) {
+    const pack = DEFAULT_CREDIT_PACKS[input.creditPackCode];
+    const receipt = await db().billingEvent.findUnique({
+      where: { externalEventId: 'razorpay:pack:' + input.orderId + ':' + pack.code },
+    });
+    if (receipt?.userId !== userId || receipt.kind !== 'CHECKOUT_CREATED') {
+      throw new AppError(403, 'ORDER_MISMATCH', 'Order or pack does not belong to this account');
+    }
+    assertOwnership(userId, receipt);
+    if (!env.RAZORPAY_KEY_ID || !/^pay_[a-zA-Z0-9_]+$/.test(input.paymentId)) {
+      throw new AppError(400, 'PAYMENT_INVALID', 'Invalid payment');
+    }
+    const terms = razorpayReceiptTerms(receipt.description);
+    const expectedAmount = terms.totalPaise ?? pack.amountPaise;
+    const payment = await fetch('https://api.razorpay.com/v1/payments/' + input.paymentId, {
+      redirect: 'error',
+      signal: AbortSignal.timeout(10000),
+      headers: {
+        Authorization:
+          'Basic ' +
+          Buffer.from(env.RAZORPAY_KEY_ID + ':' + env.RAZORPAY_KEY_SECRET).toString('base64'),
+      },
+    });
+    const details = payment.ok ? await payment.json() : null;
+    if (
+      details?.id !== input.paymentId ||
+      details?.order_id !== input.orderId ||
+      details.status !== 'captured' ||
+      details.amount !== expectedAmount ||
+      details.currency !== 'INR'
+    ) {
+      throw new AppError(
+        409,
+        'PAYMENT_PENDING',
+        'Payment capture not confirmed. Check billing again shortly.',
+      );
+    }
+    await grantCreditPackPayment({
+      userId,
+      packCode: pack.code,
+      externalEventId: `razorpay:${input.paymentId}`,
+      orderId: input.orderId,
+      paymentId: input.paymentId,
+      totalPaise: details.amount,
+    });
+    return { verified: true };
+  }
+
+  const targetPlan = input.planCode === PlanCode.SCALE ? PlanCode.SCALE : PlanCode.PRO;
   const receipt = await db().billingEvent.findUnique({
-    where: { externalEventId: 'razorpay:order:' + input.orderId + ':' + input.planCode },
+    where: { externalEventId: 'razorpay:order:' + input.orderId + ':' + targetPlan },
   });
   if (receipt?.userId !== userId || receipt.kind !== 'CHECKOUT_CREATED')
     throw new AppError(403, 'ORDER_MISMATCH', 'Order or plan does not belong to this account');
@@ -567,7 +785,8 @@ export async function verifyRazorpayCheckout(userId: string, input: VerifyRazorp
     throw new AppError(400, 'PAYMENT_INVALID', 'Invalid payment');
   // Never trust the client's interval or coupon: use the server-written receipt only.
   const terms = razorpayReceiptTerms(receipt.description);
-  const expectedAmount = terms.totalPaise ?? INR_AMOUNTS_PAISE[input.planCode];
+  const expectedAmount =
+    terms.totalPaise ?? getPlanBasePaise(targetPlan, terms.billingInterval);
   const billingInterval = terms.billingInterval;
   const couponCode = terms.couponCode;
 
@@ -596,14 +815,17 @@ export async function verifyRazorpayCheckout(userId: string, input: VerifyRazorp
   await activatePaidPlan({
     userId,
     provider: 'RAZORPAY',
-    planCode: input.planCode,
+    planCode: targetPlan,
     billingInterval,
     externalEventId: `razorpay:${input.paymentId}`,
     orderId: input.orderId,
     paymentId: input.paymentId,
     totalPaise: details.amount,
     couponCode,
-    description: `Razorpay payment · ${input.planCode}`,
+    description:
+      billingInterval === 'SPRINT'
+        ? `Razorpay Job Sprint · ${targetPlan}`
+        : `Razorpay payment · ${targetPlan}`,
   });
   return { verified: true };
 }
@@ -618,8 +840,9 @@ function razorpayReceiptTerms(description: string) {
     const m = new RegExp(`${key}=(\\d+)`).exec(description);
     return m ? Number(m[1]) : null;
   };
+  const intervalMatch = /interval=(MONTHLY|QUARTERLY|YEARLY|SPRINT)/.exec(description);
   return {
-    billingInterval: (description.includes('interval=YEARLY') ? 'YEARLY' : 'MONTHLY') as BillingIntervalDto,
+    billingInterval: parseBillingInterval(intervalMatch?.[1] ?? 'MONTHLY'),
     totalPaise: num('total'),
     discountPaise: num('discount') ?? 0,
     prorationCreditPaise: num('credit') ?? 0,
@@ -967,7 +1190,10 @@ export async function handleRazorpayWebhook(
         where: {
           kind: 'CHECKOUT_CREATED',
           externalEventId: {
-            in: ['PRO', 'SCALE'].map((p) => 'razorpay:order:' + orderId + ':' + p),
+            in: [
+              ...['PRO', 'SCALE'].map((p) => 'razorpay:order:' + orderId + ':' + p),
+              ...['PACK_50', 'PACK_200'].map((p) => 'razorpay:pack:' + orderId + ':' + p),
+            ],
           },
         },
       })
@@ -988,17 +1214,59 @@ export async function handleRazorpayWebhook(
     parsed.event === 'order.paid' ||
     parsed.event === 'subscription.charged'
   ) {
+    if (receipt?.externalEventId?.startsWith('razorpay:pack:')) {
+      const rawPack = receipt.externalEventId.split(':').at(-1);
+      if (rawPack !== 'PACK_50' && rawPack !== 'PACK_200') return { received: true, ignored: true };
+      const pack = DEFAULT_CREDIT_PACKS[rawPack];
+      const receiptTerms = razorpayReceiptTerms(receipt.description);
+      const expectedAmount = receiptTerms.totalPaise ?? pack.amountPaise;
+      if (
+        paymentEntity?.amount !== expectedAmount ||
+        paymentEntity?.currency !== 'INR' ||
+        paymentEntity?.status !== 'captured'
+      ) {
+        return { received: true, ignored: true };
+      }
+      const res = await grantCreditPackPayment({
+        userId,
+        packCode: pack.code,
+        externalEventId,
+        orderId,
+        paymentId,
+        totalPaise: paymentEntity.amount,
+      });
+      return { received: true, ...res };
+    }
+
     const rawPlan = receipt?.externalEventId?.split(':').at(-1) ?? notes.planCode;
     if (rawPlan !== 'PRO' && rawPlan !== 'SCALE') return { received: true, ignored: true };
     // Order payments: terms come from our own receipt. Subscription charges: from the
     // subscription's notes (set server-side), never from customer-settable payment notes.
     const subNotes = (subEntity?.notes as Record<string, unknown> | undefined) ?? {};
     const receiptTerms = receipt ? razorpayReceiptTerms(receipt.description) : null;
-    const billingInterval: BillingIntervalDto =
-      receiptTerms?.billingInterval ?? (subNotes.billingInterval === 'YEARLY' ? 'YEARLY' : 'MONTHLY');
+    const billingInterval: BillingIntervalDto = receiptTerms
+      ? receiptTerms.billingInterval
+      : parseBillingInterval(typeof subNotes.billingInterval === 'string' ? subNotes.billingInterval : 'MONTHLY');
+    const planCode = rawPlan === PlanCode.SCALE ? PlanCode.SCALE : PlanCode.PRO;
+    // Existing recurring subscribers keep the price on their last paid subscription invoice until renewal rules change.
+    const priorSubInvoice =
+      !receiptTerms && parsed.event === 'subscription.charged'
+        ? await db().invoice.findFirst({
+            where: {
+              userId,
+              planCode,
+              billingInterval,
+              kind: { in: ['SUBSCRIPTION', 'RENEWAL'] },
+              status: 'PAID',
+            },
+            orderBy: { createdAt: 'desc' },
+            select: { totalPaise: true },
+          })
+        : null;
     const expectedAmount =
       receiptTerms?.totalPaise ??
-      getPlanBasePaise(rawPlan === 'SCALE' ? PlanCode.SCALE : PlanCode.PRO, billingInterval);
+      priorSubInvoice?.totalPaise ??
+      getPlanBasePaise(planCode, billingInterval);
     if (
       paymentEntity?.amount !== expectedAmount ||
       paymentEntity?.currency !== 'INR' ||
@@ -1006,7 +1274,6 @@ export async function handleRazorpayWebhook(
     )
       return { received: true, ignored: true };
     if (!receipt && !subId) return { received: true, ignored: true };
-    const planCode = rawPlan === PlanCode.SCALE ? PlanCode.SCALE : PlanCode.PRO;
     const isRecurringSub = parsed.event === 'subscription.charged' && !!subId;
     const prorationCredit = receiptTerms?.prorationCreditPaise ?? 0;
     const discountPaise = receiptTerms?.discountPaise ?? 0;
@@ -1027,7 +1294,9 @@ export async function handleRazorpayWebhook(
       couponCode: receiptTerms?.couponCode ?? null,
       description: isRecurringSub
         ? `Razorpay subscription renewal · ${planCode}`
-        : `Razorpay 30-day one-time order · ${planCode}`,
+        : billingInterval === 'SPRINT'
+          ? `Razorpay Job Sprint · ${planCode}`
+          : `Razorpay one-time order · ${planCode}`,
     });
     return { received: true, ...res };
   }

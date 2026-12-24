@@ -172,7 +172,7 @@ it('verifies Stripe and Razorpay webhook signatures and applies plan updates ide
     const captured = {
       id: 'pay_rp_1',
       order_id: 'order_rp_1',
-      amount: 399900,
+      amount: 99900,
       currency: 'INR',
       status: 'captured',
     };
@@ -181,7 +181,7 @@ it('verifies Stripe and Razorpay webhook signatures and applies plan updates ide
       .mockResolvedValueOnce(
         Response.json({ id: 'cs_test_1', url: 'https://checkout.stripe.com/test' }),
       )
-      .mockResolvedValueOnce(Response.json({ id: 'order_rp_1', amount: 399900, currency: 'INR' }))
+      .mockResolvedValueOnce(Response.json({ id: 'order_rp_1', amount: 99900, currency: 'INR' }))
       .mockResolvedValueOnce(Response.json(captured));
     vi.stubGlobal('fetch', gateway);
     for (const [provider, planCode] of [

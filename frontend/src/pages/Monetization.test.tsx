@@ -173,7 +173,7 @@ it('renders yearly toggle, coupon validation, scheduled downgrade banner, referr
 
   // Yearly billing toggle switches INR copy
   fireEvent.click(screen.getByRole('button', { name: /Yearly/i }));
-  expect(screen.getByText(/INR 14,990 per year/i)).toBeVisible();
+  expect(screen.getByText(/INR 4,499 per year/i)).toBeVisible();
 
   // Coupon validation UI
   fireEvent.change(screen.getByLabelText('Coupon code'), { target: { value: 'save20' } });

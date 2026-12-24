@@ -51,6 +51,7 @@ import {
 } from '@/components/discovery/JobSignals';
 import { IndiaFilterFields } from '@/components/discovery/IndiaFilterFields';
 import { SavedSearches } from '@/components/discovery/SavedSearches';
+import { UpgradeUnlockPrompt } from '@/components/billing/UpgradeUnlockPrompt';
 
 function compensation(job: JobListingDto) {
   const { salaryMin: min, salaryMax: max, salaryCurrency: currency } = job;
@@ -767,6 +768,7 @@ function JobsPageContent({
             {save.error.message}
           </p>
         )}
+        <UpgradeUnlockPrompt limitKey="saved_jobs" error={save.error} />
 
         {data && data.total === 0 && (
           <Section>

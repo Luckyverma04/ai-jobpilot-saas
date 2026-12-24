@@ -1,5 +1,6 @@
 import { EmptyState } from '@/components/ui/States';
 import { DeterministicNotice } from '@/components/privacy/DeterministicNotice';
+import { UpgradeUnlockPrompt } from '@/components/billing/UpgradeUnlockPrompt';
 import { ToolDrawer } from '@/components/ToolDrawer';
 import { Distribution } from '@/components/WorkspaceTools';
 import { Results, Pick, Sheet } from '@/components/ResultTools';
@@ -949,6 +950,12 @@ function MatchesPageContent({
             </Button>
           )}
         </div>
+      )}
+      {(quick.error || run.error || action.error) && (
+        <UpgradeUnlockPrompt
+          limitKey={quick.error ? 'quick_search' : run.error ? 'match_run' : 'saved_jobs'}
+          error={quick.error ?? run.error ?? action.error}
+        />
       )}
 
       {s && !s.hasCandidateEvidence && (

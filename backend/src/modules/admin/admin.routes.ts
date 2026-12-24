@@ -10,6 +10,7 @@ import {
   AdminRetryCheckpointsSchema,
   AdminPageSchema,
   AdminOverviewSchema,
+  AdminUpdatePlanPriceSchema,
   CreateGeminiKeySchema,
   SetAiProviderKeySchema,
   TestGeminiAlertSchema,
@@ -50,6 +51,7 @@ import { getMetricsSnapshot } from '../monitoring/metrics.js';
 import { getReconciliationReport } from '../billing/invoices.js';
 import { getAdminCostPerUserAnalytics } from '../billing/analytics.js';
 import { createAdminCoupon, listAdminCoupons } from '../billing/coupons.js';
+import { listAdminPlanPrices, updateAdminPlanPrice } from '../billing/planPrices.js';
 import { endpoint } from '../../utils/endpoint.js';
 import { ingestionRouter } from '../ingestion/ingestion.routes.js';
 import { listReports, resolveReport } from '../jobs/reports.js';
@@ -548,6 +550,18 @@ adminRouter.post(
   '/billing/coupons',
   endpoint(async (req) =>
     createAdminCoupon(actor(req).id, AdminCreateCouponSchema.parse(req.body)),
+  ),
+);
+
+adminRouter.get(
+  '/billing/prices',
+  endpoint(async () => listAdminPlanPrices()),
+);
+
+adminRouter.patch(
+  '/billing/prices',
+  endpoint(async (req) =>
+    updateAdminPlanPrice(actor(req).id, AdminUpdatePlanPriceSchema.parse(req.body)),
   ),
 );
 

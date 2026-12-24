@@ -51,6 +51,7 @@ export const EXPORT_SKIPPED: Record<string, string> = {
   Coupon: 'shared discount codes; redemptions are exported',
   Cohort: 'shared campus cohort metadata; membership is exported separately',
   AnalyticsEvent: 'anonymous path telemetry with no user identifier',
+  PlanPrice: 'admin-configured plan pricing catalog',
 };
 
 /** A referral links two accounts, so only fields that say nothing about the other one. */

@@ -4,6 +4,7 @@ import {
   DEFAULT_PLAN_ENTITLEMENTS,
   PlanCode,
   PlanEntitlementsSchema,
+  buildPlanFeatures,
   type PlanEntitlementsDto,
   type PlanTierDto,
 } from '@jobpilot/shared';
@@ -13,6 +14,7 @@ import { getPrismaClient } from '../../config/prisma.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { AppError } from '../../utils/AppError.js';
 import { db, lock } from '../auth/session.js';
+import { applyPriceRowsToTier, parseBillingInterval, readPlanPricesSafe } from './planPrices.js';
 import {
   clampTrialToBonusInTx,
   consumeTrialPortionInTx,
@@ -109,11 +111,23 @@ export async function getConfiguredPlanAllowances(
 export async function getConfiguredPlans(
   client?: Prisma.TransactionClient | ReturnType<typeof getPrismaClient>,
 ): Promise<Record<PlanCode, PlanTierDto>> {
-  const allowances = await getConfiguredPlanAllowances(client);
+  const dbClient = client ?? getPrismaClient();
+  // Sequential inside a transaction so SAVEPOINT / RELEASE SAVEPOINT never interleave on one connection.
+  const allowances = await getConfiguredPlanAllowances(dbClient);
+  const priceRows = dbClient ? await readPlanPricesSafe(dbClient) : [];
+  const build = (code: PlanCode) =>
+    applyPriceRowsToTier(
+      {
+        ...plans[code],
+        ...allowances[code],
+        features: buildPlanFeatures(allowances[code]),
+      },
+      priceRows,
+    );
   return {
-    FREE: { ...plans.FREE, ...allowances.FREE },
-    PRO: { ...plans.PRO, ...allowances.PRO },
-    SCALE: { ...plans.SCALE, ...allowances.SCALE },
+    FREE: build(PlanCode.FREE),
+    PRO: build(PlanCode.PRO),
+    SCALE: build(PlanCode.SCALE),
   };
 }
 
@@ -321,9 +335,7 @@ export async function refresh(tx: Tx, userId: string, plan: Subscription, credit
     const nextInterval =
       nextPlanCode === PlanCode.FREE
         ? 'MONTHLY'
-        : plan.pendingBillingInterval === 'YEARLY'
-          ? 'YEARLY'
-          : 'MONTHLY';
+        : parseBillingInterval(plan.pendingBillingInterval);
     Object.assign(
       plan,
       await tx.subscription.update({
@@ -370,6 +382,29 @@ export async function refresh(tx: Tx, userId: string, plan: Subscription, credit
         data: {
           planCode: 'FREE',
           status: 'PAST_DUE',
+          gracePeriodEndsAt: null,
+          dailyOverride: null,
+        },
+        select: SUBSCRIPTION_CORE_SELECT,
+      }),
+    );
+  } else if (
+    plan.billingInterval === 'SPRINT' &&
+    plan.planCode !== 'FREE' &&
+    plan.currentPeriodEnd &&
+    plan.currentPeriodEnd <= now
+  ) {
+    // Job Sprint is a one-time 30-day pass with no auto-renew; expire cleanly back to Free.
+    Object.assign(
+      plan,
+      await tx.subscription.update({
+        where,
+        data: {
+          planCode: 'FREE',
+          billingInterval: 'MONTHLY',
+          status: 'ACTIVE',
+          provider: null,
+          providerSubscriptionId: null,
           gracePeriodEndsAt: null,
           dailyOverride: null,
         },

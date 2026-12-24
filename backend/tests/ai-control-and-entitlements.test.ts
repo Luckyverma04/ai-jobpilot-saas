@@ -623,7 +623,7 @@ it('normalizes Recruitee/Careerjet/Jooble India/JSearch, guards partial snapshot
       event: 'refund.processed',
       payload: {
         refund: {
-          entity: { id: 'rfnd_1', currency: 'INR', amount: 149900, payment_id: 'pay_refund' },
+          entity: { id: 'rfnd_1', currency: 'INR', amount: 49900, payment_id: 'pay_refund' },
         },
       },
     });

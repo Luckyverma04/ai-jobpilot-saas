@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ResumeEditor } from './ResumeEditor';
 import { PageHeader } from '@/components/ui/PagePrimitives';
+import { UpgradeUnlockPrompt } from '@/components/billing/UpgradeUnlockPrompt';
 
 type UploadTarget = ResumeDto | 'new';
 function UploadDialog({
@@ -378,6 +379,7 @@ export function ResumePage() {
           {busy ? <Loader label="Working…" /> : (action.error?.message ?? action.data)}
         </div>
       )}
+      <UpgradeUnlockPrompt limitKey="resumes" error={action.error} />
       {(list.isError || limits.isError) && (
         <p role="alert">
           Could not load resumes.{' '}

@@ -117,6 +117,7 @@ model User {
   onboarding       UserOnboarding?
   trialCreditGrant TrialCreditGrant?
   trialCreditHolds TrialCreditHold[]
+  planPricesUpdated PlanPrice[] @relation("PlanPriceUpdatedBy")
 }
 
 model WorkspaceActivity {
@@ -1940,6 +1941,20 @@ model CreditNote {
   @@index([userId, createdAt])
   @@index([invoiceId])
   @@index([createdAt])
+}
+
+model PlanPrice {
+  id               String   @id @default(uuid()) @db.Uuid
+  planCode         String   @db.VarChar(24)
+  billingInterval  String   @db.VarChar(24)
+  amountPaise      Int
+  active           Boolean  @default(true)
+  updatedByAdminId String?  @db.Uuid
+  updatedByAdmin   User?    @relation("PlanPriceUpdatedBy", fields: [updatedByAdminId], references: [id], onDelete: SetNull)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([planCode, billingInterval])
 }
 
 model ReferralCode {

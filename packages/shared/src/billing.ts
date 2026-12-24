@@ -15,8 +15,11 @@ const count = z.number().int().nonnegative();
 const date = z.string().datetime();
 const planCode = z.enum(PlanCode);
 
-export const BillingInterval = z.enum(['MONTHLY', 'YEARLY']);
+export const BillingInterval = z.enum(['MONTHLY', 'QUARTERLY', 'YEARLY', 'SPRINT']);
 export type BillingIntervalDto = z.infer<typeof BillingInterval>;
+
+export const CreditPackCode = z.enum(['PACK_50', 'PACK_200']);
+export type CreditPackCodeDto = z.infer<typeof CreditPackCode>;
 
 export const PLAN_RANK: Record<PlanCode, number> = {
   [PlanCode.FREE]: 0,
@@ -25,16 +28,48 @@ export const PLAN_RANK: Record<PlanCode, number> = {
 };
 
 export const INR_AMOUNTS_PAISE: Record<'PRO' | 'SCALE', number> = {
-  PRO: 149900,
-  SCALE: 399900,
+  PRO: 49900,
+  SCALE: 99900,
+};
+
+export const INR_QUARTERLY_PAISE: Record<'PRO' | 'SCALE', number> = {
+  PRO: 129900,
+  SCALE: 269900,
 };
 
 export const INR_YEARLY_PAISE: Record<'PRO' | 'SCALE', number> = {
-  PRO: 1499000,
-  SCALE: 3999000,
+  PRO: 449900,
+  SCALE: 899900,
 };
 
-export const YEARLY_DISCOUNT_LABEL = '2 months free';
+export const JOB_SPRINT_PAISE = 29900;
+export const JOB_SPRINT_DAYS = 30;
+export const GST_RATE_BPS = 1800;
+
+export const CreditPackSchema = z.strictObject({
+  code: CreditPackCode,
+  credits: count.positive(),
+  amountPaise: count.positive(),
+  label: z.string(),
+});
+export type CreditPackDto = z.infer<typeof CreditPackSchema>;
+
+export const DEFAULT_CREDIT_PACKS: Record<CreditPackCodeDto, CreditPackDto> = {
+  PACK_50: {
+    code: 'PACK_50',
+    credits: 50,
+    amountPaise: 9900,
+    label: '50 AI credits',
+  },
+  PACK_200: {
+    code: 'PACK_200',
+    credits: 200,
+    amountPaise: 29900,
+    label: '200 AI credits',
+  },
+};
+
+export const YEARLY_DISCOUNT_LABEL = 'save vs monthly';
 export const TRIAL_CREDITS = { amount: 15, days: 7 } as const;
 
 export const PlanEntitlementsSchema = z.strictObject({
@@ -60,7 +95,10 @@ export const PlanTierSchema = z.strictObject({
   monthlyPriceUsd: count,
   draftMonthlyPriceInr: count.optional(),
   monthlyPriceInrPaise: count.optional(),
+  quarterlyPriceInrPaise: count.optional(),
   yearlyPriceInrPaise: count.optional(),
+  sprintPriceInrPaise: count.optional(),
+  gstRateBps: count.optional(),
   yearlyDiscountLabel: z.string().optional(),
   pricingStatus: z.enum(['ACTIVE', 'DRAFT_INACTIVE']).optional(),
   monthlyAiCredits: count,
@@ -112,6 +150,22 @@ export const DEFAULT_PLAN_ENTITLEMENTS: Record<PlanCode, PlanEntitlementsDto> = 
   },
 };
 
+export function buildPlanFeatures(entitlements: PlanEntitlementsDto): string[] {
+  return [
+    `${entitlements.monthlyAiCredits} AI credits per month`,
+    `${entitlements.quickSearchesPerDay} quick searches per day`,
+    `${entitlements.matchRunsPerDay} match runs per day (up to ${entitlements.maxJobsPerMatchRun} jobs each)`,
+    `${entitlements.maxResumes} ${entitlements.maxResumes === 1 ? 'stored resume' : 'stored resumes'}`,
+    entitlements.maxSavedJobs === null
+      ? 'Unlimited saved jobs'
+      : `Up to ${entitlements.maxSavedJobs} saved jobs`,
+    entitlements.scheduledMatching ? 'Scheduled job matching' : 'Manual job matching',
+    entitlements.advancedAnalytics
+      ? 'Advanced match & interview analytics'
+      : 'Basic progress tracking',
+  ];
+}
+
 export const BASE_PLAN_CATALOG: Record<PlanCode, PlanTierDto> = {
   FREE: {
     planCode: PlanCode.FREE,
@@ -120,57 +174,62 @@ export const BASE_PLAN_CATALOG: Record<PlanCode, PlanTierDto> = {
     monthlyPriceUsd: 0,
     draftMonthlyPriceInr: 0,
     monthlyPriceInrPaise: 0,
+    quarterlyPriceInrPaise: 0,
     yearlyPriceInrPaise: 0,
+    gstRateBps: GST_RATE_BPS,
     pricingStatus: 'DRAFT_INACTIVE',
     ...DEFAULT_PLAN_ENTITLEMENTS.FREE,
-    features: [
-      'Job browsing & plan-based match runs',
-      '3 quick searches & 3 match runs per day (up to 30 jobs)',
-      '1 resume & up to 20 saved jobs',
-    ],
+    features: buildPlanFeatures(DEFAULT_PLAN_ENTITLEMENTS.FREE),
   },
   PRO: {
     planCode: PlanCode.PRO,
     name: 'Pro',
     tagline: 'For an active job search',
-    monthlyPriceUsd: 19,
-    draftMonthlyPriceInr: 199,
+    monthlyPriceUsd: 6,
+    draftMonthlyPriceInr: 499,
     monthlyPriceInrPaise: INR_AMOUNTS_PAISE.PRO,
+    quarterlyPriceInrPaise: INR_QUARTERLY_PAISE.PRO,
     yearlyPriceInrPaise: INR_YEARLY_PAISE.PRO,
+    sprintPriceInrPaise: JOB_SPRINT_PAISE,
+    gstRateBps: GST_RATE_BPS,
     yearlyDiscountLabel: YEARLY_DISCOUNT_LABEL,
     pricingStatus: 'DRAFT_INACTIVE',
     ...DEFAULT_PLAN_ENTITLEMENTS.PRO,
-    features: [
-      '20 quick searches & 15 match runs per day (up to 200 jobs)',
-      '5 resumes, 200 saved jobs & scheduled matching',
-      'Advanced analytics & 100 monthly AI credits',
-    ],
+    features: buildPlanFeatures(DEFAULT_PLAN_ENTITLEMENTS.PRO),
   },
   SCALE: {
     planCode: PlanCode.SCALE,
-    name: 'Scale',
+    name: 'Pro+',
     tagline: 'For higher volume searches',
-    monthlyPriceUsd: 49,
-    draftMonthlyPriceInr: 499,
+    monthlyPriceUsd: 12,
+    draftMonthlyPriceInr: 999,
     monthlyPriceInrPaise: INR_AMOUNTS_PAISE.SCALE,
+    quarterlyPriceInrPaise: INR_QUARTERLY_PAISE.SCALE,
     yearlyPriceInrPaise: INR_YEARLY_PAISE.SCALE,
+    gstRateBps: GST_RATE_BPS,
     yearlyDiscountLabel: YEARLY_DISCOUNT_LABEL,
     pricingStatus: 'DRAFT_INACTIVE',
     ...DEFAULT_PLAN_ENTITLEMENTS.SCALE,
-    features: [
-      '50 quick searches & 30 match runs per day (up to 500 jobs)',
-      '15 resumes, unlimited saved jobs & scheduled matching',
-      'Advanced analytics & 300 monthly AI credits',
-    ],
+    features: buildPlanFeatures(DEFAULT_PLAN_ENTITLEMENTS.SCALE),
   },
 };
 
 export function getPlanBasePaise(
   code: PlanCode,
   interval: BillingIntervalDto = 'MONTHLY',
+  tierOverride?: Partial<PlanTierDto>,
 ): number {
   if (code === PlanCode.FREE) return 0;
-  return interval === 'YEARLY' ? INR_YEARLY_PAISE[code] : INR_AMOUNTS_PAISE[code];
+  if (interval === 'SPRINT') {
+    return code === PlanCode.PRO ? (tierOverride?.sprintPriceInrPaise ?? JOB_SPRINT_PAISE) : 0;
+  }
+  if (interval === 'QUARTERLY') {
+    return tierOverride?.quarterlyPriceInrPaise ?? INR_QUARTERLY_PAISE[code];
+  }
+  if (interval === 'YEARLY') {
+    return tierOverride?.yearlyPriceInrPaise ?? INR_YEARLY_PAISE[code];
+  }
+  return tierOverride?.monthlyPriceInrPaise ?? INR_AMOUNTS_PAISE[code];
 }
 
 export const ChangePlanSchema = z.strictObject({
@@ -178,10 +237,15 @@ export const ChangePlanSchema = z.strictObject({
   billingInterval: BillingInterval.optional(),
   schedule: z.boolean().optional(),
 });
-export const GrantCreditsSchema = z.strictObject({
-  amount: z.number().int().positive().max(1000),
-  reason: z.string().trim().min(1).max(160).optional(),
-});
+export const GrantCreditsSchema = z
+  .strictObject({
+    amount: z.number().int().positive().max(1000).optional(),
+    packCode: CreditPackCode.optional(),
+    reason: z.string().trim().min(1).max(160).optional(),
+  })
+  .refine((v) => v.amount !== undefined || v.packCode !== undefined, {
+    message: 'Specify amount or packCode.',
+  });
 export const BillingEventSchema = z.strictObject({
   id: z.string().uuid(),
   kind: z.string(),
@@ -191,12 +255,20 @@ export const BillingEventSchema = z.strictObject({
   createdAt: date,
 });
 export const PaymentProvider = z.enum(['RAZORPAY', 'STRIPE']);
-export const CheckoutRequestSchema = z.strictObject({
-  planCode: z.enum([PlanCode.PRO, PlanCode.SCALE]),
-  provider: PaymentProvider,
-  billingInterval: BillingInterval.optional(),
-  couponCode: z.string().trim().min(2).max(40).optional(),
-});
+export const CheckoutRequestSchema = z
+  .strictObject({
+    planCode: z.enum([PlanCode.PRO, PlanCode.SCALE]).optional(),
+    creditPackCode: CreditPackCode.optional(),
+    provider: PaymentProvider,
+    billingInterval: BillingInterval.optional(),
+    couponCode: z.string().trim().min(2).max(40).optional(),
+  })
+  .refine((v) => Boolean(v.planCode) !== Boolean(v.creditPackCode), {
+    message: 'Choose either a plan or a credit pack.',
+  })
+  .refine((v) => !(v.billingInterval === 'SPRINT' && v.planCode === PlanCode.SCALE), {
+    message: 'Job Sprint applies to Pro.',
+  });
 export const CheckoutSessionSchema = z.strictObject({
   provider: PaymentProvider,
   orderId: z.string().min(1),
@@ -204,7 +276,8 @@ export const CheckoutSessionSchema = z.strictObject({
   keyId: z.string().min(1).optional(),
   amount: count,
   currency: z.string().length(3),
-  planCode: z.enum([PlanCode.PRO, PlanCode.SCALE]),
+  planCode: planCode,
+  creditPackCode: CreditPackCode.optional(),
   billingInterval: BillingInterval.optional(),
   subtotalPaise: count.optional(),
   prorationCreditPaise: count.optional(),
@@ -212,14 +285,19 @@ export const CheckoutSessionSchema = z.strictObject({
   taxPaise: count.optional(),
   couponCode: z.string().nullable().optional(),
 });
-export const VerifyRazorpayPaymentSchema = z.strictObject({
-  orderId: z.string().min(1).max(160),
-  paymentId: z.string().min(1).max(160),
-  signature: z.string().min(16).max(256),
-  planCode: z.enum([PlanCode.PRO, PlanCode.SCALE]),
-  billingInterval: BillingInterval.optional(),
-  couponCode: z.string().trim().min(2).max(40).optional(),
-});
+export const VerifyRazorpayPaymentSchema = z
+  .strictObject({
+    orderId: z.string().min(1).max(160),
+    paymentId: z.string().min(1).max(160),
+    signature: z.string().min(16).max(256),
+    planCode: planCode.optional(),
+    creditPackCode: CreditPackCode.optional(),
+    billingInterval: BillingInterval.optional(),
+    couponCode: z.string().trim().min(2).max(40).optional(),
+  })
+  .refine((v) => Boolean(v.planCode && v.planCode !== PlanCode.FREE) !== Boolean(v.creditPackCode), {
+    message: 'Specify a paid plan or a credit pack.',
+  });
 export const CancelSubscriptionResultSchema = z.strictObject({
   cancelAtPeriodEnd: z.literal(true),
   currentPeriodEnd: z.string().datetime().nullable(),
@@ -285,6 +363,7 @@ export const BillingOverviewSchema = z.strictObject({
     trialCredits: TrialCreditsSummarySchema.nullable().optional(),
   }),
   availablePlans: z.array(PlanTierSchema),
+  creditPacks: z.array(CreditPackSchema).optional(),
   recentCreditEvents: z.array(BillingEventSchema),
   overLimitWarnings: z.array(OverLimitWarningSchema).optional(),
 });
@@ -344,7 +423,7 @@ export const ProrationPreviewSchema = z.strictObject({
   targetPlanCode: planCode,
   currentInterval: BillingInterval,
   targetInterval: BillingInterval,
-  direction: z.enum(['UPGRADE', 'DOWNGRADE', 'INTERVAL_CHANGE', 'SAME']),
+  direction: z.enum(['UPGRADE', 'DOWNGRADE', 'INTERVAL_CHANGE', 'EXTEND', 'SAME']),
   immediate: z.boolean(),
   remainingDays: count,
   totalPeriodDays: z.number().int().positive(),
@@ -356,6 +435,30 @@ export const ProrationPreviewSchema = z.strictObject({
   totalDuePaise: count,
   effectiveAt: date,
 });
+
+export const PlanPriceItemSchema = z.strictObject({
+  planCode: z.enum([PlanCode.PRO, PlanCode.SCALE]),
+  billingInterval: BillingInterval,
+  label: z.string(),
+  amountPaise: count,
+  defaultAmountPaise: count,
+  active: z.boolean(),
+  isCustom: z.boolean(),
+  updatedAt: date.nullable(),
+});
+export type PlanPriceItemDto = z.infer<typeof PlanPriceItemSchema>;
+
+export const AdminUpdatePlanPriceSchema = z
+  .strictObject({
+    planCode: z.enum([PlanCode.PRO, PlanCode.SCALE]),
+    billingInterval: BillingInterval,
+    amountPaise: z.number().int().min(100).max(10_000_000),
+    active: z.boolean().optional(),
+  })
+  .refine((v) => !(v.billingInterval === 'SPRINT' && v.planCode === PlanCode.SCALE), {
+    message: 'Job Sprint applies only to Pro.',
+  });
+export type AdminUpdatePlanPriceDto = z.infer<typeof AdminUpdatePlanPriceSchema>;
 
 export const InvoiceLineItemSchema = z.strictObject({
   description: z.string(),
@@ -377,7 +480,7 @@ export const CreditNoteSummarySchema = z.strictObject({
 export const InvoiceDtoSchema = z.strictObject({
   id: z.string().uuid(),
   invoiceNumber: z.string(),
-  kind: z.enum(['SUBSCRIPTION', 'UPGRADE_PRORATION', 'RENEWAL']),
+  kind: z.enum(['SUBSCRIPTION', 'UPGRADE_PRORATION', 'RENEWAL', 'CREDIT_PACK']),
   status: z.enum(['ISSUED', 'PAID', 'PARTIALLY_REFUNDED', 'REFUNDED', 'VOID']),
   planCode,
   billingInterval: BillingInterval,

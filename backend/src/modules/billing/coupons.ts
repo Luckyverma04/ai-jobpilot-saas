@@ -10,6 +10,7 @@ import type { Prisma } from '@prisma/client';
 import { AppError } from '../../utils/AppError.js';
 import { db } from '../auth/session.js';
 import { recordAdminAudit } from '../ai/controlCenter.js';
+import { getConfiguredPlans } from './ledger.js';
 
 export function computeCouponDiscount(
   basePaise: number,
@@ -35,9 +36,13 @@ export async function validateCouponForPlan(params: {
 }): Promise<CouponValidateResponseDto & { couponId?: string }> {
   const client = params.tx ?? db();
   const normalizedCode = params.code.trim().toUpperCase();
+  const liveTier =
+    params.basePaiseOverride === undefined
+      ? (await getConfiguredPlans(client))[params.planCode]
+      : undefined;
   const basePaise =
     params.basePaiseOverride ??
-    getPlanBasePaise(params.planCode, params.billingInterval ?? 'MONTHLY');
+    getPlanBasePaise(params.planCode, params.billingInterval ?? 'MONTHLY', liveTier);
 
   const coupon = await client.coupon.findUnique({ where: { code: normalizedCode } });
   if (!coupon || !coupon.active) {

@@ -5,6 +5,9 @@ import {
   AdminCouponSchema,
   AdminCreateCouponSchema,
   AdminReconciliationReportSchema,
+  AdminUpdatePlanPriceSchema,
+  PlanPriceItemSchema,
+  type PlanPriceItemDto,
 } from '@jobpilot/shared';
 import { authorized, useSession } from '@/api/client';
 import { Badge } from '@/components/ui/badge';
@@ -19,6 +22,34 @@ export function AdminBillingPanels() {
   const [discountType, setDiscountType] = useState<'PERCENT' | 'FIXED_PAISE'>('PERCENT');
   const [discountValue, setDiscountValue] = useState('20');
   const [maxRedemptions, setMaxRedemptions] = useState('');
+  const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
+
+  const pricesQuery = useQuery({
+    queryKey: ['admin-billing-prices', user?.id],
+    queryFn: async () =>
+      PlanPriceItemSchema.array().parse(await authorized('/admin/billing/prices')),
+  });
+
+  const updatePrice = useMutation({
+    mutationFn: async (item: PlanPriceItemDto) => {
+      const key = `${item.planCode}:${item.billingInterval}`;
+      const rawRupees = priceDrafts[key] ?? String(Math.round(item.amountPaise / 100));
+      const amountPaise = Math.round(Number(rawRupees) * 100);
+      const payload = AdminUpdatePlanPriceSchema.parse({
+        planCode: item.planCode,
+        billingInterval: item.billingInterval,
+        amountPaise,
+        active: true,
+      });
+      return PlanPriceItemSchema.array().parse(
+        await authorized('/admin/billing/prices', 'PATCH', payload),
+      );
+    },
+    onSuccess: async (next) => {
+      client.setQueryData(['admin-billing-prices', user?.id], next);
+      await client.invalidateQueries({ queryKey: ['billing'] });
+    },
+  });
 
   const reconQuery = useQuery({
     queryKey: ['admin-billing-reconciliation', user?.id],
@@ -316,6 +347,69 @@ export function AdminBillingPanels() {
               </li>
             ))}
           </ul>
+        )}
+      </section>
+
+      <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm">
+        <div>
+          <h3 className="font-semibold text-foreground">Plan pricing (INR, incl. 18% GST)</h3>
+          <p className="text-xs text-muted-foreground">
+            Free stays ₹0. Valid amounts are ₹1–₹1,00,000. Changes apply to new checkouts only;
+            existing subscribers keep their current price until renewal.
+          </p>
+        </div>
+        {updatePrice.isError && (
+          <p role="alert" className="text-xs text-destructive">
+            {updatePrice.error.message}
+          </p>
+        )}
+        {updatePrice.isSuccess && (
+          <p role="status" className="text-xs text-emerald-700 dark:text-emerald-300">
+            Plan price updated. New checkouts will use this amount.
+          </p>
+        )}
+        {pricesQuery.data && (
+          <div className="grid gap-2 sm:grid-cols-2">
+            {pricesQuery.data.map((item) => {
+              const slotKey = `${item.planCode}:${item.billingInterval}`;
+              const value = priceDrafts[slotKey] ?? String(Math.round(item.amountPaise / 100));
+              return (
+                <form
+                  key={slotKey}
+                  className="flex flex-wrap items-end justify-between gap-2 rounded-xl border border-border bg-background/60 p-3 text-xs"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    updatePrice.mutate(item);
+                  }}
+                >
+                  <label className="space-y-1">
+                    <span className="block font-semibold text-foreground">{item.label}</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={100000}
+                      step={1}
+                      required
+                      aria-label={`${item.label} INR`}
+                      value={value}
+                      className="field h-8 w-28 text-xs"
+                      onChange={(e) =>
+                        setPriceDrafts((prev) => ({ ...prev, [slotKey]: e.target.value }))
+                      }
+                    />
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <span className="text-muted-foreground">
+                      {formatInrPaise(item.amountPaise)}
+                    </span>
+                    <Button type="submit" size="sm" variant="outline" loading={updatePrice.isPending}>
+                      Save
+                    </Button>
+                  </div>
+                </form>
+              );
+            })}
+          </div>
         )}
       </section>
     </div>

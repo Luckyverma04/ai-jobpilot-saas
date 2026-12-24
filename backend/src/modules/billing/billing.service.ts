@@ -1,5 +1,6 @@
 import {
   BillingOverviewSchema,
+  DEFAULT_CREDIT_PACKS,
   PlanCode,
   type BillingIntervalDto,
   type GrantCreditsDto,
@@ -30,6 +31,7 @@ import {
   syntheticPaymentOrderId,
 } from './proration.js';
 import { createInvoiceForPayment } from './invoices.js';
+import { parseBillingInterval } from './planPrices.js';
 
 type Action =
   | {
@@ -77,14 +79,13 @@ export async function billing(userId: string, action?: Action) {
           : plan.planCode === PlanCode.PRO
             ? PlanCode.PRO
             : PlanCode.FREE;
-      const currentInterval = (
-        plan.billingInterval === 'YEARLY' ? 'YEARLY' : 'MONTHLY'
-      ) as BillingIntervalDto;
-      const targetInterval = (
+      const currentInterval = parseBillingInterval(plan.billingInterval);
+      const targetInterval =
         action.planCode === PlanCode.FREE
-          ? 'MONTHLY'
-          : (action.billingInterval ?? currentInterval)
-      ) as BillingIntervalDto;
+          ? ('MONTHLY' as BillingIntervalDto)
+          : action.billingInterval
+            ? parseBillingInterval(action.billingInterval)
+            : currentInterval;
 
       const quote = calculateProration({
         currentPlanCode: currentCode,
@@ -92,6 +93,7 @@ export async function billing(userId: string, action?: Action) {
         currentInterval,
         targetInterval,
         currentPeriodEnd: plan.currentPeriodEnd,
+        priceCatalog: catalog,
       });
       const shouldScheduleDowngrade =
         quote.direction === 'DOWNGRADE' &&
@@ -123,7 +125,11 @@ export async function billing(userId: string, action?: Action) {
           0,
           before,
         );
-      } else if (currentCode !== action.planCode || currentInterval !== targetInterval) {
+      } else if (
+        currentCode !== action.planCode ||
+        currentInterval !== targetInterval ||
+        quote.direction === 'EXTEND'
+      ) {
         const target = catalog[action.planCode];
         const currentTier = resolvePlanTier(plan, catalog);
         const limit =
@@ -134,16 +140,22 @@ export async function billing(userId: string, action?: Action) {
           Math.max(0, target.monthlyAiCredits - usage.monthlyUsed) + usage.bonusRemaining;
         const previous = plan.planCode;
         const now = new Date();
+        const isSprintExtension =
+          quote.direction === 'EXTEND' &&
+          plan.currentPeriodEnd &&
+          plan.currentPeriodEnd > now;
         const needsNewPeriodEnd =
+          isSprintExtension ||
           currentCode === PlanCode.FREE ||
           currentInterval !== targetInterval ||
           !plan.currentPeriodEnd ||
           plan.currentPeriodEnd <= now;
+        const baseAnchor = isSprintExtension && plan.currentPeriodEnd ? plan.currentPeriodEnd : now;
         const nextPeriodEnd =
           action.planCode === PlanCode.FREE
             ? plan.currentPeriodEnd
             : needsNewPeriodEnd
-              ? new Date(now.getTime() + periodDaysForInterval(targetInterval) * 86_400_000)
+              ? new Date(baseAnchor.getTime() + periodDaysForInterval(targetInterval) * 86_400_000)
               : plan.currentPeriodEnd;
 
         plan = await tx.subscription.update({
@@ -172,19 +184,21 @@ export async function billing(userId: string, action?: Action) {
           tx,
           userId,
           action.kind,
-          'Sandbox plan change · ' + previous + ' → ' + action.planCode,
+          quote.direction === 'EXTEND'
+            ? `Sandbox Job Sprint extended (+${periodDaysForInterval('SPRINT')} days)`
+            : 'Sandbox plan change · ' + previous + ' → ' + action.planCode,
           balance - before,
           balance,
         );
         if (quote.immediate && quote.proratedChargePaise > 0) {
-          const periodStart = now;
+          const periodStart = baseAnchor;
           const periodEnd =
             nextPeriodEnd ??
-            new Date(now.getTime() + periodDaysForInterval(targetInterval) * 86_400_000);
+            new Date(baseAnchor.getTime() + periodDaysForInterval(targetInterval) * 86_400_000);
           await createInvoiceForPayment(tx, {
             userId,
             kind:
-              previous !== PlanCode.FREE && quote.unusedCreditPaise > 0
+              quote.direction === 'UPGRADE' && previous !== PlanCode.FREE && quote.unusedCreditPaise > 0
                 ? 'UPGRADE_PRORATION'
                 : 'SUBSCRIPTION',
             planCode: action.planCode,
@@ -197,14 +211,19 @@ export async function billing(userId: string, action?: Action) {
             periodStart,
             periodEnd,
             description:
-              previous !== PlanCode.FREE && quote.unusedCreditPaise > 0
-                ? `Plan upgrade · ${previous} → ${action.planCode} (prorated)`
-                : `AI JobPilot ${action.planCode} plan (sandbox)`,
+              targetInterval === 'SPRINT'
+                ? 'AI JobPilot Job Sprint (30-day pass, sandbox)'
+                : previous !== PlanCode.FREE && quote.unusedCreditPaise > 0
+                  ? `Plan upgrade · ${previous} → ${action.planCode} (prorated)`
+                  : `AI JobPilot ${action.planCode} plan (sandbox)`,
           });
         }
       }
     } else if (action?.kind === 'GRANT') {
-      const { amount, reason } = action.grant;
+      const pack = action.grant.packCode ? DEFAULT_CREDIT_PACKS[action.grant.packCode] : null;
+      const amount = pack ? pack.credits : (action.grant.amount ?? 0);
+      const reason = pack ? pack.label : action.grant.reason;
+      if (amount <= 0) throw new AppError(400, 'INVALID_GRANT', 'Credit grant amount must be positive.');
       if (before + amount > 1000000)
         throw new AppError(409, 'CREDIT_LIMIT', 'Sandbox balance limit reached.');
       usage = await tx.usageCredit.update({
@@ -288,14 +307,11 @@ async function overview(
       status: plan.status,
       currentPeriodEnd: plan.currentPeriodEnd?.toISOString(),
       adminNote: plan.adminNote ?? null,
-      billingInterval: plan.billingInterval === 'YEARLY' ? 'YEARLY' : 'MONTHLY',
+      billingInterval: parseBillingInterval(plan.billingInterval),
       pendingPlanCode: (plan.pendingPlanCode as PlanCode | null) ?? null,
-      pendingBillingInterval:
-        plan.pendingBillingInterval === 'YEARLY'
-          ? 'YEARLY'
-          : plan.pendingBillingInterval === 'MONTHLY'
-            ? 'MONTHLY'
-            : null,
+      pendingBillingInterval: plan.pendingBillingInterval
+        ? parseBillingInterval(plan.pendingBillingInterval)
+        : null,
       pendingPlanEffectiveAt: plan.pendingPlanEffectiveAt?.toISOString() ?? null,
       gracePeriodEndsAt: plan.gracePeriodEndsAt?.toISOString() ?? null,
     },
@@ -326,6 +342,7 @@ async function overview(
       trialCredits,
     },
     availablePlans: Object.values(catalog),
+    creditPacks: Object.values(DEFAULT_CREDIT_PACKS),
     recentCreditEvents: recent.map((row) => {
       assertOwnership(userId, row);
       const { userId: owner, createdAt, externalEventId, ...data } = row;
@@ -352,17 +369,20 @@ export async function getProrationPreview(
     assertOwnership(userId, pref);
     const plan = await tx.subscription.findUniqueOrThrow({ where: { userId } });
     assertOwnership(userId, plan);
+    const catalog = await getConfiguredPlans(tx);
     const currentCode =
       plan.planCode === PlanCode.SCALE
         ? PlanCode.SCALE
         : plan.planCode === PlanCode.PRO
           ? PlanCode.PRO
           : PlanCode.FREE;
-    const currentInterval = (
-      plan.billingInterval === 'YEARLY' ? 'YEARLY' : 'MONTHLY'
-    ) as BillingIntervalDto;
+    const currentInterval = parseBillingInterval(plan.billingInterval);
     const resolvedTargetInterval = (
-      targetPlanCode === PlanCode.FREE ? 'MONTHLY' : (targetInterval ?? currentInterval)
+      targetPlanCode === PlanCode.FREE
+        ? 'MONTHLY'
+        : targetInterval
+          ? parseBillingInterval(targetInterval)
+          : currentInterval
     ) as BillingIntervalDto;
     return calculateProration({
       currentPlanCode: currentCode,
@@ -370,6 +390,7 @@ export async function getProrationPreview(
       currentInterval,
       targetInterval: resolvedTargetInterval,
       currentPeriodEnd: plan.currentPeriodEnd,
+      priceCatalog: catalog,
     });
   });
 }

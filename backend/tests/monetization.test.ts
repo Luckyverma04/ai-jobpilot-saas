@@ -152,8 +152,8 @@ it('uses single-source catalog pricing and deterministic integer-paise proration
   expect(upgrade.direction).toBe('UPGRADE');
   expect(upgrade.immediate).toBe(true);
   expect(upgrade.remainingDays).toBe(15);
-  expect(upgrade.unusedCreditPaise).toBe(74950);
-  expect(upgrade.proratedChargePaise).toBe(125000);
+  expect(upgrade.unusedCreditPaise).toBe(24950);
+  expect(upgrade.proratedChargePaise).toBe(25000);
   expect(upgrade.taxPaise + (upgrade.totalDuePaise - upgrade.taxPaise)).toBe(upgrade.totalDuePaise);
 
   const downgrade = calculateProration({
@@ -326,8 +326,8 @@ it('handles sequential invoices, webhook replay idempotency, partial vs full ref
       object: {
         id: 'ch_mon_1',
         payment_intent: 'pi_mon_1',
-        amount: 149900,
-        amount_refunded: 50000,
+        amount: 49900,
+        amount_refunded: 20000,
         refunded: false,
       },
     },
@@ -345,7 +345,7 @@ it('handles sequential invoices, webhook replay idempotency, partial vs full ref
     .expect(200);
   expect(afterPartial.body.data.status).toBe('PARTIALLY_REFUNDED');
   expect(afterPartial.body.data.creditNotes).toHaveLength(1);
-  expect(afterPartial.body.data.creditNotes[0].totalPaise).toBe(50000);
+  expect(afterPartial.body.data.creditNotes[0].totalPaise).toBe(20000);
   expect((await db.subscription.findUniqueOrThrow({ where: { userId: owner.userId } })).planCode).toBe(
     'PRO',
   );
@@ -358,8 +358,8 @@ it('handles sequential invoices, webhook replay idempotency, partial vs full ref
       object: {
         id: 'ch_mon_1',
         payment_intent: 'pi_mon_1',
-        amount: 149900,
-        amount_refunded: 149900,
+        amount: 49900,
+        amount_refunded: 49900,
         refunded: true,
       },
     },
@@ -518,8 +518,8 @@ it('enforces referral anti-abuse, monthly cap, hold window settlement, and clawb
       object: {
         id: 'ch_ref_1',
         payment_intent: 'pi_ref_1',
-        amount: 149900,
-        amount_refunded: 149900,
+        amount: 49900,
+        amount_refunded: 49900,
         refunded: true,
       },
     },
@@ -566,13 +566,13 @@ it('supports coupons, dunning PAST_DUE grace period with email, admin cost-per-u
     .send({ code: 'save20', planCode: 'PRO', billingInterval: 'MONTHLY' })
     .expect(200);
   expect(checkCoupon.body.data.valid).toBe(true);
-  expect(checkCoupon.body.data.discountPaise).toBe(29980);
-  expect(checkCoupon.body.data.finalSubtotalPaise).toBe(119920);
+  expect(checkCoupon.body.data.discountPaise).toBe(9980);
+  expect(checkCoupon.body.data.finalSubtotalPaise).toBe(39920);
 
   // Mock Razorpay order creation with discounted amount
   const fetchMock = vi
     .fn()
-    .mockResolvedValueOnce(Response.json({ id: 'order_cpn_1', amount: 119920, currency: 'INR' }));
+    .mockResolvedValueOnce(Response.json({ id: 'order_cpn_1', amount: 39920, currency: 'INR' }));
   vi.stubGlobal('fetch', fetchMock);
 
   const checkout = await api
@@ -580,8 +580,8 @@ it('supports coupons, dunning PAST_DUE grace period with email, admin cost-per-u
     .set('Authorization', buyer.token)
     .send({ provider: 'RAZORPAY', planCode: 'PRO', couponCode: 'SAVE20' })
     .expect(200);
-  expect(checkout.body.data.amount).toBe(119920);
-  expect(checkout.body.data.discountPaise).toBe(29980);
+  expect(checkout.body.data.amount).toBe(39920);
+  expect(checkout.body.data.discountPaise).toBe(9980);
 
   // Capture Razorpay webhook applies coupon redemption & creates discounted invoice
   const rpCapture = JSON.stringify({
@@ -591,14 +591,14 @@ it('supports coupons, dunning PAST_DUE grace period with email, admin cost-per-u
         entity: {
           id: 'pay_cpn_1',
           order_id: 'order_cpn_1',
-          amount: 119920,
+          amount: 39920,
           currency: 'INR',
           status: 'captured',
           notes: {
             userId: buyer.userId,
             planCode: 'PRO',
-            expectedTotalPaise: '119920',
-            discountPaise: '29980',
+            expectedTotalPaise: '39920',
+            discountPaise: '9980',
             couponCode: 'SAVE20',
           },
         },
@@ -662,7 +662,7 @@ it('supports coupons, dunning PAST_DUE grace period with email, admin cost-per-u
     .set('Authorization', admin.token)
     .expect(200);
   expect(costAnalytics.body.data.byPlan.find((p: { planCode: string }) => p.planCode === 'PRO').netRevenuePaise).toBeGreaterThanOrEqual(
-    119920,
+    39920,
   );
 
   // Account erasure anonymizes invoice/credit note & removes referral/coupon redemption rows
@@ -683,14 +683,14 @@ it('ignores customer-set Razorpay payment notes: plan terms come from the server
 
   vi.stubGlobal(
     'fetch',
-    vi.fn().mockResolvedValueOnce(Response.json({ id: 'order_tamper_1', amount: 149900, currency: 'INR' })),
+    vi.fn().mockResolvedValueOnce(Response.json({ id: 'order_tamper_1', amount: 49900, currency: 'INR' })),
   );
   const checkout = await api
     .post('/api/v1/billing/checkout')
     .set('Authorization', buyer.token)
     .send({ provider: 'RAZORPAY', planCode: 'PRO', billingInterval: 'MONTHLY' })
     .expect(200);
-  expect(checkout.body.data.amount).toBe(149900);
+  expect(checkout.body.data.amount).toBe(49900);
 
   // The browser can attach arbitrary notes to the payment. Claim a yearly plan for the monthly price.
   const body = JSON.stringify({
@@ -700,14 +700,14 @@ it('ignores customer-set Razorpay payment notes: plan terms come from the server
         entity: {
           id: 'pay_tamper_1',
           order_id: 'order_tamper_1',
-          amount: 149900,
+          amount: 49900,
           currency: 'INR',
           status: 'captured',
           notes: {
             userId: buyer.userId,
             planCode: 'PRO',
             billingInterval: 'YEARLY',
-            expectedTotalPaise: '149900',
+            expectedTotalPaise: '49900',
             discountPaise: '99999',
             couponCode: 'FAKE',
           },

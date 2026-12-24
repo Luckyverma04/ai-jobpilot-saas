@@ -3,14 +3,17 @@ import {
   BillingOverviewSchema,
   CheckoutSessionSchema,
   CouponValidateResponseSchema,
-  INR_AMOUNTS_PAISE,
-  INR_YEARLY_PAISE,
+  DEFAULT_CREDIT_PACKS,
+  GST_RATE_BPS,
   InvoiceDtoSchema,
+  JOB_SPRINT_PAISE,
   PLAN_RANK,
   PlanCode,
   YEARLY_DISCOUNT_LABEL,
+  getPlanBasePaise,
   type BillingIntervalDto,
   type CouponValidateResponseDto,
+  type CreditPackCodeDto,
   type InvoiceDto,
   type PlanTierDto,
 } from '@jobpilot/shared';
@@ -64,6 +67,16 @@ type Action = {
   detail: string;
 };
 const date = (value: string) => new Date(value).toLocaleString();
+const gstFromInclusive = (totalPaise: number, rateBps = GST_RATE_BPS) =>
+  totalPaise <= 0 || rateBps <= 0 ? 0 : Math.round((totalPaise * rateBps) / (10000 + rateBps));
+const intervalUnit = (interval: BillingIntervalDto) =>
+  interval === 'YEARLY'
+    ? 'year'
+    : interval === 'QUARTERLY'
+      ? 'quarter'
+      : interval === 'SPRINT'
+        ? '30-day pass'
+        : 'month';
 function Plan({
   plan,
   selected,
@@ -91,37 +104,15 @@ function Plan({
   canScheduleDowngrade?: boolean;
   couponDiscountPaise?: number;
 }) {
-  // Applications are never sent automatically while Auto-Apply is off, so no daily promise is made.
-  const autoApply = useAutoApplyEnabled();
-  const featureLines = [
-    plan.monthlyAiCredits + ' AI credits per month',
-    ...(plan.quickSearchesPerDay !== undefined
-      ? [plan.quickSearchesPerDay + ' quick searches per day']
-      : []),
-    ...(plan.matchRunsPerDay !== undefined
-      ? [
-          plan.matchRunsPerDay +
-            ' match runs per day' +
-            (plan.maxJobsPerMatchRun ? ` (up to ${plan.maxJobsPerMatchRun} jobs)` : ''),
-        ]
-      : []),
-    ...(plan.maxResumes !== undefined ? [plan.maxResumes + ' stored resumes'] : []),
-    ...(plan.maxSavedJobs !== undefined
-      ? [plan.maxSavedJobs === null ? 'Unlimited saved jobs' : plan.maxSavedJobs + ' saved jobs']
-      : []),
-    ...(autoApply ? ['Up to ' + plan.maxDailyApplications + ' applications per day'] : []),
-    ...plan.features,
-  ];
   const baseInrPaise =
     plan.planCode === 'PRO' || plan.planCode === 'SCALE'
-      ? billingInterval === 'YEARLY'
-        ? (plan.yearlyPriceInrPaise ?? INR_YEARLY_PAISE[plan.planCode])
-        : (plan.monthlyPriceInrPaise ?? INR_AMOUNTS_PAISE[plan.planCode])
+      ? getPlanBasePaise(plan.planCode, billingInterval, plan)
       : 0;
   const discountedPaise =
     couponDiscountPaise && baseInrPaise > 0
       ? Math.max(0, baseInrPaise - couponDiscountPaise)
       : baseInrPaise;
+  const gstPaise = gstFromInclusive(discountedPaise, plan.gstRateBps ?? GST_RATE_BPS);
 
   return (
     <article
@@ -137,19 +128,30 @@ function Plan({
       </div>
       <p className="text-sm text-muted-foreground">{plan.tagline}</p>
       <div>
-        <strong className="text-3xl">${plan.monthlyPriceUsd}</strong>
-        <span className="text-sm text-muted-foreground"> / month</span>
+        <strong className="text-3xl">{formatInrPaise(discountedPaise)}</strong>
+        <span className="text-sm text-muted-foreground">
+          {' '}
+          {plan.planCode === 'FREE' ? '/ forever' : `per ${intervalUnit(billingInterval)}`}
+        </span>
         {(plan.planCode === 'PRO' || plan.planCode === 'SCALE') && (
           <p className="text-xs text-muted-foreground">
             {razorpayEnabled ? 'Razorpay ' : ''}
-            INR {(discountedPaise / 100).toLocaleString('en-IN')} per{' '}
-            {billingInterval === 'YEARLY' ? 'year' : 'month'}
-            {billingInterval === 'YEARLY' ? ` (${plan.yearlyDiscountLabel ?? YEARLY_DISCOUNT_LABEL})` : ''}
+            INR {(discountedPaise / 100).toLocaleString('en-IN')} per {intervalUnit(billingInterval)}{' '}
+            · incl. 18% GST ({formatInrPaise(gstPaise)} GST)
+            {billingInterval === 'YEARLY'
+              ? ` (${plan.yearlyDiscountLabel ?? YEARLY_DISCOUNT_LABEL})`
+              : ''}
           </p>
         )}
       </div>
       <ul className="flex-1 space-y-2.5 border-t pt-4 text-sm">
-        {[...new Set(featureLines)].map((f) => (
+        {[
+          ...new Set(
+            plan.features.length
+              ? plan.features
+              : [plan.monthlyAiCredits + ' AI credits per month'],
+          ),
+        ].map((f) => (
           <li key={f} className="flex gap-2">
             <Check size={16} className="mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
             <span>{f}</span>
@@ -262,7 +264,8 @@ export default function BillingPage() {
   });
   const checkout = useMutation({
     mutationFn: async (input: {
-      planCode: 'PRO' | 'SCALE';
+      planCode?: 'PRO' | 'SCALE';
+      creditPackCode?: CreditPackCodeDto;
       provider: 'STRIPE' | 'RAZORPAY';
       billingInterval?: BillingIntervalDto;
       couponCode?: string;
@@ -297,7 +300,12 @@ export default function BillingPage() {
           orderId: session.orderId,
           paymentId: result.razorpay_payment_id,
           signature: result.razorpay_signature,
-          planCode: session.planCode,
+          ...(session.creditPackCode
+            ? { creditPackCode: session.creditPackCode }
+            : {
+                planCode: session.planCode,
+                ...(session.billingInterval ? { billingInterval: session.billingInterval } : {}),
+              }),
         }),
       );
     },
@@ -342,6 +350,14 @@ export default function BillingPage() {
         ? 'Live billing'
         : 'Test gateway mode'
       : 'Read only';
+  const proPlan = data.availablePlans.find((p) => p.planCode === PlanCode.PRO);
+  const sprintPaise = proPlan?.sprintPriceInrPaise ?? JOB_SPRINT_PAISE;
+  const sprintGstPaise = gstFromInclusive(sprintPaise, proPlan?.gstRateBps ?? GST_RATE_BPS);
+  const creditPacks = data.creditPacks ?? Object.values(DEFAULT_CREDIT_PACKS);
+  const activeSprint =
+    s.planCode === PlanCode.PRO &&
+    s.billingInterval === 'SPRINT' &&
+    new Date(s.currentPeriodEnd).getTime() > Date.now();
   return (
     <div className="space-y-6">
       {checkout.isPending && <Loader label="Opening secure checkout…" />}
@@ -350,7 +366,14 @@ export default function BillingPage() {
         accent="& usage"
         subtitle="Manage your subscription allowance, monthly AI credits, and transaction ledger."
         icon={WalletCards}
-        badge={<Badge variant="outline">{modeBadge}</Badge>}
+        badge={
+          <div className="flex flex-wrap items-center gap-1.5">
+            {!providers?.livePaymentsEnabled && (
+              <Badge variant="secondary">Test mode, no real money</Badge>
+            )}
+            <Badge variant="outline">{modeBadge}</Badge>
+          </div>
+        }
         actions={
           <Button
             type="button"
@@ -553,6 +576,9 @@ export default function BillingPage() {
               <strong className="block text-3xl">
                 {u.dailyApplicationsUsed} / {u.maxApplicationsPerDay}
               </strong>
+              <p className="text-xs text-muted-foreground">
+                Up to {u.maxApplicationsPerDay} applications per day
+              </p>
               <progress
                 aria-label="Daily application usage"
                 value={u.dailyApplicationsUsed}
@@ -638,6 +664,18 @@ export default function BillingPage() {
             </button>
             <button
               type="button"
+              onClick={() => setBillingInterval('QUARTERLY')}
+              className={
+                'rounded-md px-3 py-1 font-medium transition ' +
+                (billingInterval === 'QUARTERLY'
+                  ? 'bg-primary text-primary-foreground'
+                  : 'text-muted-foreground')
+              }
+            >
+              Quarterly
+            </button>
+            <button
+              type="button"
               onClick={() => setBillingInterval('YEARLY')}
               className={
                 'rounded-md px-3 py-1 font-medium transition ' +
@@ -646,7 +684,7 @@ export default function BillingPage() {
                   : 'text-muted-foreground')
               }
             >
-              Yearly ({YEARLY_DISCOUNT_LABEL})
+              Yearly
             </button>
           </div>
           <form
@@ -682,16 +720,14 @@ export default function BillingPage() {
         {data.availablePlans.map((plan) => {
           const isDowngrade = PLAN_RANK[plan.planCode] < PLAN_RANK[s.planCode];
           const canScheduleDowngrade = Boolean(isDowngrade && s.provider && s.planCode !== 'FREE');
+          const basePlanPaise =
+            plan.planCode === 'PRO' || plan.planCode === 'SCALE'
+              ? getPlanBasePaise(plan.planCode, billingInterval, plan)
+              : 0;
           const couponDiscount =
             appliedCoupon?.valid && plan.planCode !== 'FREE'
               ? appliedCoupon.discountType === 'PERCENT' && appliedCoupon.discountValue
-                ? Math.floor(
-                    ((billingInterval === 'YEARLY'
-                      ? INR_YEARLY_PAISE[plan.planCode]
-                      : INR_AMOUNTS_PAISE[plan.planCode]) *
-                      appliedCoupon.discountValue) /
-                      100,
-                  )
+                ? Math.floor((basePlanPaise * appliedCoupon.discountValue) / 100)
                 : appliedCoupon.discountPaise
               : 0;
           return (
@@ -754,6 +790,132 @@ export default function BillingPage() {
             />
           );
         })}
+      </section>
+
+      <section
+        aria-label="Job Sprint and AI credit packs"
+        className="grid gap-4 lg:grid-cols-2"
+      >
+        <article className="fd-surface flex flex-col justify-between gap-4 border-primary/35 p-6">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-display text-xl font-bold">Job Sprint · 30-day pass</h3>
+              <Badge variant="outline">One-time pass · no auto-renew</Badge>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              Full Pro allowances for 30 days with no subscription or recurring renewal. Buying a
+              second pass extends 30 days from your current end date.
+            </p>
+            <div>
+              <strong className="text-3xl">{formatInrPaise(sprintPaise)}</strong>
+              <span className="text-sm text-muted-foreground"> / 30 days</span>
+              <p className="text-xs text-muted-foreground">
+                Incl. 18% GST ({formatInrPaise(sprintGstPaise)} GST)
+              </p>
+            </div>
+            {activeSprint && (
+              <p role="status" className="text-xs font-medium text-primary">
+                Active pass ends {date(s.currentPeriodEnd)} — another pass extends from this date.
+              </p>
+            )}
+          </div>
+          <div>
+            {providers?.razorpayEnabled && !enabled ? (
+              <Button
+                disabled={checkout.isPending}
+                onClick={() =>
+                  checkout.mutate({
+                    planCode: PlanCode.PRO,
+                    provider: 'RAZORPAY',
+                    billingInterval: 'SPRINT',
+                    ...(appliedCoupon?.valid ? { couponCode: appliedCoupon.code } : {}),
+                  })
+                }
+              >
+                {activeSprint ? 'Extend Job Sprint (Razorpay INR)' : 'Buy Job Sprint (Razorpay INR)'}
+              </Button>
+            ) : (
+              <Button
+                disabled={!enabled}
+                onClick={() =>
+                  ask({
+                    path: 'change-plan',
+                    label: activeSprint ? 'Extend Job Sprint (30 days)' : 'Activate Job Sprint (30 days)',
+                    body: { planCode: PlanCode.PRO, billingInterval: 'SPRINT' },
+                    detail:
+                      'One-time 30-day Pro pass (no auto-renew).' +
+                      (activeSprint
+                        ? ' Extends 30 days from ' + date(s.currentPeriodEnd) + '.'
+                        : ''),
+                  })
+                }
+              >
+                {activeSprint ? 'Extend Job Sprint (30 days)' : 'Get Job Sprint (₹299)'}
+              </Button>
+            )}
+          </div>
+        </article>
+
+        <article className="fd-surface flex flex-col justify-between gap-4 p-6">
+          <div className="space-y-2">
+            <h3 className="font-display text-xl font-bold">AI Credit Packs</h3>
+            <p className="text-sm text-muted-foreground">
+              Extra AI credits never expire at month-end and stack on top of your plan allowance.
+              Prices include 18% GST.
+            </p>
+            <div className="grid gap-3 pt-1 sm:grid-cols-2">
+              {creditPacks.map((pack) => {
+                const packGst = gstFromInclusive(pack.amountPaise, GST_RATE_BPS);
+                return (
+                  <div
+                    key={pack.code}
+                    className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-background/60 p-4"
+                  >
+                    <div>
+                      <strong className="block text-base">{pack.label}</strong>
+                      <span className="text-lg font-bold tabular-nums">
+                        {formatInrPaise(pack.amountPaise)}
+                      </span>
+                      <p className="text-xs text-muted-foreground">
+                        Incl. 18% GST ({formatInrPaise(packGst)} GST)
+                      </p>
+                    </div>
+                    {providers?.razorpayEnabled && !enabled ? (
+                      <Button
+                        size="sm"
+                        disabled={checkout.isPending}
+                        onClick={() =>
+                          checkout.mutate({
+                            creditPackCode: pack.code,
+                            provider: 'RAZORPAY',
+                          })
+                        }
+                      >
+                        Buy {pack.credits} credits
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!enabled}
+                        onClick={() =>
+                          ask({
+                            path: 'credits/topup',
+                            label: 'Add ' + pack.label,
+                            body: { packCode: pack.code },
+                            detail: `Add ${pack.credits} bonus AI credits (${formatInrPaise(pack.amountPaise)} incl. 18% GST)?`,
+                          })
+                        }
+                      >
+                        Top up {pack.credits} credits
+                      </Button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </article>
       </section>
 
       <ReferralCard />

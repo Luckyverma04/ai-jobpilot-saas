@@ -12,6 +12,7 @@ import { AppError } from '../../utils/AppError.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { db } from '../auth/session.js';
 import { extractGstFromInclusiveTotal } from './proration.js';
+import { parseBillingInterval } from './planPrices.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -77,7 +78,7 @@ function serializeInvoice(
   return {
     id: row.id,
     invoiceNumber: row.invoiceNumber,
-    kind: (row.kind === 'UPGRADE_PRORATION' || row.kind === 'RENEWAL'
+    kind: (['UPGRADE_PRORATION', 'RENEWAL', 'CREDIT_PACK'].includes(row.kind)
       ? row.kind
       : 'SUBSCRIPTION') as InvoiceDto['kind'],
     status: (['ISSUED', 'PAID', 'PARTIALLY_REFUNDED', 'REFUNDED', 'VOID'].includes(row.status)
@@ -89,7 +90,7 @@ function serializeInvoice(
         : row.planCode === PlanCode.PRO
           ? PlanCode.PRO
           : PlanCode.FREE,
-    billingInterval: (row.billingInterval === 'YEARLY' ? 'YEARLY' : 'MONTHLY') as BillingIntervalDto,
+    billingInterval: parseBillingInterval(row.billingInterval),
     currency: row.currency,
     subtotalPaise: row.subtotalPaise,
     prorationCreditPaise: row.prorationCreditPaise,
@@ -121,7 +122,7 @@ export async function createInvoiceForPayment(
   tx: Tx,
   params: {
     userId: string;
-    kind: 'SUBSCRIPTION' | 'UPGRADE_PRORATION' | 'RENEWAL';
+    kind: 'SUBSCRIPTION' | 'UPGRADE_PRORATION' | 'RENEWAL' | 'CREDIT_PACK';
     planCode: PlanCode;
     billingInterval?: BillingIntervalDto;
     totalPaise: number;
