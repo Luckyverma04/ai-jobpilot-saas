@@ -2,6 +2,7 @@ import { Prisma, type Invoice, type RefundRequest, type Subscription } from '@pr
 import {
   LEGAL,
   PlanCode,
+  REFUND_PROCESSING_STALE_MS,
   RefundRequestItemSchema,
   RefundRequestStatus,
   type AdminDecideRefundRequestDto,
@@ -15,12 +16,19 @@ import { AppError } from '../../utils/AppError.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { db } from '../auth/session.js';
 import { sendSystemEmail } from '../auth/mail.js';
+import { logger } from '../../config/logger.js';
 import { serial } from '../applications/applications.service.js';
 import { event, getConfiguredPlans } from './ledger.js';
 import { createCreditNoteForRefund } from './invoices.js';
 import { reverseReferralForRefund } from './referrals.js';
 
 type Tx = Prisma.TransactionClient;
+
+// Audit actor when a refund arrives by webhook and no admin was involved.
+const SYSTEM_ACTOR_ID = '00000000-0000-0000-0000-000000000000';
+
+export const refundedSubscriptionEventId = (id: string) => `razorpay:sub-refunded:${id}`;
+const closedSubscriptionEventId = (id: string) => `razorpay:sub-cancel-confirmed:${id}`;
 
 function formatInrPaise(paise: number): string {
   return `₹${(paise / 100).toLocaleString('en-IN', {
@@ -43,6 +51,13 @@ export function assertRazorpayTestSafe() {
 export async function cancelRazorpaySubscriptionAtPeriodEnd(
   subscriptionId: string,
 ): Promise<{ currentPeriodEnd: Date | null }> {
+  return cancelRazorpaySubscription(subscriptionId, 1);
+}
+
+async function cancelRazorpaySubscription(
+  subscriptionId: string,
+  cancelAtCycleEnd: 0 | 1,
+): Promise<{ currentPeriodEnd: Date | null }> {
   if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
     throw new AppError(
       502,
@@ -64,7 +79,7 @@ export async function cancelRazorpaySubscriptionAtPeriodEnd(
           Authorization: 'Basic ' + auth,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ cancel_at_cycle_end: 1 }),
+        body: JSON.stringify({ cancel_at_cycle_end: cancelAtCycleEnd }),
       },
     );
   } catch {
@@ -98,6 +113,150 @@ export async function cancelRazorpaySubscriptionAtPeriodEnd(
         ? new Date(endSec * 1000)
         : null,
   };
+}
+
+/** Records that Razorpay no longer charges a refunded subscription and drops its id. */
+export async function confirmRefundedSubscriptionClosed(userId: string, subscriptionId: string) {
+  await serial(userId, async (tx) => {
+    await tx.subscription.updateMany({
+      where: { userId, providerSubscriptionId: subscriptionId },
+      data: { providerSubscriptionId: null },
+    });
+    const externalEventId = closedSubscriptionEventId(subscriptionId);
+    const seen = await tx.billingEvent.findUnique({
+      where: { externalEventId },
+      select: { id: true },
+    });
+    if (seen) return;
+    const usage = await tx.usageCredit.findUniqueOrThrow({ where: { userId } });
+    await event(
+      tx,
+      userId,
+      'SUBSCRIPTION_CANCELED',
+      'Razorpay subscription closed after refund',
+      0,
+      usage.aiCreditsRemaining,
+      externalEventId,
+    );
+  });
+}
+
+/**
+ * Stops future charges after a full refund. Call after the refund transaction commits.
+ * Never throws: the refund already happened, so a failure is left for an admin to finish.
+ */
+export async function cancelRefundedSubscription(params: {
+  userId: string;
+  subscriptionId: string;
+  refundRequestId: string | null;
+  adminUserId: string | null;
+}): Promise<void> {
+  try {
+    await cancelRazorpaySubscription(params.subscriptionId, 0);
+    await confirmRefundedSubscriptionClosed(params.userId, params.subscriptionId);
+  } catch {
+    try {
+      await db().adminAuditEvent.create({
+        data: {
+          adminUserId: params.adminUserId ?? SYSTEM_ACTOR_ID,
+          action: 'billing.subscription_cancel_failed',
+          targetType: params.refundRequestId ? 'RefundRequest' : 'Subscription',
+          targetId: params.refundRequestId ?? params.subscriptionId,
+          summary: `Cancel the Razorpay subscription manually: ${params.subscriptionId}`.slice(0, 300),
+          metadata: { subscriptionId: params.subscriptionId, userId: params.userId },
+        },
+      });
+    } catch (err) {
+      logger.error(
+        { err, subscriptionId: params.subscriptionId },
+        'Cancel the Razorpay subscription manually: cancel and audit write both failed',
+      );
+    }
+  }
+}
+
+/** Refund requests whose subscription still has to be cancelled by hand. */
+async function cancelFailedRequestIds(requestIds: string[]): Promise<Set<string>> {
+  if (!requestIds.length) return new Set();
+  const failures = await db().adminAuditEvent.findMany({
+    where: {
+      action: 'billing.subscription_cancel_failed',
+      targetType: 'RefundRequest',
+      targetId: { in: requestIds },
+    },
+    select: { targetId: true, metadata: true },
+  });
+  const pending = failures.map((f) => ({
+    requestId: f.targetId,
+    closedEventId: closedSubscriptionEventId(
+      String((f.metadata as { subscriptionId?: unknown } | null)?.subscriptionId),
+    ),
+  }));
+  const closed = await db().billingEvent.findMany({
+    where: { externalEventId: { in: pending.map((p) => p.closedEventId) } },
+    select: { externalEventId: true },
+  });
+  const closedIds = new Set(closed.map((c) => c.externalEventId));
+  return new Set(pending.filter((p) => !closedIds.has(p.closedEventId)).map((p) => p.requestId));
+}
+
+async function serializeForAdmin(
+  row: Parameters<typeof serializeRefundRequest>[0],
+): Promise<RefundRequestItemDto> {
+  const failed = await cancelFailedRequestIds([row.id]);
+  return { ...serializeRefundRequest(row), subscriptionCancelFailed: failed.has(row.id) };
+}
+
+/** Status only moves forward: a confirmed refund is never downgraded. */
+function nextRefundStatus(current: string, target: 'APPROVED' | 'REFUNDED'): RefundRequestStatusDto {
+  if (current === 'REFUNDED' || target === 'REFUNDED') return 'REFUNDED';
+  return 'APPROVED';
+}
+
+/** Writes the approval audit entry and user notification once per refund request. */
+async function recordRefundApproval(
+  tx: Tx,
+  params: {
+    userId: string;
+    requestId: string;
+    adminUserId: string;
+    adminNote: string;
+    refundId: string | null;
+    amountPaise: number;
+    invoiceNumber: string;
+  },
+): Promise<boolean> {
+  const seen = await tx.adminAuditEvent.findFirst({
+    where: {
+      action: 'billing.refund_approved',
+      targetType: 'RefundRequest',
+      targetId: params.requestId,
+    },
+    select: { id: true },
+  });
+  if (seen) return false;
+  await tx.adminAuditEvent.create({
+    data: {
+      adminUserId: params.adminUserId,
+      action: 'billing.refund_approved',
+      targetType: 'RefundRequest',
+      targetId: params.requestId,
+      summary: `Approved refund ${params.refundId ?? ''} (${params.invoiceNumber}): ${params.adminNote}`.slice(0, 300),
+      metadata: {
+        refundId: params.refundId,
+        amountPaise: params.amountPaise,
+        note: params.adminNote,
+      },
+    },
+  });
+  await tx.notification.create({
+    data: {
+      userId: params.userId,
+      title: 'Refund approved',
+      body: `Your refund request for ${params.invoiceNumber} (${formatInrPaise(params.amountPaise)}) has been approved.`,
+    },
+  });
+  return true;
 }
 
 function serializeRefundRequest(
@@ -162,7 +321,16 @@ export async function applyRazorpayRefundInTx(
       requestId: string;
     };
   },
-): Promise<{ applied: boolean; duplicate: boolean; reverseReferral: boolean; newlyDecided: boolean }> {
+): Promise<{
+  applied: boolean;
+  duplicate: boolean;
+  reverseReferral: boolean;
+  newlyDecided: boolean;
+  /** Recurring subscription to cancel at Razorpay after this transaction commits. */
+  cancelSubscriptionId: string | null;
+  refundRequestId: string | null;
+  decidedByAdminId: string | null;
+}> {
   const existingEvent = await tx.billingEvent.findUnique({
     where: { externalEventId: params.refundEventId },
     select: { id: true, userId: true },
@@ -186,48 +354,41 @@ export async function applyRazorpayRefundInTx(
     let newlyDecided = false;
     // Keep RefundRequest synchronized cleanly if API approval and refund.processed race.
     if (linkedRequest) {
-      const nextStatus: RefundRequestStatusDto =
-        params.targetRequestStatus === 'REFUNDED' || linkedRequest.status === 'REFUNDED'
-          ? 'REFUNDED'
-          : (linkedRequest.status as RefundRequestStatusDto);
-      const data: Prisma.RefundRequestUpdateInput = {};
-      if (nextStatus !== linkedRequest.status) {
-        data.status = nextStatus;
-      }
-      if (!linkedRequest.providerRefundId) {
-        data.providerRefundId = params.refundId;
-      }
-      if (params.adminDecision && !linkedRequest.decidedByAdminId) {
-        data.decidedByAdmin = { connect: { id: params.adminDecision.adminUserId } };
-        data.adminNote = params.adminDecision.adminNote;
-        data.decidedAt = linkedRequest.decidedAt ?? new Date();
-        newlyDecided = true;
-      }
-      if (Object.keys(data).length > 0) {
-        await tx.refundRequest.update({
-          where: { id: linkedRequest.id },
-          data,
-        });
-      }
-      if (newlyDecided && params.adminDecision) {
-        await tx.adminAuditEvent.create({
-          data: {
-            adminUserId: params.adminDecision.adminUserId,
-            action: 'billing.refund_approved',
-            targetType: 'RefundRequest',
-            targetId: params.adminDecision.requestId,
-            summary: `Approved refund ${params.refundId} (webhook arrived first): ${params.adminDecision.adminNote}`.slice(0, 300),
-            metadata: {
-              refundId: params.refundId,
-              amountPaise: params.refundAmountPaise,
-              note: params.adminDecision.adminNote,
-              webhookArrivedFirst: true,
-            },
-          },
+      await tx.refundRequest.update({
+        where: { id: linkedRequest.id },
+        data: {
+          status: nextRefundStatus(linkedRequest.status, params.targetRequestStatus),
+          providerRefundId: linkedRequest.providerRefundId ?? params.refundId,
+          ...(params.adminDecision
+            ? {
+                adminNote: params.adminDecision.adminNote,
+                decidedByAdmin: { connect: { id: params.adminDecision.adminUserId } },
+                decidedAt: linkedRequest.decidedAt ?? new Date(),
+              }
+            : {}),
+        },
+      });
+      if (params.adminDecision) {
+        newlyDecided = await recordRefundApproval(tx, {
+          userId: params.userId,
+          requestId: linkedRequest.id,
+          adminUserId: params.adminDecision.adminUserId,
+          adminNote: params.adminDecision.adminNote,
+          refundId: params.refundId,
+          amountPaise: params.refundAmountPaise ?? linkedRequest.amountPaise,
+          invoiceNumber: matchingInvoice?.invoiceNumber ?? 'your invoice',
         });
       }
     }
-    return { applied: false, duplicate: true, reverseReferral: false, newlyDecided };
+    return {
+      applied: false,
+      duplicate: true,
+      reverseReferral: false,
+      newlyDecided,
+      cancelSubscriptionId: null,
+      refundRequestId: linkedRequest?.id ?? null,
+      decidedByAdminId: linkedRequest?.decidedByAdminId ?? null,
+    };
   }
 
   const current: Subscription | null = await tx.subscription.findUnique({
@@ -259,6 +420,7 @@ export async function applyRazorpayRefundInTx(
   }
 
   let reverseReferral = false;
+  let cancelSubscriptionId: string | null = null;
   if (matchesActiveSub && params.isFullRefund && matchingInvoice?.kind !== 'CREDIT_PACK') {
     balance = Math.max(0, free.monthlyAiCredits - usage.monthlyUsed) + usage.bonusRemaining;
     await advanceSubscriptionClock(tx, params.userId, params.eventAt);
@@ -279,6 +441,21 @@ export async function applyRazorpayRefundInTx(
       data: { aiCreditsRemaining: balance },
     });
     reverseReferral = true;
+
+    const subId = current?.providerSubscriptionId;
+    if (subId?.startsWith('sub_')) {
+      cancelSubscriptionId = subId;
+      // Committed with the downgrade, so a later charge is refused even if the cancel call fails.
+      await event(
+        tx,
+        params.userId,
+        'SUBSCRIPTION_REFUNDED',
+        'Recurring subscription ended by a full refund',
+        0,
+        balance,
+        refundedSubscriptionEventId(subId),
+      );
+    }
   }
 
   await event(
@@ -295,7 +472,7 @@ export async function applyRazorpayRefundInTx(
     await tx.refundRequest.update({
       where: { id: linkedRequest.id },
       data: {
-        status: params.targetRequestStatus,
+        status: nextRefundStatus(linkedRequest.status, params.targetRequestStatus),
         providerRefundId: linkedRequest.providerRefundId ?? params.refundId,
         ...(params.adminDecision
           ? {
@@ -309,30 +486,26 @@ export async function applyRazorpayRefundInTx(
   }
 
   if (params.adminDecision) {
-    await tx.adminAuditEvent.create({
-      data: {
-        adminUserId: params.adminDecision.adminUserId,
-        action: 'billing.refund_approved',
-        targetType: 'RefundRequest',
-        targetId: params.adminDecision.requestId,
-        summary: `Approved refund ${params.refundId} (${matchingInvoice?.invoiceNumber ?? 'invoice'}): ${params.adminDecision.adminNote}`.slice(0, 300),
-        metadata: {
-          refundId: params.refundId,
-          amountPaise: params.refundAmountPaise,
-          note: params.adminDecision.adminNote,
-        },
-      },
-    });
-    await tx.notification.create({
-      data: {
-        userId: params.userId,
-        title: 'Refund approved',
-        body: `Your refund request for ${matchingInvoice?.invoiceNumber ?? 'your invoice'} (${formatInrPaise(params.refundAmountPaise ?? matchingInvoice?.totalPaise ?? 0)}) has been approved.`,
-      },
+    await recordRefundApproval(tx, {
+      userId: params.userId,
+      requestId: params.adminDecision.requestId,
+      adminUserId: params.adminDecision.adminUserId,
+      adminNote: params.adminDecision.adminNote,
+      refundId: params.refundId,
+      amountPaise: params.refundAmountPaise ?? matchingInvoice?.totalPaise ?? 0,
+      invoiceNumber: matchingInvoice?.invoiceNumber ?? 'your invoice',
     });
   }
 
-  return { applied: true, duplicate: false, reverseReferral, newlyDecided: Boolean(params.adminDecision) };
+  return {
+    applied: true,
+    duplicate: false,
+    reverseReferral,
+    newlyDecided: Boolean(params.adminDecision),
+    cancelSubscriptionId,
+    refundRequestId: linkedRequest?.id ?? null,
+    decidedByAdminId: linkedRequest?.decidedByAdminId ?? null,
+  };
 }
 
 export async function createRefundRequest(
@@ -454,10 +627,13 @@ export async function listUserRefundRequests(userId: string): Promise<RefundRequ
 
 async function syncSprintConflictRefunds(): Promise<void> {
   const conflicts = await db().billingEvent.findMany({
-    where: { kind: 'SPRINT_PAYMENT_CONFLICT', externalEventId: { not: null } },
+    where: {
+      kind: { in: ['SPRINT_PAYMENT_CONFLICT', 'SUBSCRIPTION_CHARGE_AFTER_REFUND'] },
+      externalEventId: { not: null },
+    },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: 50,
-    select: { userId: true, externalEventId: true },
+    select: { userId: true, externalEventId: true, kind: true },
   });
   const extIds = conflicts
     .map((c) => c.externalEventId)
@@ -478,8 +654,14 @@ async function syncSprintConflictRefunds(): Promise<void> {
       userId: true,
       totalPaise: true,
       providerPaymentId: true,
+      externalEventId: true,
     },
   });
+  const chargedAfterRefund = new Set(
+    conflicts
+      .filter((c) => c.kind === 'SUBSCRIPTION_CHARGE_AFTER_REFUND')
+      .map((c) => c.externalEventId),
+  );
 
   for (const inv of invoices) {
     if (!inv.userId || !inv.providerPaymentId) continue;
@@ -488,7 +670,9 @@ async function syncSprintConflictRefunds(): Promise<void> {
         data: {
           userId: inv.userId,
           invoiceId: inv.id,
-          reason: 'Auto-flagged: Job Sprint payment conflict (refund due)',
+          reason: chargedAfterRefund.has(inv.externalEventId)
+            ? 'Auto-flagged: subscription charged after a refund (refund due)'
+            : 'Auto-flagged: Job Sprint payment conflict (refund due)',
           status: 'REQUESTED',
           amountPaise: inv.totalPaise,
           providerPaymentId: inv.providerPaymentId,
@@ -514,7 +698,95 @@ export async function adminListRefundRequests(status?: string): Promise<RefundRe
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     take: 100,
   });
-  return rows.map((row) => serializeRefundRequest(row));
+  const cancelFailed = await cancelFailedRequestIds(rows.map((row) => row.id));
+  return rows.map((row) => ({
+    ...serializeRefundRequest(row),
+    subscriptionCancelFailed: cancelFailed.has(row.id),
+  }));
+}
+
+const refundInProgress = () =>
+  new AppError(409, 'REFUND_IN_PROGRESS', 'This refund is already being processed.');
+
+const RazorpayRefundSchema = z.object({
+  id: z.string().min(1),
+  amount: z.number().int().positive().optional(),
+  status: z.string().optional(),
+  // Razorpay sends an empty array when a refund has no notes.
+  notes: z.unknown().optional(),
+});
+
+/**
+ * Refunds the full payment, first reusing a refund Razorpay already holds. An earlier attempt may
+ * have succeeded even though we never saw the response.
+ */
+async function refundAtRazorpay(
+  row: RefundRequest & { invoice: Invoice },
+): Promise<
+  | { ok: true; refund: { id: string; amount: number; status?: string } }
+  | { ok: false; statusCode: number | null }
+> {
+  const auth = Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString('base64');
+  const base = `https://api.razorpay.com/v1/payments/${encodeURIComponent(row.providerPaymentId!)}`;
+  let statusCode: number | null = null;
+  try {
+    const listed = await fetch(`${base}/refunds`, {
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
+      headers: { Authorization: 'Basic ' + auth },
+    });
+    statusCode = listed.status;
+    if (!listed.ok) return { ok: false, statusCode };
+    const live = z
+      .object({ items: z.array(RazorpayRefundSchema) })
+      .parse(await listed.json())
+      .items.filter((r) => r.status !== 'failed');
+    const own = live.find(
+      (r) => (r.notes as { refundRequestId?: unknown } | null)?.refundRequestId === row.id,
+    );
+    const total = live.reduce((sum, r) => sum + (r.amount ?? 0), 0);
+    const existing = own ?? (total >= row.amountPaise ? live[0] : undefined);
+    if (existing) {
+      return {
+        ok: true,
+        refund: {
+          id: existing.id,
+          amount: (own ? own.amount : undefined) ?? row.amountPaise,
+          status: existing.status,
+        },
+      };
+    }
+
+    statusCode = null;
+    const created = await fetch(`${base}/refund`, {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000),
+      headers: {
+        Authorization: 'Basic ' + auth,
+        'Content-Type': 'application/json',
+        'X-Razorpay-Idempotency': `jp-refund-${row.id}`,
+      },
+      body: JSON.stringify({
+        amount: row.amountPaise,
+        notes: {
+          refundRequestId: row.id,
+          invoiceNumber: row.invoice.invoiceNumber,
+          userId: row.userId,
+        },
+      }),
+    });
+    statusCode = created.status;
+    if (!created.ok) return { ok: false, statusCode };
+    const refund = RazorpayRefundSchema.parse(await created.json());
+    if (refund.status === 'failed') return { ok: false, statusCode };
+    return {
+      ok: true,
+      refund: { id: refund.id, amount: refund.amount ?? row.amountPaise, status: refund.status },
+    };
+  } catch {
+    return { ok: false, statusCode };
+  }
 }
 
 export async function adminDecideRefundRequest(
@@ -544,6 +816,9 @@ export async function adminDecideRefundRequest(
       });
       if (!latest) {
         throw new AppError(404, 'REFUND_REQUEST_NOT_FOUND', 'Refund request not found.');
+      }
+      if (latest.status === 'PROCESSING') {
+        throw refundInProgress();
       }
       if (!['REQUESTED', 'FAILED'].includes(latest.status)) {
         throw new AppError(
@@ -589,7 +864,7 @@ export async function adminDecideRefundRequest(
       respectDailyCap: true,
     }).catch(() => {});
 
-    return serializeRefundRequest(updated);
+    return serializeForAdmin(updated);
   }
 
   // decision === 'APPROVED'
@@ -651,6 +926,33 @@ export async function adminDecideRefundRequest(
       });
       return { alreadyWebhookRefunded: true as const, row: finalized };
     }
+    // Claim the row before calling Razorpay so only one approval can move money.
+    const claim = await tx.refundRequest.updateMany({
+      where: {
+        id: latest.id,
+        OR: [
+          { status: { in: ['REQUESTED', 'FAILED'] } },
+          {
+            status: 'PROCESSING',
+            updatedAt: { lt: new Date(Date.now() - REFUND_PROCESSING_STALE_MS) },
+          },
+        ],
+      },
+      data: {
+        status: 'PROCESSING',
+        decidedByAdminId: adminUserId,
+        decidedAt: new Date(),
+        adminNote: input.note,
+      },
+    });
+    if (claim.count === 0) {
+      if (latest.status === 'PROCESSING') throw refundInProgress();
+      throw new AppError(
+        409,
+        'REFUND_ALREADY_DECIDED',
+        `This refund request is already ${latest.status.toLowerCase()}.`,
+      );
+    }
     return { alreadyWebhookRefunded: false as const, row: latest };
   });
 
@@ -662,64 +964,52 @@ export async function adminDecideRefundRequest(
       text: `Your refund request for invoice ${finalizedRow.invoice.invoiceNumber} (${formatInrPaise(finalizedRow.amountPaise)}) has been approved (Refund ref: ${finalizedRow.providerRefundId}).\n\nAdmin note: ${input.note}`,
       respectDailyCap: true,
     }).catch(() => {});
-    return serializeRefundRequest(finalizedRow);
+    return serializeForAdmin(finalizedRow);
   }
 
   const targetRow = lockedCheck.row;
-  const auth = Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString('base64');
-  let rpResponse: Response | null = null;
-  let fetchError = false;
-  try {
-    rpResponse = await fetch(
-      `https://api.razorpay.com/v1/payments/${encodeURIComponent(targetRow.providerPaymentId!)}/refund`,
-      {
-        method: 'POST',
-        redirect: 'error',
-        signal: AbortSignal.timeout(15000),
-        headers: {
-          Authorization: 'Basic ' + auth,
-          'Content-Type': 'application/json',
-          'X-Razorpay-Idempotency': `jp-refund-${targetRow.id}`,
-        },
-        body: JSON.stringify({
-          amount: targetRow.amountPaise,
-          notes: {
-            refundRequestId: targetRow.id,
-            invoiceNumber: targetRow.invoice.invoiceNumber,
-            userId: targetRow.userId,
-          },
-        }),
-      },
-    );
-  } catch {
-    fetchError = true;
-  }
+  const gateway = await refundAtRazorpay(targetRow);
 
-  if (fetchError || !rpResponse || !rpResponse.ok) {
-    await serial(targetRow.userId, async (tx) => {
-      await tx.refundRequest.update({
-        where: { id: targetRow.id },
-        data: {
-          status: 'FAILED',
-          adminNote: input.note,
-          decidedByAdminId: adminUserId,
-          decidedAt: new Date(),
-        },
+  if (!gateway.ok) {
+    const confirmed = await serial(targetRow.userId, async (tx) => {
+      // Only a row still being processed can fail; a webhook-confirmed refund is left alone.
+      const failed = await tx.refundRequest.updateMany({
+        where: { id: targetRow.id, status: 'PROCESSING' },
+        data: { status: 'FAILED' },
       });
-      await tx.adminAuditEvent.create({
-        data: {
-          adminUserId,
-          action: 'billing.refund_failed',
-          targetType: 'RefundRequest',
-          targetId: targetRow.id,
-          summary: `Razorpay refund failed for ${targetRow.invoice.invoiceNumber} (HTTP ${rpResponse?.status ?? 'ERR'})`.slice(0, 300),
-          metadata: {
-            invoiceNumber: targetRow.invoice.invoiceNumber,
-            statusCode: rpResponse?.status ?? null,
+      if (failed.count > 0) {
+        await tx.adminAuditEvent.create({
+          data: {
+            adminUserId,
+            action: 'billing.refund_failed',
+            targetType: 'RefundRequest',
+            targetId: targetRow.id,
+            summary: `Razorpay refund failed for ${targetRow.invoice.invoiceNumber} (HTTP ${gateway.statusCode ?? 'ERR'})`.slice(0, 300),
+            metadata: {
+              invoiceNumber: targetRow.invoice.invoiceNumber,
+              statusCode: gateway.statusCode,
+            },
           },
-        },
+        });
+        return null;
+      }
+      const row = await tx.refundRequest.findUnique({
+        where: { id: targetRow.id },
+        include: { invoice: true, user: { select: { email: true } } },
       });
+      if (row?.status !== 'REFUNDED') return null;
+      await recordRefundApproval(tx, {
+        userId: row.userId,
+        requestId: row.id,
+        adminUserId,
+        adminNote: input.note,
+        refundId: row.providerRefundId,
+        amountPaise: row.amountPaise,
+        invoiceNumber: row.invoice.invoiceNumber,
+      });
+      return row;
     });
+    if (confirmed) return serializeForAdmin(confirmed);
     throw new AppError(
       502,
       'RAZORPAY_REFUND_FAILED',
@@ -727,14 +1017,7 @@ export async function adminDecideRefundRequest(
     );
   }
 
-  const parsedRefund = z
-    .object({
-      id: z.string().min(1),
-      amount: z.number().int().positive().optional(),
-      status: z.string().optional(),
-    })
-    .parse(await rpResponse.json());
-
+  const parsedRefund = gateway.refund;
   const targetStatus: 'APPROVED' | 'REFUNDED' =
     parsedRefund.status === 'processed' ? 'REFUNDED' : 'APPROVED';
   const refundEventId = `razorpay:refund:${parsedRefund.id}`;
@@ -744,7 +1027,7 @@ export async function adminDecideRefundRequest(
       userId: targetRow.userId,
       paymentId: targetRow.providerPaymentId!,
       refundId: parsedRefund.id,
-      refundAmountPaise: parsedRefund.amount ?? targetRow.amountPaise,
+      refundAmountPaise: parsedRefund.amount,
       isFullRefund: true,
       reason: `Refund approved (${targetRow.invoice.invoiceNumber})`,
       refundEventId,
@@ -762,6 +1045,14 @@ export async function adminDecideRefundRequest(
     return { ...res, updatedRow };
   });
 
+  if (outcome.cancelSubscriptionId) {
+    await cancelRefundedSubscription({
+      userId: targetRow.userId,
+      subscriptionId: outcome.cancelSubscriptionId,
+      refundRequestId: targetRow.id,
+      adminUserId,
+    });
+  }
   if (outcome.reverseReferral) {
     await reverseReferralForRefund(targetRow.userId);
   }
@@ -775,5 +1066,5 @@ export async function adminDecideRefundRequest(
     }).catch(() => {});
   }
 
-  return serializeRefundRequest(outcome.updatedRow);
+  return serializeForAdmin(outcome.updatedRow);
 }

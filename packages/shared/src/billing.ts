@@ -630,6 +630,7 @@ export const AdminPlanMarginSchema = z.strictObject({
 
 export const RefundRequestStatus = z.enum([
   'REQUESTED',
+  'PROCESSING',
   'APPROVED',
   'REJECTED',
   'REFUNDED',
@@ -667,7 +668,12 @@ export const RefundRequestItemSchema = z.strictObject({
   decidedAt: date.nullable(),
   createdAt: date,
   updatedAt: date,
+  /** Admin only: a full refund could not cancel the recurring subscription at Razorpay. */
+  subscriptionCancelFailed: z.boolean().optional(),
 });
+
+/** A refund request left in PROCESSING this long may be approved again. */
+export const REFUND_PROCESSING_STALE_MS = 10 * 60_000;
 
 export const AdminUserCostRowSchema = z.strictObject({
   userId: z.string().uuid(),

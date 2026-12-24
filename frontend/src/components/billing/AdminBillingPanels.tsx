@@ -7,6 +7,7 @@ import {
   AdminReconciliationReportSchema,
   AdminUpdatePlanPriceSchema,
   PlanPriceItemSchema,
+  REFUND_PROCESSING_STALE_MS,
   RefundRequestItemSchema,
   type PlanPriceItemDto,
   type RefundRequestItemDto,
@@ -32,6 +33,8 @@ export function AdminBillingPanels() {
     queryKey: ['admin-billing-refund-requests', user?.id],
     queryFn: async () =>
       RefundRequestItemSchema.array().parse(await authorized('/admin/billing/refund-requests')),
+    refetchInterval: (query) =>
+      query.state.data?.some((r) => r.status === 'PROCESSING') ? 15_000 : false,
   });
 
   const decideRefund = useMutation({
@@ -40,7 +43,8 @@ export function AdminBillingPanels() {
       decision: 'APPROVED' | 'REJECTED';
       note: string;
     }) => adminDecideRefundRequest(input.id, { decision: input.decision, note: input.note }),
-    onSuccess: async () => {
+    // Refetch after errors too: a failed or concurrent decision still changes the row.
+    onSettled: async () => {
       await Promise.all([
         client.invalidateQueries({ queryKey: ['admin-billing-refund-requests', user?.id] }),
         client.invalidateQueries({ queryKey: ['admin-billing-reconciliation', user?.id] }),
@@ -472,7 +476,12 @@ export function AdminBillingPanels() {
         ) : (
           <ul className="divide-y divide-border text-xs">
             {refundRequestsQuery.data.map((req: RefundRequestItemDto) => {
-              const canDecide = req.status === 'REQUESTED' || req.status === 'FAILED';
+              const processing = req.status === 'PROCESSING';
+              const stuck =
+                processing &&
+                Date.now() - new Date(req.updatedAt).getTime() > REFUND_PROCESSING_STALE_MS;
+              const canDecide =
+                processing || req.status === 'REQUESTED' || req.status === 'FAILED';
               const noteVal = refundNotes[req.id] ?? '';
               return (
                 <li key={req.id} className="space-y-2 py-3">
@@ -499,6 +508,18 @@ export function AdminBillingPanels() {
                       Refund ref: {req.providerRefundId}
                     </p>
                   )}
+                  {req.subscriptionCancelFailed && (
+                    <p role="alert" className="font-medium text-destructive">
+                      Cancel the Razorpay subscription manually
+                    </p>
+                  )}
+                  {processing && (
+                    <p className="text-muted-foreground">
+                      {stuck
+                        ? 'Still processing after 10 minutes. Approve again to retry.'
+                        : 'Refund is being processed with Razorpay.'}
+                    </p>
+                  )}
                   {req.adminNote && !canDecide && (
                     <p className="text-muted-foreground">Admin note: {req.adminNote}</p>
                   )}
@@ -516,7 +537,11 @@ export function AdminBillingPanels() {
                       <Button
                         size="sm"
                         variant="outline"
-                        disabled={noteVal.trim().length < 2 || decideRefund.isPending}
+                        disabled={
+                          noteVal.trim().length < 2 ||
+                          decideRefund.isPending ||
+                          (processing && !stuck)
+                        }
                         onClick={() =>
                           decideRefund.mutate({
                             id: req.id,
@@ -530,7 +555,7 @@ export function AdminBillingPanels() {
                       <Button
                         size="sm"
                         variant="destructive"
-                        disabled={noteVal.trim().length < 2 || decideRefund.isPending}
+                        disabled={noteVal.trim().length < 2 || decideRefund.isPending || processing}
                         onClick={() =>
                           decideRefund.mutate({
                             id: req.id,

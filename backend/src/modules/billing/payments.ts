@@ -28,7 +28,12 @@ import {
   periodDaysForInterval,
 } from './proration.js';
 import { createCreditNoteForRefund, createInvoiceForPayment } from './invoices.js';
-import { applyRazorpayRefundInTx } from './refunds.js';
+import {
+  applyRazorpayRefundInTx,
+  cancelRefundedSubscription,
+  confirmRefundedSubscriptionClosed,
+  refundedSubscriptionEventId,
+} from './refunds.js';
 import { redeemCouponTx, validateCouponForPlan } from './coupons.js';
 import { qualifyReferralOnPayment, reverseReferralForRefund } from './referrals.js';
 
@@ -480,6 +485,52 @@ async function activatePaidPlan(params: {
     const pref = await initialize(tx, params.userId);
     const previous = await tx.subscription.findUniqueOrThrow({ where: { userId: params.userId } });
     assertOwnership(params.userId, previous);
+    // A refunded subscription must not come back, even if cancelling it at Razorpay failed.
+    if (
+      params.provider === 'RAZORPAY' &&
+      params.subscriptionId &&
+      (await tx.billingEvent.findUnique({
+        where: { externalEventId: refundedSubscriptionEventId(params.subscriptionId) },
+        select: { id: true },
+      }))
+    ) {
+      const credit = await tx.usageCredit.findUniqueOrThrow({ where: { userId: params.userId } });
+      assertOwnership(params.userId, credit);
+      const now = new Date();
+      const interval = params.billingInterval ?? 'MONTHLY';
+      const totalPaise = params.totalPaise ?? getPlanBasePaise(params.planCode, interval);
+      await event(
+        tx,
+        params.userId,
+        'SUBSCRIPTION_CHARGE_AFTER_REFUND',
+        `Subscription charge not applied, refund due · payment=${params.paymentId} · total=${totalPaise}`,
+        0,
+        credit.aiCreditsRemaining,
+        params.externalEventId,
+      );
+      await createInvoiceForPayment(tx, {
+        userId: params.userId,
+        kind: 'SUBSCRIPTION',
+        planCode: params.planCode,
+        billingInterval: interval,
+        totalPaise,
+        provider: params.provider,
+        providerOrderId: params.orderId ?? null,
+        providerPaymentId: params.paymentId ?? null,
+        externalEventId: params.externalEventId,
+        periodStart: now,
+        periodEnd: now,
+        description: 'Subscription charge received after a refund (refund due)',
+      });
+      await tx.notification.create({
+        data: {
+          userId: params.userId,
+          title: 'Subscription charge to be refunded',
+          body: 'A charge arrived for a subscription you were refunded for; we will refund it.',
+        },
+      });
+      return { applied: false, conflict: true };
+    }
     // Checked before the event clock: captured money is recorded even if this event is late.
     if (
       params.billingInterval === 'SPRINT' &&
@@ -1272,9 +1323,13 @@ export async function handleRazorpayWebhook(
     ...(orderEntity?.notes as Record<string, unknown>),
     ...(subEntity?.notes as Record<string, unknown>),
   };
-  const refund = parsed.event === 'refund.processed' || parsed.event === 'payment.refunded';
+  const refund =
+    parsed.event === 'refund.processed' ||
+    parsed.event === 'refund.created' ||
+    parsed.event === 'payment.refunded';
   const refundEntity = (parsed.payload.refund as { entity?: Record<string, unknown> } | undefined)
     ?.entity;
+  if (refund && refundEntity?.status === 'failed') return { received: true, ignored: true };
   const paymentId =
     typeof paymentEntity?.id === 'string'
       ? paymentEntity.id
@@ -1373,10 +1428,19 @@ export async function handleRazorpayWebhook(
       receiptTerms?.totalPaise ??
       priorSubInvoice?.totalPaise ??
       getPlanBasePaise(planCode, billingInterval);
+    // Money taken on a refunded subscription is recorded for refund whatever the amount.
+    const chargedAfterRefund =
+      parsed.event === 'subscription.charged' &&
+      !!subId &&
+      !!(await db().billingEvent.findUnique({
+        where: { externalEventId: refundedSubscriptionEventId(subId) },
+        select: { id: true },
+      }));
     if (
-      paymentEntity?.amount !== expectedAmount ||
-      paymentEntity?.currency !== 'INR' ||
-      paymentEntity?.status !== 'captured'
+      typeof paymentEntity?.amount !== 'number' ||
+      (!chargedAfterRefund && paymentEntity.amount !== expectedAmount) ||
+      paymentEntity.currency !== 'INR' ||
+      paymentEntity.status !== 'captured'
     )
       return { received: true, ignored: true };
     if (!receipt && !subId) return { received: true, ignored: true };
@@ -1506,6 +1570,14 @@ export async function handleRazorpayWebhook(
         targetRequestStatus: 'REFUNDED',
       });
     });
+    if (res.cancelSubscriptionId) {
+      await cancelRefundedSubscription({
+        userId,
+        subscriptionId: res.cancelSubscriptionId,
+        refundRequestId: res.refundRequestId,
+        adminUserId: res.decidedByAdminId,
+      });
+    }
     if (res.reverseReferral) {
       await reverseReferralForRefund(userId);
     }
@@ -1520,6 +1592,14 @@ export async function handleRazorpayWebhook(
       subId,
       eventAt,
     );
+    // Also covers an admin finishing a failed cancel in the Razorpay dashboard.
+    if (parsed.event === 'subscription.cancelled' && subId) {
+      const refunded = await db().billingEvent.findUnique({
+        where: { externalEventId: refundedSubscriptionEventId(subId) },
+        select: { userId: true },
+      });
+      if (refunded?.userId === userId) await confirmRefundedSubscriptionClosed(userId, subId);
+    }
     return { received: true, ...res };
   }
   return { received: true, ignored: true };

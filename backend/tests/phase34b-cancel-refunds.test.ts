@@ -513,8 +513,10 @@ describe('Phase 34B: Razorpay self-serve cancel, refund requests & webhook repla
     });
     sendSystemEmailSpy.mockClear();
 
-    const rzpRefundFetch = vi.fn(async () =>
-      Response.json({ id: 'rfnd_34b_1', status: 'pending', amount: 49900 }),
+    const rzpRefundFetch = vi.fn(async (_url: string, init?: RequestInit) =>
+      init?.method === 'POST'
+        ? Response.json({ id: 'rfnd_34b_1', status: 'pending', amount: 49900 })
+        : Response.json({ entity: 'collection', count: 0, items: [] }),
     );
     vi.stubGlobal('fetch', rzpRefundFetch);
 
@@ -530,7 +532,8 @@ describe('Phase 34B: Razorpay self-serve cancel, refund requests & webhook repla
     expect(sendSystemEmailSpy).not.toHaveBeenCalled();
 
     // Check Razorpay idempotency header was sent
-    const [refundUrl, refundInit] = rzpRefundFetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(rzpRefundFetch).toHaveBeenCalledTimes(2);
+    const [refundUrl, refundInit] = rzpRefundFetch.mock.calls[1] as unknown as [string, RequestInit];
     expect(refundUrl).toBe('https://api.razorpay.com/v1/payments/pay_ref_1/refund');
     expect((refundInit.headers as Record<string, string>)['X-Razorpay-Idempotency']).toBe(
       `jp-refund-${created.id}`,
