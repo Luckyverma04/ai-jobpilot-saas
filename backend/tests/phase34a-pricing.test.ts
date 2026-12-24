@@ -1,4 +1,4 @@
-import { randomInt, randomUUID } from 'node:crypto';
+import { createHmac, randomInt, randomUUID } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
@@ -253,7 +253,6 @@ describe('Phase 34A pricing catalog, Job Sprint, credit packs, honest copy & adm
     expect(session.body.data.amount).toBe(29900);
     expect(session.body.data.creditPackCode).toBe('PACK_200');
 
-    const { createHmac } = await import('node:crypto');
     const signature = createHmac('sha256', env.RAZORPAY_KEY_SECRET)
       .update('order_pack_200|pay_pack_200')
       .digest('hex');

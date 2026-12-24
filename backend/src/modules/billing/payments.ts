@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, type Subscription } from '@prisma/client';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import {
@@ -14,6 +14,7 @@ import {
 } from '@jobpilot/shared';
 import { env } from '../../config/env.js';
 import { AppError } from '../../utils/AppError.js';
+import { logger } from '../../config/logger.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { db } from '../auth/session.js';
 import { sendSystemEmail } from '../auth/mail.js';
@@ -110,6 +111,16 @@ export function verifyRazorpaySignature(
 }
 
 export async function createCheckout(userId: string, input: CheckoutRequestDto) {
+  if (
+    input.provider === 'STRIPE' &&
+    (input.billingInterval === 'SPRINT' || input.billingInterval === 'QUARTERLY')
+  ) {
+    throw new AppError(
+      400,
+      'PROVIDER_UNSUPPORTED',
+      'Job Sprint and quarterly plans are paid through Razorpay.',
+    );
+  }
   await serial(userId, (tx) => initialize(tx, userId));
   const [catalog, currentSub] = await Promise.all([
     getConfiguredPlans(),
@@ -379,7 +390,9 @@ export async function createCheckout(userId: string, input: CheckoutRequestDto) 
         targetPlan +
         (couponCode ? ` · coupon=${couponCode}` : '') +
         ` · interval=${targetInterval} · total=${amount}` +
-        ` · discount=${discountPaise} · credit=${proration.unusedCreditPaise}`,
+        ` · discount=${discountPaise} · credit=${proration.unusedCreditPaise}` +
+        // Marks an order bought to extend a running Sprint; see sprintConflicts().
+        (proration.direction === 'EXTEND' ? ' · sprint=extend' : ''),
       0,
       credit.aiCreditsRemaining,
       'razorpay:order:' + order.id + ':' + targetPlan,
@@ -401,6 +414,28 @@ export async function createCheckout(userId: string, input: CheckoutRequestDto) 
   });
 }
 
+/**
+ * A Sprint order can be paid late, after another plan started. It must not replace that plan.
+ * A running Sprint is only extended by an order that was bought as an extension.
+ */
+function sprintConflicts(
+  previous: Subscription,
+  orderId: string | null | undefined,
+  extendsSprint: boolean,
+) {
+  const now = Date.now();
+  const running =
+    previous.planCode !== PlanCode.FREE &&
+    ((previous.currentPeriodEnd?.getTime() ?? 0) > now ||
+      (previous.gracePeriodEndsAt?.getTime() ?? 0) > now);
+  if (!running) return false;
+  const onSprint =
+    previous.planCode === PlanCode.PRO &&
+    previous.billingInterval === 'SPRINT' &&
+    !previous.complimentary;
+  return !onSprint || (!extendsSprint && previous.providerOrderId !== (orderId ?? null));
+}
+
 async function activatePaidPlan(params: {
   userId: string;
   provider: 'STRIPE' | 'RAZORPAY';
@@ -418,6 +453,7 @@ async function activatePaidPlan(params: {
   prorationCreditPaise?: number;
   discountPaise?: number;
   couponCode?: string | null;
+  extendsSprint?: boolean;
 }) {
   return serial(params.userId, async (tx) => {
     const existingEvent = await tx.billingEvent.findUnique({
@@ -443,6 +479,49 @@ async function activatePaidPlan(params: {
     const pref = await initialize(tx, params.userId);
     const previous = await tx.subscription.findUniqueOrThrow({ where: { userId: params.userId } });
     assertOwnership(params.userId, previous);
+    // Checked before the event clock: captured money is recorded even if this event is late.
+    if (
+      params.billingInterval === 'SPRINT' &&
+      sprintConflicts(previous, params.orderId, !!params.extendsSprint)
+    ) {
+      const credit = await tx.usageCredit.findUniqueOrThrow({ where: { userId: params.userId } });
+      assertOwnership(params.userId, credit);
+      const now = new Date();
+      const totalPaise = params.totalPaise ?? getPlanBasePaise(params.planCode, 'SPRINT');
+      await event(
+        tx,
+        params.userId,
+        'SPRINT_PAYMENT_CONFLICT',
+        `Job Sprint payment not applied, refund due · payment=${params.paymentId} · order=${params.orderId} · total=${totalPaise}`,
+        0,
+        credit.aiCreditsRemaining,
+        params.externalEventId,
+      );
+      await createInvoiceForPayment(tx, {
+        userId: params.userId,
+        kind: 'SUBSCRIPTION',
+        planCode: params.planCode,
+        billingInterval: 'SPRINT',
+        totalPaise,
+        discountPaise: params.discountPaise ?? 0,
+        couponCode: params.couponCode ?? null,
+        provider: params.provider,
+        providerOrderId: params.orderId ?? null,
+        providerPaymentId: params.paymentId ?? null,
+        externalEventId: params.externalEventId,
+        periodStart: now,
+        periodEnd: now,
+        description: 'Job Sprint payment received but not applied (refund due)',
+      });
+      await tx.notification.create({
+        data: {
+          userId: params.userId,
+          title: 'Job Sprint payment to be refunded',
+          body: 'Your Job Sprint payment arrived after your plan started; we will refund it.',
+        },
+      });
+      return { applied: false, conflict: true };
+    }
     if (
       await stale(
         tx,
@@ -824,6 +903,7 @@ export async function verifyRazorpayCheckout(userId: string, input: VerifyRazorp
     paymentId: input.paymentId,
     totalPaise: details.amount,
     couponCode,
+    extendsSprint: terms.extendsSprint,
     description:
       billingInterval === 'SPRINT'
         ? `Razorpay Job Sprint · ${targetPlan}`
@@ -849,6 +929,7 @@ function razorpayReceiptTerms(description: string) {
     discountPaise: num('discount') ?? 0,
     prorationCreditPaise: num('credit') ?? 0,
     couponCode: /coupon=([A-Z0-9_-]+)/.exec(description)?.[1] ?? null,
+    extendsSprint: description.includes('sprint=extend'),
   };
 }
 
@@ -956,8 +1037,19 @@ export async function handleStripeWebhook(
     const invoice = checkout ? obj.invoice : obj.id;
     const end = (obj.lines as { data?: { period?: { end?: number } }[] } | undefined)?.data?.[0]
       ?.period?.end;
-    const billingInterval: BillingIntervalDto =
-      meta.billingInterval === 'YEARLY' ? 'YEARLY' : 'MONTHLY';
+    // Stripe only sells monthly and yearly. Sessions without the field keep the interval already
+    // stored for this subscription.
+    const interval =
+      meta.billingInterval ??
+      (current?.providerSubscriptionId === subscriptionId ? current.billingInterval : 'MONTHLY');
+    if (interval !== 'MONTHLY' && interval !== 'YEARLY') {
+      logger.warn(
+        { eventId: payload.id, billingInterval: String(interval).slice(0, 20) },
+        'Stripe payment ignored: unsupported billing interval',
+      );
+      return { received: true, ignored: true };
+    }
+    const billingInterval: BillingIntervalDto = interval;
     const expectedTotal = Number(meta.expectedTotalPaise);
     const prorationCredit = Number(meta.prorationCreditPaise);
     const discountPaise = Number(meta.discountPaise);
@@ -1294,6 +1386,7 @@ export async function handleRazorpayWebhook(
         Number.isSafeInteger(prorationCredit) && prorationCredit > 0 ? prorationCredit : 0,
       discountPaise: Number.isSafeInteger(discountPaise) && discountPaise > 0 ? discountPaise : 0,
       couponCode: receiptTerms?.couponCode ?? null,
+      extendsSprint: receiptTerms?.extendsSprint,
       description: isRecurringSub
         ? `Razorpay subscription renewal · ${planCode}`
         : billingInterval === 'SPRINT'

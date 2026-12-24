@@ -318,7 +318,9 @@ export async function getReconciliationReport(): Promise<AdminReconciliationRepo
   const client = db();
   const [paymentEvents, invoices, creditNotes] = await Promise.all([
     client.billingEvent.findMany({
-      where: { kind: { in: ['SUBSCRIPTION_PAYMENT', 'PLAN_CHANGE_UPGRADE'] } },
+      where: {
+        kind: { in: ['SUBSCRIPTION_PAYMENT', 'PLAN_CHANGE_UPGRADE', 'SPRINT_PAYMENT_CONFLICT'] },
+      },
       orderBy: { createdAt: 'desc' },
       take: 500,
     }),

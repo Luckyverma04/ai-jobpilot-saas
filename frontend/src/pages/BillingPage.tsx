@@ -113,6 +113,8 @@ function Plan({
       ? Math.max(0, baseInrPaise - couponDiscountPaise)
       : baseInrPaise;
   const gstPaise = gstFromInclusive(discountedPaise, plan.gstRateBps ?? GST_RATE_BPS);
+  // Quarterly plans are paid through Razorpay only.
+  const stripeOffered = stripeEnabled && billingInterval !== 'QUARTERLY';
 
   return (
     <article
@@ -162,16 +164,16 @@ function Plan({
       !selected &&
       !enabled &&
       !isDowngrade &&
-      (stripeEnabled || razorpayEnabled) ? (
+      (stripeOffered || razorpayEnabled) ? (
         <div className="flex flex-col gap-2">
-          {stripeEnabled && (
+          {stripeOffered && (
             <Button disabled={checkoutPending} onClick={() => onCheckout?.('STRIPE')}>
               Upgrade with Stripe
             </Button>
           )}
           {razorpayEnabled && (
             <Button
-              variant={stripeEnabled ? 'outline' : 'default'}
+              variant={stripeOffered ? 'outline' : 'default'}
               disabled={checkoutPending}
               onClick={() => onCheckout?.('RAZORPAY')}
             >
