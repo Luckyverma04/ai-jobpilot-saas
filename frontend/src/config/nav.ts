@@ -10,6 +10,7 @@ import {
   Code2,
   FileText,
   FolderGit2,
+  Gift,
   GraduationCap,
   HelpCircle,
   History,
@@ -256,6 +257,18 @@ export const NAV_GROUPS: NavGroup[] = [
         label: 'Billing & Credits',
         icon: WalletCards,
         keywords: ['billing', 'credits', 'usage', 'plan', 'pro', 'scale', 'quota'],
+      },
+      {
+        to: '/referrals',
+        label: 'Referrals & Rewards',
+        icon: Gift,
+        keywords: ['referrals', 'invite', 'friends', 'bonus credits', 'code'],
+      },
+      {
+        to: '/campus',
+        label: 'Campus Cohort',
+        icon: GraduationCap,
+        keywords: ['campus', 'cohort', 'college', 'university', 'placement'],
       },
       {
         to: '/settings',

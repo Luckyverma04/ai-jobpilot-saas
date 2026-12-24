@@ -29,6 +29,7 @@ import { ingest } from './ingest.js';
 import { withDistributedLock } from '../../queues/locks.js';
 import { score } from '../matching/matching.service.js';
 import { drainStorage } from '../../services/storage/cleanup.js';
+import { cleanupOldAnalyticsEvents } from '../analytics/analytics.events.js';
 import { runDigests, type DigestSummary } from '../notifications/digest.js';
 import { promoteDuplicates } from '../jobs/dedupe.js';
 
@@ -594,6 +595,7 @@ async function lockedMaintenanceCycle(
         // Measure first: near the storage limit every retention period below is halved.
         const database = await checkStorage(db()).catch(() => undefined);
         cleanup = await cleanupStaleJobs(new Date(), deadline);
+        await cleanupOldAnalyticsEvents(new Date()).catch(() => 0);
         housekeeping = { ...(await housekeep(db(), deadline)), database };
         // Index listings that no page view has indexed yet, so search never waits for them.
         while (!passed() && (await backfillBatch()) === 200) indexed += 200;

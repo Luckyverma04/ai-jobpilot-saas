@@ -71,6 +71,7 @@ model User {
   referralsSent      Referral[]          @relation("Referrer")
   referralReceived   Referral?           @relation("Referee")
   couponRedemptions  CouponRedemption[]
+  cohortMembership   CohortMember?
 
   resumes            Resume[]
   resumeVersions     ResumeVersion[]
@@ -2255,4 +2256,43 @@ model TrialCreditHold {
   createdAt      DateTime @default(now())
 
   @@id([userId, idempotencyKey])
+}
+
+/// Optional campus placement or university student cohort for anonymous aggregate counts.
+model Cohort {
+  id          String         @id @default(uuid()) @db.Uuid
+  code        String         @unique @db.VarChar(24)
+  name        String         @db.VarChar(120)
+  institution String         @db.VarChar(120)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  members     CohortMember[]
+
+  @@index([institution])
+}
+
+/// Explicit student opt-in linking one account to one campus cohort; leaving or deleting erases this row.
+model CohortMember {
+  id             String   @id @default(uuid()) @db.Uuid
+  cohortId       String   @db.Uuid
+  userId         String   @unique @db.Uuid
+  cohort         Cohort   @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  consentGivenAt DateTime
+  createdAt      DateTime @default(now())
+
+  @@unique([cohortId, userId])
+  @@index([cohortId])
+}
+
+/// First-party consent-gated page view & funnel counters. Contains zero userId, IP, user-agent, or query strings.
+model AnalyticsEvent {
+  id        String   @id @default(uuid()) @db.Uuid
+  eventType String   @db.VarChar(32)
+  path      String   @db.VarChar(200)
+  createdAt DateTime @default(now())
+
+  @@index([eventType, createdAt])
+  @@index([path, createdAt])
+  @@index([createdAt])
 }

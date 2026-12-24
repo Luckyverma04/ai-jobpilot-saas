@@ -49,6 +49,8 @@ export const EXPORT_SKIPPED: Record<string, string> = {
   EmailSendDaily: 'service email delivery counters, holds no user data',
   InvoiceSequence: 'invoice numbering',
   Coupon: 'shared discount codes; redemptions are exported',
+  Cohort: 'shared campus cohort metadata; membership is exported separately',
+  AnalyticsEvent: 'anonymous path telemetry with no user identifier',
 };
 
 /** A referral links two accounts, so only fields that say nothing about the other one. */

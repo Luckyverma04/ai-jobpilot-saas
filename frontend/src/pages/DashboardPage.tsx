@@ -1,5 +1,6 @@
 import { EmptyState, ErrorState } from '@/components/ui/States';
 import { OnboardingCard } from '@/components/OnboardingCard';
+import { ReferralCard } from '@/components/billing/ReferralCard';
 import { ToolDrawer } from '@/components/ToolDrawer';
 import { useInterviewFeatures } from '@/components/interview/useInterview';
 import { Distribution } from '@/components/WorkspaceTools';
@@ -789,6 +790,7 @@ export function DashboardPage() {
       <OnboardingCard discovered={query.data?.kpis.totalDiscoveredJobs} />
       {query.data && <Overview data={query.data} />}
       <AdvancedAnalyticsSection />
+      <ReferralCard />
       {user?.isAdmin === true && health.data && (
         <footer className="flex flex-wrap items-center gap-3 border-t pt-4 text-xs text-muted-foreground">
           <span>Express API Server</span>

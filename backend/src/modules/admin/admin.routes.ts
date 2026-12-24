@@ -44,6 +44,7 @@ import { adminRetryFailedAiCheckpoints } from '../ai/checkpoints.js';
 import { checkSystemHealth } from '../health/health.service.js';
 import { health as redisHealth } from '../../queues/redis.js';
 import { footprintReport } from './activity.js';
+import { getAdminAnalyticsFunnel } from '../analytics/analytics.events.js';
 import { getFreeLimitsReport } from '../monitoring/limits.js';
 import { getMetricsSnapshot } from '../monitoring/metrics.js';
 import { getReconciliationReport } from '../billing/invoices.js';
@@ -558,4 +559,9 @@ adminRouter.get(
 adminRouter.get(
   '/free-limits',
   endpoint(async () => getFreeLimitsReport(db())),
+);
+
+adminRouter.get(
+  '/analytics/funnel',
+  endpoint(async (req) => getAdminAnalyticsFunnel(Number(req.query.days ?? 30))),
 );

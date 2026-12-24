@@ -20,12 +20,17 @@ export function PrivacyPage({ legal = LEGAL }: { legal?: LegalDetails }) {
             'GitHub, only if you use it: the repository code you choose to analyse and, if you connect your account, access tokens stored encrypted.',
             'Gmail, only if you connect it with read-only access: the service searches your mail for job-related messages and reads those to find job alerts. It keeps sender details, message identifiers and the jobs found, not copies of your emails. Access tokens are stored encrypted.',
             'Usage and security records: the IP address and browser of each sign-in, pages and actions used with the type of device, AI usage, and notifications sent to you.',
+            'Referrals, if used: your personal invite code, pending/rewarded invite status, and bonus credit grants without showing another person’s resume or email to you.',
+            'Campus cohorts, only if you opt in: your cohort membership and consent timestamp, used only to compute combined group totals once at least 5 students join.',
           ]}
         />
         <p>
           The website uses one sign-in cookie and your browser&rsquo;s local storage for interface
           settings. It does not use advertising cookies or third-party analytics. Administrators of
-          the service can see account and usage information in order to run and secure it.
+          the service can see account and usage information in order to run and secure it. Optional
+          first-party page counts and onboarding funnel counts are stored only after you choose
+          Accept on the analytics banner, with no user identifier, no IP address, no user-agent,
+          and no query strings.
         </p>
       </Part>
 
@@ -95,6 +100,7 @@ export function PrivacyPage({ legal = LEGAL }: { legal?: LegalDetails }) {
             `Job listings: removed about ${legal.jobRetentionDays} days after they close, unless you saved or applied to them.`,
             `Logs and old notifications: about ${legal.logRetentionDays} days, sometimes longer for unread notifications, and shorter if the database is close to its storage limit.`,
             'Page and action history: about 30 days.',
+            'Opt-in anonymous path counts and funnel totals: up to 90 days.',
             'Financial records, such as invoices and credit history: kept as required by law.',
           ]}
         />
@@ -112,6 +118,7 @@ export function PrivacyPage({ legal = LEGAL }: { legal?: LegalDetails }) {
             'Correction: edit your profile, resume details and preferences in the app.',
             'Deletion: delete your account in Settings.',
             'AI consent: withdraw it in Settings.',
+            'Campus cohort & analytics consent: leave a cohort at any time on the Campus Cohort page to erase your membership, or decline first-party analytics in the consent prompt.',
             'Complaints and other requests: write to the grievance officer named below.',
           ]}
         />

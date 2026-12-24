@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { Loader } from '@/components/ui/Loader';
 import { RocketLaunch } from '@/components/RocketLaunch';
+import { ConsentAnalytics } from '@/components/analytics/ConsentAnalytics';
 import { useEffect, useState } from 'react';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { useLocation, Navigate, Outlet, Route, Routes } from 'react-router-dom';
@@ -46,6 +47,8 @@ const ResumePage = lazy(async () => ({
 }));
 const Applications = lazy(() => import('@/pages/ApplicationsPage'));
 const Billing = lazy(() => import('@/pages/BillingPage'));
+const ReferralsPage = lazy(() => import('@/pages/ReferralsPage'));
+const CampusPage = lazy(() => import('@/pages/CampusPage'));
 const PreparationPage = lazy(() => import('@/pages/PreparationPage'));
 const InterviewPage = lazy(() => import('@/pages/InterviewPage'));
 const InterviewQuestionsPage = lazy(() => import('@/pages/InterviewQuestionsPage'));
@@ -97,6 +100,7 @@ export function AppRouter() {
       ) : (
         <SessionRoutes />
       )}
+      <ConsentAnalytics />
     </Suspense>
   );
 }
@@ -168,6 +172,8 @@ function SessionRoutes() {
           )}
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="/billing" element={<Billing />} />
+          <Route path="/referrals" element={<ReferralsPage />} />
+          <Route path="/campus" element={<CampusPage />} />
           {['analytics', 'history'].map((section) => (
             <Route key={section} path={'/interview/' + section} element={<ProgressPage />} />
           ))}

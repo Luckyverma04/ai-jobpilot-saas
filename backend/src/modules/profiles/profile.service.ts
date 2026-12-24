@@ -98,6 +98,7 @@ export async function remove(userId: string) {
       // The user is anonymized, not physically deleted. Account cascades do not run.
       // Remove evaluations before their referenced turns, sessions and question sets.
       await tx.matchSchedule.deleteMany({where});
+      await tx.cohortMember.deleteMany({ where });
       await tx.interviewReadinessSnapshot.deleteMany({ where });
       await tx.interviewEvent.deleteMany({ where });
       await tx.interviewReviewItem.deleteMany({ where });

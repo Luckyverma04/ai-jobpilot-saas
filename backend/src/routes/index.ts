@@ -13,6 +13,7 @@ import { preferenceRouter } from '../modules/job-preferences/preferences.routes.
 import { resumeRouter } from '../modules/resumes/resume.routes.js';
 import { savedSearchRouter } from '../modules/saved-searches/savedSearches.routes.js';
 import { onboardingRouter } from '../modules/onboarding/onboarding.routes.js';
+import { cohortRouter } from '../modules/growth/cohort.routes.js';
 import { Router } from 'express';
 import { healthRouter } from '../modules/health/health.routes.js';
 import { publicJobsRouter } from '../modules/public/publicJobs.routes.js';
@@ -36,6 +37,7 @@ apiV1Router.use(
     '/interview',
     '/projects',
     '/analytics',
+    '/cohorts',
     '/activity',
     '/coach',
     '/notifications',
@@ -97,6 +99,7 @@ apiV1Router.use('/interview', interviewRouter);
 apiV1Router.use('/projects/repositories', projectsRouter);
 apiV1Router.use('/projects', depthRouter);
 apiV1Router.use('/analytics', analyticsRouter);
+apiV1Router.use('/cohorts', cohortRouter);
 apiV1Router.use('/notifications', notificationsRouter);
 apiV1Router.use('/saved-searches', savedSearchRouter);
 apiV1Router.use('/onboarding', onboardingRouter);

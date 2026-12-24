@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AdminFootprintReport, type AdminFootprintDto } from '@jobpilot/shared';
 import { authorized, useSession } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { LoadingCards } from '@/components/ui/Loader';
 import { Activity, PieChart, RefreshCw, TrendingUp } from 'lucide-react';
+
+const AdminGrowthFunnelCard = lazy(() => import('@/components/analytics/AdminGrowthFunnel'));
 
 const SLICE_COLORS = ['#4f46e5', '#0d9488', '#7c3aed', '#0284c7', '#d97706', '#db2777', '#64748b'];
 
@@ -487,6 +489,9 @@ export function AdminFootprintPanel({
           )}
         </>
       )}
+      <Suspense fallback={null}>
+        <AdminGrowthFunnelCard />
+      </Suspense>
     </section>
   );
 }
