@@ -6,6 +6,7 @@ import {
   PublicJobsResponseSchema,
   SEO_CITIES,
   SEO_ROLES,
+  toPublicHttpsUrl,
 } from '@jobpilot/shared';
 import { db } from '../auth/session.js';
 import { endpoint, limit } from '../../utils/endpoint.js';
@@ -20,21 +21,16 @@ const ciContains = (term: string) => ({
   mode: 'insensitive' as const,
 });
 
-function roleFilter(rawRole: string | undefined): {
+function roleFilter(slug: string | undefined): {
   filter: Prisma.JobWhereInput | null;
   label: string | null;
 } {
-  const input = rawRole?.trim();
-  if (!input) return { filter: null, label: null };
-
-  const slugMatch = SEO_ROLES.find(
-    (r) => r.slug === input.toLowerCase() || r.label.toLowerCase() === input.toLowerCase(),
-  );
-  const terms = slugMatch ? [...slugMatch.terms, slugMatch.label] : [input];
+  const role = SEO_ROLES.find((r) => r.slug === slug);
+  if (!role) return { filter: null, label: null };
   return {
-    label: slugMatch ? slugMatch.label : input,
+    label: role.label,
     filter: {
-      OR: terms.flatMap((t) => [
+      OR: [...role.terms, role.label].flatMap((t) => [
         { title: ciContains(t) },
         { description: ciContains(t) },
         { skills: { has: t } },
@@ -43,19 +39,15 @@ function roleFilter(rawRole: string | undefined): {
   };
 }
 
-function cityFilter(rawCity: string | undefined): {
+function cityFilter(slug: string | undefined): {
   filter: Prisma.JobWhereInput | null;
   label: string | null;
 } {
-  const input = rawCity?.trim();
-  if (!input) return { filter: null, label: null };
-
-  const slugMatch = SEO_CITIES.find(
-    (c) => c.slug === input.toLowerCase() || c.label.toLowerCase() === input.toLowerCase(),
-  );
-  if (slugMatch?.slug === 'remote-india') {
+  const city = SEO_CITIES.find((c) => c.slug === slug);
+  if (!city) return { filter: null, label: null };
+  if (city.slug === 'remote-india') {
     return {
-      label: slugMatch.label,
+      label: city.label,
       filter: {
         OR: [
           { location: ciContains('remote') },
@@ -65,11 +57,10 @@ function cityFilter(rawCity: string | undefined): {
       },
     };
   }
-  const terms = slugMatch ? [...slugMatch.terms] : [input];
   return {
-    label: slugMatch ? slugMatch.label : input,
+    label: city.label,
     filter: {
-      OR: terms.map((t) => ({ location: ciContains(t) })),
+      OR: city.terms.map((t) => ({ location: ciContains(t) })),
     },
   };
 }
@@ -127,24 +118,32 @@ publicJobsRouter.get(
     return PublicJobsResponseSchema.parse({
       role: roleLabel,
       city: cityLabel,
+      // DB count: may include rows dropped below for lacking a usable https link.
       total,
-      items: rows.map((row) => ({
-        id: row.id,
-        title: row.title,
-        companyName: row.company?.name ?? 'Hiring company',
-        location: row.location,
-        employmentType: row.employmentType,
-        experienceLevel: row.experienceLevel,
-        postedAt: row.postedAt ? row.postedAt.toISOString() : null,
-        skills: row.skills.slice(0, 8),
-        jobUrl: row.jobUrl,
-        applyUrl: row.applyUrl,
-        sourcePlatform: row.sourcePlatform,
-        salaryLabel: salaryNormalized(row)?.label ?? null,
-        noticePeriodDays: row.noticePeriodDays,
-        fresherFriendly: row.fresherFriendly,
-        campusDrive: row.campusDrive,
-      })),
+      items: rows.flatMap((row) => {
+        // Feed-supplied links end up as hrefs on our own domain, so only https is published.
+        const jobUrl = toPublicHttpsUrl(row.jobUrl);
+        const applyUrl = toPublicHttpsUrl(row.applyUrl);
+        const link = applyUrl ?? jobUrl;
+        if (!link) return [];
+        return {
+          id: row.id,
+          title: row.title,
+          companyName: row.company?.name ?? 'Hiring company',
+          location: row.location,
+          employmentType: row.employmentType,
+          experienceLevel: row.experienceLevel,
+          postedAt: row.postedAt ? row.postedAt.toISOString() : null,
+          skills: row.skills.slice(0, 8),
+          jobUrl: jobUrl ?? link,
+          applyUrl: link,
+          sourcePlatform: row.sourcePlatform,
+          salaryLabel: salaryNormalized(row)?.label ?? null,
+          noticePeriodDays: row.noticePeriodDays,
+          fresherFriendly: row.fresherFriendly,
+          campusDrive: row.campusDrive,
+        };
+      }),
       generatedAt: new Date().toISOString(),
     });
   }),

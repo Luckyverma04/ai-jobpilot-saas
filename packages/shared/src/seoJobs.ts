@@ -116,12 +116,47 @@ export function seoJobSlug(roleSlug: string, citySlug: string): string {
   return `${roleSlug}-in-${citySlug}`;
 }
 
+// Only catalog entries are searchable: free text would bypass the edge cache and run
+// ILIKE scans for every distinct value. Accepts a slug or label and yields the slug.
+const catalogSlug = (catalog: readonly { slug: string; label: string }[], name: string) =>
+  z
+    .string()
+    .trim()
+    .max(80)
+    .transform((value, ctx) => {
+      if (!value) return undefined;
+      const wanted = value.toLowerCase();
+      const match = catalog.find((c) => c.slug === wanted || c.label.toLowerCase() === wanted);
+      if (match) return match.slug;
+      ctx.addIssue({ code: 'custom', message: `Unknown ${name}` });
+      return z.NEVER;
+    })
+    .optional();
+
 export const PublicJobQuerySchema = z.strictObject({
-  role: z.string().trim().max(80).optional(),
-  city: z.string().trim().max(80).optional(),
+  role: catalogSlug(SEO_ROLES, 'role'),
+  city: catalogSlug(SEO_CITIES, 'city'),
   limit: z.coerce.number().int().min(1).max(40).default(20),
 });
 export type PublicJobQuery = z.infer<typeof PublicJobQuerySchema>;
+
+/** Normalized form of a link that is safe to publish on a public page, otherwise null. */
+export function toPublicHttpsUrl(value: string | null | undefined): string | null {
+  try {
+    const url = new URL(value ?? '');
+    if (url.protocol !== 'https:' || url.username || url.password) return null;
+    return url.href.length <= 4096 ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+const publicHttpsUrl = z
+  .string()
+  .refine(
+    (value) => value.startsWith('https://') && toPublicHttpsUrl(value) !== null,
+    'Provide a public HTTPS URL',
+  );
 
 export const PublicJobItemSchema = z.strictObject({
   id: z.string().uuid(),
@@ -132,8 +167,8 @@ export const PublicJobItemSchema = z.strictObject({
   experienceLevel: z.string().nullable(),
   postedAt: z.string().nullable(),
   skills: z.array(z.string()),
-  jobUrl: z.string(),
-  applyUrl: z.string(),
+  jobUrl: publicHttpsUrl,
+  applyUrl: publicHttpsUrl,
   sourcePlatform: z.string(),
   salaryLabel: z.string().nullable(),
   noticePeriodDays: z.number().int().nullable(),

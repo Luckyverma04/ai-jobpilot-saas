@@ -244,11 +244,14 @@ function buildPageHtml({ role, city, siteUrl }) {
                 card.appendChild(chips);
               }
               var actions = el('div', 'actions');
-              var apply = el('a', 'btn primary', 'Apply on company site');
-              apply.href = job.applyUrl || job.jobUrl;
-              apply.target = '_blank';
-              apply.rel = 'noopener noreferrer';
-              actions.appendChild(apply);
+              var href = job.applyUrl || job.jobUrl;
+              if (typeof href === 'string' && href.startsWith('https://')) {
+                var apply = el('a', 'btn primary', 'Apply on company site');
+                apply.href = href;
+                apply.target = '_blank';
+                apply.rel = 'noopener noreferrer';
+                actions.appendChild(apply);
+              }
               var matchCta = el('a', 'btn', 'Score resume fit');
               matchCta.href = '/signup';
               actions.appendChild(matchCta);

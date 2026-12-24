@@ -7,7 +7,12 @@ import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import { PrismaClient } from '@prisma/client';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { SEO_CITIES, SEO_ROLES, SEO_STATIC_PUBLIC_PATHS } from '@jobpilot/shared';
+import {
+  PublicJobItemSchema,
+  SEO_CITIES,
+  SEO_ROLES,
+  SEO_STATIC_PUBLIC_PATHS,
+} from '@jobpilot/shared';
 import { createApp } from '../src/app.js';
 
 let db: PrismaClient;
@@ -176,6 +181,74 @@ describe('Phase 37A — Public Jobs API, SEO static generator, sitemap & robots'
     expect(data.items[0]).not.toHaveProperty('description');
   });
 
+  it('publishes only https job links and drops rows that have none', async () => {
+    const src = await db.jobSource.create({
+      data: {
+        type: 'GREENHOUSE',
+        name: `PublicSEO-${randomUUID().slice(0, 6)}`,
+        baseUrl: `https://example.org/gh-${randomUUID()}`,
+      },
+    });
+    const createJob = (jobUrl: string, applyUrl: string) =>
+      db.job.create({
+        data: {
+          source: { connect: { id: src.id } },
+          title: 'DevOps Engineer',
+          location: 'Pune, India',
+          description: 'Operate CI/CD pipelines.',
+          skills: [],
+          requirements: [],
+          sourcePlatform: 'GREENHOUSE',
+          externalId: `link-${randomUUID()}`,
+          jobUrl,
+          applyUrl,
+          fingerprint: `fp-link-${randomUUID()}`,
+        },
+      });
+    const badApply = await createJob('https://example.org/jobs/safe', 'javascript:alert(1)');
+    const badJob = await createJob('http://example.org/jobs/x', 'https://example.org/jobs/x/apply');
+    const bothBad = await createJob('http://example.org/jobs/y', 'javascript:alert(1)');
+
+    const res = await request(createApp()).get(
+      '/api/v1/public/jobs?role=devops-engineer&city=pune',
+    );
+    expect(res.status).toBe(200);
+    const items = res.body.data.items as Array<{ id: string; jobUrl: string; applyUrl: string }>;
+    const byId = new Map(items.map((item) => [item.id, item]));
+    expect(byId.get(badApply.id)).toMatchObject({
+      jobUrl: 'https://example.org/jobs/safe',
+      applyUrl: 'https://example.org/jobs/safe',
+    });
+    expect(byId.get(badJob.id)).toMatchObject({
+      jobUrl: 'https://example.org/jobs/x/apply',
+      applyUrl: 'https://example.org/jobs/x/apply',
+    });
+    expect(byId.has(bothBad.id)).toBe(false);
+    expect(items).toHaveLength(2);
+    expect(res.body.data.total).toBe(3);
+    expect(JSON.stringify(res.body)).not.toContain('javascript:');
+
+    const item = res.body.data.items[0];
+    for (const field of ['jobUrl', 'applyUrl']) {
+      expect(
+        PublicJobItemSchema.safeParse({ ...item, [field]: 'javascript:alert(1)' }).success,
+      ).toBe(false);
+    }
+  });
+
+  it('accepts only catalog roles and cities', async () => {
+    const app = createApp();
+    for (const query of ['role=underwater-welder', 'city=atlantis', 'role=%25']) {
+      const res = await request(app).get(`/api/v1/public/jobs?${query}`);
+      expect(res.status, query).toBe(400);
+    }
+    for (const query of ['role=backend-engineer&city=hyderabad', 'role=Backend%20Engineer']) {
+      const res = await request(app).get(`/api/v1/public/jobs?${query}`);
+      expect(res.status, query).toBe(200);
+      expect(res.body.data.role).toBe('Backend Engineer');
+    }
+  });
+
   it('pre-renders 120 static HTML pages with canonical, OG, JSON-LD, related links, sitemap.xml & robots.txt using SITE_URL', async () => {
     const mod = await import('../../frontend/scripts/generate-seo-pages.mjs');
     const outDir = mkdtempSync(resolve(tmpdir(), 'jobpilot-seo-'));
@@ -197,6 +270,8 @@ describe('Phase 37A — Public Jobs API, SEO static generator, sitemap & robots'
       expect(html).toContain('href="/jobs/software-engineer-in-hyderabad"');
       expect(html).toContain('href="/jobs/backend-engineer-in-bengaluru"');
       expect(html).toContain('/api/v1/public/jobs?role=');
+      expect(html).toContain("href.startsWith('https://')");
+      expect(html).not.toContain('apply.href = job.');
 
       const ldMatch = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html);
       expect(ldMatch).toBeTruthy();
