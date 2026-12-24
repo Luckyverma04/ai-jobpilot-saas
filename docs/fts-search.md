@@ -8,7 +8,10 @@ Phase 38A (`20270114090000_phase38a_fts`) adds PostgreSQL full-text and fuzzy tr
    - Stored generated column built from:
      - Weight `A`: `title`
      - Weight `B`: `skills` (via immutable `jobpilot_join_text(text[])`) and `importedCompany`
-     - Weight `C`: `description`
+     - Weight `C`: the first 4,000 characters of `description`. Descriptions may be up to 500,000
+       characters; indexing all of it would use up storage and can exceed PostgreSQL's `tsvector`
+       size limit. In full-text modes, a word that appears only after that point is not found
+       (punctuated terms such as `c++` or `node.js` are still matched against the whole description).
    - Uses PostgreSQL `'simple'` configuration so tech terms like `go`, `ml`, `ai`, and `react` are never stripped as English stop words.
    - Indexed with a GIN index (`"Job_searchDocument_idx"`).
    - Catalog company names live on `"Company"."name"` and are matched alongside `"Job"."searchDocument"`.
@@ -21,18 +24,18 @@ Phase 38A (`20270114090000_phase38a_fts`) adds PostgreSQL full-text and fuzzy tr
    - `ts_rank` (`10x` weight, capped) and title `word_similarity` are folded into the existing `RELEVANCE` score inside `CASE WHEN j."searchRank" ...` so down-ranked junk postings stay at the bottom and `searchBand` / `searchIndia` / `CompanyWatch` preferences keep working identically.
    - If the migration has not yet applied in PostgreSQL (missing `"searchDocument"` or `pg_trgm`), `search.ts` catches `42703` / `42883` / `isMissingSchema`, caches the fallback for 5 minutes (no restart needed once applied), and automatically degrades to `fts_only` or the original `ILIKE` path.
 
-## When the index matters & how to verify
+## What the indexes do and do not speed up
 
-- Below ~1,000 jobs, PostgreSQL's planner naturally prefers a fast sequential scan because reading a handful of heap pages is cheaper than probing a GIN index.
-- Once the catalog grows into thousands or tens of thousands of listings (and multi-keyword queries run concurrently), `Job_searchDocument_idx` and `Job_title_trgm_idx` switch `ILIKE '%...%'` full-table scans into sub-millisecond bitmap index scans.
-- Check index selection in `psql` / Neon SQL Editor:
+- The search filter is one `OR`. `Job_searchDocument_idx` can serve the `searchDocument @@ ...` arm on its own, but the other arms (title, location, skills, company) still read the `"Job"` row, so the full query is not an index-only lookup and may scan the table.
+- In full-text modes those arms no longer read the large `description` (except for punctuated terms), which is where the time went. The `ILIKE` fallback mode still reads it.
+- If the `"Job"` table grows a lot, the next step is splitting the `OR` into a `UNION` of indexed subqueries.
+- To check that an index itself is valid and usable (this does not show the plan of the real search query):
 
 ```sql
 EXPLAIN (ANALYZE, BUFFERS)
 SELECT id, title
 FROM "Job"
-WHERE "searchDocument" @@ websearch_to_tsquery('simple', 'react typescript')
-   OR 'kubernets' <% title;
+WHERE "searchDocument" @@ websearch_to_tsquery('simple', 'react typescript');
 ```
 
 - Check index bloat / maintenance (Postgres autovacuum updates GIN pending lists automatically; if needed after a huge bulk backfill):

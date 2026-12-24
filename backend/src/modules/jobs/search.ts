@@ -145,6 +145,9 @@ const pattern = (s: string) => '%' + s.replace(/[\\%_]/g, (c) => '\\' + c) + '%'
 const title = (s: string) => sql`j.title ILIKE ${pattern(s)}`;
 const keyword = (s: string) =>
   sql`(${title(s)} OR j.description ILIKE ${pattern(s)} OR ${s}=ANY(j.skills) OR ${s}=ANY(j.requirements))`;
+// Full-text modes match description words through "searchDocument", so they skip the description ILIKE.
+const keywordNoDescription = (s: string) =>
+  sql`(${title(s)} OR ${s}=ANY(j.skills) OR ${s}=ANY(j.requirements))`;
 const company = (s: string) =>
   sql`(coalesce(j."importedCompany",'') ILIKE ${pattern(s)} OR EXISTS (SELECT FROM "Company" c WHERE c.id=j."companyId" AND c.name ILIKE ${pattern(s)}))`;
 function location(terms: string[]) {
@@ -383,14 +386,15 @@ export async function rankedPage(userId: string, roles: string[], mode: Mode) {
           ftsClauses.push(
             includeLocation ? location([term]) : sql`j.location ILIKE ${pattern(term)}`,
           );
+          // The 'simple' parser splits terms such as "c++" or "node.js", so match them literally.
           if (/[^\p{L}\p{N}\s]/u.test(term)) {
             ftsClauses.push(keyword(term), sql`coalesce(j."importedCompany",'') ILIKE ${pattern(term)}`);
           }
           if (plan) {
             ftsClauses.push(
               ...plan.titleTerms.map(title),
-              ...plan.compounds.map(keyword),
-              ...plan.specificTokens.map(keyword),
+              ...plan.compounds.map(keywordNoDescription),
+              ...plan.specificTokens.map(keywordNoDescription),
             );
           }
           const tokens = term.split(/\s+/).filter(Boolean).slice(0, 4);

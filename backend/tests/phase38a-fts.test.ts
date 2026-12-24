@@ -3,10 +3,11 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
+import { ingest, jobInsertColumns } from '../src/modules/job-sources/ingest.js';
 import { resetSearchFtsCache } from '../src/modules/jobs/search.js';
 import { SEARCH_VERSION } from '../src/modules/jobs/quality.js';
 
@@ -316,7 +317,7 @@ describe('Phase 38A full-text & trigram job search', () => {
     expect(excludedTitles).not.toContain('Platform Ops Lead');
   });
 
-  it('uses GIN indexes (Job_searchDocument_idx and Job_title_trgm_idx) in EXPLAIN plan', async () => {
+  it('builds usable GIN indexes: a bare @@ or <% query can use each one (index check only)', async () => {
     // On small in-memory PGlite tables (< ~1k rows) the planner prefers a cheap Seq Scan;
     // disabling seqscan inside a rolled-back transaction verifies both GIN indexes are valid and chosen.
     await pg.exec('BEGIN; SET LOCAL enable_seqscan = off;');
@@ -335,6 +336,75 @@ describe('Phase 38A full-text & trigram job search', () => {
     } finally {
       await pg.exec('ROLLBACK;');
     }
+  });
+
+  it('indexes only the first 4000 characters and accepts a very long description', async () => {
+    const { auth } = await createUserAndToken('fts-long@example.org');
+    // Distinct three-byte words: indexed in full this exceeds the 1 MB tsvector limit.
+    let filler = '';
+    for (let i = 0; filler.length < 600_000; i++)
+      filler += String.fromCodePoint(0x4e00 + (i % 20000), 0x4e00 + Math.floor(i / 20000)) + '漢 ';
+    const description = ('quokkaterm ' + filler).slice(0, 599_980) + ' wombatterm';
+    const source = await db.jobSource.findFirstOrThrow({ where: { name: 'main Source' } });
+    const job = await db.job.create({
+      data: {
+        sourceId: source.id,
+        sourcePlatform: 'GREENHOUSE',
+        externalId: 'long-1',
+        fingerprint: 'long-1-' + randomUUID(),
+        title: 'Software Engineer',
+        location: 'Pune, India',
+        description,
+        searchVersion: SEARCH_VERSION,
+        searchIndia: true,
+        searchRank: 3,
+        jobUrl: 'https://example.org/jobs/long',
+        applyUrl: 'https://example.org/apply/long',
+      },
+    });
+    const ids = async (q: string) => {
+      const res = await api.get('/api/v1/jobs?q=' + q).set('Authorization', auth).expect(200);
+      return (res.body.data.items as { id: string }[]).map((j) => j.id);
+    };
+    expect(await ids('quokkaterm')).toEqual([job.id]);
+    // Past the cap: full-text modes no longer ILIKE the description.
+    expect(await ids('wombatterm')).toEqual([]);
+    await db.job.delete({ where: { id: job.id } });
+  });
+
+  it('derives the ingest column list from the Prisma schema and keeps indexed fields', async () => {
+    const model = Prisma.dmmf.datamodel.models.find((m) => m.name === 'Job')!;
+    const expected = model.fields
+      .filter((f) => (f.kind === 'scalar' || f.kind === 'enum') && f.name !== 'searchDocument')
+      .map((f) => f.dbName ?? f.name);
+    expect([...jobInsertColumns].sort()).toEqual(expected.sort());
+    const columns = await pg.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns WHERE table_name = 'Job' AND is_generated = 'NEVER'`,
+    );
+    expect([...jobInsertColumns].sort()).toEqual(columns.rows.map((r) => r.column_name).sort());
+
+    const source = await db.jobSource.create({
+      data: { name: 'Ingest Source', type: 'GREENHOUSE', baseUrl: 'https://boards.example/ingest' },
+    });
+    await ingest(source, [
+      {
+        externalId: 'ingest-1',
+        sourcePlatform: 'GREENHOUSE',
+        companyName: 'Acme Ingest',
+        title: 'Backend Engineer',
+        location: 'Pune, India',
+        description: 'Immediate joiners preferred. Notice period 30 days.',
+        skills: ['Go'],
+        requirements: [],
+        jobUrl: 'https://example.org/jobs/ingest-1',
+        applyUrl: 'https://example.org/apply/ingest-1',
+      },
+    ]);
+    const stored = await db.job.findFirstOrThrow({ where: { sourceId: source.id } });
+    expect(stored.noticePeriodDays).toBe(30);
+    expect(stored.searchVersion).toBe(SEARCH_VERSION);
+    expect(stored.employmentType).toBeNull();
+    await db.job.deleteMany({ where: { sourceId: source.id } });
   });
 
   it('falls back cleanly to ILIKE when migration 20270114090000_phase38a_fts is still pending', async () => {

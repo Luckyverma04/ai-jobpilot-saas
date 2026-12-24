@@ -3,12 +3,21 @@ import { deadlineFields } from '../jobs/deadline.js';
 import { promoteDuplicates, resolveDuplicates } from '../jobs/dedupe.js';
 import { REPORTED_REASON } from '../jobs/quality.js';
 import { createHash, randomUUID } from 'node:crypto';
-import type { JobSource } from '@prisma/client';
+import { Prisma, type JobSource } from '@prisma/client';
 import type { NormalizedJobInput } from '@jobpilot/shared';
 import { logger } from '../../config/logger.js';
 import { db } from '../auth/session.js';
 import { normalizeKey } from './connectors.js';
 import { FeedError } from './http.js';
+
+// Every column of "Job" from the Prisma schema, except the generated "searchDocument", which
+// Postgres does not allow an INSERT to write.
+export const jobInsertColumns: readonly string[] = Prisma.dmmf.datamodel.models
+  .find((model) => model.name === 'Job')!
+  .fields.filter((field) => field.kind !== 'object' && field.name !== 'searchDocument')
+  .map((field) => field.dbName ?? field.name);
+// Identifiers come from the schema only, never from input.
+const jobInsertColumnSql = Prisma.raw(jobInsertColumns.map((name) => `"${name}"`).join(','));
 
 export function fingerprint(job: NormalizedJobInput) {
   const url = new URL(job.applyUrl);
@@ -142,11 +151,11 @@ export async function ingest(
         });
       }
       // Parameterized, set-based writes keep network round trips bounded on Neon.
-      // Explicit column list omits generated columns such as "searchDocument" (Phase 38A).
+      // The column list omits generated columns such as "searchDocument" (Phase 38A).
       for (let i = 0; i < rows.length; i += 200) {
         const batch = JSON.stringify(rows.slice(i, i + 200));
-        await tx.$executeRaw`INSERT INTO "Job" ("id","sourceId","externalId","companyId","title","location","salaryMin","salaryMax","salaryCurrency","employmentType","experienceLevel","description","skills","requirements","postedAt","jobUrl","applyUrl","sourcePlatform","atsIdentifier","fingerprint","isExpired","expiresAt","searchRank","searchIndia","searchBand","searchTags","riskLevel","riskReasons","riskEscalated","salaryPeriod","salaryMinInrYearly","salaryMaxInrYearly","noticePeriodDays","fresherFriendly","campusDrive","dedupeKey","searchVersion","lastSeenAt","applicationDeadline","deadlineSource","createdAt","updatedAt")
- SELECT "id","sourceId","externalId","companyId","title","location","salaryMin","salaryMax","salaryCurrency","employmentType","experienceLevel","description","skills","requirements","postedAt","jobUrl","applyUrl","sourcePlatform","atsIdentifier","fingerprint","isExpired","expiresAt","searchRank","searchIndia","searchBand","searchTags","riskLevel","riskReasons","riskEscalated","salaryPeriod","salaryMinInrYearly","salaryMaxInrYearly","noticePeriodDays","fresherFriendly","campusDrive","dedupeKey","searchVersion","lastSeenAt","applicationDeadline","deadlineSource","createdAt","updatedAt" FROM jsonb_populate_recordset(NULL::"Job",${batch}::jsonb)
+        await tx.$executeRaw`INSERT INTO "Job" (${jobInsertColumnSql})
+ SELECT ${jobInsertColumnSql} FROM jsonb_populate_recordset(NULL::"Job",${batch}::jsonb)
  ON CONFLICT ("id") DO UPDATE SET
  "searchRank"=EXCLUDED."searchRank","searchIndia"=EXCLUDED."searchIndia",
  "searchBand"=EXCLUDED."searchBand","searchTags"=EXCLUDED."searchTags",

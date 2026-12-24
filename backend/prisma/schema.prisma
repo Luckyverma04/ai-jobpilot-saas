@@ -523,7 +523,7 @@ model Job {
   campusDrive Boolean?
   lastSeenAt DateTime?
   searchVersion Int?
-  searchDocument Unsupported("tsvector")? @default(dbgenerated("(((setweight(to_tsvector('simple'::regconfig, COALESCE(title, ''::text)), 'A'::\"char\") || setweight(to_tsvector('simple'::regconfig, jobpilot_join_text(skills)), 'B'::\"char\")) || setweight(to_tsvector('simple'::regconfig, COALESCE(\"importedCompany\", ''::text)), 'B'::\"char\")) || setweight(to_tsvector('simple'::regconfig, COALESCE(description, ''::text)), 'C'::\"char\"))"))
+  searchDocument Unsupported("tsvector")? @default(dbgenerated("(((setweight(to_tsvector('simple'::regconfig, COALESCE(title, ''::text)), 'A'::\"char\") || setweight(to_tsvector('simple'::regconfig, jobpilot_join_text(skills)), 'B'::\"char\")) || setweight(to_tsvector('simple'::regconfig, COALESCE(\"importedCompany\", ''::text)), 'B'::\"char\")) || setweight(to_tsvector('simple'::regconfig, \"left\"(COALESCE(description, ''::text), 4000)), 'C'::\"char\"))"))
   importedById    String? @db.Uuid
   importedBy      User?   @relation(fields: [importedById], references: [id], onDelete: Cascade)
   importedCompany String?
