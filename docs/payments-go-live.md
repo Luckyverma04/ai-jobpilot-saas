@@ -6,7 +6,7 @@ For Lucky. Do the steps in order. Until step 6, the site stays in test mode.
 
 - [ ] 1. Razorpay KYC and business registration are done, and Razorpay has enabled live mode.
 - [ ] 2. In Vercel (Production), set `RAZORPAY_KEY_ID` (`rzp_live_…`), `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`. In the Razorpay dashboard (live mode) add a webhook to `https://<your-domain>/api/v1/billing/webhooks/razorpay` with the same secret and the events `payment.captured`, `order.paid`, `payment.failed` and `refund.processed`.
-- [ ] 3. Set `BUSINESS_GSTIN` and `BUSINESS_LEGAL_NAME` once registered. An invalid GSTIN stops the app from starting.
+- [ ] 3. Set `BUSINESS_GSTIN`, `BUSINESS_GSTIN_FROM` (your GST registration date, e.g. `2027-01-31`) and `BUSINESS_LEGAL_NAME` once registered. An invalid GSTIN, or a GSTIN without the date, stops the app from starting. Invoices issued before that date never show the GSTIN, and only invoices that show a GSTIN are titled "Tax Invoice".
   - Invoices currently extract GST at `GST_RATE_BPS` (default 1800, so 18%). If you are not GST-registered, set `GST_RATE_BPS=0` and ask your accountant before charging anyone.
   - The GSTIN and name are read when an invoice is viewed, not saved on it, so they also appear on older invoices.
 - [ ] 4. Apply database migrations (`cd backend && npx prisma migrate deploy`), then confirm `npx prisma migrate status` says the schema is up to date.

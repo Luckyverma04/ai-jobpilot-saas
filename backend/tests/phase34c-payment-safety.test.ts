@@ -315,18 +315,30 @@ it('shows the seller GSTIN and legal name on invoices only when set', async () =
   expect(unset).not.toHaveProperty('businessLegalName');
   env.BUSINESS_GSTIN = '27ABCDE1234F1Z5';
   env.BUSINESS_LEGAL_NAME = 'Example Private Limited';
+  env.BUSINESS_GSTIN_FROM = '2020-01-01';
   expect(await read()).toMatchObject({
     businessGstin: '27ABCDE1234F1Z5',
     businessLegalName: 'Example Private Limited',
   });
+  // An invoice issued before GST registration never shows the GSTIN.
+  env.BUSINESS_GSTIN_FROM = '2999-01-01';
+  const before = await read();
+  expect(before).not.toHaveProperty('businessGstin');
+  expect(before).toMatchObject({ businessLegalName: 'Example Private Limited' });
+  env.BUSINESS_GSTIN = undefined;
+  env.BUSINESS_GSTIN_FROM = undefined;
 });
 
 it('validates BUSINESS_GSTIN at startup', () => {
   const base = { JWT_ACCESS_SECRET: 'a'.repeat(48), JWT_REFRESH_SECRET: 'b'.repeat(48) };
   expect(parseEnv({ ...base, BUSINESS_GSTIN: '  ' }).BUSINESS_GSTIN).toBeUndefined();
-  expect(parseEnv({ ...base, BUSINESS_GSTIN: '27abcde1234f1z5' }).BUSINESS_GSTIN).toBe(
+  expect(parseEnv({ ...base, BUSINESS_GSTIN: '27abcde1234f1z5', BUSINESS_GSTIN_FROM: '2027-01-31' }).BUSINESS_GSTIN).toBe(
     '27ABCDE1234F1Z5',
   );
   for (const bad of ['27ABCDE1234F1Z', '27ABCDE1234F1Y5', 'ABCDE1234F1Z5AA', 'not a gstin'])
-    expect(() => parseEnv({ ...base, BUSINESS_GSTIN: bad })).toThrow(/BUSINESS_GSTIN/);
+    expect(() => parseEnv({ ...base, BUSINESS_GSTIN: bad, BUSINESS_GSTIN_FROM: '2027-01-31' })).toThrow(/BUSINESS_GSTIN/);
+  expect(() => parseEnv({ ...base, BUSINESS_GSTIN: '27ABCDE1234F1Z5' })).toThrow(/BUSINESS_GSTIN_FROM/);
+  expect(() =>
+    parseEnv({ ...base, BUSINESS_GSTIN: '27ABCDE1234F1Z5', BUSINESS_GSTIN_FROM: '31-01-2027' }),
+  ).toThrow(/BUSINESS_GSTIN_FROM/);
 });

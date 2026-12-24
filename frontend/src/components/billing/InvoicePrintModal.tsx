@@ -30,7 +30,7 @@ export function InvoicePrintModal({
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              AI JobPilot · Tax Invoice
+              AI JobPilot · {invoice.businessGstin ? 'Tax Invoice' : 'Invoice'}
             </p>
             <h2 id="invoice-print-title" className="mt-1 text-xl font-bold">
               {invoice.invoiceNumber}
