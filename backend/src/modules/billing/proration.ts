@@ -11,6 +11,7 @@ import {
 } from '@jobpilot/shared';
 import type { Prisma } from '@prisma/client';
 import { env } from '../../config/env.js';
+import { AppError } from '../../utils/AppError.js';
 
 const DAY_MS = 86_400_000;
 
@@ -52,6 +53,8 @@ export function calculateProration(params: {
   taxRateBps?: number;
   priceCatalog?: Record<PlanCode, PlanTierDto>;
   currentPaidPaiseOverride?: number | null;
+  currentGracePeriodEndsAt?: Date | null;
+  currentComplimentary?: boolean;
 }): ProrationPreviewDto {
   const now = params.now ?? new Date();
   const taxRateBps = params.taxRateBps ?? env.GST_RATE_BPS;
@@ -85,6 +88,48 @@ export function calculateProration(params: {
   const remainingDays = activePaid
     ? Math.min(totalPeriodDays, Math.max(1, Math.ceil(remainingMs / DAY_MS)))
     : 0;
+
+  // Job Sprint is a one-time pass: buyable without a running plan, or to extend a running Sprint.
+  // It is never a scheduled change, and never replaces a plan that is still running or renewing.
+  if (params.targetInterval === 'SPRINT') {
+    if (params.targetPlanCode !== PlanCode.PRO) {
+      throw new AppError(400, 'INVALID_PRICE_SLOT', 'Job Sprint is only available on Pro.');
+    }
+    const running =
+      params.currentPlanCode !== PlanCode.FREE &&
+      (activePaid || (params.currentGracePeriodEndsAt?.getTime() ?? 0) > now.getTime());
+    const onSprint =
+      params.currentPlanCode === PlanCode.PRO &&
+      params.currentInterval === 'SPRINT' &&
+      !params.currentComplimentary;
+    if (running && !onSprint) {
+      throw new AppError(
+        409,
+        'SPRINT_NOT_AVAILABLE',
+        'Job Sprint is for accounts without an active plan. Your current plan already includes these allowances.',
+      );
+    }
+    if (!running) {
+      const { taxPaise } = extractGstFromInclusiveTotal(targetBasePaise, taxRateBps);
+      return {
+        currentPlanCode: params.currentPlanCode,
+        targetPlanCode: params.targetPlanCode,
+        currentInterval: params.currentInterval,
+        targetInterval: params.targetInterval,
+        direction: 'UPGRADE',
+        immediate: true,
+        remainingDays: periodDaysForInterval('SPRINT'),
+        totalPeriodDays: periodDaysForInterval('SPRINT'),
+        unusedCreditPaise: 0,
+        targetBasePaise,
+        proratedChargePaise: targetBasePaise,
+        taxRateBps,
+        taxPaise,
+        totalDuePaise: targetBasePaise,
+        effectiveAt: now.toISOString(),
+      };
+    }
+  }
 
   // Buying a second Job Sprint extends from the current active end date at full Sprint price.
   if (

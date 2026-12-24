@@ -354,10 +354,17 @@ export default function BillingPage() {
   const sprintPaise = proPlan?.sprintPriceInrPaise ?? JOB_SPRINT_PAISE;
   const sprintGstPaise = gstFromInclusive(sprintPaise, proPlan?.gstRateBps ?? GST_RATE_BPS);
   const creditPacks = data.creditPacks ?? Object.values(DEFAULT_CREDIT_PACKS);
+  const planRunning =
+    s.planCode !== PlanCode.FREE &&
+    (new Date(s.currentPeriodEnd).getTime() > Date.now() ||
+      new Date(s.gracePeriodEndsAt ?? 0).getTime() > Date.now());
   const activeSprint =
+    planRunning &&
     s.planCode === PlanCode.PRO &&
     s.billingInterval === 'SPRINT' &&
-    new Date(s.currentPeriodEnd).getTime() > Date.now();
+    !s.complimentary;
+  // The server rejects a Sprint over a running plan; say so instead of offering it.
+  const sprintBlocked = planRunning && !activeSprint;
   return (
     <div className="space-y-6">
       {checkout.isPending && <Loader label="Opening secure checkout…" />}
@@ -818,11 +825,17 @@ export default function BillingPage() {
                 Active pass ends {date(s.currentPeriodEnd)} — another pass extends from this date.
               </p>
             )}
+            {sprintBlocked && (
+              <p role="status" className="text-xs font-medium text-muted-foreground">
+                Job Sprint is for accounts without an active plan. Your current plan already includes
+                these allowances.
+              </p>
+            )}
           </div>
           <div>
             {providers?.razorpayEnabled && !enabled ? (
               <Button
-                disabled={checkout.isPending}
+                disabled={checkout.isPending || sprintBlocked}
                 onClick={() =>
                   checkout.mutate({
                     planCode: PlanCode.PRO,
@@ -836,7 +849,7 @@ export default function BillingPage() {
               </Button>
             ) : (
               <Button
-                disabled={!enabled}
+                disabled={!enabled || sprintBlocked}
                 onClick={() =>
                   ask({
                     path: 'change-plan',

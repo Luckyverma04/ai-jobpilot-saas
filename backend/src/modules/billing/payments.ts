@@ -210,6 +210,8 @@ export async function createCheckout(userId: string, input: CheckoutRequestDto) 
     currentInterval,
     targetInterval,
     currentPeriodEnd: currentSub?.currentPeriodEnd ?? null,
+    currentGracePeriodEndsAt: currentSub?.gracePeriodEndsAt,
+    currentComplimentary: currentSub?.complimentary,
     priceCatalog: catalog,
   });
 

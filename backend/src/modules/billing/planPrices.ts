@@ -10,10 +10,10 @@ import {
   type PlanPriceItemDto,
   type PlanTierDto,
 } from '@jobpilot/shared';
-import type { Prisma } from '@prisma/client';
 import { AppError } from '../../utils/AppError.js';
-import type { getPrismaClient } from '../../config/prisma.js';
+import { getPrismaClient } from '../../config/prisma.js';
 import { db } from '../auth/session.js';
+import { isMissingSchema } from './trialCredits.js';
 
 export type StoredPlanPriceRow = {
   planCode: string;
@@ -42,19 +42,31 @@ const PRICE_SLOTS: ReadonlyArray<{
   { planCode: PlanCode.SCALE, billingInterval: 'YEARLY', label: 'Pro+ · Yearly' },
 ];
 
-export async function readPlanPricesSafe(
-  client: Prisma.TransactionClient | NonNullable<ReturnType<typeof getPrismaClient>>,
-): Promise<StoredPlanPriceRow[]> {
-  const isTx = typeof (client as { $transaction?: unknown }).$transaction !== 'function';
-  const hasRawExec =
-    '$executeRawUnsafe' in client &&
-    typeof (client as { $executeRawUnsafe?: unknown }).$executeRawUnsafe === 'function';
-  const useSavepoint = isTx && hasRawExec;
-  if (useSavepoint) {
-    await (client as Prisma.TransactionClient).$executeRawUnsafe('SAVEPOINT sp_plan_prices');
-  }
+const PRICE_CACHE_MS = 60_000;
+// PlanPrice missing means the migration is still pending: recheck later, no restart needed.
+const MISSING_RECHECK_MS = 5 * 60_000;
+let cache: { rows: StoredPlanPriceRow[]; until: number } | null = null;
+let generation = 0;
+
+export function clearPlanPriceCache(): void {
+  cache = null;
+  generation++;
+}
+
+/**
+ * Admin-set prices, cached in memory. Only a missing table/column means "no custom prices"; every
+ * other error is thrown so a checkout never silently charges the default price.
+ * Queries on its own connection: do not call it while holding a transaction.
+ */
+export async function loadPlanPrices(): Promise<StoredPlanPriceRow[]> {
+  if (cache && Date.now() < cache.until) return cache.rows;
+  const client = getPrismaClient();
+  if (!client) return [];
+  const startedAt = generation;
+  let rows: StoredPlanPriceRow[] = [];
+  let ttl = PRICE_CACHE_MS;
   try {
-    const rows = await client.planPrice.findMany({
+    rows = await client.planPrice.findMany({
       select: {
         planCode: true,
         billingInterval: true,
@@ -63,21 +75,17 @@ export async function readPlanPricesSafe(
         updatedAt: true,
       },
     });
-    if (useSavepoint) {
-      await (client as Prisma.TransactionClient)
-        .$executeRawUnsafe('RELEASE SAVEPOINT sp_plan_prices')
-        .catch(() => {});
-    }
-    return rows;
-  } catch {
-    if (useSavepoint) {
-      await (client as Prisma.TransactionClient)
-        .$executeRawUnsafe('ROLLBACK TO SAVEPOINT sp_plan_prices')
-        .catch(() => {});
-    }
-    return [];
+  } catch (error) {
+    if (!isMissingSchema(error)) throw error;
+    ttl = MISSING_RECHECK_MS;
   }
+  // A read that started before an admin update must not put the old price back.
+  if (startedAt === generation) cache = { rows, until: Date.now() + ttl };
+  return rows;
 }
+
+/** The last prices loaded, without touching the database. For callers inside a transaction. */
+export const peekPlanPrices = (): StoredPlanPriceRow[] => cache?.rows ?? [];
 
 export function applyPriceRowsToTier(
   tier: PlanTierDto,
@@ -104,11 +112,8 @@ export function applyPriceRowsToTier(
   };
 }
 
-export async function listAdminPlanPrices(
-  client?: Prisma.TransactionClient | ReturnType<typeof getPrismaClient>,
-): Promise<PlanPriceItemDto[]> {
-  const dbClient = client ?? db();
-  const rows = dbClient ? await readPlanPricesSafe(dbClient) : [];
+export async function listAdminPlanPrices(): Promise<PlanPriceItemDto[]> {
+  const rows = await loadPlanPrices();
   const byKey = new Map(rows.map((r) => [`${r.planCode}:${r.billingInterval}`, r]));
   return PRICE_SLOTS.map((slot) => {
     const existing = byKey.get(`${slot.planCode}:${slot.billingInterval}`);
@@ -163,6 +168,7 @@ export async function updateAdminPlanPrice(
       updatedByAdminId: adminUserId,
     },
   });
+  clearPlanPriceCache();
 
   await db().adminAuditEvent.create({
     data: {

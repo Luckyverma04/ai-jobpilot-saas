@@ -19,6 +19,7 @@ import { createApp } from '../src/app.js';
 import { env } from '../src/config/env.js';
 import { calculateProration, periodDaysForInterval } from '../src/modules/billing/proration.js';
 import { getConfiguredPlans } from '../src/modules/billing/ledger.js';
+import { clearPlanPriceCache, loadPlanPrices } from '../src/modules/billing/planPrices.js';
 import { runMaintenanceCycle } from '../src/modules/job-sources/sources.service.js';
 
 let db: PrismaClient;
@@ -66,6 +67,9 @@ const origEnv = {
 };
 
 afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+  clearPlanPriceCache();
   vi.unstubAllGlobals();
   Object.assign(env, origEnv);
   env.ADMIN_EMAILS = [...origEnv.ADMIN_EMAILS];
@@ -353,5 +357,164 @@ describe('Phase 34A pricing catalog, Job Sprint, credit packs, honest copy & adm
       .send({ provider: 'RAZORPAY', planCode: 'PRO', billingInterval: 'MONTHLY' })
       .expect(200);
     expect(checkout.body.data.amount).toBe(59900);
+  });
+});
+
+describe('Job Sprint is only for accounts without a running plan', () => {
+  const message =
+    'Job Sprint is for accounts without an active plan. Your current plan already includes these allowances.';
+  const sprint = { planCode: 'PRO', billingInterval: 'SPRINT' };
+  const inDays = (days: number) => new Date(Date.now() + days * 86_400_000);
+
+  const razorpayTestMode = () => {
+    env.RAZORPAY_KEY_ID = 'rzp_test_sprint';
+    env.RAZORPAY_KEY_SECRET = 'secret_sprint';
+    env.ENABLE_LIVE_PAYMENTS = false;
+    env.ENABLE_BILLING_SANDBOX = true;
+    const fetchMock = vi.fn(async () =>
+      Response.json({ id: 'order_sprint_' + randomUUID(), amount: 29900, currency: 'INR' }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  };
+
+  async function userOn(data: Record<string, unknown>) {
+    const user = await makeUser();
+    await api.get('/api/v1/billing/overview').set('Authorization', user.token).expect(200);
+    await db.subscription.update({ where: { userId: user.userId }, data });
+    return user;
+  }
+
+  const checkout = (token: string) =>
+    api
+      .post('/api/v1/billing/checkout')
+      .set('Authorization', token)
+      .send({ provider: 'RAZORPAY', ...sprint });
+
+  it.each([
+    ['Pro monthly', { planCode: 'PRO', billingInterval: 'MONTHLY', currentPeriodEnd: inDays(20) }],
+    ['Pro quarterly', { planCode: 'PRO', billingInterval: 'QUARTERLY', currentPeriodEnd: inDays(60) }],
+    ['Pro+ yearly', { planCode: 'SCALE', billingInterval: 'YEARLY', currentPeriodEnd: inDays(200) }],
+    [
+      'Pro in dunning grace',
+      {
+        planCode: 'PRO',
+        billingInterval: 'MONTHLY',
+        provider: 'RAZORPAY',
+        status: 'PAST_DUE',
+        currentPeriodEnd: inDays(-1),
+        gracePeriodEndsAt: inDays(5),
+      },
+    ],
+  ])('rejects Sprint over %s without charging or scheduling anything', async (_label, data) => {
+    const fetchMock = razorpayTestMode();
+    const { userId, token } = await userOn({
+      ...data,
+      providerSubscriptionId: 'sub_' + randomUUID(),
+    });
+    const before = await db.subscription.findUniqueOrThrow({ where: { userId } });
+
+    for (const response of [
+      await checkout(token),
+      await api
+        .post('/api/v1/billing/change-plan')
+        .set('Authorization', token)
+        .send({ ...sprint, schedule: true }),
+      await api
+        .post('/api/v1/billing/proration-preview')
+        .set('Authorization', token)
+        .send({ targetPlanCode: 'PRO', targetInterval: 'SPRINT' }),
+    ]) {
+      expect(response.status).toBe(409);
+      expect(response.body.error.message).toBe(message);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+    const after = await db.subscription.findUniqueOrThrow({ where: { userId } });
+    expect(after.planCode).toBe(before.planCode);
+    expect(after.billingInterval).toBe(before.billingInterval);
+    expect(after.pendingPlanCode).toBeNull();
+    expect(after.providerSubscriptionId).toBe(before.providerSubscriptionId);
+  });
+
+  it('sells Sprint to a Free account and to one whose paid plan has expired', async () => {
+    razorpayTestMode();
+    const free = await makeUser();
+    expect((await checkout(free.token).expect(200)).body.data.amount).toBe(29900);
+
+    const expired = await userOn({
+      planCode: 'PRO',
+      billingInterval: 'MONTHLY',
+      provider: 'RAZORPAY',
+      currentPeriodEnd: inDays(-1),
+    });
+    expect((await checkout(expired.token).expect(200)).body.data.amount).toBe(29900);
+
+    // The same rule holds before the expiry has been written back to the row.
+    for (const currentPlanCode of [PlanCode.PRO, PlanCode.SCALE]) {
+      const quote = calculateProration({
+        currentPlanCode,
+        targetPlanCode: PlanCode.PRO,
+        currentInterval: 'MONTHLY',
+        targetInterval: 'SPRINT',
+        currentPeriodEnd: inDays(-1),
+      });
+      expect(quote).toMatchObject({ direction: 'UPGRADE', immediate: true, totalDuePaise: 29900 });
+    }
+  });
+});
+
+describe('Plan price reads', () => {
+  it('uses default prices only when the PlanPrice table is missing', async () => {
+    clearPlanPriceCache();
+    const spy = vi
+      .spyOn(db.planPrice, 'findMany')
+      .mockRejectedValue(Object.assign(new Error('missing'), { code: 'P2021' }));
+    expect((await getConfiguredPlans(db)).PRO.monthlyPriceInrPaise).toBe(49900);
+    await getConfiguredPlans(db);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails checkout on any other read error instead of charging the default price', async () => {
+    env.RAZORPAY_KEY_ID = 'rzp_test_read_error';
+    env.RAZORPAY_KEY_SECRET = 'secret_read_error';
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const { token } = await makeUser();
+    clearPlanPriceCache();
+    vi.spyOn(db.planPrice, 'findMany').mockRejectedValue(
+      Object.assign(new Error('connection reset'), { code: 'P1017' }),
+    );
+    await api
+      .post('/api/v1/billing/checkout')
+      .set('Authorization', token)
+      .send({ provider: 'RAZORPAY', planCode: 'PRO', billingInterval: 'MONTHLY' })
+      .expect(500);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('caches for 60 seconds and shows an admin update on the very next read', async () => {
+    const admin = await makeUser('ADMIN');
+    const setPrice = (amountPaise: number) =>
+      api
+        .patch('/api/v1/admin/billing/prices')
+        .set('Authorization', admin.token)
+        .send({ planCode: 'PRO', billingInterval: 'QUARTERLY', amountPaise })
+        .expect(200);
+    await setPrice(139900);
+    clearPlanPriceCache();
+    const spy = vi.spyOn(db.planPrice, 'findMany');
+    const price = async () => (await getConfiguredPlans(db)).PRO.quarterlyPriceInrPaise;
+    expect(await price()).toBe(139900);
+    expect(await price()).toBe(139900);
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    await setPrice(149900);
+    expect(await price()).toBe(149900);
+
+    spy.mockClear();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 61_000);
+    await loadPlanPrices();
+    expect(spy).toHaveBeenCalledTimes(1);
   });
 });

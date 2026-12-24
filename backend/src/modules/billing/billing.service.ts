@@ -31,7 +31,7 @@ import {
   syntheticPaymentOrderId,
 } from './proration.js';
 import { createInvoiceForPayment } from './invoices.js';
-import { parseBillingInterval } from './planPrices.js';
+import { loadPlanPrices, parseBillingInterval } from './planPrices.js';
 
 type Action =
   | {
@@ -42,6 +42,10 @@ type Action =
     }
   | { kind: 'GRANT'; grant: GrantCreditsDto }
   | { kind: 'QUOTA_RESET' };
+
+/** The interval kept when a change names none. Job Sprint exists only on Pro. */
+const carriedInterval = (target: PlanCode, current: BillingIntervalDto): BillingIntervalDto =>
+  current === 'SPRINT' && target !== PlanCode.PRO ? 'MONTHLY' : current;
 
 export async function billing(userId: string, action?: Action) {
   const sandbox = env.NODE_ENV !== 'production' && env.ENABLE_BILLING_SANDBOX;
@@ -61,12 +65,13 @@ export async function billing(userId: string, action?: Action) {
         snapshot.catalog,
       );
   }
+  const prices = await loadPlanPrices();
   return serial(userId, async (tx) => {
     const where = { userId };
     let pref = await initialize(tx, userId);
     let plan = await tx.subscription.findUniqueOrThrow({ where });
     let usage = await tx.usageCredit.findUniqueOrThrow({ where });
-    const catalog = await getConfiguredPlans(tx);
+    const catalog = await getConfiguredPlans(tx, prices);
     assertOwnership(userId, plan);
     assertOwnership(userId, pref);
     assertOwnership(userId, usage);
@@ -85,7 +90,7 @@ export async function billing(userId: string, action?: Action) {
           ? ('MONTHLY' as BillingIntervalDto)
           : action.billingInterval
             ? parseBillingInterval(action.billingInterval)
-            : currentInterval;
+            : carriedInterval(action.planCode, currentInterval);
 
       const quote = calculateProration({
         currentPlanCode: currentCode,
@@ -93,6 +98,8 @@ export async function billing(userId: string, action?: Action) {
         currentInterval,
         targetInterval,
         currentPeriodEnd: plan.currentPeriodEnd,
+        currentGracePeriodEndsAt: plan.gracePeriodEndsAt,
+        currentComplimentary: plan.complimentary,
         priceCatalog: catalog,
       });
       const shouldScheduleDowngrade =
@@ -364,12 +371,13 @@ export async function getProrationPreview(
   targetPlanCode: PlanCode,
   targetInterval?: BillingIntervalDto,
 ) {
+  const prices = await loadPlanPrices();
   return serial(userId, async (tx) => {
     const pref = await initialize(tx, userId);
     assertOwnership(userId, pref);
     const plan = await tx.subscription.findUniqueOrThrow({ where: { userId } });
     assertOwnership(userId, plan);
-    const catalog = await getConfiguredPlans(tx);
+    const catalog = await getConfiguredPlans(tx, prices);
     const currentCode =
       plan.planCode === PlanCode.SCALE
         ? PlanCode.SCALE
@@ -382,7 +390,7 @@ export async function getProrationPreview(
         ? 'MONTHLY'
         : targetInterval
           ? parseBillingInterval(targetInterval)
-          : currentInterval
+          : carriedInterval(targetPlanCode, currentInterval)
     ) as BillingIntervalDto;
     return calculateProration({
       currentPlanCode: currentCode,
@@ -390,6 +398,8 @@ export async function getProrationPreview(
       currentInterval,
       targetInterval: resolvedTargetInterval,
       currentPeriodEnd: plan.currentPeriodEnd,
+      currentGracePeriodEndsAt: plan.gracePeriodEndsAt,
+      currentComplimentary: plan.complimentary,
       priceCatalog: catalog,
     });
   });

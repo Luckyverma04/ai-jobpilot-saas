@@ -101,6 +101,61 @@ describe('Phase 34A Billing & Upgrade Prompt UI', () => {
     expect(document.body.textContent).not.toMatch(/applications per day|auto[- ]?apply/i);
   });
 
+  it('disables Job Sprint and explains why while a recurring plan is running', async () => {
+    setSignedIn(UserRole.USER);
+    const now = new Date().toISOString();
+    const end = new Date(Date.now() + 20 * 86_400_000).toISOString();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => ({
+        status: 200,
+        json: async () => ({
+          success: true,
+          data: url.endsWith('/billing/overview')
+            ? {
+                sandbox: false,
+                providers: {
+                  razorpayEnabled: true,
+                  stripeEnabled: false,
+                  livePaymentsEnabled: false,
+                },
+                availablePlans: Object.values(BASE_PLAN_CATALOG),
+                creditPacks: Object.values(DEFAULT_CREDIT_PACKS),
+                recentCreditEvents: [],
+                subscription: {
+                  planCode: 'PRO',
+                  status: 'ACTIVE',
+                  billingInterval: 'MONTHLY',
+                  currentPeriodEnd: end,
+                },
+                usage: {
+                  aiCreditsRemaining: 100,
+                  dailyApplicationsUsed: 0,
+                  dailyResetAt: now,
+                  maxApplicationsPerDay: 10,
+                  monthlyUsed: 0,
+                  bonusRemaining: 0,
+                },
+              }
+            : [],
+        }),
+      })),
+    );
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <BillingPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(
+      await screen.findByText(/Job Sprint is for accounts without an active plan/),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Buy Job Sprint (Razorpay INR)' })).toBeDisabled();
+  });
+
   it('shows inline What Pro would unlock card once per limit per day and closes with Close', async () => {
     setSignedIn(UserRole.USER);
     const err1 = Object.assign(new Error('Daily quick search limit reached (3/3).'), {

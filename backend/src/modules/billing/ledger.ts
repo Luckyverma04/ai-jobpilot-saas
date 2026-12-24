@@ -14,7 +14,13 @@ import { getPrismaClient } from '../../config/prisma.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { AppError } from '../../utils/AppError.js';
 import { db, lock } from '../auth/session.js';
-import { applyPriceRowsToTier, parseBillingInterval, readPlanPricesSafe } from './planPrices.js';
+import {
+  applyPriceRowsToTier,
+  loadPlanPrices,
+  parseBillingInterval,
+  peekPlanPrices,
+  type StoredPlanPriceRow,
+} from './planPrices.js';
 import {
   clampTrialToBonusInTx,
   consumeTrialPortionInTx,
@@ -110,11 +116,16 @@ export async function getConfiguredPlanAllowances(
 
 export async function getConfiguredPlans(
   client?: Prisma.TransactionClient | ReturnType<typeof getPrismaClient>,
+  prices?: StoredPlanPriceRow[],
 ): Promise<Record<PlanCode, PlanTierDto>> {
   const dbClient = client ?? getPrismaClient();
   // Sequential inside a transaction so SAVEPOINT / RELEASE SAVEPOINT never interleave on one connection.
   const allowances = await getConfiguredPlanAllowances(dbClient);
-  const priceRows = dbClient ? await readPlanPricesSafe(dbClient) : [];
+  // Inside a transaction, never wait for a second pooled connection (deadlock with a small pool).
+  // Entitlement checks do not use prices; callers that quote a price load them first and pass them in.
+  const inTransaction =
+    !!dbClient && typeof (dbClient as { $transaction?: unknown }).$transaction !== 'function';
+  const priceRows = prices ?? (inTransaction ? peekPlanPrices() : await loadPlanPrices());
   const build = (code: PlanCode) =>
     applyPriceRowsToTier(
       {
