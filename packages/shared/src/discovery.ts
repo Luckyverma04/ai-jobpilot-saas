@@ -239,7 +239,16 @@ const flag = z
   .union([z.boolean(), z.enum(['true', 'false']).transform((v) => v === 'true')])
   .default(false);
 const term = z.string().trim().min(1).max(160).optional();
-export const JobSearchQuerySchema = z
+/** Rejects an inverted CTC range; shared by job search, saved searches and the match feed. */
+export function validCtcRange(v: { ctcMinLpa?: number; ctcMaxLpa?: number }) {
+  return v.ctcMinLpa == null || v.ctcMaxLpa == null || v.ctcMinLpa <= v.ctcMaxLpa;
+}
+export const ctcRangeError = {
+  path: ['ctcMaxLpa'],
+  message: 'Maximum CTC must be at least the minimum CTC',
+};
+/** Unrefined shape: Zod cannot `.omit()` a refined object, so derive variants from this. */
+export const JobSearchQueryFields = z
   .object({
     page: z.coerce.number().int().min(1).max(100000).default(1),
     limit: z.coerce.number().int().min(1).max(50).default(12),
@@ -272,6 +281,7 @@ export const JobSearchQuerySchema = z
     sort: z.enum(JobSortOption).default(JobSortOption.RELEVANCE),
   })
   .strict();
+export const JobSearchQuerySchema = JobSearchQueryFields.refine(validCtcRange, ctcRangeError);
 export type JobSearchQuery = z.infer<typeof JobSearchQuerySchema>;
 export const JobPageSchema = z
   .object({ items: z.array(JobListingSchema), total: count, page: count, limit: count })

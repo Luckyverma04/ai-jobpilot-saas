@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { JobSearchQuerySchema } from './discovery.js';
+import { JobSearchQueryFields, ctcRangeError, validCtcRange } from './discovery.js';
 
 const id = z.string().uuid();
 const time = z.string().datetime();
@@ -23,7 +23,10 @@ export type HiddenCompanyDto = z.infer<typeof HiddenCompanySchema>;
 export const maxHiddenCompanies = 200;
 
 // Saved searches reuse the job search filters; pagination is never persisted.
-export const SavedSearchQuerySchema = JobSearchQuerySchema.omit({ page: true, limit: true });
+export const SavedSearchQuerySchema = JobSearchQueryFields.omit({ page: true, limit: true }).refine(
+  validCtcRange,
+  ctcRangeError,
+);
 export type SavedSearchQuery = z.infer<typeof SavedSearchQuerySchema>;
 export const SavedSearchFrequencies = ['NONE', 'DAILY', 'WEEKLY'] as const;
 export const maxSavedSearches = 10;

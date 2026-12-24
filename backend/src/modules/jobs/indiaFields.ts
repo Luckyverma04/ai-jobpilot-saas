@@ -198,7 +198,7 @@ export function extractNoticePeriodDays(input: IndiaFieldsInput | string): numbe
 
   // Days in notice / joining context: "notice period up to 30 days", "30 days notice", "joining within 15 days"
   const dayPatterns = [
-    /\b(?:notice(?:\s+period)?|join(?:ing)?(?:\s+within|\s+in)?|availability)\s*(?:of|is|:|-|up\s*to|upto|under|within|less\s+than|max(?:imum)?|<=|≤)?\s*(?:\d+\s*(?:-|–|—|to)\s*)?(\d{1,3})\s*days?\b/gi,
+    /\b(?:notice(?:\s+period)?|join(?:ing)?(?:\s+within|\s+in)?|availability)\s*(?:of|is|:|-|up\s*to|upto|under|within|less\s+than|max(?:imum)?|<=|≤)?\s*(?:\d+\s*(?:-|–|—|to)\s*)?(\d{1,3})\s*days?\b(?!\s*(?:a|per|in\s+a|\/)\s*week\b)/gi,
     /\b(\d{1,3})\s*days?\s*(?:or\s+less\s+)?(?:notice(?:\s+period)?|joining(?:\s+time)?)\b/gi,
   ];
   for (const re of dayPatterns) {
@@ -222,7 +222,7 @@ export function extractNoticePeriodDays(input: IndiaFieldsInput | string): numbe
 
   // Weeks phrasing: "joining within 2 weeks" -> 14, "2 weeks notice" -> 14
   const weekPatterns = [
-    /\b(?:notice(?:\s+period)?|join(?:ing)?(?:\s+within|\s+in)?|availability)\s*(?:of|is|:|-|up\s*to|upto|under|within|less\s+than|max(?:imum)?|<=|≤)?\s*(?:\d+\s*(?:-|–|—|to)\s*)?(\d{1,2})\s*weeks?\b/gi,
+    /\b(?:notice(?:\s+period)?|join(?:ing)?(?:\s+within|\s+in)?|availability)\s*(?:of|is|:|-|up\s*to|upto|under|within|less\s+than|max(?:imum)?|<=|≤)?\s*(?:\d+\s*(?:-|–|—|to)\s*)?(\d{1,2})\s*weeks?\b(?!\s*(?:a|per|in\s+a|\/)\s*month\b)/gi,
     /\b(\d{1,2})\s*weeks?\s*(?:notice(?:\s+period)?)\b/gi,
   ];
   for (const re of weekPatterns) {
