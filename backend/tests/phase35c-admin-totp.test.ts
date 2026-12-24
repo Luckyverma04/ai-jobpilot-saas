@@ -1,6 +1,6 @@
 /** Admin two-factor login: authenticator codes, recovery codes and what stays out of sight. */
 import { randomBytes, randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, onTestFinished } from 'vitest';
 import request from 'supertest';
 import { symbols } from 'pino';
 import type { PrismaClient } from '@prisma/client';
@@ -238,6 +238,31 @@ describe('admin pages', () => {
       required: false,
       verifiedForSession: false,
     });
+  });
+
+  it('asks for the code before an admin shares interview knowledge with everyone', async () => {
+    const prep = [env.ENABLE_INTERVIEW_PREP, env.ENABLE_INTERVIEW_RAG] as const;
+    env.ENABLE_INTERVIEW_PREP = true;
+    env.ENABLE_INTERVIEW_RAG = true;
+    onTestFinished(() => {
+      [env.ENABLE_INTERVIEW_PREP, env.ENABLE_INTERVIEW_RAG] = prep;
+    });
+    const { id, secret } = await enrol();
+    const other = await signIn(id);
+    const shared = {
+      title: 'Shared system design notes',
+      content: 'Notes everyone can read once an admin shares them.',
+      visibility: 'ADMIN_APPROVED_SHARED',
+    };
+    const refused = await other.post('/interview/library/documents', shared).expect(403);
+    expect(refused.body.error.code).toBe('ADMIN_ONLY');
+    // Private notes need no second factor.
+    await other
+      .post('/interview/library/documents', { ...shared, visibility: 'PRIVATE' })
+      .expect(201);
+    await nextCode(id);
+    await other.post('/auth/mfa/verify', { code: codeFor(secret) }).expect(200);
+    await other.post('/interview/library/documents', shared).expect(201);
   });
 
   it('leaves an admin who has not enrolled as before, unless the server requires it', async () => {

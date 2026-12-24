@@ -202,6 +202,17 @@ export async function mfaState(userId: string, family: string | undefined) {
       : null;
   return { enrolled, required: env.ADMIN_TOTP_REQUIRED, verifiedForSession: !!proof };
 }
+/**
+ * Admin rights for actions outside the admin routes (such as sharing interview knowledge with
+ * everyone): the same second-factor rules as requireAdmin, but a refusal means "not admin".
+ */
+export async function hasAdminAccess(req: Request) {
+  const { id, isAdmin: admin } = actor(req);
+  if (admin !== true) return false;
+  const mfa = await mfaState(id, req.sessionFamily);
+  if (mfa.enrolled) return mfa.verifiedForSession;
+  return !mfa.required;
+}
 export const requireAdmin = asyncHandler(async (req, _res, next) => {
   const { id, isAdmin: admin } = actor(req);
   if (admin !== true) throw new AppError(403, 'ADMIN_ONLY', 'Administrator access required');
