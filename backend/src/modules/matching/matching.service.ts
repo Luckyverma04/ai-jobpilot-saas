@@ -12,7 +12,7 @@ import type {
 } from '@jobpilot/shared';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { AppError } from '../../utils/AppError.js';
-import { db, lock } from '../auth/session.js';
+import { db, lock, withReadFallback } from '../auth/session.js';
 import {
   catalog,
   include,
@@ -146,11 +146,13 @@ function dto(
 export async function feed(userId: string, q: MatchFeedQuery) {
   const pref = await preferences(userId);
   const minScore = q.minScore ?? 0;
-  const {ids:slice,total}=await rankedPage(userId,pref.jobTitles,{kind:'matches',query:q});
-  const rows = await db().jobMatch.findMany({
-    where: {userId,job:activeJobs(userId),jobId:{in:slice}},
-    include: join(userId),
-  });
+  const {ids:slice,total}=await rankedPage(userId,pref.jobTitles,{kind:'matches',query:q},{replica:true});
+  const rows = await withReadFallback((client) =>
+    client.jobMatch.findMany({
+      where: {userId,job:activeJobs(userId),jobId:{in:slice}},
+      include: join(userId),
+    }),
+  );
   rows.sort((a, b) => slice.indexOf(a.jobId) - slice.indexOf(b.jobId));
   const context = await presentContext(userId);
   return {

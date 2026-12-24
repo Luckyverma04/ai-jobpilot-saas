@@ -6,7 +6,7 @@ import {
   type JobSearchQuery,
   type MatchFeedQuery,
 } from '@jobpilot/shared';
-import { db } from '../auth/session.js';
+import { db, withReadFallback } from '../auth/session.js';
 import { locationAliases, parseRoleQuery, roleSearchWhere, expandRoleTokens } from './relevance.js';
 import { familyTag, indexedFields } from './priority.js';
 import { deadlineFields } from './deadline.js';
@@ -180,7 +180,14 @@ type Mode =
   | { kind: 'jobs'; query: JobSearchQuery; preferences?: JobPreferenceDto; since?: Date; until?: Date }
   | { kind: 'matches'; query: MatchFeedQuery }
   | { kind: 'candidates'; roleQuery?: string; place?: string };
-export async function rankedPage(userId: string, roles: string[], mode: Mode) {
+// `replica` is only for staleness-tolerant list requests: it moves the ranked SELECT (and its count)
+// to the read database. Indexing writes and every other lookup stay on the primary.
+export async function rankedPage(
+  userId: string,
+  roles: string[],
+  mode: Mode,
+  { replica = false } = {},
+) {
   // Index one batch of new listings, then answer with what is ready. Unindexed rows are left out
   // by the searchRank filter below and appear once a later request or daily maintenance indexes
   // them, so a large backlog never turns the job list into an error.
@@ -290,15 +297,17 @@ export async function rankedPage(userId: string, roles: string[], mode: Mode) {
   const from = sql`FROM "Job" j ${join} WHERE ${Prisma.join(filters, ' AND ')}`;
   const limit = q?.limit ?? 500;
   const offset = ((q?.page ?? 1) - 1) * limit;
-  const client = db();
-  const rows = await client.$queryRaw<
-    { id: string; total: bigint }[]
-  >`SELECT j.id, ${q ? sql`count(*) OVER()` : sql`0`} AS total ${from}
+  const select = async (client: ReturnType<typeof db>) => {
+    const rows = await client.$queryRaw<
+      { id: string; total: bigint }[]
+    >`SELECT j.id, ${q ? sql`count(*) OVER()` : sql`0`} AS total ${from}
  ORDER BY ${Prisma.join(order)} LIMIT ${limit} OFFSET ${offset}`;
-  const total =
-    rows[0]?.total ??
-    (offset ? (await client.$queryRaw<{ n: bigint }[]>`SELECT count(*) n ${from}`)[0]?.n : 0);
-  return { ids: rows.map((r) => r.id), total: Number(total ?? 0) };
+    const total =
+      rows[0]?.total ??
+      (offset ? (await client.$queryRaw<{ n: bigint }[]>`SELECT count(*) n ${from}`)[0]?.n : 0);
+    return { ids: rows.map((r) => r.id), total: Number(total ?? 0) };
+  };
+  return replica ? withReadFallback(select) : select(db());
 }
 export async function candidateIds(
   userId: string,

@@ -69,6 +69,8 @@ export default defineConfig({
       S3_ENDPOINT: '',
       DATABASE_URL: '',
       DIRECT_URL: '',
+      DATABASE_READ_URL: '',
+      WORKER_QUEUES: '',
       APP_NAME: 'AI JobPilot API',
       CORS_ORIGIN: 'http://localhost:5173',
     },

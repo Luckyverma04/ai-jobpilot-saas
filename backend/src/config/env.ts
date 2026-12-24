@@ -1,5 +1,6 @@
 import dotenv from 'dotenv';
 import { z } from 'zod';
+import { QueueName } from '@jobpilot/shared';
 
 if (process.env.NODE_ENV !== 'test') dotenv.config();
 
@@ -31,6 +32,27 @@ const optionalString = z
   .trim()
   .optional()
   .transform((val) => (val === '' ? undefined : val));
+
+// Which queues a worker process consumes. Empty or unset means all of them.
+const queueList = z
+  .string()
+  .optional()
+  .transform((raw) => [
+    ...new Set(
+      (raw ?? '')
+        .split(',')
+        .map((name) => name.trim())
+        .filter(Boolean),
+    ),
+  ])
+  .pipe(
+    z.array(
+      z.enum(QueueName, {
+        error: (issue) =>
+          `Unknown queue name "${String(issue.input)}". Use: ${Object.values(QueueName).join(', ')}`,
+      }),
+    ),
+  );
 
 const boolFlag = (defaultValue: 'true' | 'false') =>
   z
@@ -225,6 +247,7 @@ const envSchema = z
     }),
     ENABLE_MAINTENANCE_CRON: boolFlag('false'),
     ENABLE_JOB_SYNC_WORKER: boolFlag('false'),
+    WORKER_QUEUES: queueList,
     JOB_SYNC_INTERVAL_MINUTES: intFlag(1, 10080, 60),
     DIGEST_MAX_EMAILS_PER_RUN: intFlag(1, 500, 50),
     DIGEST_MAX_EMAILS_PER_DAY: intFlag(1, 5000, 250),
@@ -400,6 +423,8 @@ const envSchema = z
     OPENAI_DAILY_BUDGET: intFlag(0, 100000, 0),
     DATABASE_URL: optionalPostgresUrl,
     DIRECT_URL: optionalPostgresUrl,
+    // Optional read replica for job lists and matches. Empty means DATABASE_URL.
+    DATABASE_READ_URL: optionalPostgresUrl,
   })
   .superRefine((data, ctx) => {
     if (
