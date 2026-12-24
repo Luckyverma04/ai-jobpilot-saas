@@ -5,13 +5,15 @@ import {
   ArrowRight,
   BadgeCheck,
   Compass,
+  FileCheck2,
   FileSearch,
-  MapPinned,
+  Globe2,
   MessagesSquare,
   Search,
+  ShieldAlert,
   Sparkles,
 } from 'lucide-react';
-import { INR_AMOUNTS_PAISE } from '@jobpilot/shared';
+import { BASE_PLAN_CATALOG, INR_AMOUNTS_PAISE, TRIAL_CREDITS } from '@jobpilot/shared';
 import { Brand } from '@/components/Brand';
 import { LegalLinks } from '@/components/LegalLinks';
 import { Button } from '@/components/ui/button';
@@ -21,7 +23,7 @@ import { SceneArt } from '@/components/layout/PageBackground';
 import { sample } from '@/demo/fixtures';
 import { cn } from '@/utils/cn';
 
-const guides = [
+const guides: ReadonlyArray<readonly [string, string]> = [
   [
     'Where do I start?',
     'Complete your profile, upload your resume and set your job preferences. Open Jobs to run your first search.',
@@ -44,15 +46,68 @@ const guides = [
   ],
 ];
 
+export type FaqItem = { q: string; a: string };
+
+export const FAQ: readonly FaqItem[] = [
+  {
+    q: 'What is free?',
+    // source: packages/shared/src/billing.ts (BASE_PLAN_CATALOG.FREE) & frontend/src/pages/legal/TermsPage.tsx (Payments)
+    a: `The Free plan includes job browsing, plan-based match runs (${BASE_PLAN_CATALOG.FREE.quickSearchesPerDay} quick searches and ${BASE_PLAN_CATALOG.FREE.matchRunsPerDay} match runs per day, up to ${BASE_PLAN_CATALOG.FREE.maxJobsPerMatchRun} jobs per run), ${BASE_PLAN_CATALOG.FREE.maxResumes} stored CV, up to ${BASE_PLAN_CATALOG.FREE.maxSavedJobs} saved jobs and ${BASE_PLAN_CATALOG.FREE.monthlyAiCredits} monthly AI credits. Pro and Scale tiers are shown as a preview; live payments are not enabled.`,
+  },
+  {
+    q: 'Where do the jobs come from?',
+    // source: backend/src/modules/job-sources/connectors.ts & frontend/src/pages/JobsPage.tsx
+    a: 'Listings are fetched from supported public job APIs and public company career boards (for example Greenhouse, Lever, Ashby and Remotive). Every job card names its source, and Apply opens the original external listing.',
+  },
+  {
+    q: 'Does JobPilot apply for me?',
+    // source: frontend/src/pages/legal/TermsPage.tsx ("The service") & backend/src/modules/automation/killSwitch.ts
+    a: 'No. JobPilot does not apply for you — automatic applying is off, and you decide whether to submit on the employer’s original page.',
+  },
+  {
+    q: 'How is the match score worked out?',
+    // source: packages/shared/src/matching.ts (ScoreBreakdownSchema) & backend/src/modules/matching/engine.ts
+    a: 'Built-in matching scores six dimensions from your CV and preferences: skills, role title fit, experience level, location, salary alignment and listing recency. Optional AI evidence review only runs if you grant AI consent and an approved provider is configured.',
+  },
+  {
+    q: 'What happens to my CV with AI?',
+    // source: frontend/src/components/privacy/AiPrivacySettings.tsx
+    a: 'Your CV, profile and derived skills count as personal data. Free-tier AI services are never used for personal data; it is sent only to an administrator-approved provider with recorded data-handling terms while your AI consent switch in Settings is on, with contact details stripped first, but the rest can still identify you. You can withdraw consent at any time. Without consent, features use built-in rules.',
+  },
+  {
+    q: 'How do I download or delete my data?',
+    // source: frontend/src/pages/legal/PrivacyPage.tsx ("Your choices and rights") & frontend/src/pages/ProfilePage.tsx
+    a: 'Open Settings to use “Download my data” for a JSON export of your account records, or “Delete account” to erase your personal data and uploaded files. Billing and audit records are kept.',
+  },
+  {
+    q: 'Is it for India?',
+    // source: packages/shared/src/billing.ts (INR_AMOUNTS_PAISE) & backend/src/modules/jobs/priority.ts (ranking()) & backend/src/modules/matching/engine.ts (location preference)
+    a: 'Yes. Plan prices are shown in INR, job search ranks roles in Indian cities higher, and remote roles open to India are tagged. You can also set India or Indian cities as your location preference.',
+  },
+  {
+    q: 'What are trial credits?',
+    // source: packages/shared/src/billing.ts (TRIAL_CREDITS) & backend/src/modules/billing/ledger.ts
+    a: `New accounts get ${TRIAL_CREDITS.amount} trial AI credits when they verify their email (accounts that existed before this launch are not eligible). They can be spent on AI actions such as CV tailoring, match reviews and interview practice, which need your AI consent. Unused trial credits expire ${TRIAL_CREDITS.days} days after they are granted.`,
+  },
+  {
+    q: 'Is JobPilot still in early access?',
+    // source: frontend/src/pages/legal/TermsPage.tsx (The service, Payments) & frontend/src/pages/legal/ContactPage.tsx
+    a: 'Yes. JobPilot is in early access, so features and allowances may change. Paid plans are only a preview and no payment is collected. Use the Contact page to reach us.',
+  },
+];
+
 function Answers({ search = false }) {
   const [term, setTerm] = useState('');
-  const results = guides.filter((pair) =>
+  const allEntries: ReadonlyArray<readonly [string, string]> = search
+    ? [...guides, ...FAQ.map((item) => [item.q, item.a] as const)]
+    : FAQ.map((item) => [item.q, item.a] as const);
+  const results = allEntries.filter((pair) =>
     pair.join(' ').toLowerCase().includes(term.trim().toLowerCase()),
   );
   return (
-    <section className="mx-auto max-w-3xl">
+    <section id="faq" className="mx-auto max-w-3xl">
       <h2 className="font-display text-3xl font-bold sm:text-4xl">
-        {search ? 'Search the guides' : 'Common questions'}
+        {search ? 'Search the guides' : 'Frequently asked questions'}
       </h2>
       {search && (
         <label className="mt-6 block text-sm font-medium">
@@ -164,7 +219,7 @@ function HeroPreview() {
             <p className="font-display text-xl font-bold">Frontend developer</p>
           </div>
           <div className="fd-ring h-20 w-20" data-tone="strong" style={{ ['--value' as string]: 86 }}>
-            <span className="font-display text-xl font-bold">86%</span>
+            <span className="font-display text-sm font-bold">Strong</span>
           </div>
         </div>
         <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-runway/12 px-2.5 py-1 text-xs font-semibold text-runway ring-1 ring-runway/30">
@@ -198,7 +253,7 @@ function HeroPreview() {
         <p className="flex items-center gap-2 text-sm font-semibold">
           <FileSearch className="h-4 w-4 text-primary" aria-hidden="true" /> Resume evidence
         </p>
-        <p className="mt-2 text-sm text-muted-foreground">“Built an accessible search form used by 40k people.”</p>
+        <p className="mt-2 text-sm text-muted-foreground">“Built an accessible job-search form in React and TypeScript.”</p>
       </div>
       <div className="fd-float-slow fd-glass absolute -right-3 -top-8 hidden rounded-2xl px-4 py-3 shadow-[var(--lift-shadow)] sm:block lg:-right-10">
         <p className="flex items-center gap-2 text-sm font-semibold">
@@ -217,31 +272,53 @@ function HeroPreview() {
   );
 }
 
+const HOW_STEPS = [
+  {
+    title: 'Upload your CV',
+    detail: 'Add a PDF or DOCX resume to extract your skills and work history.',
+  },
+  {
+    title: 'Set target roles and city',
+    detail: 'Pick your target titles, preferred cities, remote choice and experience level.',
+  },
+  {
+    title: 'See your matches, then tailor and prepare',
+    detail: 'Review ranked matches, tailor your CV to a job, and practise relevant questions.',
+  },
+] as const;
+
 const FEATURES = [
   {
     icon: Compass,
-    title: 'Job matching',
-    detail: 'Compare requirements against the skills in your resume, and see the gaps before you apply.',
+    title: 'Matches with skill evidence',
+    detail: 'Compare job requirements against your CV to see which skills you can prove and which gaps to close.',
     span: 'lg:col-span-2',
   },
   {
-    icon: FileSearch,
-    title: 'Resume intelligence',
-    detail: 'Trace each skill back to evidence from your work.',
+    icon: Globe2,
+    title: 'Source shown on every job',
+    detail: 'Every listing names the public job API or company board it came from and opens the original post.',
+    span: '',
+  },
+  {
+    icon: FileCheck2,
+    title: 'Tailor your CV for each job',
+    detail: 'Check missing keywords and refine resume bullets grounded in your real experience.',
     span: '',
   },
   {
     icon: MessagesSquare,
-    title: 'Interview prep',
-    detail: 'Rehearse questions tied to a specific role.',
-    span: '',
-  },
-  {
-    icon: MapPinned,
-    title: 'Career agent',
-    detail: 'Plan your next step across jobs and applications.',
+    title: 'Practise for a specific job',
+    detail: 'Rehearse role-specific questions and structured mock turns tied to your CV and projects.',
     span: 'lg:col-span-2',
   },
+] as const;
+
+const NON_FEATURES = [
+  'It never applies for you: automatic applying is off, and you submit each application yourself on the employer’s site.',
+  'No guarantee of interviews, callbacks or job offers.',
+  'No free-tier AI on your personal data; AI on your CV or answers runs only with your explicit consent.',
+  'Payments are not live yet — plans shown below are a preview and no money is collected.',
 ] as const;
 
 function Cover() {
@@ -259,8 +336,8 @@ function Cover() {
             Make your case.
           </h1>
           <p className="mt-6 max-w-[46ch] text-lg leading-relaxed text-muted-foreground">
-            Compare openings with your resume, see which skills you can prove and rehearse the
-            questions that matter.
+            JobPilot compares roles with your CV, shows the skills you can prove and the ones
+            you’re missing, then helps you tailor your CV and prepare.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Button asChild size="lg" variant="ai" className="h-12 rounded-2xl px-6 text-base">
@@ -272,7 +349,10 @@ function Cover() {
               <Link to="/demo">Explore demo</Link>
             </Button>
           </div>
-          <p className="mt-5 text-sm text-muted-foreground">Free plan, no card needed.</p>
+          <p className="mt-5 text-sm text-muted-foreground">
+            Free plan, no card needed. Verified new accounts get {TRIAL_CREDITS.amount} trial AI
+            credits for {TRIAL_CREDITS.days} days.
+          </p>
         </div>
         <HeroPreview />
       </section>
@@ -290,18 +370,22 @@ function Cover() {
           >
             <path d="M 8 5 C 30 0, 40 10, 50 5 S 75 0, 92 5" fill="none" stroke="var(--primary)" strokeOpacity=".4" strokeDasharray="0.6 1.6" vectorEffect="non-scaling-stroke" strokeWidth="1.5" className="fd-route" />
           </svg>
-          {['Upload your resume', 'Compare job matches', 'Practice your interview'].map((s, i) => (
-            <li key={s} className="relative">
+          {HOW_STEPS.map(({ title, detail }, i) => (
+            <li key={title} className="relative">
               <span className="relative z-10 grid h-12 w-12 place-items-center rounded-2xl bg-card font-display text-lg font-bold text-primary shadow-[var(--panel-shadow)] ring-1 ring-border">
                 {i + 1}
               </span>
-              <p className="mt-4 font-display text-xl font-semibold">{s}</p>
+              <p className="mt-4 font-display text-xl font-semibold">{title}</p>
+              <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{detail}</p>
             </li>
           ))}
         </ol>
       </section>
 
-      <section aria-label="Features" className="grid gap-4 lg:grid-cols-3">
+      <section aria-labelledby="features-title" className="grid gap-4 lg:grid-cols-3">
+        <h2 id="features-title" className="sr-only">
+          Features
+        </h2>
         {FEATURES.map(({ icon: Icon, title, detail, span }) => (
           <article key={title} className={cn('fd-surface fd-lift relative overflow-hidden p-6 sm:p-7', span)}>
             <span className="fd-icon-tile grid h-11 w-11 place-items-center rounded-xl">
@@ -313,32 +397,91 @@ function Cover() {
         ))}
       </section>
 
+      <section
+        aria-labelledby="does-not-do"
+        className="fd-surface rounded-3xl border border-border p-6 sm:p-8"
+      >
+        <div className="flex items-center gap-3">
+          <span className="fd-icon-tile grid h-10 w-10 place-items-center rounded-xl">
+            <ShieldAlert className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <h2 id="does-not-do" className="font-display text-2xl font-bold sm:text-3xl">
+            What JobPilot does not do
+          </h2>
+        </div>
+        <ul className="mt-5 grid gap-3 sm:grid-cols-2">
+          {NON_FEATURES.map((item) => (
+            <li
+              key={item}
+              className="rounded-xl border border-border bg-background/60 px-4 py-3 text-sm leading-relaxed text-muted-foreground"
+            >
+              {item}
+            </li>
+          ))}
+        </ul>
+      </section>
+
       <section id="pricing" aria-labelledby="pricing-title">
         <h2 id="pricing-title" className="font-display text-3xl font-bold sm:text-4xl">
           Monthly plans
         </h2>
         <p className="mt-2 text-muted-foreground">Preview only. Live payments are disabled.</p>
         <div className="mt-8 grid gap-4 md:grid-cols-3">
-          {(['FREE', 'PRO', 'SCALE'] as const).map((plan) => (
-            <article
-              key={plan}
-              className={cn(
-                'fd-surface p-6 sm:p-7',
-                plan === 'PRO' && 'fd-beam md:-translate-y-2',
-              )}
-            >
-              <span className="text-sm font-semibold text-primary">
-                {plan.charAt(0) + plan.slice(1).toLowerCase()}
-              </span>
-              <h3 className="mt-3 font-display text-3xl font-bold">
-                ₹{(plan === 'FREE' ? 0 : INR_AMOUNTS_PAISE[plan] / 100).toLocaleString('en-IN')} /
-                month
-              </h3>
-            </article>
-          ))}
+          {(['FREE', 'PRO', 'SCALE'] as const).map((planKey) => {
+            const tier = BASE_PLAN_CATALOG[planKey];
+            const inrMonthly = planKey === 'FREE' ? 0 : INR_AMOUNTS_PAISE[planKey] / 100;
+            return (
+              <article
+                key={planKey}
+                className={cn(
+                  'fd-surface flex flex-col p-6 sm:p-7',
+                  planKey === 'PRO' && 'fd-beam md:-translate-y-2',
+                )}
+              >
+                <h3>
+                  <span className="block text-sm font-semibold text-primary">{tier.name}</span>{' '}
+                  <span className="mt-1 block font-display text-3xl font-bold">
+                    ₹{inrMonthly.toLocaleString('en-IN')} / month
+                  </span>
+                </h3>
+                <p className="mt-2 text-sm text-muted-foreground">{tier.tagline}</p>
+                <ul className="mt-5 space-y-2 text-sm text-muted-foreground">
+                  {tier.features.map((feat) => (
+                    <li key={feat} className="flex items-start gap-2">
+                      <BadgeCheck className="mt-0.5 h-4 w-4 shrink-0 text-runway" aria-hidden="true" />
+                      <span>{feat}</span>
+                    </li>
+                  ))}
+                </ul>
+              </article>
+            );
+          })}
         </div>
       </section>
+
       <Answers />
+
+      <section
+        aria-labelledby="closing-cta"
+        className="fd-surface rounded-3xl border border-border p-6 text-center sm:p-10"
+      >
+        <h2 id="closing-cta" className="font-display text-3xl font-bold sm:text-4xl">
+          Ready to check your fit?
+        </h2>
+        <p className="mx-auto mt-3 max-w-[52ch] text-muted-foreground">
+          Upload your CV to see job matches with skill evidence, or try the read-only demo first.
+        </p>
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          <Button asChild size="lg" variant="ai" className="h-12 rounded-2xl px-6 text-base">
+            <AuthLink to="/signup">
+              Get started free <ArrowRight size={18} />
+            </AuthLink>
+          </Button>
+          <Button asChild variant="outline" size="lg" className="h-12 rounded-2xl px-6 text-base">
+            <Link to="/demo">Explore demo</Link>
+          </Button>
+        </div>
+      </section>
     </>
   );
 }

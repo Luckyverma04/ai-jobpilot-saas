@@ -35,6 +35,7 @@ export const INR_YEARLY_PAISE: Record<'PRO' | 'SCALE', number> = {
 };
 
 export const YEARLY_DISCOUNT_LABEL = '2 months free';
+export const TRIAL_CREDITS = { amount: 15, days: 7 } as const;
 
 export const PlanEntitlementsSchema = z.strictObject({
   quickSearchesPerDay: count.min(1).max(1000),
