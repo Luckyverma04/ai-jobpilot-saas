@@ -107,12 +107,15 @@ model User {
   experience      Experience[]
   emailVerifiedAt DateTime?
   deletedAt       DateTime?
+  lastSeenAt      DateTime?           @ignore
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
 
   profile UserProfile?
 
   @@index([deletedAt])
+  @@index([createdAt])
+  @@index([lastSeenAt])
   aiConsent        UserAiConsent?
   termsAcceptance  UserTermsAcceptance?
   loginThrottle    LoginThrottle?
@@ -120,6 +123,7 @@ model User {
   trialCreditGrant TrialCreditGrant?
   trialCreditHolds TrialCreditHold[]
   planPricesUpdated PlanPrice[] @relation("PlanPriceUpdatedBy")
+  outcomeTapTokens OutcomeTapToken[]
 }
 
 model WorkspaceActivity {
@@ -665,7 +669,11 @@ model Application {
   interviewAt        DateTime?
   stageUpdatedAt     DateTime?
   followUpNotifiedAt DateTime?
+  outcomeAskedAt     DateTime?
+  outcomeSource      String?           @db.VarChar(16)
+  outcomeUpdatedAt   DateTime?
   interviewEvents    InterviewEvent[]
+  outcomeTapTokens   OutcomeTapToken[]
 
   @@unique([userId, jobId])
   @@unique([id, userId])
@@ -674,6 +682,7 @@ model Application {
   @@index([userId, interviewAt])
   @@index([jobId])
   @@index([userId, status, createdAt])
+  @@index([userId, status, appliedAt])
   @@index([resumeId, userId])
   @@index([resumeVersionId, resumeId, userId])
 }
@@ -1510,12 +1519,14 @@ model SavedSearch {
 }
 
 model NotificationPreference {
-  userId           String   @id @db.Uuid
-  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  digestEmail      Boolean  @default(true)
-  followUpEmail    Boolean  @default(true)
-  unsubscribeToken String   @unique
-  updatedAt        DateTime @updatedAt
+  userId           String    @id @db.Uuid
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  digestEmail      Boolean   @default(true)
+  followUpEmail    Boolean   @default(true)
+  weeklyEmail      Boolean   @default(true)
+  unsubscribedAt   DateTime?
+  unsubscribeToken String    @unique
+  updatedAt        DateTime  @updatedAt
 }
 
 model DigestDelivery {
@@ -1524,9 +1535,31 @@ model DigestDelivery {
   user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   sentAt   DateTime @default(now())
   jobCount Int      @default(0)
+  kind     String   @default("DAILY") @db.VarChar(16)
+  weekKey  String?  @db.VarChar(16)
 
+  @@unique([userId, kind, weekKey])
   @@index([sentAt])
   @@index([userId])
+  @@index([kind, sentAt])
+}
+
+model OutcomeTapToken {
+  id            String      @id @default(uuid()) @db.Uuid
+  promptGroupId String      @db.Uuid
+  userId        String      @db.Uuid
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  applicationId String      @db.Uuid
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  tokenHash     String      @unique @db.VarChar(64)
+  targetStatus  String      @db.VarChar(24)
+  expiresAt     DateTime
+  usedAt        DateTime?
+  createdAt     DateTime    @default(now())
+
+  @@index([userId, applicationId])
+  @@index([promptGroupId])
+  @@index([expiresAt])
 }
 
 // Phase 23A: Evidence Vault. Code text lives in the knowledge library (sourceType CODE).

@@ -99,6 +99,33 @@ export const FreeLimitsResponseSchema = z.strictObject({
   checkedAt: time,
   meters: z.array(FreeLimitMeterSchema),
 });
+export const AdminRetentionCohortSchema = z.strictObject({
+  weekKey: z.string(),
+  weekStart: z.iso.date(),
+  signups: count,
+  d1Eligible: count,
+  d1Count: count,
+  d1Pct: pct.nullable(),
+  d7Eligible: count,
+  d7Count: count,
+  d7Pct: pct.nullable(),
+  d30Eligible: count,
+  d30Count: count,
+  d30Pct: pct.nullable(),
+});
+export const AdminRetentionReportSchema = z.strictObject({
+  windowDays: z.number().int().positive(),
+  cohorts: z.array(AdminRetentionCohortSchema),
+  totals: z.strictObject({
+    outcomeUpdates: count,
+    dailyEmailsSent: count,
+    weeklyEmailsSent: count,
+    unsubscribes: count,
+  }),
+});
+export type AdminRetentionCohortDto = z.infer<typeof AdminRetentionCohortSchema>;
+export type AdminRetentionReportDto = z.infer<typeof AdminRetentionReportSchema>;
+
 export type AnalyticsQuery = z.infer<typeof AnalyticsQuerySchema>;
 export type DashboardAnalyticsDto = z.infer<typeof DashboardAnalyticsSchema>;
 export type NotificationDto = z.infer<typeof NotificationSchema>;

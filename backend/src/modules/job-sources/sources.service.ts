@@ -32,6 +32,7 @@ import { score } from '../matching/matching.service.js';
 import { drainStorage } from '../../services/storage/cleanup.js';
 import { cleanupOldAnalyticsEvents } from '../analytics/analytics.events.js';
 import { runDigests, type DigestSummary } from '../notifications/digest.js';
+import { runWeeklyProgressEmails, type WeeklySummary } from '../notifications/weekly.js';
 import { promoteDuplicates } from '../jobs/dedupe.js';
 
 const supported = { type: { in: DiscoveryPlatform.options } };
@@ -632,6 +633,9 @@ async function lockedMaintenanceCycle(
       let digests: DigestSummary = { users: 0, emails: 0, notifications: 0, skipped: 0, failed: 0 };
       if (passed()) stoppedEarly = true;
       else digests = await runDigests({ deadline });
+      let weeklyEmails: WeeklySummary = { users: 0, emails: 0, skipped: 0, failed: 0 };
+      if (passed()) stoppedEarly = true;
+      else weeklyEmails = await runWeeklyProgressEmails({ deadline });
       let storage = { removed: 0, failed: 0 };
       if (passed()) stoppedEarly = true;
       else {
@@ -663,6 +667,7 @@ async function lockedMaintenanceCycle(
         indiaBackfill,
         rematch,
         digests,
+        weeklyEmails,
         storage,
         reservations,
         billingMaintenance,

@@ -65,10 +65,14 @@ export function erasureTests(database: () => PrismaClient) {
         data: { userId: id, name: 'Private search', query: { q: 'secret' }, frequency: 'DAILY' },
       });
       await db.notificationPreference.create({
-        data: { userId: id, unsubscribeToken: id.replace(/-/g, '') + id.replace(/-/g, '') },
+        data: {
+          userId: id,
+          unsubscribeToken: id.replace(/-/g, '') + id.replace(/-/g, ''),
+          weeklyEmail: false,
+        },
       });
-      await db.digestDelivery.create({ data: { userId: id, jobCount: 3 } });
-      await db.application.create({
+      await db.digestDelivery.create({ data: { userId: id, jobCount: 3, kind: 'WEEKLY', weekKey: '2026-W52' } });
+      const appRow = await db.application.create({
         data: {
           userId: id,
           jobId: privateJob.id,
@@ -76,6 +80,19 @@ export function erasureTests(database: () => PrismaClient) {
           notes: 'Private tracker notes',
           nextFollowUpAt: new Date(),
           interviewAt: new Date(),
+          outcomeAskedAt: new Date(),
+          outcomeSource: 'MANUAL',
+          outcomeUpdatedAt: new Date(),
+        },
+      });
+      await db.outcomeTapToken.create({
+        data: {
+          promptGroupId: randomUUID(),
+          userId: id,
+          applicationId: appRow.id,
+          tokenHash: randomUUID().replace(/-/g, '') + randomUUID().replace(/-/g, ''),
+          targetStatus: 'INTERVIEW',
+          expiresAt: new Date(Date.now() + 86_400_000),
         },
       });
       const resume = await db.resume.create({
@@ -459,6 +476,7 @@ export function erasureTests(database: () => PrismaClient) {
         db.savedSearch.count(filter),
         db.notificationPreference.count(filter),
         db.digestDelivery.count(filter),
+        db.outcomeTapToken.count(filter),
         db.application.count(filter),
       ]))
         expect(count).toBe(expected);

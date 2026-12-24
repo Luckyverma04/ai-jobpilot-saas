@@ -13,6 +13,11 @@ import { useWatched } from './JobSignals';
 const toggles = [
   ['digestEmail', 'Job digest emails', 'New jobs from your saved searches and closing-soon reminders.'],
   ['followUpEmail', 'Follow-up reminder emails', 'A nudge when an application follow-up date arrives.'],
+  [
+    'weeklyEmail',
+    'Weekly progress summary',
+    'Monday recap of applications sent, top matches, interviews, and follow-ups due.',
+  ],
 ] as const;
 
 /** Email preferences and the hidden-company manager. */

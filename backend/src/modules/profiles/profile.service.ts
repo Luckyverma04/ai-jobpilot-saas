@@ -154,6 +154,7 @@ export async function remove(userId: string) {
       await tx.savedSearch.deleteMany({ where });
       await tx.notificationPreference.deleteMany({ where });
       await tx.digestDelivery.deleteMany({ where });
+      await tx.outcomeTapToken.deleteMany({ where });
       await tx.application.deleteMany({ where });
       await tx.jobMatch.deleteMany({ where });
       await tx.savedJob.deleteMany({ where });

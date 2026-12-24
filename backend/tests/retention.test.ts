@@ -285,14 +285,14 @@ describe('notification preferences and unsubscribe', () => {
   it('reads and updates preferences with a lazily created private token', async () => {
     const a = await user('pref-a');
     const first = await api.get('/api/v1/notifications/preferences').set('Authorization', a.auth).expect(200);
-    expect(first.body.data).toEqual({ digestEmail: true, followUpEmail: true });
+    expect(first.body.data).toEqual({ digestEmail: true, followUpEmail: true, weeklyEmail: true });
     expect(first.body.data.unsubscribeToken).toBeUndefined();
     const row = await db.notificationPreference.findUniqueOrThrow({ where: { userId: a.id } });
     expect(row.unsubscribeToken).toMatch(/^[0-9a-f]{64}$/);
     await api.patch('/api/v1/notifications/preferences').set('Authorization', a.auth).send({ digestEmail: false }).expect(200);
     expect(
       (await api.get('/api/v1/notifications/preferences').set('Authorization', a.auth)).body.data,
-    ).toEqual({ digestEmail: false, followUpEmail: true });
+    ).toEqual({ digestEmail: false, followUpEmail: true, weeklyEmail: true });
     await api.patch('/api/v1/notifications/preferences').set('Authorization', a.auth).send({}).expect(400);
     await api.patch('/api/v1/notifications/preferences').set('Authorization', a.auth).send({ other: true }).expect(400);
     await api.get('/api/v1/notifications/preferences').expect(401);

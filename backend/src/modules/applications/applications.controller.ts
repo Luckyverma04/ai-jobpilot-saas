@@ -18,7 +18,102 @@ import { interviewCalendar } from './calendar.js';
 import { run, logs } from '../automation/automation.service.js';
 import { readShot, validPreview } from '../automation/screenshots.js';
 import { resumeApplicationFromCheckpoint } from '../ai/checkpoints.js';
+import {
+  outcomeLabel,
+  previewOutcomeTap,
+  redeemOutcomeTap,
+  type OutcomeTapAction,
+} from './outcomes.js';
+import { env } from '../../config/env.js';
 const uid = (req: Request) => actor(req).id;
+const tapPage = (body: string) =>
+  '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI JobPilot</title><body style="font-family:system-ui,sans-serif;max-width:34rem;margin:4rem auto;padding:0 1rem">' +
+  body +
+  '</body>';
+const escHtml = (value: string) =>
+  value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const tapTokenFrom = (req: Request) => {
+  const form = (req.body ?? {}) as Record<string, unknown>;
+  const raw = form.ot ?? req.query.ot;
+  return typeof raw === 'string' ? raw : '';
+};
+const noStoreHeaders = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' };
+
+export const outcomeTapPreview = asyncHandler(async (req, res) => {
+  const preview = await previewOutcomeTap(tapTokenFrom(req));
+  if (!preview.valid) {
+    res
+      .status(200)
+      .set(noStoreHeaders)
+      .type('html')
+      .send(
+        tapPage(
+          '<h1>Link expired or already used</h1><p>This one-tap outcome link is invalid, expired, or already used. Open <a href="' +
+            escHtml(env.APP_BASE_URL.replace(/\/$/, '') + '/applications') +
+            '">Applications</a> while signed in to update your tracker.</p>',
+        ),
+      );
+    return;
+  }
+  const label = outcomeLabel(preview.action as OutcomeTapAction);
+  res
+    .status(200)
+    .set(noStoreHeaders)
+    .type('html')
+    .send(
+      tapPage(
+        '<h1>Any update on ' +
+          escHtml(preview.jobTitle) +
+          ' at ' +
+          escHtml(preview.companyName) +
+          '?</h1><p>Confirm updating this application outcome to <strong>' +
+          escHtml(label) +
+          '</strong>. This does not sign you in.</p>' +
+          '<form method="post" action="outcome-tap"><input type="hidden" name="ot" value="' +
+          escHtml(preview.rawToken) +
+          '"><button type="submit">Confirm: ' +
+          escHtml(label) +
+          '</button></form>',
+      ),
+    );
+});
+
+export const outcomeTapSubmit = asyncHandler(async (req, res) => {
+  const result = await redeemOutcomeTap(tapTokenFrom(req));
+  const appsUrl = env.APP_BASE_URL.replace(/\/$/, '') + '/applications';
+  if (!result.updated) {
+    res
+      .status(200)
+      .set(noStoreHeaders)
+      .type('html')
+      .send(
+        tapPage(
+          '<h1>No changes made</h1><p>This outcome link has already been used or expired. Visit <a href="' +
+            escHtml(appsUrl) +
+            '">Applications</a> anytime to update your tracker.</p>',
+        ),
+      );
+    return;
+  }
+  const label = outcomeLabel(result.action);
+  res
+    .status(200)
+    .set(noStoreHeaders)
+    .type('html')
+    .send(
+      tapPage(
+        '<h1>Application updated</h1><p>' +
+          escHtml(result.jobTitle) +
+          ' at ' +
+          escHtml(result.companyName) +
+          ' recorded as <strong>' +
+          escHtml(label) +
+          '</strong>.</p><p><a href="' +
+          escHtml(appsUrl) +
+          '">Open Applications</a></p>',
+      ),
+    );
+});
 const id = (req: Request) => z.string().uuid().parse(req.params.applicationId);
 export const list = endpoint(async (req) =>
   service.list(uid(req), ApplicationListQuerySchema.parse(req.query)),

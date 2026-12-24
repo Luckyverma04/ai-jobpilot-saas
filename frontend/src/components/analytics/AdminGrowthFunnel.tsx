@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AdminAnalyticsFunnelSchema } from '@jobpilot/shared';
+import { AdminAnalyticsFunnelSchema, AdminRetentionReportSchema } from '@jobpilot/shared';
 import { authorized } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -35,6 +35,12 @@ export function AdminGrowthFunnelCard() {
       AdminAnalyticsFunnelSchema.parse(await authorized(`/admin/analytics/funnel?days=${days}`)),
   });
 
+  const retentionQuery = useQuery({
+    queryKey: ['admin', 'analytics', 'retention'],
+    queryFn: async () =>
+      AdminRetentionReportSchema.parse(await authorized('/admin/analytics/retention?weeks=8')),
+  });
+
   const cohortsQuery = useQuery({
     queryKey: ['admin', 'cohorts'],
     queryFn: async () => (await authorized('/cohorts/admin')) as AdminCohortRow[],
@@ -56,6 +62,7 @@ export function AdminGrowthFunnelCard() {
   });
 
   const funnel = funnelQuery.data;
+  const retention = retentionQuery.data;
 
   return (
     <div className="space-y-5">
@@ -223,6 +230,77 @@ export function AdminGrowthFunnelCard() {
           </div>
         )}
       </section>
+      {retention && (
+        <section className="space-y-4 rounded-2xl border border-border bg-card p-5 shadow-sm">
+          <div>
+            <h2 className="text-base font-bold text-foreground">
+              Retention cohorts &amp; email outcomes
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Weekly signup cohort D1/D7/D30 retention and aggregate 30-day delivery/outcome counts
+              (no user identifiers).
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+            <div className="rounded-xl border border-border bg-muted/40 p-3">
+              <span className="text-muted-foreground">Outcome updates (30d)</span>
+              <strong className="mt-1 block text-xl tabular-nums text-foreground">
+                {retention.totals.outcomeUpdates}
+              </strong>
+            </div>
+            <div className="rounded-xl border border-border bg-muted/40 p-3">
+              <span className="text-muted-foreground">Daily digests (30d)</span>
+              <strong className="mt-1 block text-xl tabular-nums text-foreground">
+                {retention.totals.dailyEmailsSent}
+              </strong>
+            </div>
+            <div className="rounded-xl border border-border bg-muted/40 p-3">
+              <span className="text-muted-foreground">Weekly recaps (30d)</span>
+              <strong className="mt-1 block text-xl tabular-nums text-foreground">
+                {retention.totals.weeklyEmailsSent}
+              </strong>
+            </div>
+            <div className="rounded-xl border border-border bg-muted/40 p-3">
+              <span className="text-muted-foreground">Unsubscribes (30d)</span>
+              <strong className="mt-1 block text-xl tabular-nums text-foreground">
+                {retention.totals.unsubscribes}
+              </strong>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-border text-muted-foreground">
+                  <th className="py-2 pr-3">Cohort week</th>
+                  <th className="py-2 pr-3 text-right">Signups</th>
+                  <th className="py-2 pr-3 text-right">D1</th>
+                  <th className="py-2 pr-3 text-right">D7</th>
+                  <th className="py-2 text-right">D30</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {retention.cohorts.map((c) => (
+                  <tr key={c.weekKey}>
+                    <td className="py-2 pr-3 font-mono">
+                      {c.weekKey} ({c.weekStart})
+                    </td>
+                    <td className="py-2 pr-3 text-right tabular-nums">{c.signups}</td>
+                    <td className="py-2 pr-3 text-right tabular-nums">
+                      {c.d1Pct !== null ? `${c.d1Pct}% (${c.d1Count}/${c.d1Eligible})` : '—'}
+                    </td>
+                    <td className="py-2 pr-3 text-right tabular-nums">
+                      {c.d7Pct !== null ? `${c.d7Pct}% (${c.d7Count}/${c.d7Eligible})` : '—'}
+                    </td>
+                    <td className="py-2 text-right tabular-nums">
+                      {c.d30Pct !== null ? `${c.d30Pct}% (${c.d30Count}/${c.d30Eligible})` : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
     </div>
   );
 }

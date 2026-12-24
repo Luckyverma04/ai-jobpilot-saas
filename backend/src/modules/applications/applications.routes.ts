@@ -7,6 +7,8 @@ import { requireAuth, requireVerified, requireAdmin } from '../auth/session.js';
 import { limit } from '../../utils/endpoint.js';
 import * as c from './applications.controller.js';
 export const applicationsRouter = Router();
+applicationsRouter.get('/outcome-tap', limit(60), c.outcomeTapPreview);
+applicationsRouter.post('/outcome-tap', limit(60), c.outcomeTapSubmit);
 applicationsRouter.use(requireAuth);
 applicationsRouter.get('/', c.list);
 applicationsRouter.post('/generate', requireVerified, limit(30), c.generate);

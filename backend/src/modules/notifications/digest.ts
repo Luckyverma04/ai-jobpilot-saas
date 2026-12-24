@@ -6,6 +6,7 @@ import { logger } from '../../config/logger.js';
 import { db, lock } from '../auth/session.js';
 import { sendSystemEmail } from '../auth/mail.js';
 import { search } from '../jobs/jobs.service.js';
+import { createOutcomeTapTokensTx } from '../applications/outcomes.js';
 import { ensurePreference } from './preferences.js';
 
 export type DigestSummary = {
@@ -16,13 +17,17 @@ export type DigestSummary = {
   failed: number;
 };
 const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
 const DUE_AFTER = { DAILY: 23 * HOUR, WEEKLY: (7 * 24 - 1) * HOUR } as const;
 const DEADLINE_WINDOW = 48 * HOUR;
+const OUTCOME_DELAY = 7 * DAY;
 const BATCH = 100;
 const JOBS_PER_SEARCH = 10;
 const WATCHED_PER_DIGEST = 10;
+const MATCHES_PER_DIGEST = 5;
 const FOLLOW_UPS_PER_USER = 10;
 const FOLLOW_UPS_PER_RUN = 200;
+const OUTCOME_PROMPTS_PER_USER = 5;
 const eligible = { emailVerified: true, deletedAt: null, accountStatus: 'ACTIVE' } as const;
 const one = (v: string) => v.replace(/\s+/g, ' ').trim();
 const day = (d: Date) => d.toISOString().slice(0, 10);
@@ -38,7 +43,9 @@ const dueSearchWhere = (now: Date): Prisma.SavedSearchWhereInput => ({
 /** Users with anything pending, oldest work first, excluding users already handled in this run. */
 async function candidates(now: Date, seen: Set<string>) {
   const skip = { notIn: [...seen] };
-  const [searches, followUps, deadlines, watchers] = await Promise.all([
+  const outcomeCutoff = new Date(+now - OUTCOME_DELAY);
+  const recentMatchFloor = new Date(+now - 7 * DAY);
+  const [searches, followUps, deadlines, watchers, outcomeApps, matchedUsers] = await Promise.all([
     db().savedSearch.findMany({
       where: { ...dueSearchWhere(now), userId: skip },
       orderBy: [{ lastRunAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
@@ -72,18 +79,60 @@ async function candidates(now: Date, seen: Set<string>) {
  JOIN "Job" j ON j."companyId"=c.id AND j."createdAt">coalesce(w."lastNotifiedAt",w."createdAt") AND j."createdAt"<=${now}
  WHERE w."userId"<>ALL(${[...seen]}::uuid[]) AND NOT j."isExpired" AND j."duplicateOfId" IS NULL AND j."importedById" IS NULL
  LIMIT ${BATCH}`,
+    db().application.findMany({
+      where: {
+        userId: skip,
+        user: eligible,
+        status: 'SUBMITTED',
+        outcomeAskedAt: null,
+        appliedAt: { not: null },
+        OR: [{ appliedAt: { lte: outcomeCutoff } }, { nextFollowUpAt: { lte: now } }],
+      },
+      orderBy: [{ appliedAt: 'asc' }, { id: 'asc' }],
+      distinct: ['userId'],
+      take: BATCH,
+      select: { userId: true },
+    }),
+    db().jobMatch.findMany({
+      where: {
+        userId: skip,
+        user: eligible,
+        createdAt: { gt: recentMatchFloor, lte: now },
+        score: { gte: 50 },
+        job: {
+          isExpired: false,
+          duplicateOfId: null,
+          AND: [{ OR: [{ riskLevel: null }, { riskLevel: { not: 'HIGH' } }] }],
+        },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      distinct: ['userId'],
+      take: BATCH,
+      select: { userId: true },
+    }),
   ]);
   return [
-    ...new Set([...searches, ...followUps, ...deadlines, ...watchers].map((r) => r.userId)),
+    ...new Set(
+      [...searches, ...followUps, ...deadlines, ...watchers, ...outcomeApps, ...matchedUsers].map(
+        (r) => r.userId,
+      ),
+    ),
   ].slice(0, BATCH);
 }
 
 type Item = { title: string; company: string | null; extra?: string };
+type OutcomePromptItem = {
+  title: string;
+  company: string | null;
+  links: { interview: string; offer: string; rejected: string; noReply: string };
+};
 type Claim = {
   watches: { id: string; lastNotifiedAt: Date | null }[];
   searches: { id: string; lastRunAt: Date | null; lastNotifiedAt: Date | null }[];
   savedJobIds: string[];
   applicationIds: string[];
+  outcomeAppIds: string[];
+  outcomePromptGroupIds: string[];
   notificationIds: string[];
 };
 class Contended extends Error {}
@@ -96,21 +145,46 @@ function compose(
     deadlines: Item[];
     followUps: Item[];
     watched: Item[];
+    topMatches: Item[];
+    outcomes: OutcomePromptItem[];
   },
 ) {
   const line = (i: Item) =>
-    '- ' + one(i.title) + (i.company ? ' · ' + one(i.company) : '') + (i.extra ? ' (' + i.extra + ')' : '');
+    '- ' +
+    one(i.title) +
+    (i.company ? ' · ' + one(i.company) : '') +
+    (i.extra ? ' (' + i.extra + ')' : '');
   const out = ['Here is what changed in your AI JobPilot search.', ''];
+  if (parts.topMatches.length)
+    out.push('Top new matches:', ...parts.topMatches.map(line), '');
   for (const s of parts.searches) out.push('New for "' + one(s.name) + '":', ...s.items.map(line), '');
   if (parts.watched.length) out.push('New at companies you follow:', ...parts.watched.map(line), '');
   if (parts.deadlines.length) out.push('Closing within 48 hours:', ...parts.deadlines.map(line), '');
   if (parts.followUps.length) out.push('Follow-ups due:', ...parts.followUps.map(line), '');
+  if (parts.outcomes.length) {
+    out.push('Quick check-in (one-tap update):');
+    for (const o of parts.outcomes) {
+      const target = one(o.title) + (o.company ? ' at ' + one(o.company) : '');
+      out.push(
+        `Any update on ${target}?`,
+        `  Interview: ${o.links.interview}`,
+        `  Offer: ${o.links.offer}`,
+        `  Rejected: ${o.links.rejected}`,
+        `  No reply yet: ${o.links.noReply}`,
+        '',
+      );
+    }
+  }
   out.push('Open AI JobPilot: ' + link, '', 'Stop these emails: ' + unsubscribe);
-  const jobs = parts.searches.reduce((n, s) => n + s.items.length, 0) + parts.watched.length;
+  const jobs =
+    parts.topMatches.length +
+    parts.searches.reduce((n, s) => n + s.items.length, 0) +
+    parts.watched.length;
   const bits = [
     jobs ? jobs + ' new job' + (jobs === 1 ? '' : 's') : '',
     parts.deadlines.length ? 'closing soon' : '',
     parts.followUps.length ? 'follow-up due' : '',
+    parts.outcomes.length ? 'outcome check-in' : '',
   ].filter(Boolean);
   return { subject: 'AI JobPilot: ' + bits.join(', '), text: out.join('\n') };
 }
@@ -135,6 +209,17 @@ async function release(userId: string, now: Date, claim: Claim) {
       where: { userId, id: { in: claim.applicationIds } },
       data: { followUpNotifiedAt: null },
     });
+    if (claim.outcomeAppIds.length) {
+      await tx.application.updateMany({
+        where: { userId, id: { in: claim.outcomeAppIds }, outcomeAskedAt: now },
+        data: { outcomeAskedAt: null },
+      });
+    }
+    if (claim.outcomePromptGroupIds.length) {
+      await tx.outcomeTapToken.deleteMany({
+        where: { userId, promptGroupId: { in: claim.outcomePromptGroupIds } },
+      });
+    }
     await tx.notification.deleteMany({ where: { userId, id: { in: claim.notificationIds } } });
   });
 }
@@ -151,7 +236,7 @@ export async function runDigests(
   const summary: DigestSummary = { users: 0, emails: 0, notifications: 0, skipped: 0, failed: 0 };
   const stop = () => options.deadline !== undefined && Date.now() >= options.deadline;
   const sentToday = await db().digestDelivery.count({
-    where: { sentAt: { gte: new Date(+now - 24 * HOUR) } },
+    where: { sentAt: { gte: new Date(+now - DAY) } },
   });
   const capped = () =>
     summary.emails >= env.DIGEST_MAX_EMAILS_PER_RUN ||
@@ -196,11 +281,26 @@ async function digestUser(
     select: { email: true },
   });
   if (!user) return 'SKIPPED' as const;
-  const due = await db().savedSearch.findMany({
-    where: { ...dueSearchWhere(now), userId },
-    orderBy: [{ lastRunAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
-    take: 10,
-  });
+
+  const [due, lastDaily, jobPref] = await Promise.all([
+    db().savedSearch.findMany({
+      where: { ...dueSearchWhere(now), userId },
+      orderBy: [{ lastRunAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
+      take: 10,
+    }),
+    db().digestDelivery.findFirst({
+      where: { userId, kind: 'DAILY' },
+      orderBy: [{ sentAt: 'desc' }, { id: 'desc' }],
+      select: { sentAt: true },
+    }),
+    db().jobPreference.findUnique({
+      where: { userId },
+      select: { minMatchScore: true },
+    }),
+  ]);
+  const matchThreshold = jobPref?.minMatchScore ?? 70;
+  const matchSince = lastDaily?.sentAt ?? new Date(0);
+
   const found: { id: string; name: string; items: Item[] }[] = [];
   const jobIds = new Set<string>();
   for (const row of due) {
@@ -221,6 +321,36 @@ async function digestUser(
       });
     if (items.length) found.push({ id: row.id, name: row.name, items });
   }
+
+  // Batched query for canonical top new matches since last daily digest (never N+1).
+  const matchRows = await db().jobMatch.findMany({
+    where: {
+      userId,
+      createdAt: { gt: matchSince, lte: now },
+      score: { gte: matchThreshold },
+      job: {
+        isExpired: false,
+        duplicateOfId: null,
+        AND: [{ OR: [{ riskLevel: null }, { riskLevel: { not: 'HIGH' } }] }],
+        feedback: { none: { userId, kind: 'NOT_INTERESTED' } },
+        applications: { none: { userId } },
+      },
+    },
+    orderBy: [{ score: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
+    take: MATCHES_PER_DIGEST,
+    select: {
+      jobId: true,
+      score: true,
+      job: {
+        select: {
+          title: true,
+          importedCompany: true,
+          company: { select: { name: true } },
+        },
+      },
+    },
+  });
+
   // Followed companies: one batched query for every watch, never one per company or job.
   const watches = await db().companyWatch.findMany({
     where: { userId },
@@ -272,25 +402,50 @@ async function digestUser(
       },
     },
   });
-  const applications = await db().application.findMany({
-    where: { userId, nextFollowUpAt: { lte: now }, followUpNotifiedAt: null },
-    orderBy: [{ nextFollowUpAt: 'asc' }, { id: 'asc' }],
-    take: Math.max(0, Math.min(FOLLOW_UPS_PER_USER, followBudget)),
-    select: {
-      id: true,
-      job: { select: { title: true, importedCompany: true, company: { select: { name: true } } } },
-    },
-  });
+  const outcomeCutoff = new Date(+now - OUTCOME_DELAY);
+  const [applications, outcomeApps] = await Promise.all([
+    db().application.findMany({
+      where: { userId, nextFollowUpAt: { lte: now }, followUpNotifiedAt: null },
+      orderBy: [{ nextFollowUpAt: 'asc' }, { id: 'asc' }],
+      take: Math.max(0, Math.min(FOLLOW_UPS_PER_USER, followBudget)),
+      select: {
+        id: true,
+        job: { select: { title: true, importedCompany: true, company: { select: { name: true } } } },
+      },
+    }),
+    db().application.findMany({
+      where: {
+        userId,
+        status: 'SUBMITTED',
+        outcomeAskedAt: null,
+        appliedAt: { not: null },
+        OR: [{ appliedAt: { lte: outcomeCutoff } }, { nextFollowUpAt: { lte: now } }],
+      },
+      orderBy: [{ appliedAt: 'asc' }, { id: 'asc' }],
+      take: OUTCOME_PROMPTS_PER_USER,
+      select: {
+        id: true,
+        job: { select: { title: true, importedCompany: true, company: { select: { name: true } } } },
+      },
+    }),
+  ]);
   const name = (j: { importedCompany: string | null; company: { name: string } | null }) =>
     j.importedCompany ?? j.company?.name ?? null;
+  const topMatches: Item[] = matchRows.map((m) => ({
+    title: m.job.title,
+    company: name(m.job),
+    extra: `${m.score}% match`,
+  }));
   const deadlines: Item[] = savedJobs.map((s) => ({
     title: s.job.title,
     company: name(s.job),
     extra: 'closes ' + day(s.job.applicationDeadline!),
   }));
   const followUps: Item[] = applications.map((a) => ({ title: a.job.title, company: name(a.job) }));
-  const hasDiscovery = found.length > 0 || deadlines.length > 0 || watched.length > 0;
-  if (!hasDiscovery && !followUps.length) {
+  const hasDiscovery =
+    found.length > 0 || deadlines.length > 0 || watched.length > 0 || topMatches.length > 0;
+  const hasOutcomePrompts = outcomeApps.length > 0;
+  if (!hasDiscovery && !followUps.length && !hasOutcomePrompts) {
     // Nothing new: remember the check so the search is not re-run until it is due again.
     if (due.length)
       await db().savedSearch.updateMany({
@@ -301,7 +456,8 @@ async function digestUser(
   }
   const pref = await ensurePreference(userId);
   const wantsEmail =
-    (pref.digestEmail && hasDiscovery) || (pref.followUpEmail && followUps.length > 0);
+    (pref.digestEmail && hasDiscovery) ||
+    (pref.followUpEmail && (followUps.length > 0 || hasOutcomePrompts));
   if (wantsEmail && capped()) return 'CAPPED' as const;
 
   const claim: Claim = {
@@ -309,9 +465,12 @@ async function digestUser(
     searches: due.map((d) => ({ id: d.id, lastRunAt: d.lastRunAt, lastNotifiedAt: d.lastNotifiedAt })),
     savedJobIds: savedJobs.map((s) => s.id),
     applicationIds: applications.map((a) => a.id),
+    outcomeAppIds: outcomeApps.map((a) => a.id),
+    outcomePromptGroupIds: [],
     notificationIds: [],
   };
-  const total = found.reduce((n, s) => n + s.items.length, 0) + watched.length;
+  const total =
+    found.reduce((n, s) => n + s.items.length, 0) + watched.length + topMatches.length;
   const notices: { id: string; title: string; body: string }[] = [];
   if (hasDiscovery) {
     const bits = [
@@ -319,7 +478,8 @@ async function digestUser(
         ? total +
           ' new job' +
           (total === 1 ? '' : 's') +
-          (watched.length ? ' for your saved searches and followed companies' : ' for your saved searches')
+          (topMatches.length ? ' including top matches' : '') +
+          (watched.length ? ' for your saved searches and followed companies' : '')
         : '',
       deadlines.length ? deadlines.length + ' saved job' + (deadlines.length === 1 ? '' : 's') + ' closing within 48 hours' : '',
     ].filter(Boolean);
@@ -331,8 +491,22 @@ async function digestUser(
       title: 'Follow-up due',
       body: 'Time to follow up on ' + one(a.job.title) + (name(a.job) ? ' at ' + one(name(a.job)!) : '') + '.',
     });
+  for (const a of outcomeApps) {
+    const companyName = name(a.job);
+    notices.push({
+      id: randomUUID(),
+      title: 'Application outcome check',
+      body:
+        'Any update on ' +
+        one(a.job.title) +
+        (companyName ? ' at ' + one(companyName) : '') +
+        '?',
+    });
+  }
   claim.notificationIds = notices.map((n) => n.id);
   const notified = new Set(found.map((f) => f.id));
+  const base = env.APP_BASE_URL.replace(/\/$/, '');
+  const outcomeEmailItems: OutcomePromptItem[] = [];
   try {
     await db().$transaction(
       async (tx) => {
@@ -357,11 +531,45 @@ async function digestUser(
           },
           data: { followUpNotifiedAt: now },
         });
+        const asked = await tx.application.updateMany({
+          where: {
+            userId,
+            id: { in: claim.outcomeAppIds },
+            outcomeAskedAt: null,
+            status: 'SUBMITTED',
+          },
+          data: { outcomeAskedAt: now },
+        });
         if (
           reminded.count !== claim.savedJobIds.length ||
-          followed.count !== claim.applicationIds.length
+          followed.count !== claim.applicationIds.length ||
+          asked.count !== claim.outcomeAppIds.length
         )
           throw new Contended();
+        if (wantsEmail && pref.followUpEmail && outcomeApps.length) {
+          for (const a of outcomeApps) {
+            const groupId = randomUUID();
+            claim.outcomePromptGroupIds.push(groupId);
+            const rawTokens = await createOutcomeTapTokensTx(tx, {
+              userId,
+              applicationId: a.id,
+              promptGroupId: groupId,
+              now,
+            });
+            const tapUrl = (tok: string) =>
+              base + '/api/v1/applications/outcome-tap?ot=' + encodeURIComponent(tok);
+            outcomeEmailItems.push({
+              title: a.job.title,
+              company: name(a.job),
+              links: {
+                interview: tapUrl(rawTokens.INTERVIEW),
+                offer: tapUrl(rawTokens.OFFER),
+                rejected: tapUrl(rawTokens.REJECTED),
+                noReply: tapUrl(rawTokens.NO_REPLY),
+              },
+            });
+          }
+        }
         if (watches.length)
           await tx.companyWatch.updateMany({
             where: { userId, id: { in: watches.map((w) => w.id) } },
@@ -379,9 +587,8 @@ async function digestUser(
   const result = { emailed: false, notifications: notices.length, followUps: applications.length };
   if (!wantsEmail) return result;
 
-  const base = env.APP_BASE_URL.replace(/\/$/, '');
   const mail = compose(
-    base + (found.length || deadlines.length || watched.length ? '/jobs' : '/applications'),
+    base + (found.length || deadlines.length || watched.length || topMatches.length ? '/jobs' : '/applications'),
     // `t` rather than `token`: system mail redacts any `token=` value.
     base + '/api/v1/notifications/unsubscribe?t=' + pref.unsubscribeToken,
     {
@@ -389,12 +596,20 @@ async function digestUser(
       deadlines: pref.digestEmail ? deadlines : [],
       followUps: pref.followUpEmail ? followUps : [],
       watched: pref.digestEmail ? watched : [],
+      topMatches: pref.digestEmail ? topMatches : [],
+      outcomes: pref.followUpEmail ? outcomeEmailItems : [],
     },
   );
   let delivered = false;
   try {
-    delivered = (await sendSystemEmail({ to: user.email, subject: mail.subject, text: mail.text }))
-      .delivered;
+    delivered = (
+      await sendSystemEmail({
+        to: user.email,
+        subject: mail.subject,
+        text: mail.text,
+        respectDailyCap: true,
+      })
+    ).delivered;
   } catch {
     logger.warn({ userId }, 'Digest email failed');
   }
@@ -402,6 +617,6 @@ async function digestUser(
     await release(userId, now, claim);
     return 'FAILED' as const;
   }
-  await db().digestDelivery.create({ data: { userId, jobCount: total } });
+  await db().digestDelivery.create({ data: { userId, jobCount: total, kind: 'DAILY' } });
   return { ...result, emailed: true };
 }

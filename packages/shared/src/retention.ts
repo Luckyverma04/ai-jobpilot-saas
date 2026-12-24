@@ -58,12 +58,17 @@ export type SavedSearchDto = z.infer<typeof SavedSearchSchema>;
 export const NotificationPreferenceSchema = z.strictObject({
   digestEmail: z.boolean(),
   followUpEmail: z.boolean(),
+  weeklyEmail: z.boolean().default(true),
 });
 export type NotificationPreferenceDto = z.infer<typeof NotificationPreferenceSchema>;
-export const UpdateNotificationPreferenceSchema = NotificationPreferenceSchema.partial().refine(
-  (v) => Object.keys(v).length > 0,
-  'Nothing to update',
-);
+export const UpdateNotificationPreferenceSchema = z
+  .strictObject({
+    digestEmail: z.boolean(),
+    followUpEmail: z.boolean(),
+    weeklyEmail: z.boolean(),
+  })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, 'Nothing to update');
 
 // Phase 22B + 33A: onboarding checklist & guided wizard state.
 export const OnboardingStepKeys = [

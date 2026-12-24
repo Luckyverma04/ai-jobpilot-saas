@@ -695,26 +695,59 @@ export default function ApplicationsPage() {
           }))}
         >
           {data?.items.map((r) => (
-            <div className="application-row" key={r.id}>
-              <Pick id={r.id} label={r.job.title} />
-              <button
-                aria-haspopup="dialog"
-                aria-expanded={id === r.id}
-                className="flex w-full flex-wrap justify-between gap-3 rounded-xl border bg-card p-5 text-left shadow-sm hover:border-primary"
-                onClick={() => {
-                  action.reset();
-                  setParams({ id: r.id });
-                }}
-              >
-                <span>
-                  <strong className="block">{r.job.title}</strong>
-                  {r.job.companyName}
-                </span>
-                <span>
+            <div className="application-row space-y-2 rounded-xl border bg-card p-5 shadow-sm hover:border-primary" key={r.id}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Pick id={r.id} label={r.job.title} />
+                <div className="flex flex-wrap items-center gap-1.5">
                   <Badge variant={applicationStatusTone(r.status)}>{display(r.status)}</Badge>
-                  <small className="block mt-2">{new Date(r.updatedAt).toLocaleDateString()}</small>
-                </span>
-              </button>
+                  {r.outcomeSource === 'USER_TAP' && (
+                    <Badge variant="secondary">Outcome via tap</Badge>
+                  )}
+                  {r.outcomeSource === 'MANUAL' && (
+                    <Badge variant="outline">Outcome updated</Badge>
+                  )}
+                  {r.outcomeAskedAt && !r.outcomeUpdatedAt && r.status === 'SUBMITTED' && (
+                    <Badge variant="outline">Any update?</Badge>
+                  )}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <button
+                  aria-haspopup="dialog"
+                  aria-expanded={id === r.id}
+                  className="min-w-0 flex-1 text-left"
+                  onClick={() => {
+                    action.reset();
+                    setParams({ id: r.id });
+                  }}
+                >
+                  <strong className="block">{r.job.title}</strong>
+                  <span className="text-sm text-muted-foreground">{r.job.companyName}</span>
+                  <small className="mt-1 block text-xs text-muted-foreground">
+                    {new Date(r.updatedAt).toLocaleDateString()}
+                  </small>
+                </button>
+                {r.status !== 'IN_PROGRESS' && (
+                  <select
+                    aria-label={`Update outcome for ${r.job.title}`}
+                    className="field min-h-11 w-full text-xs sm:w-auto"
+                    value=""
+                    disabled={move.isPending}
+                    onChange={(e) => {
+                      const next = e.target.value as BoardStatus;
+                      if (next) move.mutate({ row: r, status: next });
+                    }}
+                  >
+                    <option value="" disabled>
+                      Update outcome
+                    </option>
+                    <option value="INTERVIEW">Interview</option>
+                    <option value="OFFER">Offer</option>
+                    <option value="REJECTED">Rejected</option>
+                    <option value="SUBMITTED">Submitted (no reply yet)</option>
+                  </select>
+                )}
+              </div>
             </div>
           ))}
         </Results>

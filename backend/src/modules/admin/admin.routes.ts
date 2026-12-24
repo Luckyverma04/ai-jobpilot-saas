@@ -46,7 +46,7 @@ import { adminRetryFailedAiCheckpoints } from '../ai/checkpoints.js';
 import { checkSystemHealth } from '../health/health.service.js';
 import { health as redisHealth } from '../../queues/redis.js';
 import { footprintReport } from './activity.js';
-import { getAdminAnalyticsFunnel } from '../analytics/analytics.events.js';
+import { getAdminAnalyticsFunnel, getAdminRetentionAnalytics } from '../analytics/analytics.events.js';
 import { getFreeLimitsReport } from '../monitoring/limits.js';
 import { getMetricsSnapshot } from '../monitoring/metrics.js';
 import { getReconciliationReport } from '../billing/invoices.js';
@@ -619,4 +619,9 @@ adminRouter.get(
 adminRouter.get(
   '/analytics/funnel',
   endpoint(async (req) => getAdminAnalyticsFunnel(Number(req.query.days ?? 30))),
+);
+
+adminRouter.get(
+  '/analytics/retention',
+  endpoint(async (req) => getAdminRetentionAnalytics(Number(req.query.weeks ?? 8))),
 );

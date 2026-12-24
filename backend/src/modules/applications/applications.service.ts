@@ -96,6 +96,9 @@ function dto(userId: string, row: Row, checkpoint?: CheckpointSummary | null) {
     nextFollowUpAt,
     interviewAt,
     stageUpdatedAt,
+    outcomeAskedAt,
+    outcomeSource,
+    outcomeUpdatedAt,
   } = row;
   if (resume) assertOwnership(userId, resume);
   const canResumeFromCheckpoint = isApplicationEligibleForAiResume({
@@ -144,6 +147,9 @@ function dto(userId: string, row: Row, checkpoint?: CheckpointSummary | null) {
     nextFollowUpAt: nextFollowUpAt?.toISOString() ?? null,
     interviewAt: interviewAt?.toISOString() ?? null,
     stageUpdatedAt: stageUpdatedAt?.toISOString() ?? null,
+    outcomeAskedAt: outcomeAskedAt?.toISOString() ?? null,
+    outcomeSource: (outcomeSource as 'USER_TAP' | 'MANUAL' | null) ?? null,
+    outcomeUpdatedAt: outcomeUpdatedAt?.toISOString() ?? null,
     applicationDeadline: job.applicationDeadline?.toISOString() ?? null,
     deadlineSource: job.deadlineSource as 'SOURCE' | 'PARSED' | null,
   };
@@ -443,14 +449,17 @@ export async function status(
     const row = await find(userId, id, tx);
     if (row.status === 'IN_PROGRESS' || (status === 'SAVED' && row.appliedAt))
       throw conflict('Cannot change this status.');
+    const now = new Date();
+    const isOutcome = ['INTERVIEW', 'OFFER', 'REJECTED'].includes(status) && row.status !== status;
     await tx.application.update({
       where: { id, userId },
       data: {
         status,
-        ...(row.status !== status ? { stageUpdatedAt: new Date() } : {}),
+        ...(row.status !== status ? { stageUpdatedAt: now } : {}),
+        ...(isOutcome ? { outcomeSource: 'MANUAL', outcomeUpdatedAt: now } : {}),
         errorMessage: null,
         submissionResult: Prisma.DbNull,
-        appliedAt: status === 'SAVED' ? null : (row.appliedAt ?? new Date()),
+        appliedAt: status === 'SAVED' ? null : (row.appliedAt ?? now),
       },
     });
     return status === 'SUBMITTED' && row.status !== 'SUBMITTED' ? row.job.title : null;

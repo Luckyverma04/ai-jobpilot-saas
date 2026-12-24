@@ -178,6 +178,9 @@ export const requireAdmin: RequestHandler = (req, _res, next) =>
   actor(req).isAdmin === true
     ? next()
     : next(new AppError(403, 'ADMIN_ONLY', 'Administrator access required'));
+const LAST_SEEN_THROTTLE_MS = 15 * 60 * 1000;
+const lastSeenWriteAt = new Map<string, number>();
+
 export const requireSession = asyncHandler(async (req, _res, next) => {
   const header = req.get('authorization');
   const { sub, family } = verify(
@@ -194,6 +197,17 @@ export const requireSession = asyncHandler(async (req, _res, next) => {
     },
   });
   if (!user) throw denied();
+  const nowMs = Date.now();
+  const lastWritten = lastSeenWriteAt.get(user.id) ?? 0;
+  if (nowMs - lastWritten > LAST_SEEN_THROTTLE_MS) {
+    if (lastSeenWriteAt.size > 5000) lastSeenWriteAt.clear();
+    lastSeenWriteAt.set(user.id, nowMs);
+    const cutoff = new Date(nowMs - LAST_SEEN_THROTTLE_MS);
+    const nowDate = new Date(nowMs);
+    void db()
+      .$executeRaw`UPDATE "User" SET "lastSeenAt" = ${nowDate} WHERE "id" = ${user.id}::uuid AND ("lastSeenAt" IS NULL OR "lastSeenAt" < ${cutoff})`
+      .catch(() => {});
+  }
   req.user = sessionUser(user);
   req.sessionFamily = family;
   next();

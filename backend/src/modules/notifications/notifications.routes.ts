@@ -34,7 +34,7 @@ notificationsRouter.get(
       .type('html')
       .send(
         page(
-          '<h1>Stop AI JobPilot emails?</h1><p>This turns off digest and follow-up emails. In-app notifications continue, and you can change this any time in Settings.</p>' +
+          '<h1>Stop AI JobPilot emails?</h1><p>This turns off digest, follow-up, and weekly summary emails. In-app notifications continue, and you can change this any time in Settings.</p>' +
             '<form method="post" action="unsubscribe"><input type="hidden" name="t" value="' +
             token +
             '"><button type="submit">Unsubscribe</button></form>',
@@ -53,7 +53,7 @@ notificationsRouter.post(
       .type('html')
       .send(
         page(
-          '<h1>Email preferences updated</h1><p>If that link was valid, you will no longer receive digest or follow-up emails from AI JobPilot. You can change this any time in Settings.</p>',
+          '<h1>Email preferences updated</h1><p>If that link was valid, you will no longer receive digest, follow-up, or weekly summary emails from AI JobPilot. You can change this any time in Settings.</p>',
         ),
       );
   }),
