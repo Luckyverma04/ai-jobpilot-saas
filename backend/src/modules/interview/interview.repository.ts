@@ -1505,6 +1505,7 @@ export async function getJobPreparationReport(
   const mappedProfile = profileRow ? mapProfile(profileRow) : null;
 
   let intelligence = mappedProfile?.intelligence ?? null;
+  let resumeExtractedText: string | null = null;
   if (!intelligence && selectedResumeOption) {
     const resumeDetail = await db().resume.findFirst({
       where: { id: selectedResumeOption.id, userId, deletedAt: null },
@@ -1515,6 +1516,7 @@ export async function getJobPreparationReport(
       },
     });
     assertOwnership(userId, resumeDetail);
+    resumeExtractedText = resumeDetail.activeVersion?.extractedText ?? null;
     const parsedContent = resumeDetail.activeVersion?.parsedData?.structuredData
       ? (ParsedResumeContentSchema.safeParse(resumeDetail.activeVersion.parsedData.structuredData)
           .data ?? null)
@@ -1561,6 +1563,20 @@ export async function getJobPreparationReport(
           current: e.current,
         })),
       }).intelligence;
+    }
+  }
+
+  if (!resumeExtractedText && selectedResumeOption?.activeVersionId) {
+    const bulletCount =
+      (intelligence?.employmentHistory.reduce((acc, r) => acc + r.bullets.length, 0) ?? 0) +
+      (intelligence?.internships.reduce((acc, r) => acc + r.bullets.length, 0) ?? 0) +
+      (intelligence?.projects.length ?? 0);
+    if (bulletCount < 3) {
+      const rv = await db().resumeVersion.findFirst({
+        where: { id: selectedResumeOption.activeVersionId, userId, resume: { userId, deletedAt: null } },
+        select: { extractedText: true },
+      });
+      resumeExtractedText = rv?.extractedText ?? null;
     }
   }
 
@@ -1618,6 +1634,7 @@ export async function getJobPreparationReport(
     evaluation,
     intelligence,
     userCorrections: mappedProfile?.userCorrections ?? null,
+    resumeText: resumeExtractedText,
     resumesAnalyzed: Boolean(intelligence),
     linkedQuestionSet: existingSet ? mapQuestionSet(existingSet) : null,
     potentialQuestions,

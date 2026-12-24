@@ -46,7 +46,15 @@ export const DerivedSchema = DerivedPatch.strip().extend({
   content: z.array(StudioLineSchema),
 });
 export type StudioVersion = z.infer<typeof DerivedSchema>;
-export const CompareInput = z.strictObject({ a: z.string(), b: z.string() });
+export const CompareInput = z.strictObject({
+  a: z.string(),
+  b: z.string(),
+  jobId: id.optional(),
+});
+export const CompareDraftInput = z.strictObject({
+  jobId: id.optional(),
+  acceptedLines: z.array(StudioLineSchema).min(1).max(10000),
+});
 export const LinkDerivedInput = z.strictObject({ applicationId: id });
 export const AtsSchema = z.object({
   score: z.number().min(0).max(100),
@@ -78,10 +86,23 @@ export const AtsSchema = z.object({
   ),
 });
 export type AtsReport = z.infer<typeof AtsSchema>;
+export type MovedKeyword = {
+  skill: string;
+  priority: 'required' | 'preferred';
+  from: 'missing' | 'weak';
+  to: 'present' | 'weak';
+};
 export type StudioDiff = {
   delta: number;
   before: number;
   after: number;
+  beforeSubScores?: AtsReport['subScores'];
+  afterSubScores?: AtsReport['subScores'];
+  movedKeywords?: MovedKeyword[];
+  reasons?: string[];
+  jobTitle?: string | null;
+  companyName?: string | null;
+  matchedSkillsTop3?: string[];
   sections: { name: string; change: string; lines: { text: string; change: string }[] }[];
 };
 export const StudioListSchema = z.object({

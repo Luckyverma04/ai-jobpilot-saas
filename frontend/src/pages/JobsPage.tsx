@@ -185,7 +185,7 @@ function Details({
               )}
               {prepEnabled && !job.isExpired && (
                 <Button size="sm" variant="outline" asChild>
-                  <a href={'/interview/jobs/' + job.id}>Prepare for Interview</a>
+                  <a href={'/interview/jobs/' + job.id}>Prepare for this job</a>
                 </Button>
               )}
               <a
@@ -872,7 +872,7 @@ function JobsPageContent({
                     )}
                     {prepEnabled && !job.isExpired && (
                       <Button asChild variant="outline" size="sm">
-                        <a href={'/interview/jobs/' + job.id}>Prepare for Interview</a>
+                        <a href={'/interview/jobs/' + job.id}>Prepare for this job</a>
                       </Button>
                     )}
                     {!job.isExpired && (

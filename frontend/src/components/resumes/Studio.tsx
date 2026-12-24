@@ -14,6 +14,7 @@ import {
 import { authorized, useSession } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { ReviewDraft } from './ReviewDraft';
+import { SavedComparisonBlock } from './DiffAndScorecard';
 import './studio.css';
 
 function GapReport({ path, jobId, versionId }: { path: string; jobId: string; versionId: string }) {
@@ -260,25 +261,7 @@ function Versions({
       {diff.isLoading && <p role="status">Comparing…</p>}
       {diff.error && <Button onClick={() => void diff.refetch()}>Retry comparison</Button>}
       {diff.data && a !== b && (
-        <>
-          <h3>
-            ATS {diff.data.before} → {diff.data.after} ({diff.data.delta > 0 ? '+' : ''}
-            {diff.data.delta})
-          </h3>
-          {diff.data.sections.map((s) => (
-            <details key={s.name} open={s.change !== 'same'}>
-              <summary>
-                {s.name} · {s.change}
-              </summary>
-              {s.lines.map((l, i) => (
-                <p key={i} data-change={l.change}>
-                  {l.change !== 'same' && l.change + ' · '}
-                  {l.text}
-                </p>
-              ))}
-            </details>
-          ))}
-        </>
+        <SavedComparisonBlock diff={diff.data} />
       )}
     </section>
   );
@@ -415,6 +398,8 @@ export function Studio({
           jobId={jobId}
           baseVersionId={version.id}
           path={path}
+          jobTitle={job?.title}
+          companyName={job?.companyName}
           initialLabel={
             job ? [job.title, job.companyName].filter(Boolean).join(' – ') : 'Tailored resume'
           }

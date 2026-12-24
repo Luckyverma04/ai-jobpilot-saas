@@ -931,6 +931,129 @@ export default function InterviewJobPrepPage() {
             </Card>
           )}
 
+          {report.companyResearchChecklist?.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <ClipboardList className="h-4 w-4 text-primary" />
+                  Company &amp; Role Research Checklist
+                </CardTitle>
+                <CardDescription>
+                  Grounded strictly in the job posting details (no invented company claims).
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-3 sm:grid-cols-2 text-xs">
+                {report.companyResearchChecklist.map((item) => (
+                  <div key={item.id} className="rounded-xl border border-border bg-muted/40 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-foreground">{item.title}</span>
+                      <Badge variant="outline">{item.source}</Badge>
+                    </div>
+                    <p className="mt-1 text-muted-foreground">{item.detail}</p>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+
+          {report.skillQuestionPrompts?.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <HelpCircle className="h-4 w-4 text-primary" />
+                  Likely Questions per Required Skill
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="grid gap-3 md:grid-cols-2 text-xs">
+                {report.skillQuestionPrompts.map((grp) => (
+                  <div key={grp.skill} className="rounded-xl border border-border p-3 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <strong className="text-sm text-foreground">{grp.skill}</strong>
+                      <Badge variant="secondary">{grp.status.replace('_', ' ')}</Badge>
+                    </div>
+                    <ul className="list-disc space-y-1 pl-4 text-muted-foreground">
+                      {grp.questions.map((q, idx) => (
+                        <li key={idx}>{q}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Sparkles className="h-4 w-4 text-primary" />
+                3 STAR Prompts Mapped to Your CV Bullets
+              </CardTitle>
+              <CardDescription>
+                Structured prompts tied strictly to your real resume lines — never fabricated metrics.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3 text-xs">
+              {!report.starPrompts || report.starPrompts.length === 0 ? (
+                <p className="text-muted-foreground">
+                  Upload or parse a resume with work/project bullets to unlock CV-mapped STAR prompts.
+                </p>
+              ) : (
+                report.starPrompts.map((star) => (
+                  <div key={star.id} className="rounded-xl border border-border bg-muted/35 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-foreground">{star.sourceLabel}</span>
+                      <Badge variant="secondary">{star.skillFocus}</Badge>
+                    </div>
+                    <p className="rounded-lg border border-border bg-card px-2.5 py-1.5 italic text-foreground">
+                      “{star.cvBullet}”
+                    </p>
+                    <ul className="space-y-1 text-muted-foreground">
+                      <li>{star.situationTaskPrompt}</li>
+                      <li>{star.actionPrompt}</li>
+                      <li>{star.resultPrompt}</li>
+                    </ul>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+
+          {report.sevenDayPlan?.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <CheckCircle2 className="h-4 w-4 text-teal-700 dark:text-teal-300" />
+                  7-Day Interview Prep Plan
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 text-xs">
+                {report.sevenDayPlan.map((step) => (
+                  <div key={step.day} className="rounded-xl border border-border p-3 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-foreground">
+                        Day {step.day} · {step.title}
+                      </span>
+                    </div>
+                    {step.focusSkills.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {step.focusSkills.map((sk) => (
+                          <Badge key={sk} variant="outline">
+                            {sk}
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
+                    <ul className="list-disc space-y-1 pl-4 text-muted-foreground">
+                      {step.tasks.map((t, idx) => (
+                        <li key={idx}>{t}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+
           {/* Targeted Practice Questions */}
           <Card>
             <CardHeader>

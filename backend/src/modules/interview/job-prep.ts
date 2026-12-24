@@ -4,9 +4,13 @@ import type {
   InterviewQuestionSetDto,
   InterviewResumeOptionDto,
   InterviewUserCorrectionsDto,
+  JobPrepDayPlanDto,
   JobPrepLogisticsNoteDto,
   JobPrepRelevantProjectDto,
+  JobPrepResearchItemDto,
   JobPrepSkillItemDto,
+  JobPrepSkillQuestionGroupDto,
+  JobPrepStarPromptDto,
   JobPrepStudyTopicDto,
   ResumeIntelligenceDto,
 } from '@jobpilot/shared';
@@ -87,6 +91,7 @@ export function buildJobPreparationReport(params: {
   evaluation: Evaluation;
   intelligence: ResumeIntelligenceDto | null;
   userCorrections: InterviewUserCorrectionsDto | null;
+  resumeText?: string | null;
   resumesAnalyzed: boolean;
   linkedQuestionSet: InterviewQuestionSetDto | null;
   potentialQuestions: InterviewQuestionDto[];
@@ -98,6 +103,7 @@ export function buildJobPreparationReport(params: {
     evaluation,
     intelligence,
     userCorrections,
+    resumeText,
     resumesAnalyzed,
     linkedQuestionSet,
     potentialQuestions,
@@ -405,6 +411,239 @@ export function buildJobPreparationReport(params: {
     })),
   ].slice(0, 10);
 
+  const companyLabel = job.companyName?.trim() || 'the hiring team';
+  const topStackSkills = [
+    ...strongEvidence.map((s) => s.name),
+    ...needsRevision.map((s) => s.name),
+    ...missingEvidence.map((s) => s.name),
+  ]
+    .filter((v, idx, arr) => arr.indexOf(v) === idx)
+    .slice(0, 4);
+
+  const companyResearchChecklist: JobPrepResearchItemDto[] = [
+    {
+      id: 'research-company',
+      title: `Review ${companyLabel}'s core product & engineering model`,
+      detail: `Check how ${companyLabel} delivers value to users and what scale or reliability challenges a ${job.title} owns (stick to verified public company info).`,
+      source: 'COMPANY',
+    },
+    {
+      id: 'research-role',
+      title: `Map JD outcomes for ${job.title}`,
+      detail:
+        jobRequirements.length > 0
+          ? `Review the top listed expectations (starting with: "${jobRequirements[0]!.slice(0, 140)}") and note 1 concrete question for the interviewer.`
+          : `Break down core responsibilities in the ${job.title} posting and prepare 2 clarifying scope questions.`,
+      source: 'ROLE',
+    },
+    {
+      id: 'research-stack',
+      title: 'Inspect stack alignment & trade-offs',
+      detail:
+        topStackSkills.length > 0
+          ? `Compare how this role uses ${topStackSkills.join(', ')} against the tools evidenced on your resume.`
+          : 'Identify the primary tools requested in the posting and prepare practical trade-off examples.',
+      source: 'STACK',
+    },
+    {
+      id: 'research-logistics',
+      title: 'Confirm role logistics & level expectations',
+      detail: `Verify ${expInfo?.label ?? (job.experienceLevel || 'experience expectations')}, work location (${job.location || 'listed format'}), and notice period alignment before HR screens.`,
+      source: 'LOGISTICS',
+    },
+  ];
+
+  const skillQuestionPrompts: JobPrepSkillQuestionGroupDto[] = [
+    ...strongEvidence.map((s) => ({
+      skill: s.name,
+      status: 'STRONG_EVIDENCE' as const,
+      questions: [
+        `Walk through a production bug or performance bottleneck you resolved using ${s.name}.`,
+        `What key architectural trade-offs do you weigh when choosing or scaling ${s.name}?`,
+      ],
+    })),
+    ...needsRevision.map((s) => ({
+      skill: s.name,
+      status: 'NEEDS_REVISION' as const,
+      questions: [
+        `Explain the core execution model and common failure modes of ${s.name} clearly.`,
+        `Describe what you have built or studied with ${s.name} so far without overstating production scale.`,
+      ],
+    })),
+    ...requiresClarification.map((s) => ({
+      skill: s.name,
+      status: 'NEEDS_CLARIFICATION' as const,
+      questions: [
+        `Share one specific feature, test, or workflow where you applied ${s.name}.`,
+        `How would you validate or debug an issue involving ${s.name} during an incident?`,
+      ],
+    })),
+    ...missingEvidence.map((s) => ({
+      skill: s.name,
+      status: 'MISSING_EVIDENCE' as const,
+      questions: [
+        `Explain the fundamentals of ${s.name} and how it relates to technologies already on your resume.`,
+        `How would you ramp up quickly on ${s.name} in your first 30 days on the job?`,
+      ],
+    })),
+  ].slice(0, 12);
+
+  type CandidateBullet = {
+    sourceLabel: string;
+    text: string;
+    hintSkills: string[];
+  };
+  const candidateBullets: CandidateBullet[] = [];
+  for (const role of [...(intelligence?.employmentHistory ?? []), ...(intelligence?.internships ?? [])]) {
+    const label = [role.title, role.company].filter(Boolean).join(' @ ') || 'Resume Experience';
+    for (const b of role.bullets) {
+      const clean = b.trim();
+      if (clean.length >= 20) {
+        candidateBullets.push({ sourceLabel: label, text: clean, hintSkills: [] });
+      }
+    }
+  }
+  for (const proj of intelligence?.projects ?? []) {
+    const candidates = [
+      proj.candidateContribution,
+      ...proj.statedOutcomes,
+      ...proj.architectureEvidence,
+    ]
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 20);
+    for (const text of candidates) {
+      candidateBullets.push({
+        sourceLabel: `Project: ${proj.title}`,
+        text,
+        hintSkills: proj.technicalStack,
+      });
+    }
+  }
+  for (const ach of intelligence?.achievements ?? []) {
+    const clean = ach.trim();
+    if (clean.length >= 20) {
+      candidateBullets.push({ sourceLabel: 'Resume Achievement', text: clean, hintSkills: [] });
+    }
+  }
+  if (candidateBullets.length < 3 && resumeText) {
+    for (const raw of resumeText.split(/\r?\n/)) {
+      const match = /^\s*(?:[-*•]|(?:\d+\.))\s*(.+)$/.exec(raw);
+      const clean = match?.[1]?.trim() ?? '';
+      if (clean.length >= 24 && !/@|https?:\/\//i.test(clean)) {
+        candidateBullets.push({ sourceLabel: 'Resume Bullet', text: clean, hintSkills: [] });
+      }
+    }
+  }
+
+  const jdSkillTerms = [...job.skills, ...evaluation.matchedSkills, ...evaluation.missingSkills]
+    .filter((v, idx, arr) => v.trim().length > 0 && arr.indexOf(v) === idx);
+  const scoredBullets: Array<CandidateBullet & { skillFocus: string; overlap: number }> = [];
+  const seenBulletText = new Set<string>();
+  for (const item of candidateBullets) {
+    const normalized = item.text.toLowerCase();
+    if (seenBulletText.has(normalized)) continue;
+    seenBulletText.add(normalized);
+    const matchingSkill =
+      jdSkillTerms.find((sk) => normalized.includes(sk.toLowerCase())) ??
+      jdSkillTerms.find((sk) => item.hintSkills.some((h) => canonicalSkillKey(h) === canonicalSkillKey(sk)));
+    scoredBullets.push({
+      ...item,
+      skillFocus: matchingSkill ?? (strongEvidence[0]?.name || job.title),
+      overlap: matchingSkill ? 2 : item.sourceLabel.startsWith('Project:') ? 1 : 0,
+    });
+  }
+  scoredBullets.sort((a, b) => b.overlap - a.overlap);
+
+  const starPrompts: JobPrepStarPromptDto[] = scoredBullets.slice(0, 3).map((b, idx) => ({
+    id: `star-${idx + 1}`,
+    skillFocus: b.skillFocus,
+    sourceLabel: b.sourceLabel.slice(0, 150),
+    cvBullet: b.text.slice(0, 350),
+    situationTaskPrompt: `Situation & Task: What problem, constraint, or user need triggered "${b.text.slice(0, 90)}"?`,
+    actionPrompt: `Action: Which concrete technical decisions or trade-offs did YOU personally make using ${b.skillFocus}?`,
+    resultPrompt: `Result: What measurable outcome or verified lesson came out (only state real metrics you witnessed)?`,
+  }));
+
+  const highTopics = needsRevision.slice(0, 3).map((s) => s.name);
+  const gapTopics = missingEvidence.slice(0, 3).map((s) => s.name);
+  const coreTopics = strongEvidence.slice(0, 3).map((s) => s.name);
+
+  const sevenDayPlan: JobPrepDayPlanDto[] = [
+    {
+      day: 1,
+      title: 'Role breakdown & company context',
+      focusSkills: topStackSkills.slice(0, 3),
+      tasks: [
+        `Complete the ${companyLabel} & ${job.title} research checklist.`,
+        `Map 3 target outcomes from the job requirements to your own resume evidence.`,
+      ],
+    },
+    {
+      day: 2,
+      title: 'Core strength deep-dive',
+      focusSkills: coreTopics.length ? coreTopics : topStackSkills.slice(0, 2),
+      tasks: [
+        coreTopics.length
+          ? `Drill senior-level trade-offs & debugging questions for ${coreTopics.join(', ')}.`
+          : 'Practice core architecture & debugging questions for your primary stack.',
+        'Generate and save targeted job questions to your Question Bank.',
+      ],
+    },
+    {
+      day: 3,
+      title: 'Revision topics & fundamentals',
+      focusSkills: highTopics.length ? highTopics : topStackSkills.slice(0, 2),
+      tasks: [
+        highTopics.length
+          ? `Review fundamentals and failure modes of ${highTopics.join(', ')}.`
+          : 'Review one core backend/system concept you marked for sharpening.',
+        'Draft 1 short architecture note comparing what you know to what this team uses.',
+      ],
+    },
+    {
+      day: 4,
+      title: 'Bridge missing requirements honestly',
+      focusSkills: gapTopics.length ? gapTopics : topStackSkills.slice(0, 2),
+      tasks: [
+        gapTopics.length
+          ? `Study conceptual foundations for ${gapTopics.join(', ')} and map analogies from your evidenced stack.`
+          : 'Identify 2 edge-case questions from the job posting and outline structured answers.',
+        'Bookmark any tough questions for spaced review.',
+      ],
+    },
+    {
+      day: 5,
+      title: 'CV STAR stories & project walkthrough',
+      focusSkills: starPrompts.map((s) => s.skillFocus).slice(0, 3),
+      tasks: [
+        starPrompts.length > 0
+          ? `Rehearse your ${starPrompts.length} CV-backed STAR stories aloud in under 2 minutes each.`
+          : 'Prepare 2 concise STAR stories from your verified work or project bullets.',
+        relevantProjects.length > 0
+          ? `Walk through "${relevantProjects[0]!.title}" covering architecture & personal contribution.`
+          : 'Practice explaining your primary project end-to-end.',
+      ],
+    },
+    {
+      day: 6,
+      title: 'Timed mock interview practice',
+      focusSkills: topStackSkills.slice(0, 3),
+      tasks: [
+        'Run an interactive mock session targeting this role using saved questions.',
+        'Review answer structure and close any remaining clarification gaps.',
+      ],
+    },
+    {
+      day: 7,
+      title: 'Final revision & interviewer questions',
+      focusSkills: [job.title.slice(0, 40)],
+      tasks: [
+        'Review bookmarked questions and quick revision bullets only (avoid cramming).',
+        'Finalize 2 thoughtful questions for the hiring team on architecture, testing, and onboarding.',
+      ],
+    },
+  ];
+
   return {
     job: {
       id: job.id,
@@ -442,5 +681,9 @@ export function buildJobPreparationReport(params: {
     linkedQuestionSet,
     potentialQuestions,
     resumesAnalyzed,
+    companyResearchChecklist,
+    skillQuestionPrompts,
+    starPrompts,
+    sevenDayPlan,
   };
 }

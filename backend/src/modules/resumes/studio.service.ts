@@ -11,6 +11,8 @@ import {
   type ResumeSource,
   type AtsReport,
   type StudioLine,
+  type MovedKeyword,
+  type StudioDiff,
 } from '@jobpilot/shared';
 import type { Job, Prisma } from '@prisma/client';
 import { db } from '../auth/session.js';
@@ -32,7 +34,10 @@ const json = (data: unknown): Prisma.InputJsonValue => JSON.parse(JSON.stringify
 const missing = () => new AppError(404, 'RESOURCE_NOT_FOUND', 'Resource not found');
 const keyOf = (s: string) => canonicalSkillKey(normalizeSkill(s));
 async function jobFor(userId: string, id: string, tx: Prisma.TransactionClient = db()) {
-  const job = await tx.job.findFirst({ where: { id, ...catalog(userId) } });
+  const job = await tx.job.findFirst({
+    where: { id, ...catalog(userId) },
+    include: { company: { select: { name: true } } },
+  });
   if (!job) throw missing();
   return job;
 }
@@ -308,16 +313,132 @@ async function resolve(userId: string, value: string) {
   assertOwnership(userId, row);
   return { lines: parseLines(row.extractedText, id), flags: row.layoutFlags, jobId: null };
 }
-export async function compare(userId: string, a: string, b: string) {
+function buildComparison(
+  first: { lines: StudioLine[]; flags: string[] },
+  second: { lines: StudioLine[]; flags: string[] },
+  job: (Job & { company: { name: string } | null }) | null,
+): StudioDiff {
+  const evaluate = (row: { lines: StudioLine[]; flags: string[] }) =>
+    score(join(row.lines), job ? classify(join(row.lines), job) : [], row.flags);
+  const beforeEval = evaluate(first);
+  const afterEval = evaluate(second);
+  const delta = afterEval.score - beforeEval.score;
+  const sections = diff(first.lines, second.lines);
+
+  const beforeMap = new Map(beforeEval.keywords.map((k) => [keyOf(k.skill), k]));
+  const movedKeywords: MovedKeyword[] = [];
+  for (const k of afterEval.keywords) {
+    const prev = beforeMap.get(keyOf(k.skill));
+    if (!prev) continue;
+    if (
+      (prev.status === 'missing' && (k.status === 'present' || k.status === 'weak')) ||
+      (prev.status === 'weak' && k.status === 'present')
+    ) {
+      movedKeywords.push({
+        skill: k.skill,
+        priority: k.priority,
+        from: prev.status,
+        to: k.status,
+      });
+    }
+  }
+
+  const reasons: string[] = [];
+  const toPresent = movedKeywords.filter((m) => m.to === 'present');
+  if (toPresent.length > 0) {
+    const sample = toPresent
+      .slice(0, 4)
+      .map((m) => m.skill)
+      .join(', ');
+    reasons.push(
+      `Moved ${toPresent.length} job keyword${toPresent.length > 1 ? 's' : ''} (${sample}) into evidenced resume content.`,
+    );
+  }
+  const toWeak = movedKeywords.filter((m) => m.to === 'weak');
+  if (toWeak.length > 0 && toPresent.length === 0) {
+    reasons.push(
+      `Added ${toWeak.map((m) => m.skill).slice(0, 3).join(', ')} to resume terms; reinforce with project bullets for full credit.`,
+    );
+  }
+  if (sections.some((s) => s.change === 'moved')) {
+    reasons.push('Reordered sections so job-relevant experience appears earlier.');
+  }
+  if (
+    afterEval.subScores.keywords !== null &&
+    beforeEval.subScores.keywords !== null &&
+    afterEval.subScores.keywords > beforeEval.subScores.keywords
+  ) {
+    reasons.push(
+      `Keyword coverage improved from ${beforeEval.subScores.keywords} to ${afterEval.subScores.keywords}.`,
+    );
+  }
+  if (afterEval.subScores.impact > beforeEval.subScores.impact) {
+    reasons.push(
+      `Impact score rose by +${afterEval.subScores.impact - beforeEval.subScores.impact} pts with stronger wording.`,
+    );
+  }
+  if (afterEval.subScores.structure > beforeEval.subScores.structure) {
+    reasons.push(
+      `Structure score rose by +${afterEval.subScores.structure - beforeEval.subScores.structure} pts.`,
+    );
+  }
+  if (afterEval.subScores.hygiene > beforeEval.subScores.hygiene) {
+    reasons.push(
+      `Formatting/hygiene score rose by +${afterEval.subScores.hygiene - beforeEval.subScores.hygiene} pts.`,
+    );
+  }
+  if (reasons.length === 0) {
+    reasons.push(
+      delta > 0
+        ? `ATS score increased by +${delta} points overall.`
+        : delta < 0
+          ? `ATS score shifted by ${delta} points based on selected edits.`
+          : 'No net ATS score change across the compared versions.',
+    );
+  }
+
+  const matchedSkillsTop3 = [...afterEval.keywords]
+    .filter((k) => k.status === 'present')
+    .sort((a, b) => (a.priority === b.priority ? 0 : a.priority === 'required' ? -1 : 1))
+    .slice(0, 3)
+    .map((k) => k.skill);
+
+  return {
+    before: beforeEval.score,
+    after: afterEval.score,
+    delta,
+    beforeSubScores: beforeEval.subScores,
+    afterSubScores: afterEval.subScores,
+    movedKeywords,
+    reasons,
+    jobTitle: job?.title ?? null,
+    companyName: job?.company?.name ?? job?.importedCompany ?? null,
+    matchedSkillsTop3,
+    sections,
+  };
+}
+
+export async function compare(userId: string, a: string, b: string, explicitJobId?: string) {
   const first = await resolve(userId, a),
     second = await resolve(userId, b);
-  const jobId = second.jobId ?? first.jobId;
+  const jobId = explicitJobId ?? second.jobId ?? first.jobId;
   const job = jobId ? await jobFor(userId, jobId) : null;
-  const evaluate = (row: typeof first) =>
-    score(join(row.lines), job ? classify(join(row.lines), job) : [], row.flags).score;
-  const before = evaluate(first),
-    after = evaluate(second);
-  return { before, after, delta: after - before, sections: diff(first.lines, second.lines) };
+  return buildComparison(first, second, job);
+}
+
+export async function compareDraft(
+  key: VersionKey,
+  acceptedLines: StudioLine[],
+  jobId?: string,
+) {
+  const base = await version(key);
+  const job = jobId ? await jobFor(key.userId, jobId) : null;
+  const original = parseLines(base.extractedText, base.id);
+  return buildComparison(
+    { lines: original, flags: base.layoutFlags },
+    { lines: acceptedLines, flags: [] },
+    job,
+  );
 }
 export async function plan(userId: string, resumeId: string, jobId?: string, versionId?: string) {
   const resume = await owned(db(), userId, resumeId);

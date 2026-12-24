@@ -696,6 +696,40 @@ export const JobPrepLogisticsNoteSchema = z.strictObject({
 });
 export type JobPrepLogisticsNoteDto = z.infer<typeof JobPrepLogisticsNoteSchema>;
 
+export const JobPrepResearchItemSchema = z.strictObject({
+  id: z.string().max(64),
+  title: z.string().max(180),
+  detail: z.string().max(320),
+  source: z.enum(['COMPANY', 'ROLE', 'STACK', 'LOGISTICS']),
+});
+export type JobPrepResearchItemDto = z.infer<typeof JobPrepResearchItemSchema>;
+
+export const JobPrepSkillQuestionGroupSchema = z.strictObject({
+  skill: z.string().max(120),
+  status: z.enum(['STRONG_EVIDENCE', 'NEEDS_REVISION', 'NEEDS_CLARIFICATION', 'MISSING_EVIDENCE']),
+  questions: z.array(z.string().max(260)).max(3),
+});
+export type JobPrepSkillQuestionGroupDto = z.infer<typeof JobPrepSkillQuestionGroupSchema>;
+
+export const JobPrepStarPromptSchema = z.strictObject({
+  id: z.string().max(64),
+  skillFocus: z.string().max(120),
+  sourceLabel: z.string().max(160),
+  cvBullet: z.string().max(360),
+  situationTaskPrompt: z.string().max(260),
+  actionPrompt: z.string().max(260),
+  resultPrompt: z.string().max(260),
+});
+export type JobPrepStarPromptDto = z.infer<typeof JobPrepStarPromptSchema>;
+
+export const JobPrepDayPlanSchema = z.strictObject({
+  day: z.number().int().min(1).max(7),
+  title: z.string().max(140),
+  focusSkills: z.array(z.string().max(100)).max(5),
+  tasks: z.array(z.string().max(260)).max(4),
+});
+export type JobPrepDayPlanDto = z.infer<typeof JobPrepDayPlanSchema>;
+
 export const InterviewJobPrepReportSchema = z.strictObject({
   job: z.strictObject({
     id: z.uuid(),
@@ -746,6 +780,10 @@ export const InterviewJobPrepReportSchema = z.strictObject({
   linkedQuestionSet: InterviewQuestionSetDtoSchema.nullable(),
   potentialQuestions: z.array(InterviewQuestionDtoSchema),
   resumesAnalyzed: z.boolean(),
+  companyResearchChecklist: z.array(JobPrepResearchItemSchema).max(8).default([]),
+  skillQuestionPrompts: z.array(JobPrepSkillQuestionGroupSchema).max(12).default([]),
+  starPrompts: z.array(JobPrepStarPromptSchema).max(3).default([]),
+  sevenDayPlan: z.array(JobPrepDayPlanSchema).max(7).default([]),
 });
 export type InterviewJobPrepReportDto = z.infer<typeof InterviewJobPrepReportSchema>;
 

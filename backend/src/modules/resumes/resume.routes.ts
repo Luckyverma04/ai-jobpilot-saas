@@ -7,6 +7,7 @@ import {
   DerivedInput,
   DerivedPatch,
   CompareInput,
+  CompareDraftInput,
   LinkDerivedInput,
 } from '@jobpilot/shared';
 import { z } from 'zod';
@@ -62,8 +63,16 @@ resumeRouter.get(
   '/compare',
   studioReads,
   endpoint(async (req) => {
-    const { a, b } = CompareInput.parse(req.query);
-    return studio.compare(uid(req), a, b);
+    const { a, b, jobId } = CompareInput.parse(req.query);
+    return studio.compare(uid(req), a, b, jobId);
+  }),
+);
+resumeRouter.post(
+  path + '/compare-draft',
+  studioReads,
+  endpoint(async (req) => {
+    const { jobId, acceptedLines } = CompareDraftInput.parse(req.body);
+    return studio.compareDraft(key(req), acceptedLines, jobId);
   }),
 );
 resumeRouter.post(
