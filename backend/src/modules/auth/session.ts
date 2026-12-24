@@ -174,10 +174,48 @@ export const requireVerified: RequestHandler = (req, _res, next) =>
   actor(req).emailVerified
     ? next()
     : next(new AppError(403, 'EMAIL_NOT_VERIFIED', 'Verify your email address first'));
-export const requireAdmin: RequestHandler = (req, _res, next) =>
+/** On the ADMIN_EMAILS list, with no second factor asked. Only the two-factor routes use this. */
+export const requireAdminIdentity: RequestHandler = (req, _res, next) =>
   actor(req).isAdmin === true
     ? next()
     : next(new AppError(403, 'ADMIN_ONLY', 'Administrator access required'));
+/** How long an entered code counts, for the session it was entered in. */
+export const MFA_PROOF_MS = 12 * 60 * 60 * 1000;
+export async function mfaState(userId: string, family: string | undefined) {
+  const user = await db().user.findUnique({
+    where: { id: userId },
+    select: { totpEnabledAt: true },
+  });
+  const enrolled = !!user?.totpEnabledAt;
+  // Without a family the query would match a proof given in any session of the user.
+  const proof =
+    enrolled && family
+      ? await db().refreshToken.findFirst({
+          where: {
+            userId,
+            familyId: family,
+            revokedAt: null,
+            mfaVerifiedAt: { gt: new Date(Date.now() - MFA_PROOF_MS) },
+          },
+          select: { id: true },
+        })
+      : null;
+  return { enrolled, required: env.ADMIN_TOTP_REQUIRED, verifiedForSession: !!proof };
+}
+export const requireAdmin = asyncHandler(async (req, _res, next) => {
+  const { id, isAdmin: admin } = actor(req);
+  if (admin !== true) throw new AppError(403, 'ADMIN_ONLY', 'Administrator access required');
+  const mfa = await mfaState(id, req.sessionFamily);
+  if (mfa.enrolled && !mfa.verifiedForSession)
+    throw new AppError(403, 'ADMIN_MFA_REQUIRED', 'Enter your authenticator code to continue.');
+  if (!mfa.enrolled && mfa.required)
+    throw new AppError(
+      403,
+      'ADMIN_MFA_SETUP_REQUIRED',
+      'Set up two-factor login in Settings to use admin pages.',
+    );
+  next();
+});
 export const requireSession = asyncHandler(async (req, _res, next) => {
   const header = req.get('authorization');
   const { sub, family } = verify(
@@ -239,6 +277,7 @@ export async function issue(
   user: User,
   req: Request,
   family: string = randomUUID(),
+  mfaVerifiedAt: Date | null = null,
 ) {
   const sign = (kind: keyof typeof keys, expiresIn: number) =>
     jwt.sign({ family }, keys[kind], {
@@ -257,6 +296,7 @@ export async function issue(
       familyId: family,
       tokenHash: hash(refresh),
       expiresAt,
+      mfaVerifiedAt,
       ipAddress: req.ip,
       userAgent: req.get('user-agent')?.slice(0, 256),
     },
@@ -297,7 +337,7 @@ export async function rotate(req: Request, logout = false) {
         where: { id: row.id, userId: sub },
         data: { revokedAt: new Date() },
       });
-      return issue(tx, user, req, family);
+      return issue(tx, user, req, family, row.mfaVerifiedAt);
     },
     { timeout: 15000 },
   );

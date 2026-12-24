@@ -14,12 +14,22 @@ export function erasureTests(database: () => PrismaClient) {
         email: 'erase@example.org',
         passwordHash: '!',
         emailVerified: true,
+        totpSecretEnc: 'v1:fixture',
+        totpEnabledAt: new Date(),
+        totpLastStep: 1,
       },
     });
     const where = { userId };
     const other = await db.user.create({
-      data: { email: 'keep@example.org', passwordHash: '!' },
+      data: {
+        email: 'keep@example.org',
+        passwordHash: '!',
+        totpSecretEnc: 'v1:fixture',
+        totpEnabledAt: new Date(),
+      },
     });
+    for (const id of [userId, other.id])
+      await db.adminRecoveryCode.create({ data: { userId: id, codeHash: 'code-' + id } });
     const source = await db.jobSource.create({
       data: {
         type: 'OTHER',
@@ -463,6 +473,16 @@ export function erasureTests(database: () => PrismaClient) {
       ]))
         expect(count).toBe(expected);
     }
+    expect(await db.user.findUniqueOrThrow({ where: { id: userId } })).toMatchObject({
+      totpSecretEnc: null,
+      totpEnabledAt: null,
+      totpLastStep: null,
+    });
+    expect(await db.adminRecoveryCode.count({ where })).toBe(0);
+    expect(await db.adminRecoveryCode.count({ where: { userId: other.id } })).toBe(1);
+    expect(
+      (await db.user.findUniqueOrThrow({ where: { id: other.id } })).totpSecretEnc,
+    ).toBe('v1:fixture');
     expect(await db.storageDeletionTask.count({ where })).toBe(0);
   }, 30000);
 

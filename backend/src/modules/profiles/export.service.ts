@@ -53,6 +53,7 @@ export const EXPORT_SKIPPED: Record<string, string> = {
   Cohort: 'shared campus cohort metadata; membership is exported separately',
   AnalyticsEvent: 'anonymous path telemetry with no user identifier',
   PlanPrice: 'admin-configured plan pricing catalog',
+  AdminRecoveryCode: 'sign-in recovery codes; the export only says whether two-factor login is on',
 };
 
 /** A referral links two accounts, so only fields that say nothing about the other one. */
@@ -63,6 +64,7 @@ const models = () => Prisma.dmmf.datamodel.models;
 export function userOwnedModels(): string[] {
   return models()
     .filter((m) => m.fields.some((f) => f.name === 'userId' && f.kind === 'scalar'))
+    .filter((m) => !(m.name in EXPORT_SKIPPED))
     .map((m) => m.name);
 }
 
@@ -117,10 +119,12 @@ export async function exportedUser(userId: string) {
       emailVerifiedAt: true,
       createdAt: true,
       updatedAt: true,
+      totpEnabledAt: true,
     },
   });
   if (!user) throw denied();
-  return user;
+  const { totpEnabledAt, ...rest } = user;
+  return { ...rest, twoFactorEnabled: !!totpEnabledAt };
 }
 
 /** Writes the export one table at a time, so a large account is never one huge response body. */

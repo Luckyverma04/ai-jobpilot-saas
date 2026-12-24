@@ -6,7 +6,7 @@ import { PracticePreferences } from '@/components/interview/PracticePreferences'
 import { WorkspaceSettings } from '@/components/Workspace';
 import { COLOR_PALETTES, PALETTE_STORAGE_KEY, THEME_STORAGE_KEY, useTheme } from '@/components/theme/ThemeProvider';
 import { Loader } from '@/components/ui/Loader';
-import { useId, useState } from 'react';
+import { lazy, Suspense, useId, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { z } from 'zod';
@@ -42,6 +42,8 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { PageHeader, Section } from '@/components/ui/PagePrimitives';
+
+const TwoFactorCard = lazy(() => import('@/components/mfa/TwoFactorCard'));
 
 const basic = [
   'fullName',
@@ -700,6 +702,12 @@ export function SettingsPage() {
         <WorkspaceSettings />
         <PracticePreferences />
       </div>
+
+      {user?.isAdmin === true && (
+        <Suspense fallback={<Loader label="Loading two-factor login…" />}>
+          <TwoFactorCard />
+        </Suspense>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Section

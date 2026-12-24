@@ -386,3 +386,30 @@ The code runs without them, but:
 - Accounts that sign up after the deploy and before the first migration get **no trial credits**: the migration marks every account that already exists as ineligible.
 - Until then nobody is sent into the setup wizard, and its progress is not saved.
 - With only the first applied, a released AI reservation does not return credits to the trial, so those credits stop expiring.
+
+## Admin two-factor login
+
+Administrators (`ADMIN_EMAILS`) can protect the admin pages with a code from Google Authenticator, Microsoft Authenticator or any TOTP app. Once an admin has turned it on, each sign-in asks for a code before the admin pages open, and again after 12 hours.
+
+**Apply migration `20270122090000_phase35c_admin_totp` before deploying the code** (`npx prisma migrate deploy` from `backend/`). The new columns are read at sign-in, so the code does not run without them. `AI_CONFIG_ENCRYPTION_KEY` must be set; it encrypts the authenticator secrets.
+
+Turn it on in this order:
+
+1. **Enrol:** sign in as an admin, open Settings, "Two-factor login (admins)", and add the setup key to the authenticator app.
+2. **Test the code:** sign out, sign in again, open the admin page and enter a code.
+3. **Save the recovery codes:** the ten codes are shown once. Each works once. Keep them away from the phone.
+4. Only then, when every admin has done steps 1 to 3, set `ADMIN_TOTP_REQUIRED=true` on Vercel and redeploy. Admins who have not enrolled can then only reach Settings to enrol.
+
+Changing `JWT_ACCESS_SECRET` stops all recovery codes from working (create new ones in Settings). Changing `AI_CONFIG_ENCRYPTION_KEY` stops authenticator codes from working; sign in with a recovery code, then use the reset below and enrol again.
+
+The requirement covers the admin pages and admin API routes. It does not change what a signed-in admin can do elsewhere in the app.
+
+### Recovery when the phone and the recovery codes are lost
+
+An operator sets `ADMIN_TOTP_REQUIRED=false` (and redeploys), then runs this against the production database for that account only. The admin signs in with the password and enrols again.
+
+```sql
+UPDATE "User" SET "totpSecretEnc" = NULL, "totpEnabledAt" = NULL, "totpLastStep" = NULL WHERE email = 'admin@example.com';
+```
+
+Enrolling again replaces the old recovery codes. Set the flag back to `true` afterwards.
