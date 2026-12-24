@@ -13,6 +13,7 @@ import { errorHandler } from './middleware/errorHandler.js';
 import { notFoundHandler } from './middleware/notFound.js';
 import { requestIdMiddleware } from './middleware/requestId.js';
 import { healthRouter } from './modules/health/health.routes.js';
+import { warnOnPaymentModeMismatch } from './modules/billing/paymentMode.js';
 import { recordRequest } from './modules/monitoring/metrics.js';
 import { apiV1Router } from './routes/index.js';
 import { buildErrorResponse } from './utils/apiResponse.js';
@@ -20,6 +21,7 @@ import { buildErrorResponse } from './utils/apiResponse.js';
 export function createApp(): express.Express {
   // Does nothing without SENTRY_DSN. Covers the Vercel entry (api/index.mjs) and server.ts.
   void initMonitoring();
+  warnOnPaymentModeMismatch();
   const app = express();
 
   app.disable('x-powered-by');

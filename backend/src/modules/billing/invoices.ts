@@ -115,7 +115,15 @@ function serializeInvoice(
       createdAt: cn.createdAt.toISOString(),
     })),
     createdAt: row.createdAt.toISOString(),
+    ...(env.BUSINESS_LEGAL_NAME ? { businessLegalName: env.BUSINESS_LEGAL_NAME } : {}),
+    ...(gstinApplies(row.createdAt) ? { businessGstin: env.BUSINESS_GSTIN } : {}),
   };
+}
+
+/** A GSTIN may only appear on invoices issued on or after the GST registration date. */
+export function gstinApplies(issuedAt: Date) {
+  if (!env.BUSINESS_GSTIN || !env.BUSINESS_GSTIN_FROM) return false;
+  return issuedAt.getTime() >= Date.parse(env.BUSINESS_GSTIN_FROM + 'T00:00:00+05:30');
 }
 
 export async function createInvoiceForPayment(

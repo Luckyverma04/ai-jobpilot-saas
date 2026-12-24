@@ -50,11 +50,13 @@ import { getAdminAnalyticsFunnel } from '../analytics/analytics.events.js';
 import { getFreeLimitsReport } from '../monitoring/limits.js';
 import { getMetricsSnapshot } from '../monitoring/metrics.js';
 import { getReconciliationReport } from '../billing/invoices.js';
+import { getPaymentsMode } from '../billing/paymentMode.js';
+import { getLatestRazorpayReconcile, runRazorpayReconcileNow } from '../billing/reconcile.js';
 import { getAdminCostPerUserAnalytics } from '../billing/analytics.js';
 import { createAdminCoupon, listAdminCoupons } from '../billing/coupons.js';
 import { listAdminPlanPrices, updateAdminPlanPrice } from '../billing/planPrices.js';
 import { adminDecideRefundRequest, adminListRefundRequests } from '../billing/refunds.js';
-import { endpoint } from '../../utils/endpoint.js';
+import { endpoint, limit } from '../../utils/endpoint.js';
 import { ingestionRouter } from '../ingestion/ingestion.routes.js';
 import { listReports, resolveReport } from '../jobs/reports.js';
 import { AppError } from '../../utils/AppError.js';
@@ -503,7 +505,7 @@ adminRouter.get(
     ]);
 
     return {
-      maintenance:await client.maintenanceRun.findMany({orderBy:{startedAt:'desc'},take:5,select:{startedAt:true,status:true,summary:true}}),
+      maintenance:await client.maintenanceRun.findMany({where:{status:{not:'REPORT'}},orderBy:{startedAt:'desc'},take:5,select:{startedAt:true,status:true,summary:true}}),
 systemHealth: {
         api: sysHealth.payload.checks.api.status,
         database: sysHealth.payload.checks.database.status,
@@ -527,7 +529,25 @@ systemHealth: {
 
 adminRouter.get(
   '/billing/reconciliation',
-  endpoint(async () => getReconciliationReport()),
+  endpoint(async () => {
+    const [ledger, razorpay] = await Promise.all([
+      getReconciliationReport(),
+      getLatestRazorpayReconcile(),
+    ]);
+    return { ...ledger, razorpay };
+  }),
+);
+
+// Runs the Razorpay comparison now. Report only: it changes no money, invoice or plan.
+adminRouter.post(
+  '/billing/reconciliation',
+  limit(6),
+  endpoint(async () => runRazorpayReconcileNow()),
+);
+
+adminRouter.get(
+  '/billing/payments-mode',
+  endpoint(async () => getPaymentsMode()),
 );
 
 adminRouter.get(

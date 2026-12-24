@@ -500,6 +500,9 @@ export const InvoiceDtoSchema = z.strictObject({
   lines: z.array(InvoiceLineItemSchema),
   creditNotes: z.array(CreditNoteSummarySchema),
   createdAt: date,
+  /** Seller details, present only when configured on the server. */
+  businessLegalName: z.string().optional(),
+  businessGstin: z.string().optional(),
 });
 
 export const ReferralStatus = z.enum([
@@ -602,6 +605,44 @@ export const ReconciliationMismatchSchema = z.strictObject({
   createdAt: date,
 });
 
+export const RazorpayReconcileRowSchema = z.strictObject({
+  category: z.enum(['captured_without_invoice', 'invoice_without_capture', 'amount_mismatch']),
+  paymentId: z.string(),
+  invoiceNumber: z.string().nullable(),
+  invoiceAmountPaise: z.number().int().nullable(),
+  razorpayAmountPaise: z.number().int().nullable(),
+  status: z.string(),
+});
+
+export const RazorpayReconcileStoredSchema = z.union([
+  z.strictObject({
+    generatedAt: date,
+    from: date,
+    to: date,
+    matched: count,
+    capturedWithoutInvoice: count,
+    invoiceWithoutCapture: count,
+    amountMismatch: count,
+    truncated: z.boolean(),
+    rows: z.array(RazorpayReconcileRowSchema),
+  }),
+  z.strictObject({ generatedAt: date, failed: z.literal(true) }),
+]);
+
+const PaymentProviderModeSchema = z.strictObject({
+  configured: z.boolean(),
+  keyPrefix: z.string().nullable(),
+  mode: z.enum(['TEST', 'LIVE', 'UNKNOWN']).nullable(),
+  webhookSecretConfigured: z.boolean(),
+});
+
+export const PaymentsModeSchema = z.strictObject({
+  livePaymentsEnabled: z.boolean(),
+  razorpay: PaymentProviderModeSchema,
+  stripe: PaymentProviderModeSchema,
+  warnings: z.array(z.string()),
+});
+
 export const AdminReconciliationReportSchema = z.strictObject({
   generatedAt: date,
   summary: z.strictObject({
@@ -614,6 +655,8 @@ export const AdminReconciliationReportSchema = z.strictObject({
     mismatchCount: count,
   }),
   mismatches: z.array(ReconciliationMismatchSchema),
+  /** Latest stored Razorpay comparison, null when it has never run. */
+  razorpay: RazorpayReconcileStoredSchema.nullable().optional(),
 });
 
 export const AdminPlanMarginSchema = z.strictObject({
@@ -718,6 +761,9 @@ export type AdminCreateCouponDto = z.infer<typeof AdminCreateCouponSchema>;
 export type AdminCouponDto = z.infer<typeof AdminCouponSchema>;
 export type ReconciliationMismatchDto = z.infer<typeof ReconciliationMismatchSchema>;
 export type AdminReconciliationReportDto = z.infer<typeof AdminReconciliationReportSchema>;
+export type RazorpayReconcileRowDto = z.infer<typeof RazorpayReconcileRowSchema>;
+export type RazorpayReconcileStoredDto = z.infer<typeof RazorpayReconcileStoredSchema>;
+export type PaymentsModeDto = z.infer<typeof PaymentsModeSchema>;
 export type AdminCostPerUserResponseDto = z.infer<typeof AdminCostPerUserResponseSchema>;
 export type RefundRequestStatusDto = z.infer<typeof RefundRequestStatus>;
 export type CreateRefundRequestDto = z.infer<typeof CreateRefundRequestSchema>;

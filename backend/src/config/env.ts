@@ -148,6 +148,17 @@ const envSchema = z
     REFERRAL_HOLD_DAYS: intFlag(0, 60, 7),
     GST_RATE_BPS: intFlag(0, 5000, 1800),
     INVOICE_PREFIX: z.string().trim().min(1).max(12).default('JP'),
+    BUSINESS_GSTIN: optionalString
+      .transform((value) => value?.toUpperCase())
+      .refine((v) => v === undefined || /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(v), {
+        message: 'BUSINESS_GSTIN must be a 15-character GSTIN, or empty',
+      }),
+    BUSINESS_LEGAL_NAME: optionalString,
+    // GST registration date (YYYY-MM-DD, India time). Invoices issued before it never show the GSTIN.
+    BUSINESS_GSTIN_FROM: optionalString.refine(
+      (v) => v === undefined || (/^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v))),
+      { message: 'BUSINESS_GSTIN_FROM must be a date like 2027-01-31, or empty' },
+    ),
     DUNNING_GRACE_DAYS: intFlag(1, 30, 3),
     USD_TO_INR_PAISE: intFlag(1000, 50000, 8500),
     STRIPE_SECRET_KEY: optionalString,
@@ -461,6 +472,13 @@ const envSchema = z
         code: 'custom',
         message:
           'Use distinct signing keys, valid sender settings and HTTPS with Brevo or SMTP in production',
+      });
+    }
+    if (data.BUSINESS_GSTIN && !data.BUSINESS_GSTIN_FROM) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['BUSINESS_GSTIN_FROM'],
+        message: 'BUSINESS_GSTIN_FROM (the GST registration date) is required when BUSINESS_GSTIN is set',
       });
     }
     if (data.NODE_ENV === 'production' && !data.DATABASE_URL) {

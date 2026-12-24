@@ -1,5 +1,6 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import { backfillBatch } from '../jobs/search.js';
+import { runDailyRazorpayReconcile } from '../billing/reconcile.js';
 import { runIndiaFieldsBackfill } from '../jobs/indiaFields.js';
 import { checkStorage, housekeep, jobRetentionDays } from '../../services/storage/housekeeping.js';
 import { searchTargets } from './searchTargets.js';
@@ -650,6 +651,8 @@ async function lockedMaintenanceCycle(
         };
         freeLimits = await checkFreeLimitsAndAlert(db(), new Date(), deadline);
       }
+      // Report only, once a day. It handles its own errors so maintenance carries on.
+      const razorpayReconcile = passed() ? undefined : await runDailyRazorpayReconcile(deadline);
       if (passed()) stoppedEarly = true;
       const summary = {
         syncCount: syncResults.length,
@@ -664,6 +667,7 @@ async function lockedMaintenanceCycle(
         reservations,
         billingMaintenance,
         freeLimits,
+        ...(razorpayReconcile ? { razorpayReconcile } : {}),
         stoppedEarly,
       };
       const status =

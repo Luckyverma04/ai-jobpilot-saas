@@ -17,6 +17,7 @@ import { adminDecideRefundRequest } from '@/api/billing';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { formatInrPaise } from './InvoicePrintModal';
+import { PaymentsModePanel, RazorpayReconcilePanel } from './PaymentSafetyPanels';
 
 export function AdminBillingPanels() {
   const user = useSession();
@@ -122,6 +123,13 @@ export function AdminBillingPanels() {
 
   return (
     <div className="space-y-6">
+      <PaymentsModePanel />
+      <RazorpayReconcilePanel
+        report={recon?.razorpay}
+        onRan={async () => {
+          await reconQuery.refetch();
+        }}
+      />
       <section className="space-y-3 rounded-2xl border border-border bg-card p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
