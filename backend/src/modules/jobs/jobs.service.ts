@@ -7,7 +7,7 @@ import { DiscoveryPlatform } from '@jobpilot/shared';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { AppError } from '../../utils/AppError.js';
 import { assertSavedJobQuota } from '../billing/entitlements.js';
-import { db, lock } from '../auth/session.js';
+import { db, lock, withReadFallback } from '../auth/session.js';
 import { preferences } from '../job-preferences/preferences.service.js';
 import { normalizeKey, slug } from '../job-sources/connectors.js';
 import { rankedPage } from './search.js';
@@ -154,21 +154,30 @@ export async function search(userId: string, query: JobSearchQuery, options: { s
   const { page, limit, q } = query;
   const pref = await preferences(userId);
   const roles = q && parseRoleQuery(q).isTech ? [q] : pref.jobTitles;
-  const { ids, total } = await rankedPage(userId, roles, {
-    kind: 'jobs',
-    query,
-    preferences: query.useMyPreferences ? pref : undefined,
-    since: options.since,
-    until: options.until,
-  });
-  const rows = await db().job.findMany({
-    where: {
-      ...catalog(userId),
-      id: { in: ids },
-      ...(!query.includeExpired ? { isExpired: false } : {}),
+  // The saved view is read right after saving, and digests (since/until) record what they sent.
+  const replica = !query.savedOnly && !options.since && !options.until;
+  const { ids, total } = await rankedPage(
+    userId,
+    roles,
+    {
+      kind: 'jobs',
+      query,
+      preferences: query.useMyPreferences ? pref : undefined,
+      since: options.since,
+      until: options.until,
     },
-    include: include(userId),
-  });
+    { replica },
+  );
+  const list = (client: ReturnType<typeof db>) =>
+    client.job.findMany({
+      where: {
+        ...catalog(userId),
+        id: { in: ids },
+        ...(!query.includeExpired ? { isExpired: false } : {}),
+      },
+      include: include(userId),
+    });
+  const rows = await (replica ? withReadFallback(list) : list(db()));
   rows.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
   const context = await presentContext(userId);
   return { total, page, limit, items: rows.map((row) => present(userId, row, context)) };

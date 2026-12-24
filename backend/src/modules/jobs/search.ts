@@ -6,7 +6,7 @@ import {
   type JobSearchQuery,
   type MatchFeedQuery,
 } from '@jobpilot/shared';
-import { db } from '../auth/session.js';
+import { db, withReadFallback } from '../auth/session.js';
 import { locationAliases, parseRoleQuery, roleSearchWhere, expandRoleTokens } from './relevance.js';
 import { familyTag, indexedFields } from './priority.js';
 import { deadlineFields } from './deadline.js';
@@ -237,7 +237,14 @@ type Mode =
   | { kind: 'jobs'; query: JobSearchQuery; preferences?: JobPreferenceDto; since?: Date; until?: Date }
   | { kind: 'matches'; query: MatchFeedQuery }
   | { kind: 'candidates'; roleQuery?: string; place?: string };
-export async function rankedPage(userId: string, roles: string[], mode: Mode) {
+// `replica` is only for staleness-tolerant list requests: it moves the ranked SELECT (and its count)
+// to the read database. Indexing writes and every other lookup stay on the primary.
+export async function rankedPage(
+  userId: string,
+  roles: string[],
+  mode: Mode,
+  { replica = false } = {},
+) {
   // Index one batch of new listings, then answer with what is ready. Unindexed rows are left out
   // by the searchRank filter below and appear once a later request or daily maintenance indexes
   // them, so a large backlog never turns the job list into an error.
@@ -354,9 +361,7 @@ export async function rankedPage(userId: string, roles: string[], mode: Mode) {
   const bonus = weightsSql(await loadWeights(userId));
   const limit = q?.limit ?? 500;
   const offset = ((q?.page ?? 1) - 1) * limit;
-  const client = db();
-
-  const runWithMode = async (ftsMode: SearchFtsMode) => {
+  const runWithMode = async (ftsMode: SearchFtsMode, client: ReturnType<typeof db>) => {
     const modeFilters = [...filters];
     if (ftsFilter) {
       const { term, plan, includeLocation } = ftsFilter;
@@ -449,16 +454,23 @@ export async function rankedPage(userId: string, roles: string[], mode: Mode) {
     return { ids: rows.map((r) => r.id), total: Number(total ?? 0) };
   };
 
+  // Reads can go to the replica (Phase 38B); withReadFallback only retries connection errors,
+  // so missing-schema errors still reach the search-mode fallback below.
+  const run = (ftsMode: SearchFtsMode) =>
+    replica
+      ? withReadFallback((client) => runWithMode(ftsMode, client))
+      : runWithMode(ftsMode, db());
+
   let activeMode = currentFtsMode();
   try {
-    return await runWithMode(activeMode);
+    return await run(activeMode);
   } catch (error) {
     if (activeMode === 'full' && isMissingTrigramError(error)) {
       trgmMissingUntil = Date.now() + FTS_RECHECK_MS;
       logger.warn({ code: pgErrorCode(error).code }, 'pg_trgm extension unavailable; falling back to tsvector search');
       activeMode = 'fts_only';
       try {
-        return await runWithMode('fts_only');
+        return await run('fts_only');
       } catch (ftsError) {
         if (!isMissingFtsColumnError(ftsError)) throw ftsError;
       }
@@ -467,7 +479,7 @@ export async function rankedPage(userId: string, roles: string[], mode: Mode) {
     }
     ftsMissingUntil = Date.now() + FTS_RECHECK_MS;
     logger.warn({ code: pgErrorCode(error).code }, 'Job searchDocument column unavailable; falling back to ILIKE search');
-    return await runWithMode('ilike');
+    return await run('ilike');
   }
 }
 export async function candidateIds(

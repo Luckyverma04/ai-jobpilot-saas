@@ -5,7 +5,8 @@ import { AuthUserSchema, type AuthUserDto } from '@jobpilot/shared';
 import type { Prisma, User } from '@prisma/client';
 import type { Request, RequestHandler, Response } from 'express';
 import { env } from '../../config/env.js';
-import { getPrismaClient } from '../../config/prisma.js';
+import { getPrismaClient, getReadPrismaClient } from '../../config/prisma.js';
+import { logger } from '../../config/logger.js';
 import { AppError } from '../../utils/AppError.js';
 import { assertOwnership } from '../../utils/assertOwnership.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
@@ -22,6 +23,51 @@ export function db() {
   const client = getPrismaClient();
   if (!client) throw new AppError(503, 'NO_DB', 'Service unavailable');
   return client;
+}
+/** Read replica for staleness-tolerant list queries; the primary when DATABASE_READ_URL is unset. */
+export function readDb() {
+  if (!env.DATABASE_READ_URL) return db();
+  const client = getReadPrismaClient();
+  if (!client) throw new AppError(503, 'NO_DB', 'Service unavailable');
+  return client;
+}
+const connectionCodes = new Set(['P1001', 'P1002', 'P1008', 'P1017', 'P2024']);
+function isConnectionError(error: unknown) {
+  const e = error as { name?: string; code?: string; errorCode?: string } | null;
+  return (
+    e?.name === 'PrismaClientInitializationError' ||
+    connectionCodes.has(e?.code ?? '') ||
+    connectionCodes.has(e?.errorCode ?? '')
+  );
+}
+let readFallbackWarned = false;
+// After the replica fails to connect, skip it for a minute so requests don't each wait for a timeout.
+const READ_COOL_OFF_MS = 60_000;
+let readDownUntil = 0;
+/** For tests: forget a previous replica outage. */
+export function resetReadFallback() {
+  readFallbackWarned = false;
+  readDownUntil = 0;
+}
+/** Runs a read-only query on the replica and retries it on the primary if the replica is unreachable. */
+export async function withReadFallback<T>(fn: (client: ReturnType<typeof db>) => Promise<T>) {
+  if (env.DATABASE_READ_URL && Date.now() < readDownUntil) return fn(db());
+  const client = readDb();
+  try {
+    return await fn(client);
+  } catch (error) {
+    if (!env.DATABASE_READ_URL || !isConnectionError(error)) throw error;
+    readDownUntil = Date.now() + READ_COOL_OFF_MS;
+    if (!readFallbackWarned) {
+      readFallbackWarned = true;
+      const e = error as { code?: string; errorCode?: string };
+      logger.warn(
+        { code: e.code ?? e.errorCode },
+        'Read database unreachable; using the primary database',
+      );
+    }
+    return fn(db());
+  }
 }
 export const denied = () =>
   new AppError(401, 'UNAUTHORIZED', 'Invalid credentials or expired session');

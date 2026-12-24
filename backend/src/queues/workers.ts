@@ -18,6 +18,10 @@ import { processTask, exhausted } from './processor.js';
 export function startWorkers(enabled = env.ENABLE_BULLMQ_WORKERS) {
   const active = enabled && !env.DISABLE_SCHEDULED_JOBS;
   const instance = randomUUID();
+  // WORKER_QUEUES narrows what this process consumes; producers can still enqueue every queue.
+  const selected = env.WORKER_QUEUES.length
+    ? names.filter((name) => env.WORKER_QUEUES.includes(name))
+    : names;
   const cleanup = new Set<Promise<void>>();
   const workers: Worker<Envelope>[] = [];
   let stopping = false,
@@ -61,10 +65,10 @@ export function startWorkers(enabled = env.ENABLE_BULLMQ_WORKERS) {
       await withConnection(async (redis) => {
         if (stopping) return;
         // A constructor failure must not strand the remaining queue names.
-        for (const name of names)
+        for (const name of selected)
           if (!workers.some((worker) => worker.name === channel(name))) workers.push(create(name));
         if (
-          workers.length === names.length &&
+          workers.length === selected.length &&
           workers.every((w) => w.isRunning() && !w.isPaused())
         ) {
           const now = Date.now();

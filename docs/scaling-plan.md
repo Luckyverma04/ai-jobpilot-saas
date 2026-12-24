@@ -46,3 +46,45 @@ Executed on the seeded local PostgreSQL/PGlite schema (`npm run load:smoke`):
 | **Stage 2: 1,000 Users** | ~5–15 RPS peak, ~250 MB DB, ~25k jobs, 200–400 daily digests | Per-instance in-memory rate limits reset across Vercel lambdas; maintenance cycle approaching 50s cron budget; free AI daily cap hit earlier | Connect free-tier **Upstash Redis** (`rediss://`) for shared rate limiting & distributed locks; shard digest/rematch batch sizes (`DIGEST_MAX_EMAILS_PER_RUN`); pool multiple rotated Gemini free-tier keys carefully via Admin AI Control Center; run `VACUUM ANALYZE` schedule / monitor `Job` TTL pruning (`cleanupStaleJobs`) | Vercel maintenance hitting 50s+ `stoppedEarly=true`, OR Upstash free commands > 80%, OR Neon storage > 400 MB | **₹0** with Upstash Free + Neon Free; **Pro/Launch Postgres or Redis tier requires `needs Lucky's approval`** |
 | **Stage 3: 10,000 Users** | ~30–100 RPS peak, 1.5–4 GB DB, ~100k jobs, ~3k–5k digests/day | Vercel serverless max execution time for bulk matching/sync; Neon Free storage & compute hours exhausted; Brevo free 300 emails/day limit exceeded for digests | Move long-running matching, digest emails, and job sync off Vercel into a **dedicated Node worker container** (`Dockerfile` -> `worker:start`, `ENABLE_BULLMQ_WORKERS=true`, `ENABLE_JOB_SYNC_SCHEDULER=true`); upgrade **Neon Launch/Scale**, **Upstash Pay-as-you-go**, **Brevo/SMTP paid volume**; add partial composite index on `"Job"("searchIndia", "postedAt" DESC, id) WHERE "isExpired" = false AND "duplicateOfId" IS NULL` | Sustained DB pool wait > 50 ms, `p95 > 400 ms` on search/matches, OR > 300 emails/day needed | **Paid upgrades (`needs Lucky's approval`)**: Neon Launch, Upstash paid, dedicated worker host (Render/Fly/Railway), transactional email plan, optional Pro/Vertex AI budget |
 | **Stage 4: 100,000 Users** | ~300–1,000+ RPS peak, 15–50 GB DB, >500k jobs, multi-region | Single primary Postgres CPU/IOPS during search/match bursts; full-table JSON/text scans; single Express process metrics/cache isolation | Split read replicas in Neon/Postgres for `/jobs` and `/matches` read traffic; move job search text/tag filtering to dedicated FTS (`tsvector` + GIN) or external search index; multi-worker BullMQ fleet with queue-per-workload autoscaling; external log/metrics aggregation (OpenTelemetry collector / Grafana Cloud free-or-paid) + CDN edge caching on public catalog (`/demo`, `/help`) | DB CPU > 70% sustained, read replica lag > 500 ms, OR single worker queue depth > 5,000 jobs | **Paid upgrades (`needs Lucky's approval`)**: Postgres read replicas & larger compute, multi-worker Redis/BullMQ cluster, Vercel Pro / dedicated Kubernetes or ECS cluster, AI enterprise quotas |
+
+---
+
+## 4. Scale switches (Phase 38B)
+
+Both switches are off by default and cost ₹0 to leave off. Turn on one at a time.
+
+### 4.1 Read database (`DATABASE_READ_URL`)
+
+**Turn it on when:** database CPU stays above 70%, or p95 at peak is above 1 s for `/jobs` or `/matches`.
+
+**What moves:** the job search list and the matches list. Writes, login, billing, saved jobs, digests and detail pages stay on the main database. A replica can be a little behind, so a new change may show a moment late in these lists.
+
+**How:**
+1. In Neon, add a read replica to the production branch. Check the plan and price first. Any paid step needs Lucky's approval.
+2. Copy its pooled connection string. Add `pgbouncer=true&connection_limit=1&pool_timeout=20`.
+3. In Vercel, set `DATABASE_READ_URL` to that string. Redeploy.
+
+**Verify:** open job search and matches. Check that the replica shows queries in Neon monitoring. Watch p95 and main database CPU for a day. The log line `Read database unreachable; using the primary database` means the replica is not being used.
+
+**If the replica is down:** the first list request waits for the connection to fail, then uses the main database. After that, the app skips the replica for 60 seconds before trying it again. If the warning keeps appearing, roll back.
+
+**Roll back:** remove `DATABASE_READ_URL` in Vercel and redeploy.
+
+### 4.2 Queue-specific workers (`WORKER_QUEUES`)
+
+**Turn it on when:** queue lag grows (tasks wait for minutes), or one slow queue holds up the others.
+
+**How:**
+1. On a free host, run a second worker process: `npm run worker:start` in `backend/`. Any paid host needs Lucky's approval.
+2. Give it the same database and Redis settings as the first worker. Do not change them.
+3. Set `ENABLE_BULLMQ_WORKERS=true` and, for example, `WORKER_QUEUES=JOB_SYNC`.
+4. Optionally set the first worker to the rest: `WORKER_QUEUES=JOB_MATCHING,APPLICATION_PREP,BROWSER_AUTOMATION`.
+5. Keep `ENABLE_JOB_SYNC_SCHEDULER=true` on one process only.
+
+Names are `JOB_SYNC`, `JOB_MATCHING`, `APPLICATION_PREP` and `BROWSER_AUTOMATION`. Empty means all. A wrong name stops startup with a clear message.
+
+**Important:** every queue must have at least one worker. The app still accepts tasks for a queue with no worker, and they just wait. The "workers detected" status does not show which queues are covered.
+
+**Verify:** enqueue one task from each queue you use and check that it completes. Watch Redis command usage on the free tier, because each worker adds commands.
+
+**Roll back:** remove `WORKER_QUEUES` and restart the workers. Then stop the second worker.
