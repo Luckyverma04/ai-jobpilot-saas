@@ -363,6 +363,36 @@ describe('Phase 35B: Cleaner feeds & database match guard', () => {
     ]);
   });
 
+  it('hides old jobs no source lists any more from matches and jobs, but keeps saved ones', async () => {
+    const u = await makeUser();
+    const fresh = await createJob({ title: 'Current Engineer', postedAt: new Date(Date.now() - 2 * DAY) });
+    const gone = await createJob({ title: 'Ancient Engineer', postedAt: new Date(Date.now() - 400 * DAY) });
+    const stillListed = await createJob({ title: 'Evergreen Engineer', postedAt: new Date(Date.now() - 400 * DAY) });
+    await db.job.update({ where: { id: stillListed.id }, data: { lastSeenAt: new Date(Date.now() - DAY) } });
+    await db.job.update({ where: { id: gone.id }, data: { lastSeenAt: new Date(Date.now() - 30 * DAY) } });
+    for (const [job, score] of [[fresh, 90], [gone, 89], [stillListed, 88]] as const)
+      await createMatch(u.userId, job.id, score);
+
+    const matches = await api.get('/api/v1/matches').set('Authorization', u.token).expect(200);
+    expect(matches.body.data.items.map((m: { jobId: string }) => m.jobId)).toEqual([fresh.id, stillListed.id]);
+
+    const jobs = await api.get('/api/v1/jobs?limit=50&sort=NEWEST').set('Authorization', u.token).expect(200);
+    const titles = (jobs.body.data.items as { title: string }[]).map((j) => j.title);
+    expect(titles).toContain('Current Engineer');
+    expect(titles).toContain('Evergreen Engineer');
+    expect(titles).not.toContain('Ancient Engineer');
+
+    await api.post('/api/v1/jobs/' + gone.id + '/save').set('Authorization', u.token).expect(200);
+    const saved = await api.get('/api/v1/jobs?savedOnly=true').set('Authorization', u.token).expect(200);
+    expect((saved.body.data.items as { id: string }[]).map((j) => j.id)).toEqual([gone.id]);
+
+    const all = await api
+      .get('/api/v1/jobs?limit=50&sort=NEWEST&includeExpired=true')
+      .set('Authorization', u.token)
+      .expect(200);
+    expect((all.body.data.items as { title: string }[]).map((j) => j.title)).toContain('Ancient Engineer');
+  });
+
   it('enforces DB MatchRunLease across instances, takes expired leases, and releases on error', async () => {
     const u = await makeUser();
     await createJob({ title: 'Distributed Systems Engineer' });

@@ -162,6 +162,9 @@ function location(terms: string[]) {
   return sql`j.location ~* ANY(${patterns}::text[])`;
 }
 // Mirrors normalizeKey() for the displayed company: manual imports first, then the catalog company.
+/** A job posted longer ago than this is hidden from feeds unless a source listed it recently. */
+export const STALE_HIDE_DAYS = 60;
+export const STALE_SEEN_DAYS = 7;
 const companyKeySql = sql`coalesce(nullif(lower(regexp_replace(btrim(j."importedCompany"),'\\s+',' ','g')),''),(SELECT c."normalizedName" FROM "Company" c WHERE c.id=j."companyId"),'')`;
 const remote = sql`(j.location ILIKE '%remote%' AND j.location !~* 'hybrid|on-?site|not remote|non-remote')`;
 function roleFit(roles: string[]) {
@@ -279,7 +282,19 @@ export async function rankedPage(
   const filters = [
     sql`((j."importedById" IS NULL AND j."sourcePlatform"::text=ANY(${DiscoveryPlatform.options}::text[])) OR (j."importedById"=${userId}::uuid AND j."sourcePlatform"='MANUAL_IMPORT'))`,
   ];
-  if (mode.kind !== 'jobs' || !mode.query.includeExpired) filters.push(sql`NOT j."isExpired"`);
+  if (mode.kind !== 'jobs' || !mode.query.includeExpired) {
+    filters.push(sql`NOT j."isExpired"`);
+    // Jobs are only marked expired when their source syncs again, so postings from a source that
+    // stopped (or from an email or channel import) would stay forever. Hide those once they are old
+    // and no source has listed them recently; the saved view still shows what was saved.
+    if (!q?.savedOnly) {
+      const postedBefore = new Date(Date.now() - STALE_HIDE_DAYS * 86_400_000);
+      const seenBefore = new Date(Date.now() - STALE_SEEN_DAYS * 86_400_000);
+      filters.push(
+        sql`(coalesce(j."postedAt", j."createdAt")>=${postedBefore} OR j."lastSeenAt">=${seenBefore})`,
+      );
+    }
+  }
   // Per-user feedback: both lookups are single index probes (JobFeedback userId/jobId, HiddenCompany userId/companyKey).
   filters.push(
     sql`NOT EXISTS (SELECT 1 FROM "JobFeedback" f WHERE f."userId"=${userId}::uuid AND f."jobId"=j.id AND f.kind='NOT_INTERESTED')`,
