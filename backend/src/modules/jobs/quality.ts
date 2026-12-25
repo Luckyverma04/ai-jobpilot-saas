@@ -479,7 +479,9 @@ export function freshness(
   if (deadline != null && deadline > t && deadline - t <= 7 * DAY) return 'CLOSING_SOON';
   const age = job.postedAt ? t - job.postedAt.getTime() : null;
   if (age != null && age >= 0 && age < 3 * DAY) return 'NEW';
-  if ((age != null && age > 30 * DAY) || (job.lastSeenAt && t - job.lastSeenAt.getTime() > 7 * DAY))
-    return 'STALE';
+  // A source that listed the job this week says it is still open, however long ago it was posted.
+  // Without that signal (email or channel imports), an old posting may be stale.
+  const lastSeen = job.lastSeenAt?.getTime();
+  if (lastSeen != null ? t - lastSeen > 7 * DAY : age != null && age > 30 * DAY) return 'STALE';
   return null;
 }

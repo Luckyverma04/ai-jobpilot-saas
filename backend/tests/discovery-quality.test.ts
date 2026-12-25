@@ -258,7 +258,8 @@ describe('risk, salary, freshness and eligibility in the API', () => {
     const byName = Object.fromEntries((await search(u, 'q=Heron')).items.map((i) => [i.title, i]));
     expect(byName['Heron New Engineer'].freshness).toBe('NEW');
     expect(byName['Heron Old Engineer'].freshness).toBeNull();
-    expect(byName['Heron Stale Engineer'].freshness).toBe('STALE');
+    // Posted 45 days ago but listed by its source today: still open, so not flagged as stale.
+    expect(byName['Heron Stale Engineer'].freshness).toBeNull();
     expect(await titles(u, 'q=Heron&postedWithinDays=7')).toEqual(['Heron New Engineer']);
     expect((await titles(u, 'q=Heron&postedWithinDays=30')).sort()).toEqual(['Heron New Engineer', 'Heron Old Engineer']);
     const row = await byTitle('Heron Old Engineer');

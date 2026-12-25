@@ -174,6 +174,9 @@ describe('freshness', () => {
     expect(freshness({ postedAt: at(-30 * DAY - 1000) }, now)).toBe('STALE');
     expect(freshness({ postedAt: at(-5 * DAY), lastSeenAt: at(-7 * DAY) }, now)).toBeNull();
     expect(freshness({ postedAt: at(-5 * DAY), lastSeenAt: at(-7 * DAY - 1000) }, now)).toBe('STALE');
+    // A source that listed it this week outweighs an old posted date.
+    expect(freshness({ postedAt: at(-400 * DAY), lastSeenAt: at(-DAY) }, now)).toBeNull();
+    expect(freshness({ postedAt: at(-45 * DAY), lastSeenAt: at(-8 * DAY) }, now)).toBe('STALE');
   });
   it('marks CLOSING_SOON within seven days ahead, taking precedence', () => {
     expect(freshness({ applicationDeadline: at(7 * DAY) }, now)).toBe('CLOSING_SOON');

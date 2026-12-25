@@ -393,6 +393,25 @@ describe('Phase 35B: Cleaner feeds & database match guard', () => {
     expect((all.body.data.items as { title: string }[]).map((j) => j.title)).toContain('Ancient Engineer');
   });
 
+  it('ranks recent matches above older still-listed ones within the same score band', async () => {
+    const u = await makeUser();
+    const evergreen = await createJob({ title: 'Evergreen Fit', postedAt: new Date(Date.now() - 400 * DAY) });
+    await db.job.update({ where: { id: evergreen.id }, data: { lastSeenAt: new Date() } });
+    const recent = await createJob({ title: 'Recent Fit', postedAt: new Date(Date.now() - 2 * DAY) });
+    const topOld = await createJob({ title: 'Top Old Fit', postedAt: new Date(Date.now() - 400 * DAY) });
+    await db.job.update({ where: { id: topOld.id }, data: { lastSeenAt: new Date() } });
+    await createMatch(u.userId, evergreen.id, 88);
+    await createMatch(u.userId, recent.id, 82);
+    await createMatch(u.userId, topOld.id, 95);
+    for (const sort of ['RELEVANCE', 'SCORE_DESC']) {
+      const res = await api.get('/api/v1/matches?sort=' + sort).set('Authorization', u.token).expect(200);
+      // 95 is a band above, so it still leads; 88 and 82 share a band, so the recent one goes first.
+      expect(res.body.data.items.map((m: { jobId: string }) => m.jobId)).toEqual([topOld.id, recent.id, evergreen.id]);
+    }
+    const newest = await api.get('/api/v1/matches?sort=NEWEST').set('Authorization', u.token).expect(200);
+    expect(newest.body.data.items[0].jobId).toBe(recent.id);
+  });
+
   it('enforces DB MatchRunLease across instances, takes expired leases, and releases on error', async () => {
     const u = await makeUser();
     await createJob({ title: 'Distributed Systems Engineer' });

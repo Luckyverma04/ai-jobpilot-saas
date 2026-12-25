@@ -47,7 +47,7 @@ export function FreshnessBadge({ freshness }: { freshness: JobListingDto['freshn
       text: 'May be stale',
       variant: 'outline',
       icon: Clock,
-      hint: 'Posted over 30 days ago or not seen on the source recently',
+      hint: 'Not seen on the source this week, or posted over 30 days ago with no recent sighting',
     },
   } as const;
   const { text, variant, icon: Icon, hint } = view[freshness];

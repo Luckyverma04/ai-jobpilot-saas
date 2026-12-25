@@ -501,8 +501,12 @@ export async function rankedPage(
     }
 
     const order: Prisma.Sql[] = [];
+    // Within one 10-point score band, recent postings come before older ones that companies still
+    // list (an evergreen 2024 opening should not lead the list over this month's equally good fit).
+    const posted = sql`coalesce(j."postedAt",j."createdAt")`;
+    const ageBand = sql`CASE WHEN ${posted}>=${new Date(Date.now() - 30 * 86_400_000)} THEN 0 WHEN ${posted}>=${new Date(Date.now() - 90 * 86_400_000)} THEN 1 ELSE 2 END ASC`;
     if (!q || q.sort === 'RELEVANCE') {
-      if (mode.kind === 'matches') order.push(sql`floor(m.score/10.0) DESC`);
+      if (mode.kind === 'matches') order.push(sql`floor(m.score/10.0) DESC`, ageBand);
       const textBoost =
         searchText && ftsMode !== 'ilike'
           ? sql`+ least(12.0::float8, coalesce(ts_rank(j."searchDocument", websearch_to_tsquery('simple', ${searchText}))::float8, 0.0::float8) * 10.0::float8)
@@ -520,6 +524,7 @@ export async function rankedPage(
       );
     if (mode.kind === 'matches') {
       if (q?.sort === 'NEWEST') order.push(sql`j."postedAt" DESC NULLS LAST`);
+      if (q?.sort === 'SCORE_DESC') order.push(sql`floor(m.score/10.0) DESC`, ageBand);
       order.push(sql`m.score DESC,m.id ASC`);
     } else order.push(sql`j."postedAt" DESC NULLS LAST,j."createdAt" DESC,j.id ASC`);
 
