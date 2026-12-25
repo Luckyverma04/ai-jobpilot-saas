@@ -10,13 +10,17 @@ export default function NotFoundPage() {
   useEffect(() => {
     const before = document.title;
     document.title = 'Page not found — AI JobPilot';
-    const meta = document.createElement('meta');
+    // index.html already has a robots tag ("index, follow"): change that one rather than add a
+    // second, conflicting tag, and put it back when the visitor moves on.
+    const existing = document.querySelector<HTMLMetaElement>('meta[name="robots"]');
+    const meta = existing ?? document.head.appendChild(document.createElement('meta'));
+    const previous = existing?.content;
     meta.name = 'robots';
     meta.content = 'noindex';
-    document.head.append(meta);
     return () => {
       document.title = before;
-      meta.remove();
+      if (previous === undefined) meta.remove();
+      else meta.content = previous;
     };
   }, []);
   return (

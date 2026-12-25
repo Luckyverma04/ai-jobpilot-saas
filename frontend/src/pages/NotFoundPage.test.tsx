@@ -18,4 +18,21 @@ describe('NotFoundPage', () => {
     unmount();
     expect(document.querySelector('meta[name="robots"][content="noindex"]')).toBeNull();
   });
+
+  it('changes the existing robots tag instead of adding a second one, and restores it', () => {
+    const tag = document.createElement('meta');
+    tag.name = 'robots';
+    tag.content = 'index, follow';
+    document.head.append(tag);
+    const { unmount } = render(
+      <MemoryRouter>
+        <NotFoundPage />
+      </MemoryRouter>,
+    );
+    expect(document.querySelectorAll('meta[name="robots"]')).toHaveLength(1);
+    expect(tag.content).toBe('noindex');
+    unmount();
+    expect(tag.content).toBe('index, follow');
+    tag.remove();
+  });
 });
