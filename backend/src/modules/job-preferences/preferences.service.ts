@@ -70,6 +70,15 @@ export async function initialize(tx: Prisma.TransactionClient, userId: string): 
   });
 }
 
+/**
+ * One query, for list requests that only filter and rank by the saved choices. It skips the plan and
+ * credit housekeeping in preferences(), so don't use it for the daily application cap.
+ */
+export async function readPreferences(userId: string) {
+  const row = await db().jobPreference.findUnique({ where: { userId } });
+  return row ? dto(userId, row) : preferences(userId);
+}
+
 export async function preferences(userId: string, patch?: UpdateJobPreferenceDto) {
   // automationState stays writable: it also gates matching and drafting, which keep running.
   if (

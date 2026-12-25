@@ -22,9 +22,13 @@ const asWeights = (value: unknown): Record<string, number> => {
 };
 export async function loadWeights(userId: string, client: Pick<Tx, 'discoveryProfile'> = db()): Promise<Weights> {
   const row = await client.discoveryProfile.findUnique({ where: { userId } });
-  if (!row) return { liked: {}, disliked: {} };
-  assertOwnership(userId, row);
-  return { liked: asWeights(row.likedTags), disliked: asWeights(row.dislikedTags) };
+  if (row) assertOwnership(userId, row);
+  return weightsFrom(row);
+}
+export function weightsFrom(row: { likedTags: unknown; dislikedTags: unknown } | null): Weights {
+  return row
+    ? { liked: asWeights(row.likedTags), disliked: asWeights(row.dislikedTags) }
+    : { liked: {}, disliked: {} };
 }
 export function netWeights(w: Weights) {
   const net: Record<string, number> = {};

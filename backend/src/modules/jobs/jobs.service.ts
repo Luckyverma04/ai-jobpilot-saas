@@ -8,7 +8,7 @@ import { assertOwnership } from '../../utils/assertOwnership.js';
 import { AppError } from '../../utils/AppError.js';
 import { assertSavedJobQuota } from '../billing/entitlements.js';
 import { db, lock, withReadFallback } from '../auth/session.js';
-import { preferences } from '../job-preferences/preferences.service.js';
+import { readPreferences } from '../job-preferences/preferences.service.js';
 import { normalizeKey, slug } from '../job-sources/connectors.js';
 import { rankedPage } from './search.js';
 import { parseRoleQuery } from './relevance.js';
@@ -152,11 +152,11 @@ export function present(
 }
 export async function search(userId: string, query: JobSearchQuery, options: { since?: Date; until?: Date } = {}) {
   const { page, limit, q } = query;
-  const pref = await preferences(userId);
+  const pref = await readPreferences(userId);
   const roles = q && parseRoleQuery(q).isTech ? [q] : pref.jobTitles;
   // The saved view is read right after saving, and digests (since/until) record what they sent.
   const replica = !query.savedOnly && !options.since && !options.until;
-  const { ids, total } = await rankedPage(
+  const { ids, total, related, context } = await rankedPage(
     userId,
     roles,
     {
@@ -175,12 +175,15 @@ export async function search(userId: string, query: JobSearchQuery, options: { s
         id: { in: ids },
         ...(!query.includeExpired ? { isExpired: false } : {}),
       },
-      include: include(userId),
     });
   const rows = await (replica ? withReadFallback(list) : list(db()));
   rows.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
-  const context = await presentContext(userId);
-  return { total, page, limit, items: rows.map((row) => present(userId, row, context)) };
+  return {
+    total,
+    page,
+    limit,
+    items: rows.map((row) => present(userId, { ...row, ...related.get(row.id)! }, context)),
+  };
 }
 const missing = () => new AppError(404, 'JOB_NOT_FOUND', 'Job not found');
 export async function detail(userId: string, id: string) {

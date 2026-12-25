@@ -20,6 +20,7 @@ vi.mock('../src/modules/job-sources/http.js', async (original) => ({
   }),
 }));
 
+import { JobSearchQuerySchema } from '@jobpilot/shared';
 import { env } from '../src/config/env.js';
 import { registry } from '../src/modules/job-sources/connectors.js';
 import {
@@ -29,6 +30,7 @@ import {
   searchTargets,
 } from '../src/modules/job-sources/searchTargets.js';
 import { cleanupStaleJobs } from '../src/modules/job-sources/sources.service.js';
+import { detail, search } from '../src/modules/jobs/jobs.service.js';
 import { checkStorage, housekeep } from '../src/services/storage/housekeeping.js';
 
 beforeAll(async () => {
@@ -156,6 +158,63 @@ describe('keyword job APIs', () => {
       ]);
     } finally {
       [env.JOOBLE_API_KEY, env.JOOBLE_IN_API_KEY] = saved;
+    }
+  });
+});
+
+describe('job list', () => {
+  it('indexes a new listing first and returns each card with only this user’s data', async () => {
+    const me = await user('lee@example.org');
+    const other = await user('max@example.org');
+    const company = await db.company.create({
+      data: { name: 'Listco', normalizedName: 'listco', website: 'https://listco.example' },
+    });
+    const source = await db.jobSource.create({
+      data: { type: 'GREENHOUSE', name: 'List source', baseUrl: 'https://list.example' },
+    });
+    const job = (externalId: string) =>
+      db.job.create({
+        data: {
+          externalId,
+          fingerprint: 'list-' + externalId,
+          sourceId: source.id,
+          sourcePlatform: 'GREENHOUSE',
+          companyId: company.id,
+          title: 'Zookeeper ' + externalId,
+          description: 'Look after the animals.',
+          jobUrl: 'https://list.example/' + externalId,
+          applyUrl: 'https://list.example/' + externalId,
+          postedAt: new Date(),
+        },
+      });
+    const mine = await job('one');
+    const theirs = await job('two');
+    await db.savedJob.createMany({
+      data: [
+        { userId: me.id, jobId: mine.id },
+        { userId: other.id, jobId: theirs.id },
+      ],
+    });
+    await db.jobFeedback.createMany({
+      data: [
+        { userId: me.id, jobId: mine.id, kind: 'INTERESTED' },
+        { userId: other.id, jobId: theirs.id, kind: 'INTERESTED' },
+      ],
+    });
+    const list = await search(me.id, JobSearchQuerySchema.parse({ q: 'Zookeeper' }));
+    expect(list.total).toBe(2);
+    const cards = new Map(list.items.map((item) => [item.id, item]));
+    expect(cards.get(mine.id)).toMatchObject({
+      companyName: 'Listco',
+      companyWebsite: 'https://listco.example',
+      isSaved: true,
+      feedback: 'INTERESTED',
+    });
+    expect(cards.get(theirs.id)?.isSaved).toBe(false);
+    expect(cards.get(theirs.id)).not.toHaveProperty('feedback');
+    for (const card of list.items) {
+      const { alsoListedOn, ...full } = await detail(me.id, card.id);
+      expect(card).toEqual(full);
     }
   });
 });

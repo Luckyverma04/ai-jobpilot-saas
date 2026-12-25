@@ -17,13 +17,12 @@ import {
   catalog,
   include,
   present,
-  presentContext,
   type PresentContext,
 } from '../jobs/jobs.service.js';
 import { ranking } from '../jobs/priority.js';
 import {candidateIds,rankedPage} from '../jobs/search.js';
 import { evaluateRoleRelevance } from '../jobs/relevance.js';
-import { preferences } from '../job-preferences/preferences.service.js';
+import { readPreferences } from '../job-preferences/preferences.service.js';
 import {
   markCheckpointCompleted,
   recordRecoverableCheckpoint,
@@ -144,19 +143,20 @@ function dto(
 }
 
 export async function feed(userId: string, q: MatchFeedQuery) {
-  const pref = await preferences(userId);
+  const pref = await readPreferences(userId);
   const minScore = q.minScore ?? 0;
-  const {ids:slice,total}=await rankedPage(userId,pref.jobTitles,{kind:'matches',query:q},{replica:true});
+  const {ids:slice,total,related,context}=await rankedPage(userId,pref.jobTitles,{kind:'matches',query:q},{replica:true});
   const rows = await withReadFallback((client) =>
     client.jobMatch.findMany({
       where: {userId,job:activeJobs(userId),jobId:{in:slice}},
-      include: join(userId),
+      include: { job: true },
     }),
   );
   rows.sort((a, b) => slice.indexOf(a.jobId) - slice.indexOf(b.jobId));
-  const context = await presentContext(userId);
   return {
-    items: rows.map((row) => dto(userId, row, context)),
+    items: rows.map((row) =>
+      dto(userId, { ...row, job: { ...row.job, ...related.get(row.jobId)! } }, context),
+    ),
     total,
     page: q.page,
     limit: q.limit,

@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, type JobFeedbackKind } from '@prisma/client';
 import { logger } from '../../config/logger.js';
 import {
   DiscoveryPlatform,
@@ -8,11 +8,12 @@ import {
 } from '@jobpilot/shared';
 import { db, withReadFallback } from '../auth/session.js';
 import { locationAliases, parseRoleQuery, roleSearchWhere, expandRoleTokens } from './relevance.js';
-import { familyTag, indexedFields } from './priority.js';
+import { familyTag, indexedFields, indiaBased } from './priority.js';
 import { deadlineFields } from './deadline.js';
 import { pickFreshestCanonical, resolveDuplicates } from './dedupe.js';
+import { assertOwnership } from '../../utils/assertOwnership.js';
 import { REPORTED_REASON, SEARCH_VERSION, fxToInr } from './quality.js';
-import { loadWeights, weightsSql } from './discoveryProfile.js';
+import { weightsFrom, weightsSql } from './discoveryProfile.js';
 import { isMissingSchema } from '../billing/trialCredits.js';
 
 type SearchFtsMode = 'full' | 'fts_only' | 'ilike';
@@ -165,7 +166,8 @@ function location(terms: string[]) {
 /** A job posted longer ago than this is hidden from feeds unless a source listed it recently. */
 export const STALE_HIDE_DAYS = 60;
 export const STALE_SEEN_DAYS = 7;
-const companyKeySql = sql`coalesce(nullif(lower(regexp_replace(btrim(j."importedCompany"),'\\s+',' ','g')),''),(SELECT c."normalizedName" FROM "Company" c WHERE c.id=j."companyId"),'')`;
+// `co` is the catalog company joined in the ranked query below.
+const companyKeySql = sql`coalesce(nullif(lower(regexp_replace(btrim(j."importedCompany"),'\\s+',' ','g')),''),co."normalizedName",'')`;
 const remote = sql`(j.location ILIKE '%remote%' AND j.location !~* 'hybrid|on-?site|not remote|non-remote')`;
 function roleFit(roles: string[]) {
   const tags = [...new Set(roles.map(familyTag).filter((x): x is string => !!x))];
@@ -237,26 +239,65 @@ function preferenceFilters(p: JobPreferenceDto) {
   return conditions;
 }
 const FEED_OVERFETCH_CAP = 150;
-/** Drops later copies of the same posting from ranked ids, keeping feed order. */
-async function collapseIds(client: ReturnType<typeof db>, ids: string[]) {
-  if (ids.length < 2) return ids;
-  const found = await client.job.findMany({
-    where: { id: { in: ids } },
-    select: {
-      id: true,
-      duplicateOfId: true,
-      dedupeKey: true,
-      importedCompany: true,
-      company: { select: { name: true } },
-      title: true,
-      location: true,
-      postedAt: true,
-      createdAt: true,
-    },
-  });
-  const byId = new Map(found.map((job) => [job.id, job]));
-  const ranked = ids.flatMap((id) => byId.get(id) ?? []);
-  return pickFreshestCanonical(ranked, (job) => job).map((job) => job.id);
+type RankedRow = {
+  id: string;
+  total: bigint;
+  duplicateOfId: string | null;
+  dedupeKey: string | null;
+  importedCompany: string | null;
+  companyName: string | null;
+  companyWebsite: string | null;
+  title: string;
+  location: string | null;
+  postedAt: Date | null;
+  createdAt: Date;
+  savedBy: string | null;
+  feedbackBy: string | null;
+  feedbackKind: JobFeedbackKind | null;
+};
+/** Drops later copies of the same posting from ranked rows, keeping feed order. */
+const collapseRows = (rows: RankedRow[]) =>
+  pickFreshestCanonical(rows, (row) => ({
+    ...row,
+    company: row.companyName === null ? null : { name: row.companyName },
+  }));
+/** What the ranked query already read about one job, in the shape of the Prisma relations. */
+export type ListRelations = {
+  company: { name: string; website: string | null } | null;
+  saves: { userId: string }[];
+  feedback: { userId: string; kind: JobFeedbackKind }[];
+};
+const relations = (row: RankedRow): ListRelations => ({
+  company:
+    row.companyName === null ? null : { name: row.companyName, website: row.companyWebsite },
+  saves: row.savedBy ? [{ userId: row.savedBy }] : [],
+  feedback:
+    row.feedbackBy && row.feedbackKind ? [{ userId: row.feedbackBy, kind: row.feedbackKind }] : [],
+});
+// Everything a list needs about the user, plus whether any listing still needs indexing, in one
+// round trip: each extra query is expensive between the functions and the database.
+async function listContext(userId: string) {
+  const [row] = await db().$queryRaw<
+    {
+      weightsUserId: string | null;
+      likedTags: unknown;
+      dislikedTags: unknown;
+      profileUserId: string | null;
+      profileLocation: string | null;
+      pending: boolean;
+    }[]
+  >`SELECT d."userId" AS "weightsUserId", d."likedTags", d."dislikedTags",
+ p."userId" AS "profileUserId", p.location AS "profileLocation",
+ EXISTS(SELECT 1 FROM "Job" WHERE "searchRank" IS NULL AND ("importedById" IS NULL OR "importedById"=${userId}::uuid)) AS pending
+ FROM (SELECT 1) one LEFT JOIN "DiscoveryProfile" d ON d."userId"=${userId}::uuid
+ LEFT JOIN "UserProfile" p ON p."userId"=${userId}::uuid`;
+  if (row?.weightsUserId) assertOwnership(userId, { userId: row.weightsUserId });
+  if (row?.profileUserId) assertOwnership(userId, { userId: row.profileUserId });
+  return {
+    weights: weightsFrom(row?.weightsUserId ? row : null),
+    indiaProfile: indiaBased(row?.profileLocation),
+    pending: !!row?.pending,
+  };
 }
 type Mode =
   | { kind: 'jobs'; query: JobSearchQuery; preferences?: JobPreferenceDto; since?: Date; until?: Date }
@@ -273,9 +314,11 @@ export async function rankedPage(
   // Index one batch of new listings, then answer with what is ready. Unindexed rows are left out
   // by the searchRank filter below and appear once a later request or daily maintenance indexes
   // them, so a large backlog never turns the job list into an error.
-  await backfillBatch(userId).catch((error: unknown) =>
-    logger.warn({ code: (error as { code?: string })?.code }, 'Search indexing batch failed; serving indexed jobs'),
-  );
+  const { pending, ...context } = await listContext(userId);
+  if (pending)
+    await backfillBatch(userId).catch((error: unknown) =>
+      logger.warn({ code: (error as { code?: string })?.code }, 'Search indexing batch failed; serving indexed jobs'),
+    );
   const q = mode.kind === 'candidates' ? undefined : mode.query;
   if (q?.role) roles = [q.role];
   const tech = !roles.length || roles.some((r) => parseRoleQuery(r).isTech);
@@ -395,7 +438,7 @@ export async function rankedPage(
     if (mode.roleQuery) filters.push(any(roleSearchWhere(mode.roleQuery, title, keyword)));
   }
 
-  const bonus = weightsSql(await loadWeights(userId));
+  const bonus = weightsSql(context.weights);
   const limit = q?.limit ?? 500;
   const offset = ((q?.page ?? 1) - 1) * limit;
   const runWithMode = async (ftsMode: SearchFtsMode, client: ReturnType<typeof db>) => {
@@ -480,24 +523,37 @@ export async function rankedPage(
       order.push(sql`m.score DESC,m.id ASC`);
     } else order.push(sql`j."postedAt" DESC NULLS LAST,j."createdAt" DESC,j.id ASC`);
 
-    const from = sql`FROM "Job" j ${join} WHERE ${Prisma.join(modeFilters, ' AND ')}`;
+    const source = sql`FROM "Job" j ${join} LEFT JOIN "Company" co ON co.id=j."companyId"`;
+    const where = sql`WHERE ${Prisma.join(modeFilters, ' AND ')}`;
     // Duplicates are collapsed in code on an over-fetched page: window functions over the whole
     // filtered set cost hundreds of ms on every list request. `total` still counts uncollapsed
     // rows, so it is approximate when copies the importer did not group are present.
     // A saved list shows every saved copy, so each one can still be unsaved.
     const collapse = !q?.savedOnly;
     const take = collapse ? Math.max(limit, Math.min(limit * 3, FEED_OVERFETCH_CAP)) : limit;
-    const rows = await client.$queryRaw<
-      { id: string; total: bigint }[]
-    >`SELECT j.id, ${q ? sql`count(*) OVER()` : sql`0`} AS total ${from}
+    // The page's company, saved flag and feedback come back with the ids (all at most one row per
+    // job), so neither the duplicate collapse nor the caller has to query for them again.
+    const rows = await client.$queryRaw<RankedRow[]>`SELECT j.id, ${q ? sql`count(*) OVER()` : sql`0`} AS total,
+ j."duplicateOfId", j."dedupeKey", j."importedCompany", co.name AS "companyName", co.website AS "companyWebsite",
+ j.title, j.location, j."postedAt", j."createdAt",
+ sv."userId" AS "savedBy", fb."userId" AS "feedbackBy", fb.kind::text AS "feedbackKind"
+ ${source}
+ LEFT JOIN "SavedJob" sv ON sv."userId"=${userId}::uuid AND sv."jobId"=j.id
+ LEFT JOIN "JobFeedback" fb ON fb."userId"=${userId}::uuid AND fb."jobId"=j.id
+ ${where}
  ORDER BY ${Prisma.join(order)} LIMIT ${take} OFFSET ${offset}`;
     const total =
       rows[0]?.total ??
-      (offset ? (await client.$queryRaw<{ n: bigint }[]>`SELECT count(*) n ${from}`)[0]?.n : 0);
-    const ids = collapse
-      ? await collapseIds(client, rows.map((r) => r.id))
-      : rows.map((r) => r.id);
-    return { ids: ids.slice(0, limit), total: Number(total ?? 0) };
+      (offset
+        ? (await client.$queryRaw<{ n: bigint }[]>`SELECT count(*) n ${source} ${where}`)[0]?.n
+        : 0);
+    const page = (collapse ? collapseRows(rows) : rows).slice(0, limit);
+    return {
+      ids: page.map((row) => row.id),
+      total: Number(total ?? 0),
+      related: new Map(page.map((row) => [row.id, relations(row)])),
+      context,
+    };
   };
 
   // Reads can go to the replica (Phase 38B); withReadFallback only retries connection errors,

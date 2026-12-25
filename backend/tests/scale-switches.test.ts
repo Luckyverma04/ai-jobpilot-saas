@@ -18,8 +18,8 @@ vi.mock('@prisma/client', async (original) => ({
       fakes.clients.push(this);
     }
     job = {
-      findMany: async (args: { include?: unknown }) => {
-        if (args.include) this.listed++;
+      findMany: async (args: { select?: unknown }) => {
+        if (!args.select) this.listed++;
         return [];
       },
     };
@@ -31,8 +31,9 @@ vi.mock('@prisma/client', async (original) => ({
     };
     discoveryProfile = { findUnique: async () => null };
     userProfile = { findUnique: async () => null };
-    $queryRaw = async () => {
-      this.ranked++;
+    $queryRaw = async (strings: readonly string[]) => {
+      // The per-request context read stays on the primary and is not the ranked list query.
+      if (!strings.join('').includes('AS pending')) this.ranked++;
       return [];
     };
     async $disconnect() {
@@ -42,6 +43,7 @@ vi.mock('@prisma/client', async (original) => ({
 }));
 vi.mock('../src/modules/job-preferences/preferences.service.js', () => ({
   preferences: async () => ({ jobTitles: [] }),
+  readPreferences: async () => ({ jobTitles: [] }),
 }));
 vi.mock('bullmq', async (original) => ({
   ...(await original<typeof import('bullmq')>()),
