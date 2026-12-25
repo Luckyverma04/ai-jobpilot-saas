@@ -41,6 +41,7 @@ const DashboardPage = lazy(async () => ({
   default: (await import('@/pages/DashboardPage')).DashboardPage,
 }));
 const WelcomePage = lazy(() => import('@/pages/WelcomePage'));
+const NotFoundPage = lazy(() => import('@/pages/NotFoundPage'));
 const PrintResume = lazy(async () => ({
   default: (await import('@/components/resumes/PrintResume')).PrintResume,
 }));
@@ -204,7 +205,7 @@ function SessionRoutes() {
           <Route path="/interview/mock/:sessionId" element={<InterviewMockPage />} />
           <Route path="/settings" element={<SettingsPage />} />
         </Route>
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </>
   );
