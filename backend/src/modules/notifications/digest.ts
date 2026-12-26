@@ -236,6 +236,9 @@ export async function runDigests(
     allowance.remaining <= 0 ||
     sentToday + summary.emails >= env.DIGEST_MAX_EMAILS_PER_DAY;
   let followBudget = FOLLOW_UPS_PER_RUN;
+  // Out of time: don't look for candidates at all. (An exhausted email allowance still lets users
+  // who turned email off get their in-app notifications, so it is not checked here.)
+  if (stop()) return summary;
   for (const userId of await candidates(now)) {
     if (stop()) return summary;
     try {
