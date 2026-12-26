@@ -10,6 +10,8 @@ COPY packages/shared/package.json packages/shared/package.json
 COPY backend/package.json backend/package.json
 COPY frontend/package.json frontend/package.json
 COPY backend/prisma backend/prisma
+# Run by the root postinstall step below.
+COPY scripts/prisma-postinstall.mjs scripts/prisma-postinstall.mjs
 
 RUN npm ci --include=dev
 
