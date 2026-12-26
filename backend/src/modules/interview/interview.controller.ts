@@ -232,7 +232,7 @@ export const postMockSessionAnswer = (req: Request) =>
     actor(req).id,
     service.uuidParam.parse(req.params.sessionId),
     SubmitInterviewAnswerSchema.parse({
-      ...(req.body ?? {}),
+      ...req.body,
       ...(req.get('Idempotency-Key') && !req.body?.idempotencyKey
         ? { idempotencyKey: req.get('Idempotency-Key') }
         : {}),
@@ -274,7 +274,7 @@ export const postEvaluateMockTurn = (req: Request) =>
     service.uuidParam.parse(req.params.sessionId),
     service.uuidParam.parse(req.params.turnId),
     EvaluateTurnRequestSchema.parse({
-      ...(req.body ?? {}),
+      ...req.body,
       ...(req.get('Idempotency-Key') && !req.body?.idempotencyKey
         ? { idempotencyKey: req.get('Idempotency-Key') }
         : {}),
@@ -287,7 +287,7 @@ export const postEvaluateQuestion = (req: Request) =>
     actor(req).id,
     service.uuidParam.parse(req.params.questionId),
     EvaluateQuestionRequestSchema.parse({
-      ...(req.body ?? {}),
+      ...req.body,
       ...(req.get('Idempotency-Key') && !req.body?.idempotencyKey
         ? { idempotencyKey: req.get('Idempotency-Key') }
         : {}),
@@ -299,7 +299,7 @@ export const postAnalyzeStar = (req: Request) =>
   service.analyzeStar(
     actor(req).id,
     AnalyzeStarRequestSchema.parse({
-      ...(req.body ?? {}),
+      ...req.body,
       ...(req.get('Idempotency-Key') && !req.body?.idempotencyKey
         ? { idempotencyKey: req.get('Idempotency-Key') }
         : {}),

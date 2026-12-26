@@ -30,11 +30,11 @@ const DAY = 86400000;
 function cleanUrl(input: URL) {
   const url = new URL(input.href);
   url.hash = '';
-  for (const key of [...url.searchParams.keys()])
+  for (const key of Array.from(url.searchParams.keys()))
     if (TRACKING.test(key)) url.searchParams.delete(key);
   return url;
 }
-const hasSecret = (url: URL) => [...url.searchParams.keys()].some((key) => SECRET.test(key));
+const hasSecret = (url: URL) => Array.from(url.searchParams.keys()).some((key) => SECRET.test(key));
 
 /** Finds job links in pasted messages, keeping the message text that belongs to each one. */
 export function extractLinks(text: string) {

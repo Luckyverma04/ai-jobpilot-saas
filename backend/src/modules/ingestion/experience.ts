@@ -6,7 +6,7 @@ export function statedExperience(job: {
   requirements: string[];
   description: string;
 }) {
-  const written = job.requirements.find((line) => /^Experience: /.test(line));
+  const written = job.requirements.find((line) => line.startsWith('Experience: '));
   if (written) return written.slice(12);
   return experienceInfo(job)?.label.split(' · ')[1] ?? null;
 }

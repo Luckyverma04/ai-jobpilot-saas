@@ -142,11 +142,9 @@ export const postEducation = endpoint(async (req) => {
     return serialize(
       await tx.education.create({
         data: {
-          ...{
-            ...input,
-            startDate: new Date(input.startDate),
-            endDate: input.endDate ? new Date(input.endDate) : null,
-          },
+          ...input,
+          startDate: new Date(input.startDate),
+          endDate: input.endDate ? new Date(input.endDate) : null,
           userId,
         },
       }),
@@ -193,11 +191,9 @@ export const postExperience = endpoint(async (req) => {
     return serialize(
       await tx.experience.create({
         data: {
-          ...{
-            ...input,
-            startDate: new Date(input.startDate),
-            endDate: input.endDate ? new Date(input.endDate) : null,
-          },
+          ...input,
+          startDate: new Date(input.startDate),
+          endDate: input.endDate ? new Date(input.endDate) : null,
           userId,
         },
       }),

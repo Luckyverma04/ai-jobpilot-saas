@@ -25,7 +25,7 @@ export function apply(key: VersionKey, { sections, overwrite }: ApplyResumeToPro
     if (sections.includes('basics')) {
       const profile = await tx.userProfile.findUnique({ where: { userId } });
       assertOwnership(userId, profile);
-      const { email, ...basics } = data.basics;
+      const { email: _email, ...basics } = data.basics;
       const patch: Record<string, unknown> = {};
       const existing: Record<string, unknown> = profile;
       for (const [field, value] of Object.entries({

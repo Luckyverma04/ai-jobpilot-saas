@@ -129,7 +129,7 @@ function dto(
   context?: PresentContext,
 ) {
   assertOwnership(userId, row);
-  const { job, createdAt, updatedAt, inputHash, ...rest } = row;
+  const { job, createdAt: _created, updatedAt, inputHash: _hash, ...rest } = row;
   const listing = present(userId, job, context);
   const { whyMatched, scoreBreakdown } = deriveInsights(row);
   return {

@@ -5,6 +5,7 @@ import yauzl from 'yauzl';
 import { resumeMime, ResumeFileType } from '@jobpilot/shared';
 import { env } from '../../config/env.js';
 import { AppError } from '../../utils/AppError.js';
+import { replaceChars, isNonTextControl, isUnsafeInUploadName } from '../../utils/controlChars.js';
 
 const invalid = (msg = 'Use a valid, readable PDF or DOCX file') =>
   new AppError(400, 'INVALID_RESUME', msg);
@@ -126,16 +127,14 @@ export async function extract(file: Express.Multer.File | undefined) {
     layoutFlags.push('images');
   if (/\S\t+\S.*\t+\S/.test(raw)) layoutFlags.push('tables');
   if ((raw.match(/\S {4,}\S/g) ?? []).length >= 3) layoutFlags.push('columns');
-  const extractedText = raw
-    .replace(/\r\n?/g, '\n')
-    .replace(/[\u0000-\u0008\u000b-\u001f]/g, ' ')
+  const extractedText = replaceChars(raw.replace(/\r\n?/g, '\n'), ' ', isNonTextControl)
     .replace(/[ \t]+/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
   if (!extractedText) throw invalid('No text found. Scanned images need OCR before uploading.');
   if (extractedText.length > 100000) throw invalid('Resume exceeds 100,000 text characters');
   return {
-    originalFileName: file.originalname.replace(/[\x00-\x1f/\\]/g, '_').slice(-240),
+    originalFileName: replaceChars(file.originalname, '_', isUnsafeInUploadName).slice(-240),
     mimeType: file.mimetype,
     fileSizeBytes: file.buffer.length,
     fileType,

@@ -59,10 +59,10 @@ function present<
   },
 >(uid: string, row: T) {
   assertOwnership(uid, row);
-  const { userId, _count, activeVersion, ...rest } = row;
+  const { userId: _userId, _count, activeVersion, ...rest } = row;
   if (!activeVersion) return { ...rest, versionCount: _count.versions, activeVersion: null };
   assertOwnership(uid, activeVersion);
-  const { userId: owner, ...metadata } = activeVersion;
+  const { userId: _owner, ...metadata } = activeVersion;
   return { ...rest, versionCount: _count.versions, activeVersion: metadata };
 }
 export async function list(userId: string) {

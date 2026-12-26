@@ -36,7 +36,8 @@ export async function complete(userId: string) {
   });
   if (!user) throw denied();
   assertOwnership(userId, user.profile);
-  const { id, userId: owner, createdAt, updatedAt, ...profile } = user.profile;
+  const { id: _id, userId: _owner, createdAt: _created, updatedAt: _updated, ...profile } =
+    user.profile;
   return CompleteProfileSchema.parse({
     profile: { ...profile, email: user.email },
     skills: user.skills,
@@ -50,7 +51,7 @@ export async function update(userId: string, data: UpdateUserProfileDto) {
       const user = await lock(tx, userId);
       const row = await tx.userProfile.findUnique({ where: { userId } });
       assertOwnership(userId, row);
-      const { id, userId: owner, createdAt, updatedAt, ...profile } = row;
+      const { id: _id, userId: _owner, createdAt: _created, updatedAt: _updated, ...profile } = row;
       const result = UserProfileSchema.parse({ ...profile, ...data, email: user.email });
       if (data.fullName)
         await tx.user.update({ where: { id: userId }, data: { fullName: data.fullName } });

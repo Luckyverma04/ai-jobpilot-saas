@@ -589,7 +589,7 @@ export function evaluateRoleRelevance(job: JobCandidateFields, roleQuery: string
   else if (techTitle) score += 20;
 
   let skillMatches = 0;
-  for (const hint of [...new Set([...plan.specificTokens, ...plan.skillHints])]) {
+  for (const hint of new Set([...plan.specificTokens, ...plan.skillHints])) {
     if (skillsLower.some((s) => skillMentioned(s, hint)) || skillMentioned(combined, hint)) {
       skillMatches++;
     }

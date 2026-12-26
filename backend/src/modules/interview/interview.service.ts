@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import {
-  AnalyzeInterviewProfileRequestSchema,
   AnalyzeStarRequestSchema,
   CompanyPrepResponseSchema,
   CreateInterviewEventSchema,

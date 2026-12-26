@@ -33,7 +33,6 @@ import {
   addGeminiPoolKey,
   deleteGeminiPoolKey,
   getAiControlCenterOverview,
-  recordAdminAudit,
   setProviderApiKey,
   testProviderConnection,
   triggerTestGeminiAlert,

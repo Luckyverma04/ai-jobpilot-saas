@@ -132,7 +132,7 @@ async function readOnce(
     Accept: opts.accept,
     'Accept-Encoding': 'gzip, deflate, br',
     'User-Agent': 'AI-JobPilot/1.0 public job catalog',
-    ...(opts.headers ?? {}),
+    ...opts.headers,
   };
   if (opts.body !== undefined) {
     reqHeaders['Content-Type'] ??= 'application/json';

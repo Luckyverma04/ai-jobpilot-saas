@@ -235,7 +235,7 @@ export function cleanJobUrl(input: URL) {
   if (linkedIn) return new URL('https://www.linkedin.com/jobs/view/' + linkedIn[1]);
   if (pathId(url) && !jobParam(url)) url.search = '';
   else
-    for (const key of [...url.searchParams.keys()])
+    for (const key of Array.from(url.searchParams.keys()))
       if (!JOB_PARAM.test(key) && TRACKING_PARAM.test(key)) url.searchParams.delete(key);
   return url;
 }
@@ -286,7 +286,8 @@ const OPEN = '\uE000';
 const MID = '\uE001';
 const CLOSE = '\uE002';
 const MARKS = /[\uE000-\uE002]/g;
-const INVISIBLE = /[\u00AD\u034F\u200B-\u200F\u2028-\u202E\u2060-\u2064\uFEFF]/g;
+// U+034F is a combining mark, so it stands outside the class.
+const INVISIBLE = /\u034F|[\u00AD\u200B-\u200F\u2028-\u202E\u2060-\u2064\uFEFF]/g;
 
 function toText(html: string) {
   const links: string[] = [];

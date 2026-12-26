@@ -13,6 +13,7 @@ import { getConfiguredPlans, resolvePlanTier } from '../billing/ledger.js';
 import { env } from '../../config/env.js';
 import { aiRoute, privacyReasonOf } from '../ai/privacy.js';
 import { AI_CREDIT_COSTS } from '../billing/ledger.js';
+import { replaceChars, isControl } from '../../utils/controlChars.js';
 
 export const MAX_AGENT_MEMORIES = 50;
 export const MAX_MEMORY_LENGTH = 300;
@@ -127,7 +128,7 @@ export async function createMemory(
   userId: string,
   input: CreateAgentMemoryInput,
 ): Promise<AgentMemoryDto> {
-  const cleanText = input.text.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, MAX_MEMORY_LENGTH);
+  const cleanText = replaceChars(input.text, ' ', isControl).trim().slice(0, MAX_MEMORY_LENGTH);
   if (cleanText.length < 2) {
     throw new AppError(400, 'INVALID_MEMORY', 'Memory note must be at least 2 characters.');
   }
@@ -169,7 +170,7 @@ export async function updateMemory(
       assertOwnership(userId, row);
       const nextText =
         input.text !== undefined
-          ? input.text.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, MAX_MEMORY_LENGTH)
+          ? replaceChars(input.text, ' ', isControl).trim().slice(0, MAX_MEMORY_LENGTH)
           : undefined;
       if (nextText !== undefined && nextText.length < 2) {
         throw new AppError(400, 'INVALID_MEMORY', 'Memory note must be at least 2 characters.');

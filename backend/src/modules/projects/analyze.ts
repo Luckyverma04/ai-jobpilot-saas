@@ -190,8 +190,8 @@ export function analyzeRepository(input: AnalysisInput[]): AnalysisResult {
         continue;
       }
       const deps = {
-        ...((pkg.dependencies as object) ?? {}),
-        ...((pkg.devDependencies as object) ?? {}),
+        ...(pkg.dependencies as object),
+        ...(pkg.devDependencies as object),
       } as Record<string, string>;
       for (const name of Object.keys(deps)) {
         const entry = DEPENDENCIES.find(([p]) => (p.endsWith('/') ? name.startsWith(p) : p === name));

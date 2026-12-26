@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import {
-  ParsedResumeContentSchema,
   ResumeIntelligenceDtoSchema,
   type ParsedResumeContent,
   type ProjectExtractionDto,
@@ -552,11 +551,10 @@ export function extractResumeIntelligence(input: ExtractIntelligenceInput): {
     databases: byCategory('DATABASE'),
     cloudPlatforms: byCategory('CLOUD'),
     tools: byCategory('TOOL'),
-    other: [
-      ...technologyEvidence
-        .filter((t) => t.category === 'CONCEPT' || t.category === 'OTHER')
-        .map((t) => t.name),
-    ].slice(0, 40),
+    other: technologyEvidence
+      .filter((t) => t.category === 'CONCEPT' || t.category === 'OTHER')
+      .map((t) => t.name)
+      .slice(0, 40),
   };
 
   const education = [

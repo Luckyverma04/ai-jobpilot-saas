@@ -155,7 +155,7 @@ export async function manual(userId: string, input: ImportJobDto) {
       input.location ?? '',
     ]),
   );
-  const { companyName, companySlug, sourcePlatform, ...fields } = normalize(
+  const { companyName, companySlug: _slug, sourcePlatform: _platform, ...fields } = normalize(
     { type: 'PUBLIC_FEED', baseUrl: jobUrl, name: input.companyName },
     {
       title: input.title,

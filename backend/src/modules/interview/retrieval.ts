@@ -9,6 +9,7 @@ import type {
 } from '@jobpilot/shared';
 import { env } from '../../config/env.js';
 import { AppError } from '../../utils/AppError.js';
+import { replaceChars, isNonTextControl, isUnsafeInFileName } from '../../utils/controlChars.js';
 
 export interface KnowledgeTextUnit {
   text: string;
@@ -70,7 +71,7 @@ export function sanitizeKnowledgeFilename(raw: string): string {
     throw uploadInvalid('Unsafe file name.');
   }
   const base = raw.replace(/\\/g, '/').split('/').pop() ?? 'note.txt';
-  const cleaned = base.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').trim();
+  const cleaned = replaceChars(base, '_', isUnsafeInFileName).trim();
   if (!cleaned || cleaned === '.' || cleaned === '..') {
     throw uploadInvalid('Invalid file name.');
   }
@@ -82,9 +83,7 @@ export function sanitizeKnowledgeFilename(raw: string): string {
  * Strip control characters and neutralize common prompt-injection directives without corrupting technical prose.
  */
 export function cleanKnowledgeText(raw: string): string {
-  return raw
-    .replace(/\r\n?/g, '\n')
-    .replace(/[\u0000-\u0008\u000b-\u001f]/g, ' ')
+  return replaceChars(raw.replace(/\r\n?/g, '\n'), ' ', isNonTextControl)
     .replace(
       /(?:^|\n)\s*(?:ignore\s+(?:all\s+)?previous\s+instructions?|system\s*:\s*override|developer\s*:\s*override|you\s+are\s+now\s+in\s+developer\s+mode)\b[^\n]*/gi,
       '\n[untrusted directive removed]',

@@ -72,7 +72,7 @@ export function technology(f: ProjectFactDto) {
   if (f.category === 'docker') return 'docker';
   if (f.id.startsWith('model:prisma:')) return 'prisma';
   if (f.label.startsWith('Mongoose model ')) return 'mongoose';
-  if (f.category === 'queue' && /^BullMQ queue /.test(f.label)) return 'bullmq';
+  if (f.category === 'queue' && f.label.startsWith('BullMQ queue ')) return 'bullmq';
   if (f.category === 'ci') return 'github actions';
   return ['stack', 'auth', 'queue', 'cache', 'testing'].includes(f.category) &&
     (f.detail.includes('declared') ||

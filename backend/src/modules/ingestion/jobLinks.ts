@@ -151,7 +151,7 @@ export function pageReader(signal: AbortSignal) {
       return page.structured ? { kind: 'DETAILS', page } : { kind: 'SKIPPED' };
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
-      if (login || /HTTP 401$/.test(message)) return { kind: 'LOGIN' };
+      if (login || message.endsWith('HTTP 401')) return { kind: 'LOGIN' };
       if (/HTTP (?:404|410)$/.test(message)) return { kind: 'CLOSED' };
       return { kind: signal.aborted ? 'RETRY' : 'SKIPPED' };
     }

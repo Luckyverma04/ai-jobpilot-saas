@@ -353,7 +353,7 @@ async function overview(
     creditPacks: Object.values(DEFAULT_CREDIT_PACKS),
     recentCreditEvents: recent.map((row) => {
       assertOwnership(userId, row);
-      const { userId: owner, createdAt, externalEventId, ...data } = row;
+      const { userId: _owner, createdAt, externalEventId: _event, ...data } = row;
       return {
         ...data,
         description:

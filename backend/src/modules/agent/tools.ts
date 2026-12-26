@@ -25,11 +25,11 @@ import type {
   SkillGapBundle,
   ToolExecutionBundle,
 } from './agent.types.js';
+import { replaceChars, isControlOrDelete } from '../../utils/controlChars.js';
 
 export function sanitizeUntrustedText(raw: string | null | undefined, maxLen = 280): string {
   if (!raw) return '';
-  return raw
-    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+  return replaceChars(raw, ' ', isControlOrDelete)
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, maxLen);

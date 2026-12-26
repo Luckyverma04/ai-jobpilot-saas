@@ -22,7 +22,7 @@ const jobInsertColumnSql = Prisma.raw(jobInsertColumns.map((name) => `"${name}"`
 export function fingerprint(job: NormalizedJobInput) {
   const url = new URL(job.applyUrl);
   url.hash = '';
-  for (const key of [...url.searchParams.keys()])
+  for (const key of Array.from(url.searchParams.keys()))
     if (/^(utm_|gh_src$|ref$|source$|lever-source$)/i.test(key)) url.searchParams.delete(key);
   url.searchParams.sort();
   return createHash('sha256')
@@ -133,7 +133,7 @@ export async function ingest(
         keep.add(id);
         if (row) updatedCount++;
         else createdCount++;
-        const { companyName, companySlug, applicationDeadline: _explicit, ...fields } = job;
+        const { companyName, companySlug: _slug, applicationDeadline: _explicit, ...fields } = job;
         rows.push({
           ...fields,
           ...indexedFields({ ...fields, companyName }),

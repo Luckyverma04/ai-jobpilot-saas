@@ -54,8 +54,6 @@ const CHUNK_LINES = 40;
 const CHUNK_LINE_CHARS = 400;
 const INSERT_BATCH = 500;
 
-const notFound = () =>
-  new AppError(404, 'REPOSITORY_NOT_FOUND', 'Repository not found or not public');
 const missing = () => new AppError(404, 'REPOSITORY_NOT_CONNECTED', 'Repository not found');
 
 function item(

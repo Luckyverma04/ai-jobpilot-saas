@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import type {
-  AgentCitationDto,
   AgentMemoryDto,
   AgentSuggestedMemoryDto,
 } from '@jobpilot/shared';

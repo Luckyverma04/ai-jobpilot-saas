@@ -231,7 +231,7 @@ export function detailFields(
       facts,
       page.description.slice(0, 60000),
       job.externalId,
-      job.requirements.filter((line) => /^Experience: /.test(line)),
+      job.requirements.filter((line) => line.startsWith('Experience: ')),
     ),
     postedAt: posted && posted <= new Date(now.getTime() + DAY) ? posted : null,
     ...(deadline

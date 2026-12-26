@@ -15,7 +15,7 @@ import { autoApplyOff, effectiveMode } from '../automation/killSwitch.js';
 
 function stored(userId: string, row: JobPreference) {
   assertOwnership(userId, row);
-  const { id, userId: owner, createdAt, updatedAt, ...values } = row;
+  const { id: _id, userId: _owner, createdAt: _created, updatedAt: _updated, ...values } = row;
   return JobPreferenceSchema.parse(values);
 }
 // Reads report what the app will actually do; writes start from the stored values.
