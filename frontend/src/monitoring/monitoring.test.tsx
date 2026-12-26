@@ -48,12 +48,25 @@ it('reports what the error boundary catches', async () => {
   function Broken(): never {
     throw failure;
   }
-  render(
-    <ErrorBoundary>
-      <Broken />
-    </ErrorBoundary>,
-  );
+  // jsdom prints an error thrown during a render on its own console, which the spy above cannot
+  // reach. Marking the window event as handled stops that, and records that it was this error.
+  const thrown: unknown[] = [];
+  const handled = (event: ErrorEvent) => {
+    thrown.push(event.error);
+    event.preventDefault();
+  };
+  window.addEventListener('error', handled);
+  try {
+    render(
+      <ErrorBoundary>
+        <Broken />
+      </ErrorBoundary>,
+    );
+  } finally {
+    window.removeEventListener('error', handled);
+  }
   expect(screen.getByRole('alert')).toBeVisible();
+  expect(thrown).toContain(failure);
   await vi.waitFor(() => expect(report).toHaveBeenCalledWith(failure));
 });
 

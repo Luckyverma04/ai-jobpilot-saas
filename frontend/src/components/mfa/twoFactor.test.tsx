@@ -6,6 +6,9 @@ import { AccountStatus, UserRole } from '@jobpilot/shared';
 import { queryClient, setSession } from '@/api/client';
 import AdminPage from '@/pages/AdminPage';
 import { AdminMfaGate } from '@/routes/AppRouter';
+// The admin gate loads the prompt lazily. Loading it now keeps the first load of that module, which
+// is slow when the whole suite is running, out of the time a query waits for the prompt.
+import './AdminMfaPrompt';
 import TwoFactorCard from './TwoFactorCard';
 
 afterEach(() => {
