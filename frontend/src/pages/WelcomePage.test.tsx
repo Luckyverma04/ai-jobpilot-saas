@@ -428,6 +428,30 @@ describe('WelcomePage and Phase 33A onboarding', () => {
     expect(await screen.findByText('AI JobPilot Dashboard', {}, { timeout: 5000 })).toBeVisible();
   });
 
+  it('falls back to /dashboard when the onboarding request fails', async () => {
+    signIn();
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        calls.push(url);
+        return new Response('{}', { status: 503 });
+      }),
+    );
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <MemoryRouter initialEntries={['/']}>
+          <ThemeProvider>
+            <AppRouter />
+          </ThemeProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('AI JobPilot Dashboard', {}, { timeout: 5000 })).toBeVisible();
+    expect(calls.some((url) => url.endsWith('/onboarding'))).toBe(true);
+    expect(screen.queryByText('1. Upload your CV')).not.toBeInTheDocument();
+  });
+
   it('links to /welcome from OnboardingCard and displays 15 trial credits countdown on Billing and UsageMeter', async () => {
     signIn();
     const trialCredits = {

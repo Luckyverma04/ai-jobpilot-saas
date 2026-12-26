@@ -1,5 +1,6 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
+import type { Express } from "express";
 import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import { PrismaClient } from "@prisma/client";
@@ -419,12 +420,90 @@ it("rate-limits POST /interview/roadmap/remind per user instead of across shared
     .expect(429);
 }, 30000);
 
+/** The production frontend build in front of the real API, as one origin. */
+async function builtApp(before?: (app: Express) => void) {
+  const { default: express } = await import("express");
+  const { resolve } = await import("node:path");
+  const app = express(),
+    dist = resolve("../frontend/dist");
+  before?.(app);
+  app.use(express.static(dist));
+  app.get(/^\/(?!api\/).*/, (_, res) =>
+    res.sendFile(resolve(dist, "index.html")),
+  );
+  app.use(createApp());
+  return app;
+}
+
+it.runIf(process.env.INTERVIEW_BROWSER === "1")(
+  "Playwright sign-in goes to setup until it is finished, then to the dashboard",
+  async () => {
+    const { chromium } = await import("playwright");
+    const { existsSync } = await import("node:fs");
+    const { once } = await import("node:events");
+    const email = "setup@example.org";
+    const account = (await signup(email)).body.data;
+    await db.user.update({
+      where: { id: account.user.id },
+      data: { emailVerified: true },
+    });
+    const app = await builtApp();
+    const browser = await chromium.launch({
+      chromiumSandbox: true,
+      ...(existsSync(chromium.executablePath()) ? {} : { channel: "chrome" }),
+    });
+    const allowed = env.corsOrigins.length;
+    const server = app.listen(0, "127.0.0.1");
+    try {
+      await once(server, "listening");
+      const origin =
+        "http://127.0.0.1:" + (server.address() as { port: number }).port;
+      env.corsOrigins.push(origin);
+      const signIn = async (destination: string) => {
+        // A new context has no cookies, so this is a real sign-in every time.
+        const context = await browser.newContext({ reducedMotion: "reduce" });
+        const page = await context.newPage();
+        page.setDefaultTimeout(8000);
+        await page.route("**/*", (route) =>
+          route
+            .request()
+            .url()
+            .startsWith(origin + "/")
+            ? route.continue()
+            : route.abort(),
+        );
+        await page.goto(origin + "/login");
+        await page.locator('input[name="email"]').fill(email);
+        await page.locator('input[name="password"]').fill(password);
+        await page
+          .getByRole("button", { name: "Sign in", exact: true })
+          .click();
+        await page.waitForURL("**/" + destination);
+        await context.close();
+      };
+      await signIn("welcome");
+      await api
+        .post("/api/v1/onboarding/complete")
+        .set("Authorization", "Bearer " + account.accessToken)
+        .expect(200);
+      await signIn("dashboard");
+    } finally {
+      env.corsOrigins.length = allowed;
+      try {
+        await browser.close();
+      } finally {
+        server.close();
+        server.closeAllConnections();
+      }
+    }
+  },
+  60000,
+);
+
 it.runIf(process.env.INTERVIEW_BROWSER === "1")(
   "Playwright production build, verified API and persisted practice on desktop and mobile",
   async () => {
     const { chromium } = await import("playwright");
-    const { default: express } = await import("express");
-    const { resolve } = await import("node:path");
     const { existsSync, mkdirSync, writeFileSync } = await import("node:fs");
     const { once } = await import("node:events");
     const { buildSuccessResponse } =
@@ -442,17 +521,17 @@ it.runIf(process.env.INTERVIEW_BROWSER === "1")(
       .set("Authorization", "Bearer " + account.accessToken)
       .send({ count: 2, useAi: false })
       .expect(201);
-    const app = express(),
-      dist = resolve("../frontend/dist");
+    // Setup is finished, so signing in again later lands on the dashboard.
+    await api
+      .post("/api/v1/onboarding/complete")
+      .set("Authorization", "Bearer " + account.accessToken)
+      .expect(200);
     // Only bootstrap refresh is stubbed. Protected requests use a real signed access token.
-    app.post("/api/v1/auth/refresh", (_, res) => {
-      res.json(buildSuccessResponse(account, "local"));
-    });
-    app.use(express.static(dist));
-    app.get(/^\/(?!api\/).*/, (_, res) =>
-      res.sendFile(resolve(dist, "index.html")),
+    const app = await builtApp((stub) =>
+      stub.post("/api/v1/auth/refresh", (_, res) => {
+        res.json(buildSuccessResponse(account, "local"));
+      }),
     );
-    app.use(createApp());
     const browser = await chromium.launch({
       chromiumSandbox: true,
       ...(existsSync(chromium.executablePath()) ? {} : { channel: "chrome" }),
