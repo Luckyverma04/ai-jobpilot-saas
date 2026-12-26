@@ -4,6 +4,7 @@ import { logger } from '../../config/logger.js';
 import { sendSystemEmail } from '../auth/mail.js';
 import { db } from '../auth/session.js';
 import { pickFreshestCanonical } from '../jobs/dedupe.js';
+import type { EmailAllowance } from './digest.js';
 import { ensurePreference } from './preferences.js';
 
 const HOUR = 3_600_000;
@@ -31,7 +32,7 @@ export function isoWeekKey(date: Date): string {
 const oneLine = (value: string) => value.replace(/\s+/g, ' ').trim();
 
 export async function runWeeklyProgressEmails(
-  options: { now?: Date; deadline?: number; force?: boolean } = {},
+  options: { now?: Date; deadline?: number; force?: boolean; allowance?: EmailAllowance } = {},
 ): Promise<WeeklySummary> {
   const now = options.now ?? new Date();
   const summary: WeeklySummary = { users: 0, emails: 0, skipped: 0, failed: 0 };
@@ -48,11 +49,13 @@ export async function runWeeklyProgressEmails(
   const sentToday = await db().digestDelivery.count({
     where: { sentAt: { gte: new Date(+now - DAY) } },
   });
+  const allowance = options.allowance ?? { remaining: env.DIGEST_MAX_EMAILS_PER_RUN };
   const capped = () =>
-    summary.emails >= env.DIGEST_MAX_EMAILS_PER_RUN ||
+    allowance.remaining <= 0 ||
     sentToday + summary.emails >= env.DIGEST_MAX_EMAILS_PER_DAY;
 
-  const seen = new Set<string>();
+  // Keyset paging over (createdAt, id): every user is visited once and the query never grows.
+  let last: { createdAt: Date; id: string } | undefined;
   const base = env.APP_BASE_URL.replace(/\/$/, '');
 
   for (;;) {
@@ -60,18 +63,25 @@ export async function runWeeklyProgressEmails(
     const users = await db().user.findMany({
       where: {
         ...eligible,
-        id: { notIn: [...seen] },
         digestDeliveries: { none: { kind: 'WEEKLY', weekKey } },
         OR: [{ notificationPreference: null }, { notificationPreference: { weeklyEmail: true } }],
+        ...(last && {
+          AND: {
+            OR: [
+              { createdAt: { gt: last.createdAt } },
+              { createdAt: last.createdAt, id: { gt: last.id } },
+            ],
+          },
+        }),
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: BATCH,
-      select: { id: true, email: true },
+      select: { id: true, email: true, createdAt: true },
     });
     if (!users.length) break;
 
     for (const user of users) {
-      seen.add(user.id);
+      last = user;
       if (stop() || capped()) return summary;
 
       try {
@@ -238,6 +248,7 @@ export async function runWeeklyProgressEmails(
 
         summary.users++;
         summary.emails++;
+        allowance.remaining--;
       } catch (err) {
         summary.failed++;
         logger.warn(

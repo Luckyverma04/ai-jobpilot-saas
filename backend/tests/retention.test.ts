@@ -560,6 +560,54 @@ describe('digest', () => {
     }
   });
 
+  it('takes from a shared allowance and stops when it is used up', async () => {
+    for (const label of ['share-1', 'share-2', 'share-3']) await searcher(label);
+    await job({ title: 'Platform Engineer Share', createdAt: ago(60_000) });
+    const allowance = { remaining: 2 };
+    expect(await runDigests({ allowance })).toMatchObject({ emails: 2 });
+    expect(allowance.remaining).toBe(0);
+    expect(await runDigests({ allowance })).toMatchObject({ emails: 0, users: 0 });
+    // A call without one still gets the full per-run cap.
+    expect(await runDigests()).toMatchObject({ emails: 1 });
+  });
+
+  it('reaches every pending user exactly once without sending a growing exclusion list', async () => {
+    const total = 130;
+    const ids = Array.from({ length: total }, () => randomUUID());
+    await db.user.createMany({
+      data: ids.map((id, n) => ({
+        id,
+        email: 'many-' + n + '-' + id + '@example.org',
+        passwordHash: '!',
+        fullName: 'Many',
+        emailVerified: true,
+      })),
+    });
+    const followed = await job({ title: 'Shared Follow Engineer' });
+    await db.application.createMany({
+      data: ids.map((userId) => ({
+        userId,
+        jobId: followed.id,
+        applyUrl: followed.applyUrl,
+        nextFollowUpAt: ago(60_000),
+      })),
+    });
+    const perRun = env.DIGEST_MAX_EMAILS_PER_RUN;
+    const perDay = env.DIGEST_MAX_EMAILS_PER_DAY;
+    const lists = vi.spyOn(db.application, 'findMany');
+    try {
+      env.DIGEST_MAX_EMAILS_PER_RUN = env.DIGEST_MAX_EMAILS_PER_DAY = 1000;
+      expect(await runDigests()).toMatchObject({ users: total, emails: total, failed: 0 });
+      expect(new Set(bodies().map((m) => m.to)).size).toBe(total);
+      expect(JSON.stringify(lists.mock.calls)).not.toContain('notIn');
+    } finally {
+      lists.mockRestore();
+      env.DIGEST_MAX_EMAILS_PER_RUN = perRun;
+      env.DIGEST_MAX_EMAILS_PER_DAY = perDay;
+      await db.user.deleteMany({ where: { id: { in: ids } } });
+    }
+  }, 60000);
+
   it('does not advance on email failure and retries on the next run', async () => {
     const u = await searcher('dg-fail');
     const followed = await job({ title: 'Fail Follow Engineer', createdAt: ago(5 * DAY) });

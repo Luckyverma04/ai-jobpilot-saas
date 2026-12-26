@@ -18,4 +18,19 @@ jobs:
             echo "::notice::MAINTENANCE_URL secret is not set; skipping."
             exit 0
           fi
-          curl -fsS --max-time 100 -X POST -H "Authorization: Bearer $CRON_SECRET" "$MAINTENANCE_URL"
+          body="$(mktemp)"
+          code="$(curl -sS --max-time 100 -o "$body" -w '%{http_code}' -X POST -H "Authorization: Bearer $CRON_SECRET" "$MAINTENANCE_URL")" || code=000
+          # Print only known fields, never the raw response.
+          status="$(jq -r '.data.status | strings' "$body" 2>/dev/null | head -n 1 | tr -cd 'A-Z_' | head -c 40)" || status=''
+          problems="$(jq -r '.data.problems // [] | map(strings) | join(",")' "$body" 2>/dev/null | head -n 1 | tr -cd 'A-Z_,' | head -c 300)" || problems=''
+          duration="$(jq -r '.data.durationMs | numbers' "$body" 2>/dev/null | head -n 1 | tr -cd '0-9' | head -c 12)" || duration=''
+          rm -f "$body"
+          echo "HTTP $code status=${status:-unknown} problems=${problems:-none} durationMs=${duration:-unknown}"
+          case "$code" in
+            2??) ;;
+            *) echo "::error::Maintenance request failed with HTTP $code"; exit 1 ;;
+          esac
+          case "$status" in
+            SUCCESS | SKIPPED | DISABLED) ;;
+            *) echo "::error::Maintenance did not succeed: status=${status:-unknown} problems=${problems:-none}"; exit 1 ;;
+          esac

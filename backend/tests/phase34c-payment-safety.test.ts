@@ -238,7 +238,8 @@ it('runs once a day inside maintenance and survives a Razorpay outage', async ()
   vi.stubGlobal('fetch', down);
   const failed = await runMaintenanceCycle({ trigger: 'test' });
   expect(failed.result).toMatchObject({
-    status: 'SUCCESS',
+    status: 'PARTIAL',
+    problems: ['RAZORPAY_RECONCILE_FAILED'],
     razorpayReconcile: { failed: true },
     storage: { failed: 0 },
   });

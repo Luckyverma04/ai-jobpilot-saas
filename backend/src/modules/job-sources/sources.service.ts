@@ -517,6 +517,8 @@ WHERE "MatchSchedule"."nextRunAt"<=${now} OR ("MatchSchedule"."lastSuccessAt"="M
 }
 
 const MAINTENANCE_DEFAULT_LEASE_MS = 30 * 60_000;
+/** The most the Razorpay reconcile may take out of a run's time budget. */
+export const RECONCILE_BUDGET_MS = 10_000;
 
 /**
  * Database-backed single-runner claim. A transaction-scoped advisory lock serialises claimants
@@ -563,8 +565,10 @@ export async function runMaintenanceCycle(
     await recordMaintenanceOutcome(false);
     throw error;
   }
-  // A skipped run (another one holds the lock) says nothing about health.
-  if (outcome.result) await recordMaintenanceOutcome(outcome.result.status === 'SUCCESS');
+  // A skipped run (another one holds the lock) says nothing about health. Nor does a run that
+  // only ran out of time: it neither adds to the failure streak nor ends it.
+  if (outcome.result && outcome.result.problems.join() !== 'STOPPED_EARLY')
+    await recordMaintenanceOutcome(outcome.result.status === 'SUCCESS');
   return outcome;
 }
 
@@ -573,16 +577,46 @@ async function lockedMaintenanceCycle(
 ) {
   const started = Date.now();
   const deadline = options.deadlineMs === undefined ? undefined : started + options.deadlineMs;
-  const lock = await withDistributedLock('jobpilot:maintenance', 300_000, async () => {
+  const leaseMs = options.leaseMs ?? MAINTENANCE_DEFAULT_LEASE_MS;
+  // The lock is renewed while the run is alive, so a killed run must not hold it past its lease.
+  const lockMs = Math.min(300_000, leaseMs);
+  const lock = await withDistributedLock('jobpilot:maintenance', lockMs, async () => {
     const history = db().maintenanceRun;
-    const id = await claimMaintenanceRun(
-      options.trigger ?? 'cli',
-      options.leaseMs ?? MAINTENANCE_DEFAULT_LEASE_MS,
-    );
+    const id = await claimMaintenanceRun(options.trigger ?? 'cli', leaseMs);
     if (!id) return null;
     const passed = () => deadline !== undefined && Date.now() >= deadline;
     try {
       let stoppedEarly = false;
+      // Money first, so a slow sync or email step can never crowd it out. Each step is safe to
+      // repeat, and a failure in one does not stop the others or the rest of the run.
+      let billingFailed = false;
+      const billingStep = async (work: () => Promise<number>) => {
+        try {
+          return await work();
+        } catch (error) {
+          billingFailed = true;
+          logger.warn({ code: (error as { code?: string })?.code }, 'Billing maintenance step failed');
+          return 0;
+        }
+      };
+      let reservations = { released: 0 };
+      let billingMaintenance = { scheduledTransitions: 0, settledReferrals: 0, expiredTrials: 0 };
+      if (passed()) stoppedEarly = true;
+      else {
+        reservations = { released: await billingStep(() => releaseStaleReservations()) };
+        billingMaintenance = {
+          scheduledTransitions: await billingStep(() => processScheduledBillingTransitions(50)),
+          settledReferrals: await billingStep(() => settleMaturedReferrals(50)),
+          expiredTrials: await billingStep(() => expireDueTrialCredits(100)),
+        };
+      }
+      // Report only, once a day, with its own slice of the budget. It handles its own errors so
+      // maintenance carries on.
+      const razorpayReconcile = passed()
+        ? undefined
+        : await runDailyRazorpayReconcile(
+            deadline === undefined ? undefined : Math.min(deadline, Date.now() + RECONCILE_BUDGET_MS),
+          );
       let syncResults: JobSyncSummaryDto[] = [];
       if (passed()) stoppedEarly = true;
       else if (!batchRunning) syncResults = await syncAll(true, deadline);
@@ -630,33 +664,23 @@ async function lockedMaintenanceCycle(
       let rematch = { processed: 0, failed: 0 };
       if (passed()) stoppedEarly = true;
       else rematch = await runScheduledUserMatching(new Date(), deadline);
+      // Daily and weekly emails share one per-run allowance.
+      const allowance = { remaining: env.DIGEST_MAX_EMAILS_PER_RUN };
       let digests: DigestSummary = { users: 0, emails: 0, notifications: 0, skipped: 0, failed: 0 };
       if (passed()) stoppedEarly = true;
-      else digests = await runDigests({ deadline });
+      else digests = await runDigests({ deadline, allowance });
       let weeklyEmails: WeeklySummary = { users: 0, emails: 0, skipped: 0, failed: 0 };
       if (passed()) stoppedEarly = true;
-      else weeklyEmails = await runWeeklyProgressEmails({ deadline });
+      else weeklyEmails = await runWeeklyProgressEmails({ deadline, allowance });
       let storage = { removed: 0, failed: 0 };
       if (passed()) stoppedEarly = true;
       else {
         const drained = await drainStorage(db());
         storage = { removed: drained.removed, failed: drained.failed };
       }
-      let reservations = { released: 0 };
-      let billingMaintenance = { scheduledTransitions: 0, settledReferrals: 0, expiredTrials: 0 };
       let freeLimits = { checked: 0, warned: 0, full: 0, errors: 0 };
       if (passed()) stoppedEarly = true;
-      else {
-        reservations = { released: await releaseStaleReservations() };
-        billingMaintenance = {
-          scheduledTransitions: await processScheduledBillingTransitions(50),
-          settledReferrals: await settleMaturedReferrals(50),
-          expiredTrials: await expireDueTrialCredits(100),
-        };
-        freeLimits = await checkFreeLimitsAndAlert(db(), new Date(), deadline);
-      }
-      // Report only, once a day. It handles its own errors so maintenance carries on.
-      const razorpayReconcile = passed() ? undefined : await runDailyRazorpayReconcile(deadline);
+      else freeLimits = await checkFreeLimitsAndAlert(db(), new Date(), deadline);
       if (passed()) stoppedEarly = true;
       const summary = {
         syncCount: syncResults.length,
@@ -675,13 +699,23 @@ async function lockedMaintenanceCycle(
         ...(razorpayReconcile ? { razorpayReconcile } : {}),
         stoppedEarly,
       };
-      const status =
-        rematch.failed || digests.failed || summary.syncErrors || storage.failed ? 'PARTIAL' : 'SUCCESS';
+      const problems = [
+        stoppedEarly && 'STOPPED_EARLY',
+        summary.syncErrors > 0 && 'SYNC_ERRORS',
+        rematch.failed > 0 && 'MATCHING_FAILED',
+        digests.failed > 0 && 'DIGEST_FAILED',
+        weeklyEmails.failed > 0 && 'WEEKLY_FAILED',
+        storage.failed > 0 && 'STORAGE_FAILED',
+        billingFailed && 'BILLING_FAILED',
+        razorpayReconcile && 'failed' in razorpayReconcile && 'RAZORPAY_RECONCILE_FAILED',
+        freeLimits.errors > 0 && 'FREE_LIMIT_CHECK_FAILED',
+      ].filter((p): p is string => typeof p === 'string');
+      const status = problems.length ? 'PARTIAL' : 'SUCCESS';
       await history.update({
         where: { id },
-        data: { finishedAt: new Date(), status, summary },
+        data: { finishedAt: new Date(), status, summary: { ...summary, problems } },
       });
-      return { ...summary, runId: id, status };
+      return { ...summary, problems, runId: id, status };
     } catch (error) {
       await history.update({ where: { id }, data: { finishedAt: new Date(), status: 'FAILED' } });
       throw error;

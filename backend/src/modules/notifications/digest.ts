@@ -17,12 +17,13 @@ export type DigestSummary = {
   skipped: number;
   failed: number;
 };
+/** Emails still allowed in this run. Maintenance shares one between the daily and weekly steps. */
+export type EmailAllowance = { remaining: number };
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const DUE_AFTER = { DAILY: 23 * HOUR, WEEKLY: (7 * 24 - 1) * HOUR } as const;
 const DEADLINE_WINDOW = 48 * HOUR;
 const OUTCOME_DELAY = 7 * DAY;
-const BATCH = 100;
 const JOBS_PER_SEARCH = 10;
 const WATCHED_PER_DIGEST = 10;
 const MATCHES_PER_DIGEST = 5;
@@ -41,36 +42,34 @@ const dueSearchWhere = (now: Date): Prisma.SavedSearchWhereInput => ({
   })),
 });
 
-/** Users with anything pending, oldest work first, excluding users already handled in this run. */
-async function candidates(now: Date, seen: Set<string>) {
-  const skip = { notIn: [...seen] };
+/**
+ * Every user with anything pending, oldest work first, each listed once. Read once per run, so no
+ * query has to carry a growing list of the users already handled.
+ */
+async function candidates(now: Date) {
   const outcomeCutoff = new Date(+now - OUTCOME_DELAY);
   const recentMatchFloor = new Date(+now - 7 * DAY);
   const [searches, followUps, deadlines, watchers, outcomeApps, matchedUsers] = await Promise.all([
     db().savedSearch.findMany({
-      where: { ...dueSearchWhere(now), userId: skip },
+      where: dueSearchWhere(now),
       orderBy: [{ lastRunAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
       distinct: ['userId'],
-      take: BATCH,
       select: { userId: true },
     }),
     db().application.findMany({
-      where: { userId: skip, nextFollowUpAt: { lte: now }, followUpNotifiedAt: null, user: eligible },
+      where: { nextFollowUpAt: { lte: now }, followUpNotifiedAt: null, user: eligible },
       orderBy: [{ nextFollowUpAt: 'asc' }, { id: 'asc' }],
       distinct: ['userId'],
-      take: BATCH,
       select: { userId: true },
     }),
     db().savedJob.findMany({
       where: {
-        userId: skip,
         deadlineRemindedAt: null,
         user: eligible,
         job: { isExpired: false, applicationDeadline: { gt: now, lte: new Date(+now + DEADLINE_WINDOW) } },
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       distinct: ['userId'],
-      take: BATCH,
       select: { userId: true },
     }),
     // Followed companies that posted something since the user was last told about them.
@@ -78,11 +77,9 @@ async function candidates(now: Date, seen: Set<string>) {
  JOIN "User" u ON u.id=w."userId" AND u."emailVerified" AND u."deletedAt" IS NULL AND u."status"::text='ACTIVE'
  JOIN "Company" c ON c."normalizedName"=w."companyKey"
  JOIN "Job" j ON j."companyId"=c.id AND j."createdAt">coalesce(w."lastNotifiedAt",w."createdAt") AND j."createdAt"<=${now}
- WHERE w."userId"<>ALL(${[...seen]}::uuid[]) AND NOT j."isExpired" AND j."duplicateOfId" IS NULL AND j."importedById" IS NULL
- LIMIT ${BATCH}`,
+ WHERE NOT j."isExpired" AND j."duplicateOfId" IS NULL AND j."importedById" IS NULL`,
     db().application.findMany({
       where: {
-        userId: skip,
         user: eligible,
         status: 'SUBMITTED',
         outcomeAskedAt: null,
@@ -91,12 +88,10 @@ async function candidates(now: Date, seen: Set<string>) {
       },
       orderBy: [{ appliedAt: 'asc' }, { id: 'asc' }],
       distinct: ['userId'],
-      take: BATCH,
       select: { userId: true },
     }),
     db().jobMatch.findMany({
       where: {
-        userId: skip,
         user: eligible,
         createdAt: { gt: recentMatchFloor, lte: now },
         score: { gte: 50 },
@@ -108,17 +103,14 @@ async function candidates(now: Date, seen: Set<string>) {
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
       distinct: ['userId'],
-      take: BATCH,
       select: { userId: true },
     }),
   ]);
-  return [
-    ...new Set(
-      [...searches, ...followUps, ...deadlines, ...watchers, ...outcomeApps, ...matchedUsers].map(
-        (r) => r.userId,
-      ),
+  return new Set(
+    [...searches, ...followUps, ...deadlines, ...watchers, ...outcomeApps, ...matchedUsers].map(
+      (r) => r.userId,
     ),
-  ].slice(0, BATCH);
+  );
 }
 
 type Item = { title: string; company: string | null; extra?: string };
@@ -231,7 +223,7 @@ async function release(userId: string, now: Date, claim: Claim) {
  * is not delivered the claim is rolled back and the user is retried on the next run.
  */
 export async function runDigests(
-  options: { now?: Date; deadline?: number } = {},
+  options: { now?: Date; deadline?: number; allowance?: EmailAllowance } = {},
 ): Promise<DigestSummary> {
   const now = options.now ?? new Date();
   const summary: DigestSummary = { users: 0, emails: 0, notifications: 0, skipped: 0, failed: 0 };
@@ -239,32 +231,30 @@ export async function runDigests(
   const sentToday = await db().digestDelivery.count({
     where: { sentAt: { gte: new Date(+now - DAY) } },
   });
+  const allowance = options.allowance ?? { remaining: env.DIGEST_MAX_EMAILS_PER_RUN };
   const capped = () =>
-    summary.emails >= env.DIGEST_MAX_EMAILS_PER_RUN ||
+    allowance.remaining <= 0 ||
     sentToday + summary.emails >= env.DIGEST_MAX_EMAILS_PER_DAY;
-  const seen = new Set<string>();
   let followBudget = FOLLOW_UPS_PER_RUN;
-  for (;;) {
-    const batch = await candidates(now, seen);
-    if (!batch.length) break;
-    for (const userId of batch) {
-      if (stop()) return summary;
-      seen.add(userId);
-      try {
-        const outcome: Outcome = await digestUser(userId, now, followBudget, capped);
-        if (outcome === 'CAPPED') return summary;
-        if (outcome === 'SKIPPED') summary.skipped++;
-        else if (outcome === 'FAILED') summary.failed++;
-        else {
-          summary.users++;
-          summary.emails += outcome.emailed ? 1 : 0;
-          summary.notifications += outcome.notifications;
-          followBudget -= outcome.followUps;
+  for (const userId of await candidates(now)) {
+    if (stop()) return summary;
+    try {
+      const outcome: Outcome = await digestUser(userId, now, followBudget, capped);
+      if (outcome === 'CAPPED') return summary;
+      if (outcome === 'SKIPPED') summary.skipped++;
+      else if (outcome === 'FAILED') summary.failed++;
+      else {
+        summary.users++;
+        if (outcome.emailed) {
+          summary.emails++;
+          allowance.remaining--;
         }
-      } catch (error) {
-        summary.failed++;
-        logger.warn({ userId, err: error instanceof Error ? error.name : 'unknown' }, 'Digest failed for user');
+        summary.notifications += outcome.notifications;
+        followBudget -= outcome.followUps;
       }
+    } catch (error) {
+      summary.failed++;
+      logger.warn({ userId, err: error instanceof Error ? error.name : 'unknown' }, 'Digest failed for user');
     }
   }
   return summary;

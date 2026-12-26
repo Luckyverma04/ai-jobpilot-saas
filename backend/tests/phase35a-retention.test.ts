@@ -407,6 +407,66 @@ describe('Phase 35A: Retention engine', () => {
     expect(recipients()).toEqual([second.email]);
   });
 
+  it('gives the weekly recap only what the daily digest left of a shared allowance', async () => {
+    const monday = new Date('2026-12-21T09:00:00.000Z');
+    const job = await seedJob({ title: 'Shared Engineer' });
+    for (let n = 0; n < 3; n++) {
+      const u = await makeUser();
+      await db.application.create({
+        data: {
+          userId: u.userId,
+          jobId: job.id,
+          applyUrl: job.applyUrl,
+          status: 'SUBMITTED',
+          appliedAt: new Date(+monday - 2 * DAY),
+          // Only the first is due for a daily follow-up email.
+          nextFollowUpAt: n === 0 ? new Date(Date.now() - 3600_000) : null,
+          outcomeAskedAt: new Date(),
+        },
+      });
+    }
+    const allowance = { remaining: 2 };
+    expect((await runDigests({ allowance })).emails).toBe(1);
+    expect((await runWeeklyProgressEmails({ now: monday, allowance })).emails).toBe(1);
+    expect(allowance.remaining).toBe(0);
+    expect(sendSystemEmailSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('pages the weekly recap through every user once, ties on signup time included', async () => {
+    const monday = new Date('2026-12-21T09:00:00.000Z');
+    const job = await seedJob({ title: 'Paged Engineer' });
+    const total = 230;
+    const ids = Array.from({ length: total }, () => randomUUID());
+    await db.user.createMany({
+      data: ids.map((id) => ({
+        id,
+        email: 'page-' + id + '@example.org',
+        passwordHash: '!',
+        fullName: 'Paged',
+        emailVerified: true,
+        createdAt: new Date(+monday - 30 * DAY),
+      })),
+    });
+    await db.application.createMany({
+      data: ids.map((userId) => ({
+        userId,
+        jobId: job.id,
+        applyUrl: job.applyUrl,
+        status: 'SUBMITTED' as const,
+        appliedAt: new Date(+monday - 2 * DAY),
+      })),
+    });
+    env.DIGEST_MAX_EMAILS_PER_RUN = env.DIGEST_MAX_EMAILS_PER_DAY = 1000;
+    env.EMAIL_DAILY_LIMIT = 1000;
+    const pages = vi.spyOn(db.user, 'findMany');
+    expect(await runWeeklyProgressEmails({ now: monday })).toMatchObject({ emails: total, failed: 0 });
+    expect(new Set(sendSystemEmailSpy.mock.calls.map((c) => c[0].to)).size).toBe(total);
+    // Two full pages, one part page and the empty one that ends the run.
+    expect(pages).toHaveBeenCalledTimes(4);
+    expect(JSON.stringify(pages.mock.calls)).not.toContain('notIn');
+    pages.mockRestore();
+  }, 60000);
+
   async function seedTapApplication() {
     const u = await makeUser();
     const job = await seedJob({ title: 'Release Engineer' });

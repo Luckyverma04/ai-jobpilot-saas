@@ -54,7 +54,8 @@ maintenanceRouter.all(
       }
       if (!out.acquired || !out.result) return { status: 'SKIPPED' };
       logger.info({ ...out.result, durationMs: Date.now() - started }, 'Maintenance run finished');
-      return { status: out.result.status, runId: out.result.runId, durationMs: Date.now() - started };
+      const { status, problems, runId } = out.result;
+      return { status, problems, runId, durationMs: Date.now() - started };
     } catch (error) {
       logger.warn({ code: (error as { code?: string })?.code, message: (error as Error)?.message?.slice(0, 200) }, 'HTTP maintenance run failed');
       throw new AppError(500, 'MAINTENANCE_FAILED', 'Maintenance failed');
