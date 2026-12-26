@@ -311,8 +311,8 @@ export async function evaluateAndAlertMeters(
 
 /**
  * Hourly maintenance step: checks each enabled free limit and sends deduplicated 80% / 100%
- * admin alerts without ever failing the maintenance run. `errors` counts both meters that could
- * not be measured and alerts that failed.
+ * admin alerts. It never throws, so the run carries on; any `errors` mark the run PARTIAL with
+ * FREE_LIMIT_CHECK_FAILED. `errors` counts both meters that could not be measured and alerts that failed.
  */
 export async function checkFreeLimitsAndAlert(
   db: PrismaClient | null | undefined,
