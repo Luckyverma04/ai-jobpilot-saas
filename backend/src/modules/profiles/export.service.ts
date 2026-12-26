@@ -68,42 +68,84 @@ export function userOwnedModels(): string[] {
     .map((m) => m.name);
 }
 
-type Query = (args: object) => Promise<Record<string, unknown>[]>;
-function read(model: string, userId: string) {
-  const owners = EXPORT_OTHER_OWNERS[model] ?? ['userId'];
-  const fields = models()
-    .find((m) => m.name === model)!
-    .fields.filter((f) => f.kind !== 'object' && isExportable(f.name))
+type Row = Record<string, unknown>;
+type Query = (args: object) => Promise<Row[]>;
+
+/** Rows held in memory and sent as one chunk. */
+export const EXPORT_PAGE_SIZE = 500;
+/** Resume links signed at the same time. */
+export const EXPORT_SIGN_CONCURRENCY = 4;
+/** What signing a resume link needs; only the exportable ones reach the file. */
+const SIGNING_FIELDS = ['id', 'userId', 'resumeId', 'storageKey', 'fileType', 'mimeType'];
+
+/** The columns that put a table's rows in one fixed order. */
+function keyFields(model: Prisma.DMMF.Model): readonly string[] {
+  if (model.primaryKey) return model.primaryKey.fields;
+  const id = model.fields.find((f) => f.isId);
+  return id ? [id.name] : model.uniqueFields[0]!;
+}
+
+/**
+ * Yields a user's rows of one table a page at a time, in primary key order. Each page starts after
+ * the last key read, so a row deleted while the download runs cannot cut the rest off.
+ */
+async function* pages(name: string, userId: string) {
+  const model = models().find((m) => m.name === name)!;
+  const owners = EXPORT_OTHER_OWNERS[name] ?? ['userId'];
+  const fields = model.fields
+    .filter((f) => f.kind !== 'object' && isExportable(f.name))
     .map((f) => f.name)
-    .filter((f) => model !== 'Referral' || REFERRAL_FIELDS.includes(f));
+    .filter((f) => name !== 'Referral' || REFERRAL_FIELDS.includes(f));
+  const keys = keyFields(model);
+  // Read for paging or signing, then removed before the row is written.
+  const hidden = [...keys, ...(name === 'ResumeVersion' ? SIGNING_FIELDS : [])].filter(
+    (f) => !fields.includes(f),
+  );
   const delegate = (db() as unknown as Record<string, { findMany: Query }>)[
-    model[0]!.toLowerCase() + model.slice(1)
+    name[0]!.toLowerCase() + name.slice(1)
   ]!;
-  return delegate.findMany({
-    where: { OR: owners.map((owner) => ({ [owner]: userId })) },
-    select: Object.fromEntries(fields.map((f) => [f, true])),
-  });
+  const owned = { OR: owners.map((owner) => ({ [owner]: userId })) };
+  let last: Row | undefined;
+  do {
+    const after = last && {
+      OR: keys.map((key, i) => ({
+        ...Object.fromEntries(keys.slice(0, i).map((k) => [k, last![k]])),
+        [key]: { gt: last![key] },
+      })),
+    };
+    const read = await delegate.findMany({
+      where: after ? { AND: [owned, after] } : owned,
+      orderBy: keys.map((k) => ({ [k]: 'asc' })),
+      take: EXPORT_PAGE_SIZE,
+      select: Object.fromEntries([...fields, ...hidden].map((f) => [f, true])),
+    });
+    last = read.length === EXPORT_PAGE_SIZE ? read[read.length - 1] : undefined;
+    const signed = name === 'ResumeVersion' ? await withDownloads(userId, read) : read;
+    yield signed.map((row) => {
+      const out = { ...row };
+      for (const field of hidden) delete out[field];
+      return out;
+    });
+  } while (last);
 }
 
 const DOWNLOAD_SECONDS = 15 * 60;
 /** Adds a short-lived link to each resume file when object storage can sign one. */
-async function withDownloads(userId: string, rows: Record<string, unknown>[]) {
-  const stored = await db().resumeVersion.findMany({ where: { userId } });
-  const links = new Map(
-    await Promise.all(
-      stored.map(async (v: ResumeVersion) => {
-        const link = await storage.sign(userId, v, DOWNLOAD_SECONDS).catch(() => undefined);
-        // A local development link needs a signed-in request, so it is useless in a file.
-        return [v.id, link && !link.local ? link.url : undefined] as const;
-      }),
-    ),
-  );
-  return rows.map((row) => {
-    const url = links.get(String(row.id));
-    return url
-      ? { ...row, downloadUrl: url, downloadUrlExpiresInSeconds: DOWNLOAD_SECONDS }
-      : { ...row, downloadNote: 'File not linked. Download it from the Resumes page.' };
-  });
+async function withDownloads(userId: string, rows: Row[]) {
+  const out: Row[] = [];
+  for (let i = 0; i < rows.length; i += EXPORT_SIGN_CONCURRENCY) {
+    const batch = rows.slice(i, i + EXPORT_SIGN_CONCURRENCY).map(async (row) => {
+      const link = await storage
+        .sign(userId, row as unknown as ResumeVersion, DOWNLOAD_SECONDS)
+        .catch(() => undefined);
+      // A local development link needs a signed-in request, so it is useless in a file.
+      return link && !link.local
+        ? { ...row, downloadUrl: link.url, downloadUrlExpiresInSeconds: DOWNLOAD_SECONDS }
+        : { ...row, downloadNote: 'File not linked. Download it from the Resumes page.' };
+    });
+    out.push(...(await Promise.all(batch)));
+  }
+  return out;
 }
 
 export async function exportedUser(userId: string) {
@@ -127,10 +169,13 @@ export async function exportedUser(userId: string) {
   return { ...rest, twoFactorEnabled: !!totpEnabledAt };
 }
 
-/** Writes the export one table at a time, so a large account is never one huge response body. */
-export async function writeExport(userId: string, write: (chunk: string) => void) {
+/**
+ * Writes the export a page at a time, so a large account is never held in memory or sent as one
+ * huge chunk. Nothing more is read until `write` resolves; a rejection stops the export.
+ */
+export async function writeExport(userId: string, write: (chunk: string) => void | Promise<void>) {
   const user = await exportedUser(userId);
-  write(
+  await write(
     '{"exportedAt":' +
       JSON.stringify(new Date()) +
       ',"version":' +
@@ -140,11 +185,13 @@ export async function writeExport(userId: string, write: (chunk: string) => void
       ',"data":{',
   );
   const unavailable: string[] = [];
+  let unlinked = 0;
   let separator = '';
   for (const model of [...userOwnedModels(), ...Object.keys(EXPORT_OTHER_OWNERS)]) {
-    let rows: Record<string, unknown>[];
+    const reader = pages(model, userId);
+    let page: IteratorResult<Row[]>;
     try {
-      rows = await read(model, userId);
+      page = await reader.next();
     } catch (error) {
       // A table or column whose migration is still pending is named, never silently dropped.
       const code = (error as { code?: string })?.code;
@@ -153,9 +200,34 @@ export async function writeExport(userId: string, write: (chunk: string) => void
       unavailable.push(model);
       continue;
     }
-    if (model === 'ResumeVersion') rows = await withDownloads(userId, rows);
-    write(separator + JSON.stringify(model) + ':' + JSON.stringify(rows));
+    let opening = separator + JSON.stringify(model) + ':[';
+    let comma = '';
+    while (!page.done) {
+      const rows = page.value;
+      if (model === 'ResumeVersion') unlinked += rows.filter((row) => !row.downloadUrl).length;
+      await write(opening + (rows.length ? comma : '') + rows.map((r) => JSON.stringify(r)).join(','));
+      opening = '';
+      if (rows.length) comma = ',';
+      page = await reader.next();
+    }
+    await write(']');
     separator = ',';
   }
-  write('},"unavailable":' + JSON.stringify(unavailable) + '}');
+  const warnings: string[] = [];
+  if (unavailable.length)
+    warnings.push('Your download is missing: ' + unavailable.join(', ') + '.');
+  if (unlinked)
+    warnings.push(
+      unlinked === 1
+        ? '1 resume file is not linked; download it from Resumes.'
+        : unlinked + ' resume files are not linked; download them from Resumes.',
+    );
+  // Keep these two last: the web page reads only the end of the file to find them.
+  await write(
+    '},"unavailable":' +
+      JSON.stringify(unavailable) +
+      ',"warnings":' +
+      JSON.stringify(warnings) +
+      '}',
+  );
 }

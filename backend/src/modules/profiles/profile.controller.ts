@@ -45,8 +45,20 @@ export const postAcceptTerms = endpoint(async (req) =>
 
 export const getExport = asyncHandler(async (req, res) => {
   const name = 'jobpilot-export-' + new Date().toISOString().slice(0, 10) + '.json';
+  let disconnected = false;
+  let wake = () => {};
+  res.once('close', () => {
+    disconnected = true;
+    wake();
+  });
+  res.on('drain', () => wake());
+  const stopIfGone = () => {
+    // Throwing stops the export, so nothing more is read for a client that has left.
+    if (disconnected || res.destroyed) throw new Error('Export client disconnected');
+  };
   try {
-    await writeExport(actor(req).id, (chunk) => {
+    await writeExport(actor(req).id, async (chunk) => {
+      stopIfGone();
       // Headers wait for the first chunk, so an early failure is still a normal error response.
       if (!res.headersSent)
         res
@@ -54,10 +66,18 @@ export const getExport = asyncHandler(async (req, res) => {
           .set('Content-Type', 'application/json; charset=utf-8')
           .set('Content-Disposition', 'attachment; filename="' + name + '"')
           .set('Cache-Control', 'no-store');
-      res.write(chunk);
+      if (!res.write(chunk)) {
+        // The client is behind: wait until it catches up, or leaves.
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+          if (disconnected || res.destroyed) resolve();
+        });
+        stopIfGone();
+      }
     });
     res.end();
   } catch (error) {
+    if (disconnected || res.destroyed) return void res.destroy();
     if (!res.headersSent) throw error;
     // Part of the file is already sent: break the connection so it cannot pass for complete.
     logger.error({ requestId: req.requestId }, 'Data export failed part way');

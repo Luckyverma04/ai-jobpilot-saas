@@ -5,6 +5,20 @@ import { ApiClientError, authorized, publicPost, setSession, useSession } from '
 import { Button } from '@/components/ui/button';
 import { Section } from '@/components/ui/PagePrimitives';
 
+/** The server ends the file with what it could not include, so only the end has to be read. */
+const TAIL_BYTES = 64 * 1024;
+async function warningsIn(file: Blob): Promise<string[]> {
+  const tail = await file.slice(-TAIL_BYTES).text();
+  const start = tail.lastIndexOf('"unavailable":');
+  if (start < 0) return [];
+  try {
+    const { warnings } = JSON.parse('{' + tail.slice(start)) as { warnings?: unknown };
+    return Array.isArray(warnings) ? warnings.filter((w) => typeof w === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 async function download() {
   const file = (await authorized('/profile/export', 'GET', undefined, undefined, true)) as Blob;
   const link = document.createElement('a');
@@ -12,6 +26,7 @@ async function download() {
   link.download = 'jobpilot-export-' + new Date().toISOString().slice(0, 10) + '.json';
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  return warningsIn(file);
 }
 
 export function DataExport() {
@@ -27,7 +42,7 @@ export function DataExport() {
             await publicPost('login', { email: user.email, password: entered }),
           ),
         );
-      await download();
+      return download();
     },
     onSuccess: () => {
       setAskPassword(false);
@@ -72,7 +87,19 @@ export function DataExport() {
           <Button type="submit" size="sm" variant="outline" loading={save.isPending}>
             Download my data
           </Button>
-          {save.isSuccess && <p role="status">Your download has started.</p>}
+          {save.isSuccess &&
+            (save.data.length ? (
+              <div role="alert">
+                <p className="font-medium">Your download has started, but it is not complete.</p>
+                <ul className="list-disc pl-5">
+                  {save.data.map((warning) => (
+                    <li key={warning}>{warning}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p role="status">Your download has started.</p>
+            ))}
           {failed && (
             <p role="alert" className="text-destructive">
               {save.error.message}

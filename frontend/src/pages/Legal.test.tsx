@@ -190,6 +190,49 @@ it('asks for the password before downloading, without silently refreshing the se
   expect(click).toHaveBeenCalledTimes(1);
 });
 
+/** A finished download, as the server ends it. Rows may use the same words as the trailer. */
+function exported(warnings: string[]) {
+  const note = { title: '"warnings":["not this one"]', warnings: ['nor this one'] };
+  return new Response(
+    JSON.stringify({
+      data: { Notification: [note], WorkspaceActivity: ['x'.repeat(100_000)], Last: [note] },
+      unavailable: [],
+      warnings,
+    }),
+    { status: 200 },
+  );
+}
+async function downloadWith(warnings: string[]) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => exported(warnings)),
+  );
+  URL.createObjectURL = vi.fn(() => 'blob:export');
+  URL.revokeObjectURL = vi.fn();
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  setSession({ accessToken: 'fixture', user });
+  mount(<DataExport />);
+  fireEvent.click(screen.getByRole('button', { name: 'Download my data' }));
+}
+
+it('says what a partial download is missing', async () => {
+  const warnings = [
+    'Your download is missing: SavedJob.',
+    '2 resume files are not linked; download them from Resumes.',
+  ];
+  await downloadWith(warnings);
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('it is not complete');
+  expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(warnings);
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+});
+
+it('shows the normal success state for a complete download', async () => {
+  await downloadWith([]);
+  expect(await screen.findByRole('status')).toHaveTextContent('Your download has started.');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
 it('gives each legal page its own canonical address and restores the home one after', () => {
   const link = document.createElement('link');
   link.rel = 'canonical';
