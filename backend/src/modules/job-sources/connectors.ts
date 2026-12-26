@@ -568,6 +568,23 @@ const joobleItem = z.object({
   updated: str,
   type: str,
 });
+/**
+ * Says why a JSearch reply held no job list: the provider's own message (an unknown key, a plan
+ * without this endpoint, a spent quota) or, failing that, the names of the fields it sent.
+ */
+export function jsearchProblem(input: unknown): string {
+  const record = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
+  const nested = record.error && typeof record.error === 'object' ? (record.error as Record<string, unknown>) : {};
+  const said = [record.message, nested.message, record.error, record.status].find(
+    (v): v is string => typeof v === 'string' && v.trim().length > 0 && v !== 'OK',
+  );
+  if (said) return 'JSearch did not return jobs: ' + said.replace(/\s+/g, ' ').trim().slice(0, 160);
+  const keys = Object.keys(record).slice(0, 8).join(', ');
+  const data = record.data;
+  const dataShape = data === undefined ? 'no data field' : Array.isArray(data) ? 'data list' : 'data is ' + typeof data +
+    (data && typeof data === 'object' ? ' with ' + Object.keys(data).slice(0, 8).join(', ') : '');
+  return 'JSearch replied in an unexpected format (' + (keys || 'empty reply') + '; ' + dataShape + ').';
+}
 const jsearchItem = z.object({
   job_id: identifier,
   job_title: z.string(),
@@ -679,7 +696,9 @@ export class PublicJsonFeedConnector extends Connector {
     });
   }
   private normalizeJSearch(input: unknown, s: Source): NormalizedJobInput[] {
-    const { data } = z.object({ data: z.array(z.unknown()) }).parse(input);
+    const shaped = z.object({ data: z.array(z.unknown()) }).safeParse(input);
+    if (!shaped.success) throw new FeedError(jsearchProblem(input));
+    const { data } = shaped.data;
     return collectValid(data, s, (raw) => {
       const parsed = jsearchItem.safeParse(raw);
       if (!parsed.success) return null;
@@ -761,7 +780,8 @@ export class PublicJsonFeedConnector extends Connector {
       }
       const signal = AbortSignal.timeout(25000);
       const budget = { remaining: DEFAULT_MAX_JSON_BYTES };
-      const host = inKey ? 'in.jooble.org' : 'jooble.org';
+      // Send each key to its own portal: the India key to in.jooble.org, the global key to jooble.org.
+      const host = inKey && apiKey === inKey ? 'in.jooble.org' : 'jooble.org';
       const endpoint = `https://${host}/api/` + encodeURIComponent(apiKey);
       const queries = searchesFor(s).map(({ keywords, location }) => ({ keywords, location }));
       const out: NormalizedJobInput[] = [];

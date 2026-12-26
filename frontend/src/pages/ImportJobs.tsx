@@ -133,7 +133,7 @@ export function ImportJobs() {
           <div>
             <h2 className="font-semibold text-foreground">Find roles in India and worldwide</h2>
             <p className="text-sm text-muted-foreground">
-              One-click sync for GitLab, Stripe, CRED, Linear, Freshworks, The Muse, and remote tech
+              One-click sync for GitLab, Stripe, CRED, Linear, Freshworks, and remote tech
               feeds.
             </p>
           </div>

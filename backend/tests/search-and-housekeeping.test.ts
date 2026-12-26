@@ -160,6 +160,50 @@ describe('keyword job APIs', () => {
       [env.JOOBLE_API_KEY, env.JOOBLE_IN_API_KEY] = saved;
     }
   });
+
+  it('Jooble sends each key to its own portal when both keys are set', async () => {
+    const saved = [env.JOOBLE_API_KEY, env.JOOBLE_IN_API_KEY];
+    env.JOOBLE_API_KEY = 'global-key';
+    env.JOOBLE_IN_API_KEY = 'india-key';
+    try {
+      for (const baseUrl of ['https://jooble.org/api', 'https://in.jooble.org/api']) {
+        requests.length = 0;
+        await registry.PUBLIC_FEED.fetch({ name: 'Jooble', type: 'PUBLIC_FEED', baseUrl, queries });
+        expect(new Set(requests.map((r) => r.url))).toEqual(
+          new Set([baseUrl.includes('in.') ? 'https://in.jooble.org/api/india-key' : 'https://jooble.org/api/global-key']),
+        );
+      }
+    } finally {
+      [env.JOOBLE_API_KEY, env.JOOBLE_IN_API_KEY] = saved;
+    }
+  });
+
+  it('JSearch reports what the provider said when no job list comes back', async () => {
+    const saved = [env.JSEARCH_API_KEY, env.OPENWEBNINJA_API_KEY];
+    env.JSEARCH_API_KEY = 'rapid-key';
+    env.OPENWEBNINJA_API_KEY = '';
+    const source = {
+      name: 'JSearch',
+      type: 'JSEARCH' as const,
+      baseUrl: 'https://jsearch.p.rapidapi.com/search?num_pages=1&query=x',
+      queries,
+    };
+    try {
+      replies.push(() => ({ message: 'You are not subscribed to this API.' }));
+      await expect(registry.JSEARCH.fetch(source)).rejects.toThrow(
+        'JSearch did not return jobs: You are not subscribed to this API.',
+      );
+      replies.push(() => ({ status: 'OK', data: { jobs: [] } }));
+      await expect(registry.JSEARCH.fetch(source)).rejects.toThrow(
+        'JSearch replied in an unexpected format (status, data; data is object with jobs).',
+      );
+      replies.push(() => ({ status: 'OK', data: [] }));
+      await expect(registry.JSEARCH.fetch(source)).resolves.toEqual([]);
+    } finally {
+      replies.length = 0;
+      [env.JSEARCH_API_KEY, env.OPENWEBNINJA_API_KEY] = saved;
+    }
+  });
 });
 
 describe('job list', () => {
