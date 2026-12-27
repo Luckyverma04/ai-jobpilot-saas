@@ -193,12 +193,45 @@ describe('keyword job APIs', () => {
       await expect(registry.JSEARCH.fetch(source)).rejects.toThrow(
         'JSearch did not return jobs: You are not subscribed to this API.',
       );
-      replies.push(() => ({ status: 'OK', data: { jobs: [] } }));
+      replies.push(() => ({ status: 'OK', data: { results: [] } }));
       await expect(registry.JSEARCH.fetch(source)).rejects.toThrow(
-        'JSearch replied in an unexpected format (status, data; data is object with jobs).',
+        'JSearch replied in an unexpected format (status, data; data is object with results).',
       );
       replies.push(() => ({ status: 'OK', data: [] }));
       await expect(registry.JSEARCH.fetch(source)).resolves.toEqual([]);
+    } finally {
+      replies.length = 0;
+      [env.JSEARCH_API_KEY, env.OPENWEBNINJA_API_KEY] = saved;
+    }
+  });
+
+  it('JSearch reads jobs from both reply formats', async () => {
+    const saved = [env.JSEARCH_API_KEY, env.OPENWEBNINJA_API_KEY];
+    env.JSEARCH_API_KEY = '';
+    env.OPENWEBNINJA_API_KEY = 'direct-key';
+    const source = {
+      name: 'JSearch',
+      type: 'JSEARCH' as const,
+      baseUrl: 'https://jsearch.p.rapidapi.com/search?num_pages=1&query=x',
+      queries: [{ keywords: 'Backend Engineer', location: 'Pune' }],
+    };
+    const job = (id: string) => ({
+      job_id: id,
+      job_title: 'Backend Engineer',
+      employer_name: 'Acme',
+      job_description: 'Build Node.js services',
+      job_apply_link: 'https://example.org/jobs/' + id,
+      job_city: 'Pune',
+      job_country: 'IN',
+    });
+    try {
+      requests.length = 0;
+      replies.push(() => ({ status: 'OK', request_id: 'r1', parameters: {}, data: { jobs: [job('v2-1')], cursor: 'next' } }));
+      const v2 = await registry.JSEARCH.fetch(source);
+      expect(v2.map((j) => j.externalId)).toEqual(['v2-1']);
+      expect(new URL(requests[0]!.url).hostname).toBe('api.openwebninja.com');
+      replies.push(() => ({ status: 'OK', data: [job('v1-1')] }));
+      expect((await registry.JSEARCH.fetch(source)).map((j) => j.externalId)).toEqual(['v1-1']);
     } finally {
       replies.length = 0;
       [env.JSEARCH_API_KEY, env.OPENWEBNINJA_API_KEY] = saved;

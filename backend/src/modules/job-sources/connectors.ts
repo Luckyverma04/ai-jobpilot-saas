@@ -696,9 +696,12 @@ export class PublicJsonFeedConnector extends Connector {
     });
   }
   private normalizeJSearch(input: unknown, s: Source): NormalizedJobInput[] {
-    const shaped = z.object({ data: z.array(z.unknown()) }).safeParse(input);
+    // The RapidAPI endpoint sends `data: [...]`; the direct search-v2 endpoint sends `data: { jobs: [...] }`.
+    const shaped = z
+      .object({ data: z.union([z.array(z.unknown()), z.object({ jobs: z.array(z.unknown()) }).passthrough()]) })
+      .safeParse(input);
     if (!shaped.success) throw new FeedError(jsearchProblem(input));
-    const { data } = shaped.data;
+    const data = Array.isArray(shaped.data.data) ? shaped.data.data : shaped.data.data.jobs;
     return collectValid(data, s, (raw) => {
       const parsed = jsearchItem.safeParse(raw);
       if (!parsed.success) return null;
