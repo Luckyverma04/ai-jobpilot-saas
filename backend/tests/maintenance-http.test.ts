@@ -239,6 +239,27 @@ describe('maintenance outcome and order', () => {
     }
   });
 
+  it('passes over a source whose key is not set instead of counting it as a failed sync', async () => {
+    const saved = [env.JOOBLE_API_KEY, env.JOOBLE_IN_API_KEY];
+    env.JOOBLE_API_KEY = '';
+    env.JOOBLE_IN_API_KEY = '';
+    const source = await db.jobSource.create({
+      data: { type: 'JOOBLE', name: 'Jooble without a key', baseUrl: 'https://in.jooble.org/api' },
+    });
+    const fetched = vi.spyOn(globalThis, 'fetch');
+    try {
+      expect(await run()).toMatchObject({ status: 'SUCCESS', problems: [] });
+      expect(fetched).not.toHaveBeenCalled();
+      // A manual sync still says why nothing was fetched.
+      expect((await sources.syncOne(source.id)).errors).toEqual([
+        'Jooble requires JOOBLE_IN_API_KEY (India) or JOOBLE_API_KEY.',
+      ]);
+    } finally {
+      [env.JOOBLE_API_KEY, env.JOOBLE_IN_API_KEY] = saved;
+      await db.jobSource.delete({ where: { id: source.id } });
+    }
+  });
+
   it('does not move the failure streak for a run that only ran out of time', async () => {
     await alerts.recordMaintenanceOutcome(false);
     const out = await run(-1);

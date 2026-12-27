@@ -64,6 +64,14 @@ function canonical(type: DiscoveryPlatform, input: { baseUrl?: string; boardIden
     throw invalid();
   return expected.href;
 }
+/**
+ * Why a sync is skipped instead of run: an optional key or the Remotive approval is off. Such a
+ * source is a setting, not a failure, so a scheduled sync passes over it.
+ */
+function skipReason(type: string, baseUrl: string): string | null {
+  const missing = missingCredentialFor(type, baseUrl);
+  return missing && ['PUBLIC_FEED', 'JOOBLE', 'JSEARCH', 'REMOTIVE'].includes(type) ? missing : null;
+}
 function missingCredentialFor(type: string, baseUrl: string): string | null {
   if (type === 'ADZUNA_IN' && (!env.ADZUNA_APP_ID || !env.ADZUNA_APP_KEY)) return adzunaMissing;
   if (type === 'CAREERJET_IN' && !env.CAREERJET_API_KEY) return careerjetMissing;
@@ -228,8 +236,8 @@ export async function syncOne(id: string): Promise<JobSyncSummaryDto> {
   try {
     const type = DiscoveryPlatform.parse(row.type);
     const baseUrl = canonical(type, { baseUrl: row.baseUrl });
-    const missingCred = missingCredentialFor(type, baseUrl);
-    if (missingCred && ['PUBLIC_FEED', 'JOOBLE', 'JSEARCH', 'REMOTIVE'].includes(type)) {
+    const missingCred = skipReason(type, baseUrl);
+    if (missingCred) {
       logger.info(
         { sourceId: id, name: row.name },
         'Optional API key or compliance gate inactive; skipping sync',
@@ -336,15 +344,17 @@ export async function syncAll(dueOnly = false, deadline?: number) {
         isActive: true,
         ...(dueOnly ? { OR: [{ lastSyncedAt: null }, { lastSyncedAt: { lte: cutoff } }] } : {}),
       },
-      select: { id: true, name: true },
+      select: { id: true, name: true, type: true, baseUrl: true },
       // Most overdue first, so a run cut short by its time limit is continued by the next one
       // instead of starting again with the same sources.
       orderBy: [{ lastSyncedAt: { sort: 'asc', nulls: 'first' } }, { createdAt: 'asc' }],
     });
     const results: JobSyncSummaryDto[] = [];
-    for (const { id, name } of rows) {
+    for (const { id, name, type, baseUrl } of rows) {
       // Fetching and saving one source can take ~20 s, so never start one that cannot finish.
       if (deadline !== undefined && deadline - Date.now() < SOURCE_SYNC_RESERVE_MS) break;
+      // A source whose key or approval is off is skipped quietly: the Admin panel shows why.
+      if (skipReason(type, baseUrl)) continue;
       if (results.length) await wait(750);
       try {
         const summary = await syncOne(id);
